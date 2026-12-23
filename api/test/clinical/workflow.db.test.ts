@@ -236,10 +236,13 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   });
 
   describe('notes', () => {
-    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
+    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
 
     it('offers templates for a note type, and a templated note carries its text', async () => {
-      const list = await notes.noteTemplatesFor(manager, 'crisis');
+      // Where the agency asks for it, nobody uses a template that nobody approved (CLIN-057). Without that every published one is offered.
+      const strict = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { templatesNeedApproval: true } } } }; expect((await notes.noteTemplatesFor(manager, 'crisis')).forms.length).toBeGreaterThan(3); expect((await notes.noteTemplatesFor(strict, 'crisis')).forms).toEqual([]);
+      await import('../../src/modules/clinical/note-actions.js'); await (await import('../../src/platform/actions.js')).runAction(admin, 'approve_shipped_templates', {});
+      const list = await notes.noteTemplatesFor(strict, 'crisis');
       const keys = list.forms.map((f) => f.key);
       expect(keys).toEqual(expect.arrayContaining(['note_crisis', 'note_soap', 'note_dap', 'note_birp', 'note_progress']));
       expect(keys).not.toContain('note_outreach');
@@ -352,13 +355,23 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: note.id }))).statusCode).toBe(404);
     });
 
-    it('copies forward the allowed fields, marks the copy, and never carries the narrative', async () => {
-      const { note: first } = await notes.createNote(manager, draft({ contact_method: 'phone', plan: 'Call again next week.', service_date: daysAgo(1) }));
+    it('copies forward only where the template allows it, marks the copied text, and asks for its review', async () => {
+      const dap = (await notes.noteTemplatesFor(manager, 'care_coordination')).forms.find((f) => f.key === 'note_dap')!;
+      const content = { data: 'Said the week went better.', assessment: 'Improving.', plan: 'Call again next week.' };
+      const { note: first } = await notes.createNote(manager, draft({ contact_method: 'phone', narrative: null, template_form_id: dap.id, content, service_date: daysAgo(1) }));
       await notes.signNote(manager, first.id);
+      // Off unless the agency turns it on for the template (CLIN-040).
+      expect((await error(() => notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: first.id }))).message).toMatch(/Copying forward is off/);
+      await engine.updateRecord(admin, 'form_definition', dap.id, { copy_forward: true });
       const copy = await notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: first.id });
-      expect(copy.note).toMatchObject({ status: 'draft', contact_method: 'phone', plan: 'Call again next week.', narrative: null, copied_from_note_id: first.id });
-      expect(copy.note.copied_fields).toMatchObject({ from_number: first.number, fields: expect.arrayContaining(['type', 'contact_method', 'plan']) });
+      expect(copy.note).toMatchObject({ status: 'draft', contact_method: 'phone', copied_from_note_id: first.id, content });
+      expect(copy.note.copied_fields).toMatchObject({ from_number: first.number, sections: [{ key: 'data', confirmed: false }, { key: 'assessment', confirmed: false }, { key: 'plan', confirmed: false }] });
       expect(String(copy.note.service_date)).toBe(today);
+      await notes.saveDraft(manager, copy.note.id, { start_time: '06:00', end_time: '06:15', core_services: ['coordination'] });
+      expect((await error(() => notes.signNote(manager, copy.note.id))).message).toMatch(/Confirm your review of the copied text/);
+      const run = (await import('../../src/platform/actions.js')).runAction;
+      for (const section of ['data', 'assessment', 'plan']) await run(manager, 'confirm_copied_section', { note_id: copy.note.id, section });
+      expect((await notes.signNote(manager, copy.note.id)).note.status).toBe('signed');
     });
 
     it('keeps draft versions and can go back to one', async () => {
@@ -389,7 +402,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const late = await newMember('1992-04-04');
       const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
       const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/roll call first: 3 people/);
-      await act('save_group_notes', { id, template_form_id: null, narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
+      await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
       expect((await error(() => act('save_group_notes', { id, people: [{ member_id: late.id, narrative: 'x' }] }))).message).toMatch(/not on the roster/);
       await act('confirm_group_roll_call', { event_id: instance_id, topic: 'Routines', marks: [{ member_id: member.id, attendance: 'attended' }, { member_id: second.id, attendance: 'left_early' }, { member_id: absent.id, attendance: 'absent' }] });
@@ -578,7 +591,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a signed note updates the goals it addressed', async () => {
-      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
+      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, start_time: '05:00', end_time: '05:15', core_services: ['coordination'], narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
       const other = await newMember('1988-08-08');
       expect((await error(() => notes.createNote(manager, { member_id: other.id, type: 'care_plan', service_date: today, narrative: 'x', goal_links: [{ goal_id: goalId }] }))).message).toMatch(/not on this member’s care plan/);
       expect(Number((await engine.getRecord(manager, 'care_plan_goal', goalId)).progress_pct)).toBe(10); // nothing until the note is signed

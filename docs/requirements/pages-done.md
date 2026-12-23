@@ -30,3 +30,7 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
 | `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
+| `/notes` (My drafts, To co-sign, All notes, By author, To code, Psychotherapy) | 2026-12-23 | Menus, Filter, favorite picks, drop-downs, psychotherapy and coding panels (web, phone; dark by hand) | Release printing not opened |
+| `/notes/new`, quick note | 2026-12-23 | Menu, drop-downs, calendar (web, phone) | Dark not looked at |
+| `/notes/settings` (General, Note types, Templates, Staff co-signature) | 2026-12-23 | Menus, new rule panel, drop-downs (web, phone; dark on Templates) | Assign panel and co-signature dialog not opened. The rule panel's pickers show a search box from the shared RecordForm |
+| Member, Care, Notes | 2026-12-23 | Looked at on web and phone | |

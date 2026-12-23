@@ -53,6 +53,12 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-phrases li:is(:hover, [aria-selected='true']) { background: var(--ss-selected); }
 .nt-phrases span { overflow: hidden; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-overflow: ellipsis; white-space: nowrap; }
 
+.nt-copied.ant-checkbox-wrapper { display: flex; margin-top: var(--ss-4); }
+.nt-picks { display: grid; max-height: 50vh; overflow-y: auto; }
+.nt-picks > div { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.nt-picks .ant-btn { color: var(--ant-color-text-tertiary); }
+.nt-picks .ant-btn.is-mine { color: var(--ss-warn); }
+
 /* A note to read: the preview before signing, an earlier version, the printed page */
 .nt-read section { margin-top: var(--ss-24); }
 .nt-read :is(h2, h3) { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }

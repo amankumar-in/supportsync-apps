@@ -8,6 +8,8 @@ import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
 import '../modules/clinical/text-phrases.js';
+import '../modules/clinical/note-actions.js';
+import '../modules/clinical/psychotherapy.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
 import { requirePen } from '../modules/clinical/pen.js';
@@ -70,6 +72,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const body = z.object({
       noteLateEntryHours: z.number().min(1).max(720), noteSignDueHours: z.number().min(1).max(2160), cosignDays: z.number().int().min(1).max(90).nullable(), signWithoutPlan: z.enum(['warn', 'block', 'off']), cosignRoles: z.array(z.string().max(60)).max(30), cosignNoteTypes: z.array(z.string().max(60)).max(60),
+      noteFreezeDays: z.number().int().min(1).max(365).nullable(), requireNoteTimes: z.boolean(), logNoteTimes: z.boolean(), skipNoteStartScreen: z.boolean(), riskTaskLevel: z.enum(['low', 'moderate', 'high', 'imminent']).nullable(),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80) })).max(60),
       carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
       consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
@@ -171,7 +174,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   await app.register(formsRoutes);
 
   // ----- Notes -----
-  app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));
+  app.get<{ Querystring: { noteType?: string; programId?: string; appointmentTypeId?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType, { programId: request.query.programId, appointmentTypeId: request.query.appointmentTypeId }));
   app.post('/api/clinical/notes', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body);

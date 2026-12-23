@@ -27,6 +27,7 @@ export const specialPermissions = [
   { key: 'notes.approve_funds', group: 'Clinical', label: 'Approve flexible funds in a care plan' },
   { key: 'notes.cosign', group: 'Clinical', label: 'Review and co-sign other people’s notes' },
   { key: 'notes.amend_signed', group: 'Clinical', label: 'Add amendments to signed notes' },
+  { key: 'notes.psychotherapy', group: 'Clinical', label: 'Write and keep their own psychotherapy notes (therapists)' },
   { key: 'billing.submit', group: 'Billing', label: 'Submit claims and invoices to payers' },
   { key: 'billing.post', group: 'Billing', label: 'Post payments and adjustments' },
   { key: 'billing.write_off', group: 'Billing', label: 'Write off balances' },

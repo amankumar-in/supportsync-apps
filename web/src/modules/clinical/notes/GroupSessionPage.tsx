@@ -19,13 +19,14 @@ import type { Answers, FormDefinition } from '../forms-eval';
 import { LoadError } from '../shared';
 import { useNote, useNoteTemplates } from './data';
 import { NoteDocument, noteTone } from './NoteParts';
+import { Chip } from './NoteSlots';
 import { PhraseArea, Phrases } from './phrases';
 import '../../../styles/careplan.css';
 import '../../../styles/document.css';
 import '../../../styles/note.css';
 
 interface Person { member_id: string; name: string; attendance: string | null; came: boolean; evidence: string | null; narrative: string | null; content: Answers; minutes: number | null; note: { id: string; number: string; status: string; mine: boolean } | null }
-interface View { id: string; version: string; number: string; event: CalEvent; shared: { narrative: string | null; content: Answers }; template_form_id: string | null; template: { definition: FormDefinition; version: number } | null; people: Person[]; off_roster: number; over: boolean; roll_call: { open: boolean; done: boolean; at: string | null }; canceled: boolean; can: { write: boolean; roll: boolean } }
+interface View { id: string; version: string; number: string; event: CalEvent; shared: { narrative: string | null; content: Answers }; template_form_id: string | null; template: { definition: FormDefinition; version: number } | null; people: Person[]; off_roster: number; core_services: string[]; ecm: boolean; over: boolean; roll_call: { open: boolean; done: boolean; at: string | null }; canceled: boolean; can: { write: boolean; roll: boolean } }
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 /** The template's "shared" section is filled in once for the group; the rest is each person's own. */
@@ -36,7 +37,7 @@ function splitTemplate(def: FormDefinition | null): { shared: FormDefinition | n
 }
 
 type Part = { narrative?: string | null; content?: Answers; minutes?: number | null };
-interface Draft { narrative?: string | null; content?: Answers; template_form_id?: string | null; people: Record<string, Part> }
+interface Draft { narrative?: string | null; content?: Answers; template_form_id?: string | null; core_services?: string[]; people: Record<string, Part> }
 /** Saves a moment after the last change. What could not be saved stays on the page and says so. */
 function useGroupDraft(view: View, reload: () => void) {
   const [local, setLocal] = useState<Draft>({ people: {} }); const pending = useRef<Draft>({ people: {} }); const version = useRef(view.version); const [state, setState] = useState<'idle' | 'dirty' | 'saving' | 'error'>('idle'); const [at, setAt] = useState<string>(view.version); const [error, setError] = useState<string | null>(null); const timer = useRef<number | undefined>(undefined); const flight = useRef<Promise<boolean> | null>(null);
@@ -75,9 +76,10 @@ function ReadAndSign({ people, id, onClose, onDone }: { people: Person[]; id: st
 }
 
 function Session({ view, reload }: { view: View; reload: () => Promise<unknown> }) {
-  const { option, personName, can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const today = useToday(); const templates = useNoteTemplates('group_session'); const all = useNoteTemplates(); const draft = useGroupDraft(view, () => void reload()); const { local } = draft; const [rolling, setRolling] = useState(false); const [signing, setSigning] = useState<Person[] | null>(null); const [busy, setBusy] = useState(false);
+  const { option, picklist, personName, can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const today = useToday(); const templates = useNoteTemplates('group_session'); const all = useNoteTemplates(); const draft = useGroupDraft(view, () => void reload()); const { local } = draft; const [rolling, setRolling] = useState(false); const [signing, setSigning] = useState<Person[] | null>(null); const [busy, setBusy] = useState(false);
   const { event, people } = view; const made = people.some((p) => p.note); const writes = view.can.write && !view.canceled; const shares = writes && !made; const parts = useMemo(() => splitTemplate(view.template?.definition ?? null), [view.template]);
   const came = people.filter((p) => p.came); const missing = came.filter((p) => !p.note); const mine = people.filter((p) => p.note?.mine && p.note.status === 'draft'); const { over } = view; const narrative = local.narrative !== undefined ? local.narrative : view.shared.narrative; const content = local.content ?? view.shared.content;
+  const services = local.core_services ?? view.core_services;
   const refresh = async () => { await client.invalidateQueries({ queryKey: ['clinical'] }); await reload(); };
   const create = async () => { setBusy(true); try { if (!(await draft.save())) return; const r = await act<{ created: number }>('create_group_notes', { id: view.id }); message.success(`${many(r.created, 'note')} created as ${r.created === 1 ? 'a draft' : 'drafts'}`); await refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const pickTemplate = (id: string | null) => { const go = async () => { draft.set({ template_form_id: id, content: {} }); if (await draft.save()) await reload(); }; if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'The answers in the shared part are removed.', okText: 'Change template', onOk: go }); else void go(); };
@@ -114,7 +116,7 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
         <aside className="pg-side nt-aside">
           <div className="pl-next" tabIndex={-1}><Side title="Next step">{next}</Side></div>
           <Side title="Format" extra={shares && <Dropdown trigger={['click']} menu={{ className: 'nt-menu', items: [{ key: '-', label: 'No template', onClick: () => pickTemplate(null) }, ...formats.map((f) => ({ key: f.id, label: f.name, onClick: () => pickTemplate(f.id) }))] }}><Button type="link" size="small">Change</Button></Dropdown>}>{step(formats.find((f) => f.id === view.template_form_id)?.name ?? 'No template')}</Side>
-          <Side title="Session"><Facts items={[event.class_topic ? ['Topic', event.class_topic] : null, view.roll_call.done ? ['Came', `${came.length} of ${people.length}`] : ['Enrolled', people.length], event.service_code ? ['Procedure code', event.service_code] : null, ['Billable', event.billable === false ? 'No' : 'Yes']]} /></Side>
+          <Side title="Session"><Facts items={[event.class_topic ? ['Topic', event.class_topic] : null, view.roll_call.done ? ['Came', `${came.length} of ${people.length}`] : ['Enrolled', people.length], event.service_code ? ['Procedure code', event.service_code] : null, ['Billable', event.billable === false ? 'No' : 'Yes'], view.ecm || services.length ? ['ECM core services', <Chip key="s" label="ECM core services" on={shares} content={<Checkbox.Group className="nt-checks" value={services} onChange={(v) => draft.set({ core_services: v as string[] })} options={(picklist('ecm_core_service')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />}>{services.length ? services.map((s) => option('ecm_core_service', s)?.label ?? s).join(', ') : <span className="pl-open"><Icon name="warning" />Choose what it was</span>}</Chip>] : null]} /></Side>
         </aside>
       </div></div>
       {rolling && <ConfigProvider componentDisabled={false}><CalHost><GroupRosterDrawer event={event} onClose={() => { setRolling(false); void refresh(); }} /></CalHost></ConfigProvider>}

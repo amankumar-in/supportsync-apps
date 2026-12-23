@@ -44,6 +44,7 @@ registerModule({
     { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
     { path: '/notes/groups', element: page(() => import('./notes/GroupSessionsPage'), 'GroupSessionsPage') },
     { path: '/notes/groups/new', element: () => <Navigate to="/notes/groups?record=1" replace /> },
+    { path: '/notes/settings', element: page(() => import('./notes/NoteSettings'), 'NoteSettings') },
     { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
     { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },

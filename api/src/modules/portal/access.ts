@@ -8,7 +8,7 @@
 //   4. otherwise an active grant that has not ended must cover the item's scope.
 // A refusal never tells the helper why: the caller shows the same neutral "nothing to show right now" for every reason.
 
-export const SCOPES = ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'health', 'billing', 'coverage'] as const;
+export const SCOPES = ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'health', 'billing', 'coverage', 'notes'] as const;
 export type Scope = (typeof SCOPES)[number];
 export const isScope = (value: unknown): value is Scope => typeof value === 'string' && (SCOPES as readonly string[]).includes(value);
 
@@ -96,7 +96,7 @@ export function scopeCeiling(contact: Pick<ContactFacts, 'may_discuss' | 'may_sc
   if (contact.may_schedule) out.push('appointments');
   if (contact.may_discuss || contact.may_sign) out.push('todos');
   if (contact.may_receive_messages) out.push('messages');
-  if (contact.may_discuss) out.push('documents', 'care_plan', 'health', 'billing', 'coverage');
+  if (contact.may_discuss) out.push('documents', 'care_plan', 'health', 'billing', 'coverage', 'notes');
   return out;
 }
 

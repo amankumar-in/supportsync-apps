@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { sharedRecords } from '../modules/portal/shared.js';
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
@@ -106,6 +107,8 @@ export async function portalRoutes(app: FastifyInstance) {
     } finally { await discard(received); }
   });
 
+  // Signed notes of the types the agency shares, and the safety and crisis plans the member agreed to see (modules/portal/shared.ts).
+  app.get('/api/portal/shared', async (request) => sharedRecords(await portal.requireView(request)));
   // The same file in pieces: a dropped connection sends only what is missing.
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: UPLOAD_PIECE + 1024 }, (_request, body, done) => done(null, body));
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,

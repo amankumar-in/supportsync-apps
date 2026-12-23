@@ -36,12 +36,12 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked, bill
   );
 }
 
-export function NoteBilling({ note, billing, onEdit }: { note: NoteRow; billing: BillingOutlook | null; onEdit?: () => void }) {
+export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The plan has not confirmed how units are counted. */ unconfirmed?: boolean; note: NoteRow; billing: BillingOutlook | null; onEdit?: () => void }) {
   const { can } = useMeta(); const label = usePickLabel(); const charges = useRecords('service_line', { filters: [{ field: 'note_id', op: 'eq', value: note.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }, can('service_line.view') && note.status !== 'draft' && note.billable === true); const charge = charges.data?.records[0];
   const own = [note.service_code, note.modifiers].filter(Boolean).join(' '); const code = own || (billing?.code ? [billing.code, ...billing.modifiers].join(' ') : ''); const count = note.units ?? billing?.units; const units = count ? `${count} ${count === 1 ? 'unit' : 'units'}` : null;
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>
-      {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
+      {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
       {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Billing has it', 'You get a task if a fix is needed') : null}
     </Side>
   );
@@ -52,7 +52,7 @@ export function NoteRest({ view, note, edit, assistant, formatName, onFormat, on
   const about: ReactNode[] = [
     event && step(<Link to={`/o/calendar_event/${event.id}`}>{String(event.title || 'Appointment')}</Link>, formatDateTime(String(event.start_at))), note.group_session_id && step(<Link to={`/notes/groups/${note.group_session_id}`}>Group session</Link>, 'Written for the whole group, with each person’s own part'),
     ai && step(`Drafted with AI${ai.simulated ? ' (simulated)' : ''}`, ai.approved_by ? `Reviewed by ${ai.approved_by}${ai.approved_at ? ` on ${formatDateTime(ai.approved_at)}` : ''}` : 'Not reviewed yet', ai.approved_by ? undefined : 'warn'),
-    (c?.fields?.length ?? 0) > 0 && step(<>Copied from {note.copied_from_note_id ? <Link to={`/notes/${note.copied_from_note_id}`} target="_blank">{c!.from_number}</Link> : c!.from_number}{c?.from_service_date ? `, ${formatDate(c.from_service_date)}` : ''}</>, `Check: ${c!.fields!.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`), edit && assistant.length > 0 && step('Filled in by the assistant', `Check: ${assistant.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`),
+    (c?.fields?.length ?? 0) > 0 && !note.copied_fields?.sections?.length && step(<>Copied from {note.copied_from_note_id ? <Link to={`/notes/${note.copied_from_note_id}`} target="_blank">{c!.from_number}</Link> : c!.from_number}{c?.from_service_date ? `, ${formatDate(c.from_service_date)}` : ''}</>, `Check: ${c!.fields!.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`), edit && assistant.length > 0 && step('Filled in by the assistant', `Check: ${assistant.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`),
   ].filter(Boolean);
   return (
     <>

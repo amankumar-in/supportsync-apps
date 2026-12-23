@@ -22,6 +22,8 @@ registerDdl(
 
 /** Every route that puts a staff member's signature on a record. */
 export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
+/** Deleting a draft asks who is there too (CLIN-081). */
+const signs = (request: FastifyRequest) => SIGNING_ROUTES.has(request.routeOptions.url ?? '') || (request.routeOptions.url === '/api/actions/:name' && (request.params as { name?: string }).name === 'delete_draft_note');
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
@@ -44,7 +46,7 @@ export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string,
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '')) return;
+    if (request.method !== 'POST' || !signs(request)) return;
     const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off') return;
     // Returning work to its author signs nothing.
     if ((request.body as { decision?: string } | null)?.decision === 'returned') return;
@@ -54,7 +56,7 @@ export function registerSigning(app: FastifyInstance): void {
   });
   // One check, one signature. A signature that was refused keeps the check, so the person fixes the note and does not type twice.
   app.addHook('onResponse', async (request, reply) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '') || reply.statusCode >= 400) return;
+    if (request.method !== 'POST' || !signs(request) || reply.statusCode >= 400) return;
     const ctx = await requireMember(request).catch(ifMissing(null)); if (ctx && policyOf(ctx.agency).signingCheck === 'each') await query(`delete from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, await sessionOf(request)]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });
