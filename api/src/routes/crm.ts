@@ -115,6 +115,14 @@ export async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<
   return { candidates, hidden: all.length - candidates.length };
 }
 
+/** Members on file who may be this person, for matching a referral, a card or an outside record. One outside the caseload is among them only when the facts already identify them: the same ID, or the name with the date of birth.
+ *  A name or a phone number alone would tell who else is a member here. `open` says which of them the person may open. */
+export async function memberCandidates(ctx: Ctx, values: Record<string, unknown>): Promise<Array<DuplicateCandidate & { open: boolean }>> {
+  const all = await findDuplicates(ctx, 'member', values); const seen = await visibleIds(ctx, 'member', all.map((c) => c.id));
+  const known = (reason: string) => /date of birth$/.test(reason) || (/^Same /.test(reason) && !/name|phone|email/i.test(reason));
+  return all.map((c) => ({ ...c, open: seen.has(c.id) })).filter((c) => c.open || c.reasons.some(known));
+}
+
 /** Every lookup field anywhere that can point at a record of this type. */
 function referencesTo(objectKey: string): Array<{ table: string; field: string }> {
   return allObjects().flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === objectKey).map((f) => ({ table: tableOf(o), field: f.key })));

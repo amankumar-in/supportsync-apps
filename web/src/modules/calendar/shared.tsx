@@ -7,6 +7,7 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { nothingFound, useChosen, type LookupPurpose } from '../../lib/lookup';
 import { lookup, useBootstrap } from './api';
 import { NewMemberDialog } from './NewMemberDialog';
 import { cv, cx, PALETTE, toHex } from './dyncss';
@@ -64,10 +65,12 @@ export function StaffSelect({ value, onChange, multiple, placeholder = 'Select s
 }
 
 /** Type-ahead on any record type (members by name or record number, programs, sites…). */
-export function RecordSelect({ canAdd, object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
+export function RecordSelect({ canAdd, purpose, object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
   ariaLabel?: string;
   /** Offers "New member" under the results, for people who may add one. */
   canAdd?: boolean;
+  /** Work that must find a member outside the caseload. */
+  purpose?: LookupPurpose;
   object: string; value?: string | string[] | null; onChange?: (value: never) => void; label?: string | null; placeholder?: string; filters?: Array<{ field: string; op: string; value?: unknown }>;
   id?: string; disabled?: boolean; multiple?: boolean; labels?: Record<string, string | null | undefined>; onLabel?: (id: string, name: string) => void;
 }) {
@@ -79,18 +82,20 @@ export function RecordSelect({ canAdd, object, value, onChange, label, placehold
   const [adding, setAdding] = useState<string | null>(null);
   const offer = canAdd && object === 'member' && can('member.create');
   useEffect(() => { const t = window.setTimeout(() => setTerm(search.trim()), 200); return () => window.clearTimeout(t); }, [search]);
-  const { data, isFetching } = useQuery({ queryKey: ['cal', 'lookup', object, term, filters], queryFn: () => lookup(object, term, filters), staleTime: 30_000 });
+  const { data, isFetching } = useQuery({ queryKey: ['cal', 'lookup', object, term, filters, purpose], queryFn: () => lookup(object, term, filters, purpose), staleTime: 30_000 });
+  const unnamed = data ? (Array.isArray(value) ? value : value ? [value] : []).filter((v) => !data.options.some((o) => o.id === v) && !known[v] && !labels?.[v] && !(v === value && label)) : [];
+  const chosen = useChosen(object, unnamed);
   const options = useMemo(() => {
     const found = (data?.options ?? []).map((o) => ({ value: o.id, label: o.name, subtitle: o.subtitle ?? null }));
     const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((v) => !found.some((f) => f.value === v));
-    return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? 'Loading…' })), ...found];
-  }, [data, value, label, labels, known]);
+    return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? chosen.get(v) ?? 'Loading…' })), ...found];
+  }, [data, value, label, labels, known, chosen]);
   return (<>
     <Select
       {...(offer ? { open, onOpenChange: setOpen, popupRender: (menu: ReactNode) => <>{menu}<div className="cal-select-add"><Button type="text" block icon={<PlusOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); setAdding(search); }}>New member</Button></div></> } : {})}
       id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Search'}
-      showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options}
-      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>} notFoundContent={isFetching ? 'Searching…' : term ? 'No results' : 'Search'}
+      showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options} notFoundContent={nothingFound(data, isFetching)}
+      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>}
       onChange={(v, picked) => {
         const list = (Array.isArray(picked) ? picked : picked ? [picked] : []) as Array<{ value: string; label: string }>;
         setKnown((k) => ({ ...k, ...Object.fromEntries(list.map((p) => [p.value, p.label])) }));

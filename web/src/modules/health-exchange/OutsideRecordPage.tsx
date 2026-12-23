@@ -78,7 +78,7 @@ function MatchMember({ id, suggestions, person }: { id: string; suggestions: Sug
   return (
     <Card className="ss-record-card ss-gap-bottom" title="Confirm member">
       <DataTable<Suggestion> rowKey="id" size="small" dataSource={suggestions} opens={null} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No similar members' }} columns={[{ title: 'Possible member', render: (_, s) => <strong>{s.name}</strong> }, { title: 'Number', dataIndex: 'number' }, { title: 'Date of birth', render: (_, s) => formatDate(s.date_of_birth) }, { title: 'City', dataIndex: 'city' }, { title: 'Match', render: (_, s) => <span className="cp-record">{s.reasons.join(', ')}</span> }, { title: '', render: (_, s) => <Button size="small" disabled={busy} onClick={() => choose(s.id, s.name)}>Confirm</Button> }]} />
-      <div className="hx-other"><RecordSelect object="member" value={other} onChange={(v: string | null) => setOther(v)} onLabel={(_i, n) => setName(n)} placeholder="Search for another member" /><Button disabled={!other || busy} onClick={() => choose(other!, name)}>Confirm</Button></div>
+      <div className="hx-other"><RecordSelect purpose="filing" object="member" value={other} onChange={(v: string | null) => setOther(v)} onLabel={(_i, n) => setName(n)} placeholder="Search for another member" /><Button disabled={!other || busy} onClick={() => choose(other!, name)}>Confirm</Button></div>
     </Card>
   );
 }
