@@ -369,3 +369,10 @@
 .msg-record-list { list-style: none; margin: 0; padding: 0; }
 .msg-record-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .msg-record-main { display: grid; min-width: 0; flex: 1 1 16rem; }
+
+.notice-from { min-width: var(--ss-menu); }
+.notice-reply { display: flex; gap: var(--ss-8); flex-basis: 100%; order: 1; }
+.notice-filters { max-width: 100%; overflow-x: auto; }
+.notice-row .ant-list-item-action { display: flex; flex-wrap: wrap; row-gap: var(--ss-4); max-width: 100%; margin-inline-start: 0; }
+.notice-row { flex-wrap: wrap; }
+@media (max-width: 600px) { .notice-row.ant-list-item .ant-list-item-action { flex-basis: 100%; } .notice-row.ant-list-item .ant-list-item-action > li { padding-inline: 0; } .notice-row.ant-list-item .ant-list-item-action-split { display: none; } .notice-row.ant-list-item .ant-list-item-action .ant-btn-text { padding-inline: var(--ss-8); } }

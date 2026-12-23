@@ -1,5 +1,6 @@
 // Pieces of the Tasks page that are not My tasks: the supervisor workload view (Asana Workload), recently deleted
 // tasks (requirements 07, TASK-023) and the member filter.
+import { Presence } from '../../platform/Presence';
 import { LeftOutlined, RightOutlined, UndoOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useSize } from '../../ui/size';
@@ -36,7 +37,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
   const count = (n: number) => `${n} task${n === 1 ? '' : 's'}`;
   const words = (d: Day | undefined) => [d?.off ? OFF[d.off] : null, d?.tasks ? count(d.tasks) : d?.off ? null : 'No tasks', d?.minutes ? hoursWords(d.minutes) : null].filter(Boolean).join(' · ');
   const toDay = (userId: string, key: string) => (onDay ? onDay(userId, key) : onPerson(userId));
-  const who = (id: string) => <><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span>{personName(id)}</span></>;
+  const who = (id: string) => <><Presence userId={id}><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar></Presence><span>{personName(id)}</span></>;
   return (
     <div className="tk-wl">
       <div className="tk-wl-head">

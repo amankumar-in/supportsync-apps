@@ -1,5 +1,6 @@
 // Staff chat: channels and direct messages on the left, the conversation on the right, a thread
 // panel for replies. A banner reminds people that details about a member belong on the member's record.
+import { Presence } from '../../platform/Presence';
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, LockOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Badge, Button, Drawer, Dropdown, Empty, Form, Grid, Input, List, Mentions, Modal, Popover, Result, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
@@ -214,7 +215,7 @@ export function ChatPage() {
       </Modal>
       <Modal title="People" open={dialog === 'members'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
         <List size="small" dataSource={current?.members ?? []} renderItem={(u) => (
-          <List.Item actions={current?.kind === 'channel' && u !== me ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : undefined}><Space><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : null}</Space></List.Item>
+          <List.Item actions={current?.kind === 'channel' && u !== me ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : undefined}><Space><Presence userId={u}><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar></Presence>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : null}</Space></List.Item>
         )} />
         {current?.kind === 'channel' && <Space.Compact className="ss-full ss-gap-top"><UserInput value={addUser} onChange={(v) => setAddUser(v as string | undefined)} /><Button type="primary" disabled={!addUser} onClick={() => void patchChannel({ addMembers: [addUser] }, 'Added').then(() => setAddUser(undefined))}>Add person</Button></Space.Compact>}
       </Modal>

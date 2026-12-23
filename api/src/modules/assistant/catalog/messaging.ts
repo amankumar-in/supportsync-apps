@@ -33,7 +33,7 @@ route('GET /api/messaging/settings', 'get_messaging_settings', 'Get messaging se
 route('PATCH /api/messaging/settings', 'update_messaging_settings', 'Change messaging settings', 'change', 'Changes quiet hours, caps, sender names and numbers and other sending rules. Needs setup permission.', { fields: { capPerDay: 'messages per person per day', smsNumber: 'agency texting number' } });
 route('GET /api/messaging/me', 'get_my_message_signature', 'Get my email block and away notice', 'read', 'Returns the current user\'s message signature text and out-of-office.');
 route('PATCH /api/messaging/me', 'update_my_away_notice', 'Change my email block or out-of-office', 'change', 'Changes the current user\'s message signature text or out-of-office with cover.', { fields: { outOfOffice: 'from, until, coverUserId or coverQueueId, note' } });
-route('GET /api/messaging/notifications', 'list_my_notifications', 'List my notifications', 'read', 'Lists the current user\'s notifications.', { fields: { filter: 'all, unread, mentions, archived or snoozed' } });
+route('GET /api/messaging/notifications', 'list_my_notifications', 'List my notifications', 'read', 'Lists the current user\'s notifications.', { fields: { filter: 'all, unread, assigned, mentions, bookmarked, archived or snoozed' } });
 route('GET /api/messaging/notification-preferences', 'get_notification_preferences', 'Get my notification preferences', 'read', 'Returns how the current user is notified for each kind of event.');
 route('PATCH /api/messaging/notification-preferences', 'update_notification_preferences', 'Change my notification preferences', 'change', 'Changes the current user\'s notification choices, quiet hours and pause.', { fields: { digestHour: 'hour of the daily summary, 0 to 23', events: 'per event: in_app, email, push' } });
 
@@ -45,7 +45,7 @@ route('POST /api/messaging/broadcasts/:id/cancel', 'cancel_broadcast', 'Stop a b
 
 skip('file upload', 'POST /api/messaging/files');
 skip('file download', 'GET /api/messaging/files/:id', 'GET /api/messaging/messages/:id/file');
-skip('read receipts and screen state', 'POST /api/messaging/threads/:id/read', 'POST /api/messaging/threads/:id/presence', 'POST /api/messaging/notifications/update');
+skip('read receipts and screen state', 'GET /api/messaging/presence', 'POST /api/messaging/threads/:id/read', 'POST /api/messaging/threads/:id/presence', 'POST /api/messaging/notifications/update');
 skip('registers this browser\'s notification key', 'POST /api/messaging/push/subscribe', 'POST /api/messaging/push/unsubscribe');
 skip('development only', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/deliver');
 skip('signed link opened by the recipient', 'GET /api/messaging/unsubscribe/:token', 'POST /api/messaging/unsubscribe/:token');

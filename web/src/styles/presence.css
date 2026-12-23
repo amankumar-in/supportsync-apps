@@ -1,0 +1,4 @@
+/* A small mark on a person's picture: a hollow ring while out of office, a filled dot while not to be disturbed. */
+.ss-presence { position: relative; display: inline-flex; }
+.ss-presence::after { content: ''; position: absolute; right: 0; bottom: 0; width: var(--ss-8); height: var(--ss-8); box-sizing: border-box; border-radius: 50%; background: var(--ant-color-error); box-shadow: 0 0 0 1px var(--ant-color-bg-container); }
+.ss-presence-out::after { background: var(--ant-color-bg-container); border: 2px solid var(--ant-color-text-secondary); }

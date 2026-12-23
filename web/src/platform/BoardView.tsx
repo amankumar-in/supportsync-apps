@@ -1,5 +1,6 @@
 // The board: one column per stage, or per value of any other dropdown. A card says who has it, what is next and whether it has gone quiet.
 // Dragging moves it; so does the menu on the card, which is how it works on a phone and with the keyboard. Precedents: HubSpot, Pipedrive.
+import { Presence } from './Presence';
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Avatar, Button, Dropdown, Select, Skeleton } from 'antd';
@@ -33,7 +34,7 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
       {fields.map((f) => (record[f.key] === null || record[f.key] === undefined || record[f.key] === '' ? null : <div key={f.key} className="bd-fact">{f.type === 'currency' ? formatDollars(record[f.key]) : <FieldValue field={f} record={record} compact />}</div>))}
       <footer>
         <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts && def.key !== 'task' ? 'Nothing planned' : ''}</span>
-        {owner && <Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar>}
+        {owner && <Presence userId={owner.id}><Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar></Presence>}
       </footer>
       {facts?.late && <p className="bd-quiet"><Icon name="late" />First response is late</p>}
       {facts?.stale && !facts.late && <p className="bd-quiet"><Icon name="late" />No activity for {facts.quiet_days} days</p>}
