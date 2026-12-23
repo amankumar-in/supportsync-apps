@@ -36,11 +36,11 @@ interface PublicState {
   in_person: boolean;
   role?: 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness'; questions?: Array<{ id: string; question: string; answer: string | null; answered_name: string | null }>;
   wants?: Array<{ key: string; label: string; required: boolean }>; attached?: Array<{ key: string; name: string }>; meaning_required?: boolean; saved_signature?: string | null; may_pass_on?: boolean; others_values?: Array<{ name: string; value: string }>;
-  step: 'problem' | 'done' | 'identity' | 'consent' | 'staff_explain' | 'explain' | 'sign';
+  step: 'problem' | 'done' | 'identity' | 'consent' | 'explain' | 'sign';
   problem?: string; message?: string | null;
   completed?: boolean; title?: string; can_download?: boolean; /** Signed on paper: the scan can be opened. */ scan?: boolean; /** The link lasts as long as the video visit. */ visit?: boolean;
   identity?: { method: string; sent_to: string | null; attempts_left: number };
-  explanation?: { summary: string | null; what_it_means: string | null; question: string | null; options: string[]; tries_left: number } | null;
+  explanation?: { summary: string | null; what_it_means: string | null } | null;
   fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
   /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
   /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean; sample_opened?: boolean;
@@ -228,39 +228,26 @@ function Consent({ token, state, t, onDone, onPaper }: { token: string; state: P
   );
 }
 
+/** What the document is about, in plain words, before any signature control. Nothing is asked. */
 function Explain({ token, state, t, onDone, onPaper }: { token: string; state: PublicState; t: Strings; onDone: () => void; onPaper: () => void }) {
-  const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const explanation = state.explanation!;
-  const [tried, setTried] = useState(false);
-  const submit = async () => {
-    if (explanation.question && !answer) { setTried(true); return; }
-    setTried(false);
+  const goOn = async () => {
     setBusy(true); setProblem(null);
-    try {
-      const result = await call<{ ok: boolean; staff_explain_needed?: boolean }>(token, '/explain', t.lang, { answer: answer ?? '' });
-      if (result.ok || result.staff_explain_needed) onDone();
-      else { setProblem(t.wrongAnswer); setAnswer(null); }
-    } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
+    try { await call(token, '/explain', t.lang, {}); onDone(); } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
   };
   return (
     <Card className="ss-sign-card">
       <Typography.Title level={3}>{t.explainTitle}</Typography.Title>
       {state.title && <Typography.Paragraph type="secondary">{state.title}</Typography.Paragraph>}
       <SigningFor state={state} t={t} />
-      <div className="ss-gap-bottom"><ReadAloud fallback={<CallMe token={token} t={t} />} language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means, explanation.question, ...explanation.options].filter(Boolean).join('\n')} /></div>
+      <div className="ss-gap-bottom"><ReadAloud fallback={<CallMe token={token} t={t} />} language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means].filter(Boolean).join('\n')} /></div>
       {explanation.summary && <Typography.Paragraph className="ss-sign-lead">{explanation.summary}</Typography.Paragraph>}
       {explanation.what_it_means && <><Typography.Title level={5}>{t.whatItMeans}</Typography.Title><Typography.Paragraph className="ss-sign-lead">{explanation.what_it_means}</Typography.Paragraph></>}
       <FullForm token={token} state={state} t={t} />
-      {!explanation.question ? <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void submit()}>{t.continue}</Button> : <>
-      <Typography.Title level={5}>{t.checkTitle}</Typography.Title>
-      <Typography.Paragraph strong id="ss-sign-question">{explanation.question}</Typography.Paragraph>
-      <Notice of={[problem && { tone: 'warn', title: problem }]} />
-      <Radio.Group className={tried && !answer ? 'ss-sign-options is-missing' : 'ss-sign-options'} aria-labelledby="ss-sign-question" value={answer} onChange={(e) => setAnswer(e.target.value as string)} options={explanation.options.map((o) => ({ value: o, label: o }))} />
-      <Miss on={tried && !answer} text={t.pickAnswer} />
-      <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void submit()}>{t.answer}</Button>
-      </>}
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void goOn()}>{t.continueToSign}</Button>
       <PaperChoice token={token} t={t} onPaper={onPaper} />
     </Card>
   );
@@ -752,9 +739,6 @@ function SignSession({ token }: { token: string }) {
   }
   const askedPaper = () => { setOnScreen(false); reload(); };
   if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);
-  if (data.step === 'staff_explain') {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.staffExplainTitle} subTitle={<>{t.staffExplainText(data.agency.name)}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={<><Button size="large" block loading={isFetching} onClick={reload}>{t.checkAgain}</Button><PaperChoice token={token} t={t} onPaper={askedPaper} /></>} />{unlock}</Card>);
-  }
   if (data.step === 'explain' && data.explanation) return frame(<Explain token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);
   return frame(
     <SignStep token={token} state={data} t={t} onPaper={askedPaper} onDeclined={(next) => setDeclined({ next })} onChanged={reload} onPassed={() => setPassed(true)}
