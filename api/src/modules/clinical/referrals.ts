@@ -313,7 +313,7 @@ export async function consentTaskForReferral(ctx: Ctx, input: { memberId: string
 
 /** Once: referrals from before the agency's own path get their place on it, and the ones that ended get the day they did. */
 export async function moveReferralPaths(): Promise<void> {
-  await query(`update o_referral_out set closed_on = coalesce(outcome_date, last_status_on, sent_on, created_at::date) where closed_on is null and (outcome is not null or loop_status = 'loop_closed')`);
+  await query(`update o_referral_out set closed_on = coalesce(outcome_date, last_status_on, sent_on, agency_day(agency_id, created_at)) where closed_on is null and (outcome is not null or loop_status = 'loop_closed')`);
   await query(`update o_referral_out set outcome = coalesce(outcome, case closure_reason when '1' then 'connected' when '2' then 'declined_by_provider' when '3' then 'unable_to_reach' when '5' then 'no_longer_needed' else 'other' end) where plan_tracked is not true and closed_on is not null and outcome is null`);
   await query(`update o_referral_out set status = case when closed_on is not null then case when outcome = 'connected' then 'closed_resolved' else 'closed_unresolved' end when sent_on is null then 'draft' when loop_status in ('accepted', 'declined') then loop_status when loop_status = 'outreach_initiated' then 'in_review' else 'sent' end, loop_status = null where plan_tracked is not true and status is null`);
   // The published case workflow finished a step from a value these referrals no longer have.
