@@ -468,7 +468,10 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
     fields.push(nameExpr(object.base));
     for (const word of words) {
       const like = sql.p(`%${escapeLike(word)}%`);
-      where.push(`(${fields.map((f) => `${f} ilike ${like}`).join(' or ')})`);
+      // A date typed the way it is written on a card (03/14/1961) also finds the person born that day (MEMB-002).
+      const born = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(word);
+      const day = born && object.fields.some((f) => f.key === 'date_of_birth' && !f.sensitive) ? [`to_char(t."date_of_birth", 'MM/DD/YYYY') = ${sql.p(`${born[1]!.padStart(2, '0')}/${born[2]!.padStart(2, '0')}/${born[3]}`)}`] : [];
+      where.push(`(${[...fields.map((f) => `${f} ilike ${like}`), ...day].join(' or ')})`);
     }
   }
   return where.join(' and ');

@@ -104,6 +104,8 @@ list('referrer_kind', 'Referring individual relationship', [c('medical', 'Medica
 list('not_enrolled_reason', 'Not enrolled because', [c('declined', 'The member declined'), c('excluded', 'The member is excluded from ECM')], true);
 // DHCS code lists of the Community Supports return file, with the state's words.
 for (const [key, label] of [['cs_discontinue', 'Community Supports discontinuation reason'], ['tr_household', 'Transitional Rent household'], ['tr_pof', 'Transitional Rent population of focus']] as const) list(key, label, codesOf(key).map((x) => c(x.code, `${x.code} ${x.meaning}`)), true);
+list('participation_basis', 'Who agreed', [c('adult_self', 'The adult member'), c('minor_self', 'The minor member, under a law that allows it'), c('guardian', 'Parent or guardian'), c('conservator', 'Conservator'), c('court_order', 'Court order')], true);
+list('school_status', 'School status', [c('full_time', 'Full time'), c('part_time', 'Part time'), c('not_enrolled', 'Not enrolled')]);
 // The five state values (MEMB-201). "Referral loop closed" is kept only so that older records read; nothing sets it now.
 list('engagement_status', 'Engagement status', [c('pending', 'Pending outreach'), c('outreach_initiated', 'Currently in outreach'), c('accepted', 'Enrolled'), c('declined', 'Declined'), c('excluded', 'Excluded'), c('loop_closed', 'Referral loop closed')], true);
 list('outreach_method', 'Outreach method', [c('in_person', 'In person'), c('phone', 'Phone call'), c('text', 'Text message'), c('email', 'Email'), c('mail', 'Mail'), c('video', 'Video'), c('street', 'Street outreach'), c('collateral', 'Through a provider or family'), c('mass', 'Mass communication (not billable)')]);
