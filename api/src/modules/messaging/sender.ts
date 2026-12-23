@@ -20,6 +20,7 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
+import { supervisorFor } from '../workforce/supervisor.js';
 import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
 
 interface OutboxRow {
@@ -186,9 +187,9 @@ export async function housekeeping(): Promise<void> {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
     await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `Back in your inbox: ${t.subject}`, link: `/inbox?c=${t.id}` });
   }
-  const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
-    `select id, agency_id, assignee_id, queue_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
-      where waiting_since is not null and first_response_due_at is not null and status <> 'closed' and deleted_at is null and merged_into_id is null order by first_response_due_at limit 500`);
+  const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; member_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
+    `select id, agency_id, assignee_id, queue_id, member_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
+      where waiting_since is not null and first_response_due_at is not null and status <> 'closed' and deleted_at is null and spam_at is null and trashed_at is null and merged_into_id is null order by first_response_due_at limit 500`);
   for (const t of waiting) {
     const sla = slaState({ waitingSince: t.waiting_since, dueAt: t.first_response_due_at, respondedAt: null }, at);
     if (sla.state !== 'warning' && sla.state !== 'breached') continue;
@@ -196,13 +197,18 @@ export async function housekeeping(): Promise<void> {
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('sla_notified', $2::text, 'sla_notified_for', waiting_since::text) where id = $1`, [t.id, sla.state]);
     const who = t.assignee_id ? [t.assignee_id] : t.queue_id ? ((await query<{ member_ids: string[] | null }>(`select member_ids from o_message_queue where id = $1`, [t.queue_id]))[0]?.member_ids ?? []) : [];
     await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? `Reply overdue: ${t.subject}` : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min: ${t.subject}`, link: `/inbox?c=${t.id}` });
-    if (sla.state === 'breached') await addEvent(t.agency_id, t.id, 'The reply target for this conversation has passed.', null);
+    if (sla.state !== 'breached') continue;
+    // A member who waits past the target is the supervisor's concern too: of the person it is assigned to, else of the agency.
+    const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;
+    if (t.member_id) await query(`update o_conversation set escalated_at = $2 where id = $1`, [t.id, at]);
+    await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
+    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
   }
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
   for (const a of agencies) {
     const days = Number(messagingSettings(a).autoCloseDays);
     if (!days || days < 1) continue;
-    const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
+    const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and waiting_since is null and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
     for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${count(days, 'day')} with no reply.`, null);
   }
   await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);

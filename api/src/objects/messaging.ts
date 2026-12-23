@@ -3,13 +3,14 @@
 // modules/messaging (they are not edited as ordinary records).
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
+import { checkedHours } from '../modules/messaging/hours.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { area, bool, datetime, email, json, num, pick, ref, tags, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // Locked: the inbox views, the sending rules and the delivery queue depend on these values.
-list('conversation_status', 'Conversation status', [c('open', 'Open', 'blue'), c('pending', 'Pending member', 'gold'), c('closed', 'Closed', 'default', true)], true);
+list('conversation_status', 'Conversation status', [c('open', 'Open', 'blue'), c('pending', 'Waiting for reply', 'gold'), c('closed', 'Closed', 'default', true)], true);
 list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green'), c('sms', 'Text message', 'blue'), c('email', 'Email', 'purple'), c('note', 'Internal note', 'gold')], true);
 list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),
@@ -33,9 +34,11 @@ defineObject({
     num('first_response_minutes', 'First response target (minutes)', { min: 1, max: 43200 }),
     num('max_open_per_person', 'Maximum open per user', { min: 1, max: 500 }),
     email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
+    json('office_hours', 'Office hours'), ref('after_hours_template_id', 'After-hours reply', 'message_template'),
     multiCategories(), bool('is_default', 'Default inbox'), bool('active', 'Active', { default: true }),
     text('rr_last_user_id', 'Last assigned user', { readOnly: true }),
   ],
+  hooks: { beforeSave: async (ctx, next) => { if (next.office_hours !== undefined) next.office_hours = checkedHours(next.office_hours); if (next.after_hours_template_id) await (await import('../modules/messaging/after-hours.js')).checkTemplate(ctx.agencyId, String(next.after_hours_template_id)); } },
   sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'categories', 'is_default', 'active'] }],
   listColumns: ['name', 'assignment_method', 'first_response_minutes', 'is_default', 'active'],
 });
@@ -58,7 +61,7 @@ defineObject({
     datetime('snoozed_until', 'Snoozed until'), datetime('last_message_at', 'Last message date', { readOnly: true }), datetime('last_inbound_at', 'Last inbound date', { readOnly: true }),
     text('last_preview', 'Preview', { readOnly: true }), datetime('waiting_since', 'Pending since', { readOnly: true }),
     datetime('first_response_due_at', 'First response due', { readOnly: true }), datetime('first_responded_at', 'First response date', { readOnly: true }),
-    datetime('closed_at', 'Closed date', { readOnly: true }), text('merged_into_id', 'Merged into', { readOnly: true }), num('message_count', 'Messages', { readOnly: true }),
+    datetime('closed_at', 'Closed date', { readOnly: true }), datetime('escalated_at', 'Escalated', { readOnly: true }), datetime('spam_at', 'Marked as spam', { readOnly: true }), datetime('trashed_at', 'Moved to trash', { readOnly: true }), text('merged_into_id', 'Merged into', { readOnly: true }), num('message_count', 'Messages', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Conversation', columns: 2, fields: ['subject', 'status', 'priority', 'category', 'assignee_id', 'queue_id', 'tags', 'member_id', 'linked_name', 'sensitive', 'replies_off', 'snoozed_until'] },

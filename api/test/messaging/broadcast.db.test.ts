@@ -16,7 +16,7 @@ describe.skipIf(!url)('broadcasts', () => {
   afterAll(async () => { await app?.close(); await db?.pool.end(); });
 
   it('counts for its campaign and reaches the leads of that campaign only', async () => {
-    const campaign = (await post('/api/o/campaign', { name: 'ZZTEST Spring outreach' })).body; const lead = async (n: number, more: object) => post('/api/o/lead', { first_name: 'ZZTEST', last_name: `Lead ${n}`, email: `lead${n}@${slug}.test`, consent_to_contact: true, source: 'web_form', ...more }); const one = await lead(1, { campaign_id: campaign.id }); expect(one.code, JSON.stringify(one.body)).toBe(201); await lead(2, {});
+    const campaign = (await post('/api/o/campaign', { name: 'ZZTEST Spring outreach' })).body; const lead = async (n: number, more: object) => post('/api/o/lead', { first_name: 'ZZTEST', last_name: `Lead ${n}`, email: `lead${n}@${slug}.test`, consent_to_contact: true, source: 'website_form', ...more }); const one = await lead(1, { campaign_id: campaign.id }); expect(one.code, JSON.stringify(one.body)).toBe(201); await lead(2, {});
     const template = (await post('/api/o/message_template', { name: 'ZZTEST notice', channel: 'email', purpose: 'operational', subject: 'Office hours', body: 'We are open on Monday.' })).body; expect(template.id, JSON.stringify(template)).toBeTruthy();
     const input = { audience: 'lead', channel: 'email', templateId: template.id, filters: [{ field: 'campaign_id', op: 'in', value: [campaign.id] }] }; expect((await post('/api/messaging/broadcasts/preview', input)).body.total).toBe(1);
     expect((await post('/api/messaging/broadcasts', { ...input, campaignId: '00000000-0000-4000-8000-000000000000' })).code).toBeGreaterThanOrEqual(400);

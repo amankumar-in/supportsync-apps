@@ -8,14 +8,14 @@ import { zoned } from '../../lib/format';
 
 export type Channel = 'secure' | 'sms' | 'email' | 'note';
 export type Purpose = 'operational' | 'action_prompt' | 'secure_prompt' | 'sensitive';
-export type View = 'mine' | 'unassigned' | 'team' | 'all' | 'waiting' | 'closed' | 'snoozed' | 'mentions';
+export type View = 'mine' | 'unassigned' | 'team' | 'all' | 'waiting' | 'closed' | 'snoozed' | 'mentions' | 'shared' | 'unmatched' | 'escalated' | 'sent' | 'scheduled' | 'failed' | 'spam' | 'trash';
 export type SlaState = 'none' | 'waiting' | 'warning' | 'breached' | 'met' | 'met_late';
 
 export interface Thread {
   id: string; subject: string; status: 'open' | 'pending' | 'closed'; priority: string | null; category: string | null; channel: string | null; assignee_id: string | null; assignee_name?: string | null;
   queue_id: string | null; queue_name?: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null; external_address: string | null;
   sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
-  message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; has_attachments?: boolean; merged_into_id: string | null;
+  message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
 /** Somebody who gets a copy of an email. */
@@ -36,14 +36,16 @@ export interface ThreadDetail {
   /** Who else is on the last email, for Reply all. */ others: Copy[]; replySubject: string | null; drafts: Array<{ id: string; user_id: string; user_name: string; shared: boolean; content: Record<string, unknown>; version: number; updated_at: string }>;
 }
 export interface Template { id: string; name: string; channel: 'any' | 'secure' | 'sms' | 'email'; purpose: Purpose; language: string | null; variant_of_id: string | null; subject: string | null; body: string; approved: boolean | null; active: boolean | null; scope: string | null; owner_id: string | null; folder: string | null; shortcut: string | null }
-export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null; email_address?: string | null; from_name?: string | null }
+/** Open from and to (HH:mm) for each day the office is open. */
+export type OfficeHours = Partial<Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', { from: string; to: string }>>;
+export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null; email_address?: string | null; from_name?: string | null; office_hours?: OfficeHours | null; after_hours_template_id?: string | null }
 export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
-  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; autoCloseDays: number | null; defaultLanguage: string;
+  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; autoCloseDays: number | null; officeHours: OfficeHours | null; defaultLanguage: string;
 }
 export interface Bootstrap {
-  counts: Record<View | 'unread', number>; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
+  counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
   me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
 }
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
@@ -52,7 +54,7 @@ export interface SendResult {
   missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; noNotice?: string[];
 }
 
-export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions' };
+export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
 export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
 export const PURPOSE_HELP: Record<Purpose, string> = {

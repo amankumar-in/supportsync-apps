@@ -89,6 +89,9 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, position integer not null default 0,
      active boolean not null default true, "when" jsonb not null default '{}', "then" jsonb not null default '{}', matched_count integer not null default 0, last_matched_at timestamptz,
      created_by text, created_at timestamptz not null)`,
+  // Messages from these numbers and addresses go straight to spam.
+  `create table if not exists msg_blocked_sender (
+     agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null, blocked_by text, created_at timestamptz not null, primary key (agency_id, channel, address))`,
   `create table if not exists msg_user_setting (
      agency_id uuid not null references agency(id) on delete cascade, user_id text not null, signature text, out_of_office jsonb not null default '{}',
      notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,

@@ -13,6 +13,7 @@ export const SEND_USES = {
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', afterClose: false },
   member_notice: { label: 'Something to review', purpose: 'action_prompt', topic: 'todos', afterClose: false, neutral: true },
   workflow_notice: { label: 'Notice from a workflow', purpose: 'operational', topic: 'notices', afterClose: false },
+  after_hours: { label: 'After-hours reply', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
   outreach: { label: 'Outreach', purpose: 'operational', topic: 'conversation', afterClose: false },
   pay_link: { label: 'Payment link', purpose: 'operational', topic: 'billing', afterClose: true, answers: true },
   payment_receipt: { label: 'Receipt', purpose: 'operational', topic: 'billing', afterClose: true, answers: true },

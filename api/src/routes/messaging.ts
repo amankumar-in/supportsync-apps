@@ -23,9 +23,10 @@ import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/m
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
+import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload } from '../modules/messaging/files.js';
-import { DEFAULT_SETTINGS, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
+import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
 
 const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);
@@ -36,6 +37,12 @@ const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
   snoozedUntil: z.string().nullable().optional(), subject: z.string().max(200).optional(), category: z.string().max(60).nullable().optional(), sensitive: z.boolean().optional(), repliesOff: z.boolean().optional(),
+  spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
+});
+const listSchema = z.object({
+  view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
+  priority: z.string().optional(), category: z.string().optional(), memberId: uuid.optional(), linkedObject: z.string().optional(), linkedId: uuid.optional(), unread: z.boolean().optional(),
+  sort: z.enum(['newest', 'oldest', 'due', 'waiting']).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(100).optional(),
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
@@ -56,7 +63,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),
@@ -77,12 +84,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Conversations -----
   app.post('/api/messaging/threads/query', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({
-      view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
-      priority: z.string().optional(), category: z.string().optional(), memberId: uuid.optional(), linkedObject: z.string().optional(), linkedId: uuid.optional(), unread: z.boolean().optional(),
-      sort: z.enum(['newest', 'oldest', 'due', 'waiting']).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(100).optional(),
-    }).parse(request.body ?? {});
-    return svc.listThreads(ctx, body);
+    return svc.listThreads(ctx, listSchema.parse(request.body ?? {}));
   });
 
   app.post('/api/messaging/threads', async (request, reply) => {
@@ -130,8 +132,10 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   app.post('/api/messaging/threads/bulk', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ ids: z.array(uuid).min(1).max(200), patch: patchSchema.extend({ read: z.boolean().optional() }) }).parse(request.body);
-    return svc.bulkUpdate(ctx, body.ids, body.patch);
+    // Either the chosen conversations, or every one that a view or search finds.
+    const body = z.object({ ids: z.array(uuid).max(200).optional(), matching: listSchema.optional(), patch: patchSchema.extend({ read: z.boolean().optional() }) }).parse(request.body);
+    const ids = body.matching ? await svc.matchingIds(ctx, body.matching) : body.ids ?? []; if (!ids.length) throw badRequest('Choose at least one conversation.');
+    return svc.bulkUpdate(ctx, ids, body.patch);
   });
 
   app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/messages', async (request) => {
@@ -340,10 +344,11 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), defaultLanguage: z.string().max(40).optional(),
+      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(),
     }).parse(request.body);
     if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
-    await saveMessagingSettings(ctx.agency.id, body);
+    if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
+    await saveMessagingSettings(ctx.agency.id, body as Partial<MessagingSettings>);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return { ok: true };
   });

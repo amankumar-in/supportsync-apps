@@ -25,6 +25,9 @@ import { agreementProblem, langOf, TOPICS, topicOf, type Topic, type MergeData,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
 import { askSafeContactFor, safeContactProblem } from '../programs/safe-contact.js';
+import { afterHours, officeOf } from './after-hours.js';
+import { IN_INBOX, isBlocked, moveFolder } from './folders.js';
+import { addOpenMinutes } from './hours.js';
 import './tables.js';
 
 const T = 'o_conversation';
@@ -33,7 +36,7 @@ export interface ThreadRow {
   id: string; agency_id: string; subject: string; status: 'open' | 'pending' | 'closed'; priority: string | null; category: string | null; channel: string | null;
   assignee_id: string | null; queue_id: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null;
   external_address: string | null; sensitive: boolean | null; replies_off: boolean | null; snoozed_until: Date | null; last_message_at: Date | null; last_inbound_at: Date | null; last_preview: string | null;
-  waiting_since: Date | null; first_response_due_at: Date | null; first_responded_at: Date | null; closed_at: Date | null; merged_into_id: string | null; message_count: number | null;
+  waiting_since: Date | null; first_response_due_at: Date | null; first_responded_at: Date | null; closed_at: Date | null; escalated_at: Date | null; spam_at: Date | null; trashed_at: Date | null; merged_into_id: string | null; message_count: number | null;
   created_at: Date; created_by: string | null; custom: Record<string, unknown>;
 }
 export interface ParticipantRow {
@@ -115,7 +118,7 @@ export async function ensureDefaults(agencyId: string, userId: string | null): P
 
 // ---------- Listing ----------
 
-export const VIEWS = ['mine', 'unassigned', 'team', 'all', 'waiting', 'closed', 'snoozed', 'mentions'] as const;
+export const VIEWS = ['mine', 'unassigned', 'team', 'all', 'waiting', 'closed', 'snoozed', 'mentions', 'shared', 'unmatched', 'escalated', 'sent', 'scheduled', 'failed', 'spam', 'trash'] as const;
 export type View = (typeof VIEWS)[number];
 
 function viewSql(view: View, me: string, nowParam: string, teamId: string | null, params: unknown[]): string {
@@ -132,9 +135,16 @@ function viewSql(view: View, me: string, nowParam: string, teamId: string | null
     case 'closed': return `t.status = 'closed'`;
     case 'snoozed': return `t.snoozed_until > ${nowParam} and t.status <> 'closed'`;
     case 'mentions': return `exists (select 1 from msg_participant mp where mp.thread_id = t.id and mp.user_id = ${me} and mp.mentioned_at is not null)`;
+    case 'shared': return `t.status <> 'closed' and t.assignee_id is distinct from ${me} and exists (select 1 from msg_participant mp where mp.thread_id = t.id and mp.user_id = ${me} and mp.follower)`;
+    case 'unmatched': return `t.status <> 'closed' and not exists (select 1 from msg_participant mp where mp.thread_id = t.id and mp.kind not in ('staff', 'unknown')) and exists (select 1 from msg_participant mp where mp.thread_id = t.id and mp.kind = 'unknown')`;
+    case 'escalated': return `t.escalated_at is not null and t.status <> 'closed'`;
+    case 'sent': return `exists (select 1 from msg_message sm where sm.thread_id = t.id and sm.direction = 'out' and sm.author_user_id = ${me} and sm.deleted_at is null and sm.status in ('queued', 'sent', 'delivered', 'read'))`;
+    case 'scheduled': case 'failed': return `exists (select 1 from msg_message sm where sm.thread_id = t.id and sm.direction = 'out' and sm.deleted_at is null and sm.status = '${view}')`;
     default: return 'true';
   }
 }
+/** Spam and trash show only in their own view, by "in:spam" or "in:trash", and on the record a conversation is linked to. */
+const folderSql = (view: View | undefined): string => (view === 'spam' ? 't.spam_at is not null and t.trashed_at is null' : view === 'trash' ? 't.trashed_at is not null' : IN_INBOX);
 
 export interface ListInput {
   view?: View; q?: string; status?: string; assigneeId?: string | null; queueId?: string; tag?: string; channel?: string; priority?: string; category?: string;
@@ -160,8 +170,9 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
   // $3 (the current time) is named here so every variant of the query uses all three values.
   const where = ['t.agency_id = $1', 't.deleted_at is null', 't.merged_into_id is null', '$3::timestamptz is not null', visibleSql(ctx, params)];
-  if (input.view && !input.memberId && !input.linkedId) where.push(viewSql(input.view, '$2', '$3', ctx.membership.team_id, params));
-  const search = parseSearch(input.q ?? '');
+  if (input.view && !input.memberId && !input.linkedId && !/\bin:(spam|trash)\b/i.test(input.q ?? '')) where.push(viewSql(input.view, '$2', '$3', ctx.membership.team_id, params));
+  const search = parseSearch(input.q ?? ''); const folder = (search.ops.in ?? []).find((v) => /^(spam|trash)$/i.test(v))?.toLowerCase() as View | undefined;
+  if (!input.memberId && !input.linkedId) where.push(folderSql(folder ?? input.view));
   const people = new Map((await query<{ user_id: string; name: string }>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((r) => [r.name.toLowerCase(), r.user_id]));
   for (const [key, values] of Object.entries(search.ops)) {
     for (const value of values) {
@@ -175,6 +186,7 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
       } else if (key === 'status') where.push(`t.status = ${p(v === 'waiting' ? 'pending' : v)}`);
       else if (key === 'priority') where.push(`t.priority = ${p(v)}`);
       else if (key === 'tag') where.push(`exists (select 1 from unnest(coalesce(t.tags, '{}')) tg where lower(tg) = ${p(v)})`);
+      else if (key === 'in' && (v === 'spam' || v === 'trash')) continue;
       else if (key === 'channel' || key === 'in') where.push(`exists (select 1 from msg_message sm where sm.thread_id = t.id and sm.channel = ${p(v === 'text' ? 'sms' : v)})`);
       else if (key === 'assignee') {
         const id = v === 'me' ? ctx.user.id : [...people.entries()].find(([name]) => name.includes(v))?.[1] ?? '-';
@@ -209,10 +221,10 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const order = input.sort === 'oldest' ? 't.last_message_at asc nulls last' : input.sort === 'due' ? 't.first_response_due_at asc nulls last, t.last_message_at desc' : input.sort === 'waiting' ? 't.waiting_since asc nulls last, t.last_message_at desc' : 't.last_message_at desc nulls last, t.created_at desc';
   const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
   const [rows, total] = await Promise.all([
-    query<ThreadRow & { unread: boolean; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; has_attachments: boolean }>(
-      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind,
+    query<ThreadRow & { unread: boolean; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
+      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
               exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
-         from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id
+         from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id left join o_member mm on mm.id = t.member_id
          left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
         where ${where.join(' and ')} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
     query<{ count: number }>(`select count(*)::int as count from ${from} where ${where.join(' and ')}`, params),
@@ -220,19 +232,36 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   return { threads: rows.map((row) => presentThread(row, at)), total: total[0]?.count ?? 0, page, pageSize };
 }
 
+export const BULK_LIMIT = 500;
+/** The ids of every conversation that a view or search finds, for one action on all of them. */
+export async function matchingIds(ctx: Ctx, input: ListInput): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; ; page += 1) {
+    const r = await listThreads(ctx, { ...input, page, pageSize: 100 }); if (r.total > BULK_LIMIT) throw badRequest(`This finds ${r.total.toLocaleString('en-US')} conversations. One action can change at most ${BULK_LIMIT}. Narrow the search.`);
+    ids.push(...r.threads.map((t) => t.id)); if (!r.threads.length || ids.length >= r.total) return ids;
+  }
+}
+
 export function presentThread<R extends ThreadRow>(row: R, at: Date) {
   const sla = slaState({ waitingSince: row.waiting_since, dueAt: row.first_response_due_at, respondedAt: row.waiting_since ? null : row.first_responded_at, closed: row.status === 'closed' }, at);
   return { ...row, last_preview: row.sensitive ? null : row.last_preview, snoozed: Boolean(row.snoozed_until && new Date(row.snoozed_until) > at), sla: { state: sla.state, dueAt: sla.dueAt, minutesLeft: sla.minutesLeft } };
 }
 
-export async function viewCounts(ctx: Ctx): Promise<Record<View, number> & { unread: number }> {
+export type Counts = Record<View, number> & { unread: number; /** Unread conversations of each team inbox and tag. */ queues: Record<string, number>; tags: Record<string, number> };
+export async function viewCounts(ctx: Ctx): Promise<Counts> {
   const params: unknown[] = [ctx.agency.id, ctx.user.id, now()];
   const visible = visibleSql(ctx, params);
-  const filters = VIEWS.map((view) => `count(*) filter (where ${viewSql(view, '$2', '$3', ctx.membership.team_id, params)})::int as "${view}"`).join(', ');
+  const filters = VIEWS.map((view) => `count(*) filter (where ${folderSql(view)} and ${viewSql(view, '$2', '$3', ctx.membership.team_id, params)})::int as "${view}"`).join(', ');
   const [row] = await query<Record<string, number>>(
-    `select ${filters}, count(*) filter (where t.assignee_id = $2 and t.status <> 'closed' and t.last_inbound_at is not null and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))::int as unread
+    `select ${filters}, count(*) filter (where ${IN_INBOX} and t.assignee_id = $2 and t.status <> 'closed' and t.last_inbound_at is not null and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))::int as unread
        from ${T} t where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and ${visible}`, params);
-  return (row ?? {}) as Record<View, number> & { unread: number };
+  const more: unknown[] = [ctx.agency.id, ctx.user.id]; const seen = visibleSql(ctx, more);
+  const unread = await query<{ kind: 'queue' | 'tag'; key: string; n: number }>(
+    `with u as (select t.queue_id, t.tags from ${T} t where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and ${IN_INBOX} and t.status <> 'closed' and ${seen}
+       and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))
+     select 'queue' as kind, queue_id::text as key, count(*)::int as n from u where queue_id is not null group by 2 union all select 'tag', x, count(*)::int from u, unnest(coalesce(tags, '{}')) x group by 2`, more);
+  const of = (kind: string) => Object.fromEntries(unread.filter((r) => r.kind === kind).map((r) => [r.key, r.n]));
+  return { ...(row as Record<View, number> & { unread: number }), queues: of('queue'), tags: of('tag') };
 }
 
 // ---------- Opening one conversation ----------
@@ -389,11 +418,13 @@ export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { c
 
 /** Sets when the reply is due from the team inbox's target (or the agency's default target). */
 export async function refreshDue(agencyId: string, threadId: string): Promise<void> {
-  const [row] = await query<{ waiting_since: Date | null; target: number | null; settings: Record<string, unknown>; name: string; phone: string | null }>(
-    `select t.waiting_since, q.first_response_minutes as target, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
+  const [row] = await query<{ waiting_since: Date | null; target: number | null; hours: unknown; id: string; timezone: string; settings: Record<string, unknown>; name: string; phone: string | null }>(
+    `select t.waiting_since, q.first_response_minutes as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
   if (!row) return;
   const target = row.target ? Number(row.target) : messagingSettings(row).responseTargetMinutes;
-  await query(`update ${T} set first_response_due_at = $2 where id = $1`, [threadId, firstResponseDue(row.waiting_since, target)]);
+  // The target counts only while the office is open. Somebody who no longer waits is no longer escalated.
+  const office = row.waiting_since && target ? await officeOf(row, row.hours) : null; const due = office ? addOpenMinutes(office, new Date(row.waiting_since!), target!) : firstResponseDue(row.waiting_since, target);
+  await query(`update ${T} set first_response_due_at = $2, escalated_at = case when waiting_since is null then null else escalated_at end where id = $1`, [threadId, due]);
 }
 
 // ---------- Creating ----------
@@ -694,7 +725,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const sendAt = blocked ? null : built.decision.outcome === 'hold' ? built.decision.sendAt : scheduled && scheduled > at ? scheduled : null;
   const undoUntil = !blocked && outsideChannel && !sendAt && input.undo && mine.undo_seconds > 0 ? new Date(at.getTime() + mine.undo_seconds * 1000) : null;
   // How the conversation stood, so that taking the message back puts it back too.
-  const before = { status: thread.status, waiting_since: thread.waiting_since, first_responded_at: thread.first_responded_at, snoozed_until: thread.snoozed_until, closed_at: thread.closed_at, last_message_at: thread.last_message_at, last_preview: thread.last_preview, channel: thread.channel };
+  const before = { status: thread.status, waiting_since: thread.waiting_since, escalated_at: thread.escalated_at, first_responded_at: thread.first_responded_at, snoozed_until: thread.snoozed_until, closed_at: thread.closed_at, last_message_at: thread.last_message_at, last_preview: thread.last_preview, channel: thread.channel };
   const status = blocked ? 'blocked' : outsideChannel ? (sendAt ? 'scheduled' : 'queued') : 'sent';
   const message = await transaction(async (q) => {
     const [row] = await q<MessageRow>(
@@ -729,7 +760,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   if (built.decision.urgentOverride) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, recordLabel: thread.subject, summary: 'Sent a message during quiet hours as urgent', reason: input.urgentReason, ip: ctx.ip });
   if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
   await touchThread(threadId, { direction: 'out', channel: input.channel, body: input.keepState ? `Forwarded to ${person?.name ?? participant?.name ?? built.address ?? 'another person'}` : body, at });
-  if (!input.keepState) await query(`update ${T} set status = $2, waiting_since = null, first_responded_at = coalesce(first_responded_at, $3), snoozed_until = null, closed_at = case when $2 = 'closed' then $3 else null end where id = $1`, [threadId, input.thenStatus ?? 'pending', at]);
+  if (!input.keepState) await query(`update ${T} set status = $2, waiting_since = null, escalated_at = null, first_responded_at = coalesce(first_responded_at, $3), snoozed_until = null, closed_at = case when $2 = 'closed' then $3 else null end where id = $1`, [threadId, input.thenStatus ?? 'pending', at]);
   await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
   await markRead(ctx, threadId);
 
@@ -776,8 +807,8 @@ async function putBack(message: MessageRow): Promise<void> {
   const b = message.meta.before as Record<string, unknown> | undefined; if (!b) return;
   const later = await query(`select 1 from msg_message where thread_id = $1 and id <> $2 and created_at > $3 and direction <> 'internal' and status not in ('cancelled', 'blocked') and deleted_at is null limit 1`, [message.thread_id, message.id, message.created_at]);
   if (later.length) return;
-  await query(`update ${T} set status = $2, waiting_since = $3, first_responded_at = $4, snoozed_until = $5, closed_at = $6, last_message_at = $7, last_preview = $8, channel = $9 where id = $1`,
-    [message.thread_id, b.status, b.waiting_since ?? null, b.first_responded_at ?? null, b.snoozed_until ?? null, b.closed_at ?? null, b.last_message_at ?? null, b.last_preview ?? null, b.channel ?? null]);
+  await query(`update ${T} set status = $2, waiting_since = $3, first_responded_at = $4, snoozed_until = $5, closed_at = $6, last_message_at = $7, last_preview = $8, channel = $9, escalated_at = $10 where id = $1`,
+    [message.thread_id, b.status, b.waiting_since ?? null, b.first_responded_at ?? null, b.snoozed_until ?? null, b.closed_at ?? null, b.last_message_at ?? null, b.last_preview ?? null, b.channel ?? null, b.escalated_at ?? null]);
 }
 
 /** Takes a message back before it leaves, to change it: the words, copies and files come back to the person, and no trace of an unsent message stays in the conversation. */
@@ -800,18 +831,19 @@ export async function reschedule(ctx: Ctx, messageId: string, to: string | null)
 
 // ---------- Changing a conversation ----------
 
-export interface ThreadPatch { status?: 'open' | 'pending' | 'closed'; assigneeId?: string | null; queueId?: string | null; priority?: string; tags?: string[]; addTags?: string[]; removeTags?: string[]; snoozedUntil?: string | null; subject?: string; category?: string | null; sensitive?: boolean; repliesOff?: boolean; custom?: Record<string, unknown> }
+export interface ThreadPatch { status?: 'open' | 'pending' | 'closed'; assigneeId?: string | null; queueId?: string | null; priority?: string; tags?: string[]; addTags?: string[]; removeTags?: string[]; snoozedUntil?: string | null; subject?: string; category?: string | null; spam?: boolean; trash?: boolean; /** With spam: later messages from this sender go there too. */ blockSender?: boolean; sensitive?: boolean; repliesOff?: boolean; custom?: Record<string, unknown> }
 
 export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Promise<void> {
   const thread = await threadFor(ctx, id, 'edit');
   const at = now();
   const actor = { id: ctx.user.id, name: ctx.user.name };
+  if (patch.spam !== undefined || patch.trash !== undefined || patch.blockSender) await moveFolder(ctx, thread, patch);
   const sets: string[] = []; const params: unknown[] = [id];
   const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
   if (patch.status && patch.status !== thread.status) {
     set('status', patch.status); set('closed_at', patch.status === 'closed' ? at : null);
-    if (patch.status === 'closed') { set('waiting_since', null); set('snoozed_until', null); }
-    await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.status === 'closed' ? 'closed this conversation' : patch.status === 'pending' ? 'marked this as waiting on the member' : 'reopened this conversation'}.`, actor);
+    if (patch.status === 'closed') { set('waiting_since', null); set('snoozed_until', null); set('escalated_at', null); }
+    await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.status === 'closed' ? 'closed this conversation' : patch.status === 'pending' ? 'marked this as waiting for a reply' : 'reopened this conversation'}.`, actor);
   }
   if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); }
   if (patch.subject !== undefined && patch.subject.trim() && patch.subject.trim() !== thread.subject) set('subject', patch.subject.trim().slice(0, 200));
@@ -868,7 +900,7 @@ export async function linkThread(ctx: Ctx, id: string, object: string, recordId:
       const person = await loadPerson(ctx.agency.id, object, recordId);
       if (person) await query(`update msg_participant set kind = $2, ref_object = $3, ref_id = $4, name = $5, about_member_id = $6, is_primary = true, phone = coalesce(phone, $7), email = coalesce(email, $8) where id = $1`,
         [unknown.id, kindOf(object), object, recordId, person.name, person.memberId, person.phone, person.email]);
-      await query(`update ${T} set external_address = null where id = $1`, [id]);
+      await query(`update ${T} set external_address = null, tags = array_remove(tags, 'unmatched') where id = $1`, [id]);
     } else if (!hasPerson) await addParticipant(ctx.agency.id, id, { object, id: recordId }, { primary: true });
   }
   await addEvent(ctx.agency.id, id, `${ctx.user.name} linked this to ${getObject(object)?.label.toLowerCase() ?? 'a record'} ${name}.`, { id: ctx.user.id, name: ctx.user.name });
@@ -971,7 +1003,7 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
     const seen = await query(`select 1 from msg_message where agency_id = $1 and meta->>'provider_id' = $2 limit 1`, [agencyId, input.providerId]);
     if (seen.length) return { handled: 'duplicate', threadId: null, messageId: null, reply: null };
   }
-  let thread: ThreadRow | null = null; let participant: ParticipantRow | null = null; let address: string | null = null;
+  let blocked = false; let thread: ThreadRow | null = null; let participant: ParticipantRow | null = null; let address: string | null = null;
   const body = input.body.trim();
 
   if (input.channel === 'secure') {
@@ -993,13 +1025,15 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
     const column = input.channel === 'sms' ? 'p.phone' : 'lower(p.email)';
     const named = input.threadId ? (await query<ThreadRow>(`select * from ${T} where id = $1 and agency_id = $2 and deleted_at is null`, [input.threadId, agencyId]))[0] ?? null : null;
     const kept = named?.merged_into_id ? (await query<ThreadRow>(`select * from ${T} where id = $1 and deleted_at is null`, [named.merged_into_id]))[0] ?? null : named;
-    const recent = kept ? [] : await query<ThreadRow & { p_id: string }>(
-      `select t.*, p.id as p_id from ${T} t join msg_participant p on p.thread_id = t.id and p.kind <> 'staff'
-        where t.agency_id = $1 and ${column} = $2 and t.merged_into_id is null and t.deleted_at is null and (t.status <> 'closed' or t.closed_at > $3) order by t.last_message_at desc nulls last limit 20`,
+    const recent = kept ? [] : await query<ThreadRow & { p_id: string; p_kind: string }>(
+      `select t.*, p.id as p_id, p.kind as p_kind from ${T} t join msg_participant p on p.thread_id = t.id and p.kind <> 'staff'
+        where t.trashed_at is null and t.agency_id = $1 and ${column} = $2 and t.merged_into_id is null and t.deleted_at is null and (t.status <> 'closed' or t.closed_at > $3) order by t.last_message_at desc nulls last limit 20`,
       [agencyId, address, new Date(at.getTime() - 14 * 86400_000)]);
-    const people = await peopleOnAddress(agencyId, input.channel, address);
+    const people = await peopleOnAddress(agencyId, input.channel, address); blocked = await isBlocked(agencyId, input.channel, address, people);
     // A text belongs to the latest conversation of its number. An email belongs to the one with its subject: two subjects are two conversations.
-    const subjectOf = input.channel === 'email' ? baseSubject(input.subject) : ''; let match = subjectOf ? null : recent[0] ?? null;
+    const subjectOf = input.channel === 'email' ? baseSubject(input.subject) : ''; 
+    // Several people share this phone: nobody's conversation gets the text by itself. It goes to the one of the shared phone, also after staff said who writes there.
+    let match = subjectOf ? null : (people.length > 1 ? recent.find((r) => r.p_kind === 'unknown' || (r.tags ?? []).includes('shared phone')) : recent[0]) ?? null;
     if (subjectOf) for (const r of recent) { if (baseSubject(r.subject) === subjectOf || (await query<{ subject: string }>(`select distinct subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null`, [r.id])).some((m) => baseSubject(m.subject) === subjectOf)) { match = r; break; } }
     if (kept) {
       thread = kept; const everyone = await participantsOf(kept.id);
@@ -1032,9 +1066,11 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
         ...(input.warnings?.length ? { warnings: input.warnings } : {}), ...(input.images ? { images: input.images } : {}), ...(input.automatic ? { automatic: true } : {}) }), at, JSON.stringify(input.cc ?? []), input.doc ? JSON.stringify(input.doc) : null, input.quoted ? JSON.stringify(input.quoted) : null]);
   if (input.attachments?.length) await query(`update attachment set record_id = $1 where agency_id = $2 and id = any($3::uuid[]) and record_id is null`, [thread.id, agencyId, input.attachments.map((f) => f.id)]);
   await touchThread(thread.id, { direction: 'in', channel: input.channel, body, at });
+  // A blocked sender lands in spam: no owner, no alert, no reply target.
+  if (blocked) { await query(`update ${T} set spam_at = coalesce(spam_at, $2), last_inbound_at = $2 where id = $1`, [thread.id, at]); return { handled: 'message', threadId: thread.id, messageId: message!.id, reply: null }; }
   // An away note answers nobody and asks for nothing: it is kept, and the conversation stands as it was.
   if (input.automatic) return { handled: 'message', threadId: thread.id, messageId: message!.id, reply: null };
-  await query(`update ${T} set status = 'open', closed_at = null, snoozed_until = null, last_inbound_at = $2, waiting_since = coalesce(waiting_since, $2) where id = $1`, [thread.id, at]);
+  await query(`update ${T} set status = 'open', closed_at = null, snoozed_until = null, trashed_at = null, last_inbound_at = $2, waiting_since = coalesce(waiting_since, $2) where id = $1`, [thread.id, at]);
   // A reply means the person has read what was sent before it.
   await query(`update msg_participant set last_read_at = $2 where id = $1`, [participant.id, at]);
   await refreshDue(agencyId, thread.id);
@@ -1048,6 +1084,7 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
   }
   const followers = await query<{ user_id: string }>(`select user_id from msg_participant where thread_id = $1 and kind = 'staff' and follower = true and user_id is not null and user_id <> coalesce($2, '')`, [thread.id, thread.assignee_id]);
   await notifyMany(agencyId, followers.map((f) => f.user_id), { event: 'message.reply', kind: 'message', title: `New reply: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
+  await afterHours(agency, thread.id, { channel: input.channel, participantId: participant.id, person });
   // "1" or "2" in answer to an appointment reminder: confirm, or ask staff to change it. Only for a member, and only when
   // it is clear which appointment is meant; otherwise staff get a task and nothing is changed.
   let reply: string | null = null;

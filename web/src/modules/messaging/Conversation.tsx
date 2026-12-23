@@ -3,14 +3,15 @@
 import {
   CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatPhone, initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
-import { Back } from '../../ui/Page';
+import { Back, Notice } from '../../ui/Page';
+import { RecordForm } from '../../platform/RecordForm';
 import { MemberFacts } from '../members/Head';
 import { BodyText, channelIcon, SlaTag } from './Bits';
 import { Composer, type ComposerHandle } from './Composer';
@@ -119,7 +120,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const { data: detail, isLoading, error, refetch } = useThread(id);
   const composer = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'details' | 'tags' | 'simulate' | 'time'>(null);
+  const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'details' | 'tags' | 'simulate' | 'time' | 'spam'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | null>(null);
   const [passOn, setPassOn] = useState<Message | null>(null); const [moving, setMoving] = useState<Message | null>(null); const [whole, setWhole] = useState(false);
   const [taskMessage, setTaskMessage] = useState<string | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
@@ -190,6 +191,9 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     try { await api('/api/messaging/dev/inbound', { json: { channel: simChannel, threadId: id, body: simText } }); setDialog(null); setSimText(''); message.success('Fictional reply added'); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
+  // A conversation with a member or helper is part of the member's record: it can be closed, never put away as spam or trash.
+  const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
+  const linkNew = async (object: 'contact' | 'lead', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
     { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> },
     ...(canEdit ? [
@@ -198,11 +202,14 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
       { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },
       { key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' },
+      ...(ofMember ? [] : [{ type: 'divider' as const }, t.spam_at ? { key: 'notspam', label: 'Not spam' } : { key: 'spam', label: 'Mark as spam', icon: <Icon name="warning" /> }, t.trashed_at ? { key: 'restore', label: 'Take out of the trash' } : { key: 'trash', label: 'Move to trash', icon: <Icon name="trash" /> }]),
       ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
     ] : []),
   ];
   const onMore = (key: string) => {
     if (key === 'details' || key === 'link' || key === 'merge' || key === 'simulate') setDialog(key);
+    else if (key === 'spam') { setBlockToo(true); setDialog('spam'); }
+    else if (key === 'notspam') void patch({ spam: false }, 'Moved to the inbox'); else if (key === 'trash') void patch({ trash: true }, 'Moved to trash'); else if (key === 'restore') void patch({ trash: false }, 'Moved to the inbox');
     else if (key === 'print') { setWhole(true); void act('record_conversation_print', { thread_id: id }).then(() => setTimeout(() => window.print(), 60)).catch((e: unknown) => message.error(errorText(e))); }
     else if (key === 'task') { setTaskMessage(null); setDialog('task'); }
     else if (key === 'tags') { setTagDraft(t.tags ?? []); setDialog('tags'); }
@@ -240,7 +247,12 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </Space>
       </header>
       {detail.person?.safetyHold && <Alert type="error" banner showIcon icon={<WarningOutlined />} title="Safety hold. Do not contact helpers. Texts and email may only say “Please call us”." />}
-      {!detail.person && t.external_address && <Alert type="warning" banner showIcon title="Not linked to a record" description="Replies by text or email are off until you link a record." action={canEdit ? <Button size="small" onClick={() => setDialog('link')}>Link record</Button> : undefined} />}
+      <Notice of={[
+        t.trashed_at ? { tone: 'info', title: 'In the trash', action: canEdit && <Button size="small" onClick={() => void patch({ trash: false }, 'Moved to the inbox')}>Take out</Button> }
+          : t.spam_at ? { tone: 'warn', title: 'In spam', why: 'Do not open links or files you did not expect.', action: canEdit && <Button size="small" onClick={() => void patch({ spam: false }, 'Moved to the inbox')}>Not spam</Button> }
+          : unknown && !detail.person && { tone: 'warn', title: (t.tags ?? []).includes('shared phone') ? 'Shared phone, sender not identified' : 'Not linked to a record', why: 'You can reply by text or email after you link the person.', action: canEdit && (
+            <Space.Compact><Button size="small" onClick={() => setDialog('link')}>Link record</Button><Dropdown trigger={['click']} menu={{ items: [...(can('contact.create') ? [{ key: 'contact', label: 'New contact' }] : []), ...(can('lead.create') ? [{ key: 'lead', label: 'New lead' }] : [])], onClick: ({ key }) => setAdding(key as 'contact' | 'lead') }}><Button size="small" icon={<Icon name="down" size={12} />} aria-label="New contact or lead" /></Dropdown></Space.Compact>) },
+      ]} />
       {(replying.length > 0 || viewing.length > 0) && (
         <div className={`msg-collision ${replying.length ? 'msg-collision-replying' : ''}`} role="status">
           <ExclamationCircleOutlined /> {replying.length ? `${replying.map((o) => o.user_name ?? 'Someone').join(', ')} ${replying.length === 1 ? 'is' : 'are'} writing a reply` : `${viewing.map((o) => o.user_name ?? 'Someone').join(', ')} ${viewing.length === 1 ? 'is' : 'are'} also viewing`}
@@ -267,6 +279,10 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
       <TaskDialog open={dialog === 'task'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
       <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
+      <Modal title="Mark as spam" width={480} open={dialog === 'spam'} onCancel={() => setDialog(null)} okText="Mark as spam" onOk={() => { setDialog(null); void patch({ spam: true, blockSender: blockToo }, 'Moved to spam'); }} destroyOnHidden>
+        <Checkbox checked={blockToo} onChange={(e) => setBlockToo(e.target.checked)}>Block {sender?.phone ? formatPhone(sender.phone) : sender?.email ?? 'the sender'}. Later messages go to spam.</Checkbox>
+      </Modal>
+      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={{ phone: unknown?.phone ?? undefined, email: unknown?.email ?? undefined }} onSaved={(r) => { const kind = adding; setAdding(null); void linkNew(kind, r.id); }} />}
       <Modal title="Tags" open={dialog === 'tags'} onCancel={() => setDialog(null)} okText="Save" onOk={() => { setDialog(null); void patch({ tags: tagDraft }, 'Tags saved'); }} destroyOnHidden>
         <Select mode="tags" className="ss-full" value={tagDraft} onChange={setTagDraft} placeholder="Add tags" options={boot.tags.map((x) => ({ value: x, label: x }))} aria-label="Tags" autoFocus />
       </Modal>
