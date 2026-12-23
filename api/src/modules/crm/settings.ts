@@ -1,6 +1,7 @@
 // How the agency answers leads: how fast, whom to tell, and what happens to closed ones. One setting per question, used by the lead record itself.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
 import { defineAction } from '../../platform/actions.js';
 
@@ -26,6 +27,11 @@ const input = z.object({
   closed_lead_months: z.number().int().min(1).max(240).nullable().describe('Months after closing that the personal details of a lead that did not become a member are removed. Empty keeps them.'),
 });
 defineAction({ name: 'get_crm_settings', title: 'Get CRM settings', effect: 'read', permission: ['lead.view'], description: 'Response times for leads, agreement reminders and how long closed leads are kept.', input: z.object({}), run: async (ctx) => crmSettings(ctx.agency.settings) });
+defineAction({
+  name: 'get_lead_distribution', title: 'Get leads by owner', effect: 'read', permission: ['setup.customize'], description: 'How many leads each person got in the last 30 days, and how many are open now.', input: z.object({}),
+  run: async (ctx) => ({ people: await query(`select l.owner_id as user_id, u.name, count(*) filter (where l.created_at >= $2::timestamptz - interval '30 days')::int as given, count(*) filter (where l.status not in ('converted','unqualified','lost'))::int as open
+     from o_lead l join "user" u on u.id = l.owner_id where l.agency_id = $1 and l.deleted_at is null group by 1, 2 order by 3 desc, 2`, [ctx.agency.id, now()]) }),
+});
 defineAction({
   name: 'save_crm_settings', title: 'Save CRM settings', effect: 'change', permission: ['setup.customize'], description: 'Saves response times for leads, agreement reminders and how long closed leads are kept.', input,
   run: async (ctx, next) => {

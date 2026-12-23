@@ -10,6 +10,7 @@ import { useMeta } from '../../../lib/meta';
 import type { FieldDef, ObjectDef } from '../../../lib/types';
 import { FieldInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import type { Action, AssigneeRule, BuilderOptions, ConditionGroup, DefinitionRow, MessageTemplate, Pool } from '../types';
+import { searchBox } from '../../../ui/Choose';
 import { cleanConditions, ConditionEditor, describeConditions, humanize } from './ConditionEditor';
 import { useBuilderOptions } from './options';
 
@@ -25,8 +26,8 @@ const DURATION_UNITS: Array<{ value: Duration['unit']; label: string }> = [{ val
 const unitWords = (d: Duration) => `${d.amount} ${(DURATION_UNITS.find((u) => u.value === d.unit)?.label ?? d.unit).replace(/s$/, d.amount === 1 ? '' : 's')}`;
 
 const FALLBACK_TYPES: Array<{ key: string; label: string }> = [
-  { key: 'create_task', label: 'Create task' }, { key: 'update_fields', label: 'Update fields' }, { key: 'change_stage', label: 'Change stage' }, { key: 'assign_owner', label: 'Assign owner' },
-  { key: 'notify', label: 'Send notification' }, { key: 'queue_message', label: 'Queue message' }, { key: 'create_record', label: 'Create record' }, { key: 'start_workflow', label: 'Start workflow' },
+  { key: 'create_task', label: 'Create task' }, { key: 'update_fields', label: 'Update fields' }, { key: 'change_stage', label: 'Change stage' }, { key: 'assign_owner', label: 'Assign owner' }, { key: 'assign_queue', label: 'Put in a queue' },
+  { key: 'notify', label: 'Send notification' }, { key: 'queue_message', label: 'Send email or text' }, { key: 'create_record', label: 'Create record' }, { key: 'start_workflow', label: 'Start workflow' },
   { key: 'generate_document', label: 'Generate document' }, { key: 'webhook', label: 'Call webhook' }, { key: 'wait', label: 'Wait' },
 ];
 
@@ -37,6 +38,7 @@ const ASSIGNEE_WORDS: Record<string, string> = {
 
 function poolWords(pool: Pool | undefined, options?: BuilderOptions): string {
   if (!pool) return 'a group';
+  if (pool.queueId) return `queue ${options?.queues.find((q) => q.id === pool.queueId)?.name ?? ''}`.trim();
   if (pool.roleKey) return `role ${options?.roles.find((r) => r.key === pool.roleKey)?.name ?? humanize(pool.roleKey)}`;
   if (pool.teamId) return `team ${options?.teams.find((t) => t.id === pool.teamId)?.name ?? ''}`.trim();
   if (pool.userIds?.length) return `${pool.userIds.length} selected ${pool.userIds.length === 1 ? 'user' : 'users'}`;
@@ -77,11 +79,12 @@ export function describeAction(action: Action, options?: BuilderOptions): string
     }
     case 'change_stage': return `Change stage to “${humanize(str(a.stage)) || '…'}”${a.target ? ` on ${humanize(str(a.target))}` : ''}`;
     case 'assign_owner': return `Assign ${a.field && a.field !== 'owner_id' ? `“${humanize(str(a.field))}”` : 'record'} to ${describeAssignee(a.rule as AssigneeRule | undefined, options)}`;
+    case 'assign_queue': return `Put in queue ${options?.queues.find((q) => q.id === a.queueId)?.name ?? '…'}`;
     case 'notify': return `Notify ${describeAssignee(a.to as AssigneeRule | undefined, options)}: “${short(str(a.title) || '…')}”`;
     case 'queue_message': {
       const to = str(a.to);
       const who = to === 'member' ? 'member' : to === 'owner' ? 'record owner' : to === 'record' ? 'person on record' : to || '…';
-      return `Queue ${a.channel === 'sms' ? 'SMS' : 'email'} to ${who}${a.templateKey ? ` using template “${options?.messageTemplates.find((t) => t.key === a.templateKey)?.name ?? str(a.templateKey)}”` : a.subject ? `: “${short(str(a.subject))}”` : ''}`;
+      return `Send ${a.channel === 'sms' ? 'text' : 'email'} to ${who}${a.templateKey ? ` using template “${options?.messageTemplates.find((t) => t.key === a.templateKey)?.name ?? str(a.templateKey)}”` : a.subject ? `: “${short(str(a.subject))}”` : ''}`;
     }
     case 'create_record': return `Create ${options?.objects.find((o) => o.key === a.object)?.label.toLowerCase() ? `${options.objects.find((o) => o.key === a.object)!.label.toLowerCase()}` : 'record'}`;
     case 'start_workflow': return `Start workflow “${humanize(str(a.definitionKey)) || '…'}”`;
@@ -100,7 +103,7 @@ export function actionProblem(action: Action): string | null {
     if (rule.type === 'user' && !rule.userId) return 'User is required.';
     if (rule.type === 'record_field' && !rule.field) return 'User field is required.';
     if (rule.type === 'responsibility' && !rule.role) return 'Responsibility is required.';
-    if ((rule.type === 'round_robin' || rule.type === 'least_loaded' || rule.type === 'match') && !rule.pool?.roleKey && !rule.pool?.teamId && !rule.pool?.userIds?.length) return 'Group is required.';
+    if ((rule.type === 'round_robin' || rule.type === 'least_loaded' || rule.type === 'match') && !rule.pool?.roleKey && !rule.pool?.teamId && !rule.pool?.userIds?.length && !rule.pool?.queueId) return 'Group is required.';
     if (rule.type === 'match' && !rule.recordField) return 'Match field is required.';
     if (rule.type === 'supervisor_of') return ruleProblem(rule.of, 'Supervisor of');
     return null;
@@ -110,6 +113,7 @@ export function actionProblem(action: Action): string | null {
     case 'update_fields': return Object.keys((a.values as object) ?? {}).length ? null : 'Select at least one field.';
     case 'change_stage': return str(a.stage) ? null : 'Stage is required.';
     case 'assign_owner': return ruleProblem(a.rule as AssigneeRule | undefined, 'Owner');
+    case 'assign_queue': return a.queueId ? null : 'Queue is required.';
     case 'notify': return ruleProblem(a.to as AssigneeRule | undefined, 'Recipient') ?? (str(a.title).trim() ? null : 'Title is required.');
     case 'queue_message': return !str(a.to).trim() ? 'Recipient is required.' : a.templateKey || str(a.body).trim() ? null : 'Select a template or enter a message.';
     case 'create_record': return str(a.object) ? null : 'Record type is required.';
@@ -140,6 +144,7 @@ function blank(type: string, object: string, def: ObjectDef | undefined): Action
     case 'update_fields': return { type, values: {} };
     case 'change_stage': return { type, stage: '' };
     case 'assign_owner': return { type, rule: { type: 'round_robin', pool: {} } };
+    case 'assign_queue': return { type, queueId: '' };
     case 'notify': return { type, to: { type: 'record_owner' }, title: '' };
     case 'queue_message': return { type, channel: 'email', to: object === 'member' ? 'record' : def?.fields.some((f) => f.key === 'member_id') ? 'member' : 'owner', subject: '', body: '' };
     case 'create_record': return { type, object: '', values: {} };
@@ -154,23 +159,26 @@ function blank(type: string, object: string, def: ObjectDef | undefined): Action
 // ---------- Small inputs ----------
 
 interface MergeGroup { label: string; items: Array<{ token: string; label: string }> }
-function useMergeGroups(object: string, extra?: string[]): MergeGroup[] {
+function useMergeGroups(object: string, extra?: string[], outside?: boolean): MergeGroup[] {
+  const may = useBuilderOptions().data?.objects;
   const { object: getObject } = useMeta();
   const def = getObject(object);
   if (!def) return [];
+  // What leaves in a text or email never says anything about a person's health: the server names the fields that may.
+  const open = (key: string, f: string) => !outside || (may?.find((o) => o.key === key)?.fields.find((x) => x.key === f)?.outside ?? false);
   const usable = (f: FieldDef) => f.type !== 'json' && !f.sensitive;
-  const groups: MergeGroup[] = [{ label: def.label, items: def.fields.filter(usable).slice(0, 80).map((f) => ({ token: `{{${f.key}}}`, label: f.label })) }];
+  const groups: MergeGroup[] = [{ label: def.label, items: def.fields.filter((f) => usable(f) && open(object, f.key)).slice(0, 80).map((f) => ({ token: `{{${f.key}}}`, label: f.label })) }];
   for (const lookup of def.fields.filter((f) => f.type === 'lookup' && f.ref).slice(0, 8)) {
     const other = getObject(lookup.ref!);
-    if (other) groups.push({ label: lookup.label, items: other.fields.filter(usable).slice(0, 40).map((f) => ({ token: `{{${lookup.key.replace(/_id$/, '')}.${f.key}}}`, label: f.label })) });
+    if (other) groups.push({ label: lookup.label, items: other.fields.filter((f) => usable(f) && open(lookup.ref!, f.key)).slice(0, 40).map((f) => ({ token: `{{${lookup.key.replace(/_id$/, '')}.${f.key}}}`, label: f.label })) });
   }
   groups.push({ label: 'Other', items: [{ token: '{{owner.name}}', label: 'Owner’s name' }, { token: '{{today}}', label: 'Today’s date' }, ...(extra ?? []).map((token) => ({ token, label: humanize(token.replace(/[{}]/g, '').replace(/^vars\./, '')) }))] });
   return groups;
 }
 
 /** A text box with an "Insert a field" button: the chosen field is filled in from the record when the action runs. */
-export function MergeInput({ object, value, onChange, multiline, placeholder, maxLength, extra, disabled, ...rest }: { object: string; value?: string; onChange?: (value: string) => void; multiline?: boolean; placeholder?: string; maxLength?: number; extra?: string[]; disabled?: boolean; id?: string; 'aria-label'?: string }) {
-  const groups = useMergeGroups(object, extra);
+export function MergeInput({ object, value, onChange, multiline, placeholder, maxLength, extra, disabled, outside, ...rest }: { object: string; /** The text leaves in a text or email. */ outside?: boolean; value?: string; onChange?: (value: string) => void; multiline?: boolean; placeholder?: string; maxLength?: number; extra?: string[]; disabled?: boolean; id?: string; 'aria-label'?: string }) {
+  const groups = useMergeGroups(object, extra, outside);
   const caret = useRef<number | null>(null);
   const remember = (event: { target: EventTarget | null }) => { const el = event.target as HTMLInputElement | HTMLTextAreaElement | null; caret.current = el?.selectionStart ?? null; };
   const insert = (token: string) => {
@@ -206,15 +214,18 @@ export function DurationInput({ value, onChange, units, disabled }: { value?: Du
 }
 
 function PoolEditor({ value, onChange, options }: { value: Pool; onChange: (pool: Pool) => void; options: BuilderOptions }) {
-  const kind = value.teamId !== undefined ? 'team' : value.userIds !== undefined ? 'people' : 'role';
+  const limit = value.openLimit === undefined ? {} : { openLimit: value.openLimit };
+  const kind = value.queueId !== undefined ? 'queue' : value.teamId !== undefined ? 'team' : value.userIds !== undefined ? 'people' : 'role';
   return (
     <div className="au-pool">
-      <Segmented size="small" value={kind} aria-label="Group type" onChange={(next) => onChange(next === 'team' ? { teamId: '' } : next === 'people' ? { userIds: [] } : { roleKey: '' })} options={[{ value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'people', label: 'Users' }]} />
-      {kind === 'role' && <Select className="ss-full" showSearch={{ optionFilterProp: 'label' }} aria-label="Role" placeholder="Select role" value={value.roleKey || undefined} onChange={(roleKey) => onChange({ roleKey })} options={options.roles.map((r) => ({ value: r.key, label: r.name }))} />}
+      <Segmented size="small" value={kind} aria-label="Group type" onChange={(next) => onChange({ ...limit, ...(next === 'queue' ? { queueId: '' } : next === 'team' ? { teamId: '' } : next === 'people' ? { userIds: [] } : { roleKey: '' }) })} options={[{ value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'queue', label: 'Queue' }, { value: 'people', label: 'Users' }]} />
+      {kind === 'queue' && <Select className="ss-full" showSearch={searchBox(options.queues.length)} aria-label="Queue" placeholder="Select queue" value={value.queueId || undefined} onChange={(queueId) => onChange({ ...limit, queueId })} options={options.queues.map((q) => ({ value: q.id, label: q.name }))} notFoundContent="No queues" />}
+      {kind === 'role' && <Select className="ss-full" showSearch={{ optionFilterProp: 'label' }} aria-label="Role" placeholder="Select role" value={value.roleKey || undefined} onChange={(roleKey) => onChange({ ...limit, roleKey })} options={options.roles.map((r) => ({ value: r.key, label: r.name }))} />}
       {kind === 'team' && (options.teams.length
-        ? <Select className="ss-full" showSearch={{ optionFilterProp: 'label' }} aria-label="Team" placeholder="Select team" value={value.teamId || undefined} onChange={(teamId) => onChange({ teamId })} options={options.teams.map((t) => ({ value: t.id, label: t.name }))} />
+        ? <Select className="ss-full" showSearch={{ optionFilterProp: 'label' }} aria-label="Team" placeholder="Select team" value={value.teamId || undefined} onChange={(teamId) => onChange({ ...limit, teamId })} options={options.teams.map((t) => ({ value: t.id, label: t.name }))} />
         : <Typography.Text type="secondary">No teams</Typography.Text>)}
-      {kind === 'people' && <UserInput multiple value={value.userIds ?? []} onChange={(ids) => onChange({ userIds: (ids as string[] | null) ?? [] })} />}
+      {kind === 'people' && <UserInput multiple value={value.userIds ?? []} onChange={(ids) => onChange({ ...limit, userIds: (ids as string[] | null) ?? [] })} />}
+      <InputNumber min={1} max={10000} precision={0} aria-label="Most open records per person" placeholder="No limit" prefix="Most open" value={value.openLimit ?? null} onChange={(n) => { const { openLimit: _old, ...rest } = value; onChange(n ? { ...rest, openLimit: n } : rest); }} />
     </div>
   );
 }
@@ -375,6 +386,8 @@ function ActionForm({ action, onChange, object, options, context, responsibiliti
         </>
       );
     }
+    case 'assign_queue':
+      return <Row label="Queue"><Select className="ss-full" showSearch={searchBox(options.queues.length)} placeholder="Select queue" value={str(a.queueId) || undefined} onChange={(queueId) => set({ queueId })} options={options.queues.map((q) => ({ value: q.id, label: q.name }))} notFoundContent="No queues" /></Row>;
     case 'notify':
       return (
         <>
@@ -405,8 +418,8 @@ function ActionForm({ action, onChange, object, options, context, responsibiliti
             </Row>
           ) : (
             <>
-              {a.channel !== 'sms' && <Row label="Subject"><MergeInput object={object} value={str(a.subject)} onChange={(subject) => set({ subject })} maxLength={300} extra={extraMerge} aria-label="Subject" /></Row>}
-              <Row label="Message"><MergeInput object={object} multiline value={str(a.body)} onChange={(body) => set({ body })} maxLength={10000} extra={extraMerge} aria-label="Message" /></Row>
+              {a.channel !== 'sms' && <Row label="Subject"><MergeInput outside object={object} value={str(a.subject)} onChange={(subject) => set({ subject })} maxLength={300} extra={extraMerge} aria-label="Subject" /></Row>}
+              <Row label="Message"><MergeInput outside object={object} multiline value={str(a.body)} onChange={(body) => set({ body })} maxLength={10000} extra={extraMerge} aria-label="Message" /></Row>
             </>
           )}
         </>

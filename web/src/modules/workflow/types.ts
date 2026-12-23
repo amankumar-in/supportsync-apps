@@ -10,7 +10,7 @@ export type SourceLabel = 'LAW' | 'PLAN' | 'SS' | 'TV' | 'AGENCY';
 export type ClockUnit = 'calendar_days' | 'business_days' | 'working_days' | 'hours' | 'weeks' | 'months' | 'attempts';
 export type Anchor = { type: 'workflow_started' | 'step_available' | 'previous_step_done' } | { type: 'step_done'; step: string } | { type: 'named'; name: string } | { type: 'date_field'; path: string } | { type: 'clock'; clock: string };
 
-export interface Pool { teamId?: string; roleKey?: string; userIds?: string[] }
+export interface Pool { teamId?: string; roleKey?: string; userIds?: string[]; queueId?: string; openLimit?: number }
 export type AssigneeRule =
   | { type: 'record_owner' } | { type: 'triggering_user' } | { type: 'record_field'; field: string } | { type: 'user'; userId: string } | { type: 'responsibility'; role: string }
   | { type: 'round_robin'; pool: Pool } | { type: 'least_loaded'; pool: Pool }
@@ -95,12 +95,12 @@ export interface ApprovalRequest {
   lock_fields: string[]; submitted_by: string; submitted_by_name: string; submitted_at: string; comment: string | null; completed_at: string | null; process_name?: string;
 }
 
-export interface BuilderObject { key: string; label: string; plural: string; stageField: string | null; fields: Array<{ key: string; label: string; type: string; picklist: string | null; ref: string | null }> }
+export interface BuilderObject { key: string; label: string; plural: string; stageField: string | null; fields: Array<{ key: string; label: string; type: string; picklist: string | null; ref: string | null; outside?: boolean }> }
 export interface BuilderOptions {
   stepKinds: string[]; stepStatuses: string[]; sourceLabels: Array<{ key: SourceLabel; description: string; label?: string }>; clockUnits: ClockUnit[]; conditionOps: string[];
   completionModes: Array<{ key: string; label: string }>; anchors: Array<Record<string, string>>; actionTypes: Array<{ key: string; label: string; [key: string]: unknown }>; triggerTypes: Array<{ key: string; label: string; [key: string]: unknown }>;
   assigneeRules: Array<{ key: string; label: string; [key: string]: unknown }>; objects: BuilderObject[]; picklists: Array<{ key: string; label: string; options: Array<{ value: string; label: string }> }>;
-  people: Array<{ id: string; name: string; roleKey: string; teamId: string | null }>; teams: Array<{ id: string; name: string }>; roles: Array<{ key: string; name: string }>; messageTemplates: MessageTemplate[]; mergeFields: string[];
+  people: Array<{ id: string; name: string; roleKey: string; teamId: string | null }>; teams: Array<{ id: string; name: string }>; roles: Array<{ key: string; name: string }>; messageTemplates: MessageTemplate[]; mergeFields: string[]; queues: Array<{ id: string; name: string }>;
 }
 
 /** Plain words for the source labels. The server sends longer descriptions in `labelDefinitions`. */

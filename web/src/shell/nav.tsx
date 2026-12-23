@@ -86,6 +86,9 @@ const ADMIN: AdminGroupDef[] = [
   { key: 'tasks', label: 'Tasks', icon: 'tasks', description: 'To do setup, team queues, task templates', pages: [
     { label: 'To do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },
   ] },
+  { key: 'crm', label: 'CRM', icon: 'partners', description: 'Response times, web-to-lead forms, assignment', pages: [
+    { label: 'CRM settings', path: '/admin/crm', keywords: 'lead response time overdue BAA MOU reminder retention closed leads distribution round robin' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'website form embed popup inquiry' },
+  ] },
   { key: 'billing', label: 'Billing', icon: 'billing', description: 'Billing setup, payer contracts', pages: [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },

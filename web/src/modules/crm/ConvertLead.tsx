@@ -1,4 +1,3 @@
-import { SwapOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Radio, Segmented, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -12,13 +11,13 @@ import { DateInput, LookupInput } from '../../platform/FieldInput';
 interface Candidate { id: string; name: string; reasons: string[]; score?: number }
 
 /** Turns a lead into a member with a referral, or into a partner organization with a contact and an opportunity. */
-export function ConvertLeadButton({ lead }: { lead: RecordRow }) {
+export function ConvertLeadButton({ lead, main }: { lead: RecordRow; main?: boolean }) {
   const { can } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const invalidate = useInvalidateRecords();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'member' | 'partner'>(lead.company && !lead.date_of_birth ? 'partner' : 'member');
+  const [mode, setMode] = useState<'member' | 'partner'>(lead.type === 'partner' ? 'partner' : 'member');
   const [memberChoice, setMemberChoice] = useState<string>('new');
   const [orgChoice, setOrgChoice] = useState<string>('new');
   const [busy, setBusy] = useState(false);
@@ -73,15 +72,15 @@ export function ConvertLeadButton({ lead }: { lead: RecordRow }) {
       const result = await api<Record<string, string>>(`/api/crm/leads/${lead.id}/convert`, { json: body });
       invalidate();
       setOpen(false);
-      message.success(mode === 'member' ? 'Lead converted' : 'Lead converted');
+      message.success('Lead converted');
       navigate(result.referralId ? `/o/referral/${result.referralId}` : `/o/organization/${result.organizationId}`);
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not convert lead.'); } finally { setBusy(false); }
   };
 
   return (
     <>
-      <Button icon={<SwapOutlined />} onClick={() => setOpen(true)}>Convert lead</Button>
-      <Modal title="Convert lead" open={open} onCancel={() => setOpen(false)} okText="Convert" okButtonProps={{ loading: busy }} onOk={() => form.submit()} width={640} destroyOnHidden>
+      <Button type={main ? 'primary' : undefined} onClick={() => setOpen(true)}>Convert lead</Button>
+      <Modal title="Convert lead" open={open} onCancel={() => setOpen(false)} okText="Convert lead" okButtonProps={{ loading: busy }} onOk={() => form.submit()} width={640} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ dateOfBirth: lead.date_of_birth ?? undefined, lastName: lead.last_name ?? undefined, organizationName: lead.company ?? undefined, createOpportunity: true }}>
           {canMember && canPartner && (
             <Form.Item label="Convert to">
