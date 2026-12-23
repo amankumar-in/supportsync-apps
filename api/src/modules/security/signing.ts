@@ -23,7 +23,7 @@ registerDdl(
 /** Every route that puts a staff member's signature on a record. */
 export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
 /** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
-export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row']);
+export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row', '/api/compliance/reports/grievance-log']);
 /** Deleting a draft asks who is there too (CLIN-081). */
 const checked = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return SIGNING_ROUTES.has(url) || RELEASE_ROUTES.has(url) || (url === '/api/actions/:name' && (request.params as { name?: string }).name === 'delete_draft_note'); };
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;

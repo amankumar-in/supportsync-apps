@@ -6,19 +6,22 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
-import { getRecord } from '../../platform/engine.js';
+import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
 import { assertAllowed, logEvent, portalCtx, type View } from '../portal/service.js';
 import { sendAlong, takeStatement } from './amendments.js';
 import { giveTask, tell } from './flow.js';
+import { carried } from './grievances.js';
+import type { LetterSent } from './letters.js';
 import { settingsFor } from './settings.js';
 
 /** What the member reads instead of the staff status. The words for each are in the member app, in both languages. */
 const STAGE: Record<string, string> = { received: 'received', gathering: 'working', review: 'working', ready: 'working', completed: 'done', denied: 'denied', withdrawn: 'withdrawn' };
 const GRIEVANCE_STAGE: Record<string, string> = { received: 'received', acknowledged: 'working', under_review: 'working' };
 /** The topics a member can choose, a short form of the staff category list. */
-export const TOPICS = ['quality_of_care', 'access_to_services', 'staff_conduct', 'privacy', 'discrimination', 'language_or_interpreter', 'disability_access', 'other'] as const;
+export const TOPICS = ['quality_of_care', 'access_to_services', 'staff_conduct', 'privacy', 'discrimination', 'language_or_interpreter', 'disability_access', 'service_denied_reduced_or_ended', 'other'] as const;
+const DENIED_SERVICE = 'service_denied_reduced_or_ended';
 
 /** Changes from the member app belong to nobody on staff, so a care manager never counts as the author of a grievance. */
 const appCtx = (view: View): Ctx => portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip);
@@ -100,43 +103,61 @@ async function own(ctx: Ctx, object: string, id: string, view: View): Promise<Re
   return r;
 }
 
-/** Only the member sees grievances. A helper may be the person it is about. */
+/** The member sees every grievance of their own. A helper sees only what they filed themselves: the member may have filed one about that helper. */
 export async function listGrievances(view: View) {
-  if (!view.self) return { available: false, grievances: [] };
-  const rows = await query<{ id: string; number: string; kind: string; status: string; received_on: string; own_words: string; resolution: string | null; outcome: string | null; notified_on: string | null; appealed: boolean }>(
-    `select g.id, g.number, g.kind, g.status, g.received_on::text as received_on, g.own_words, g.resolution, g.outcome, g.notified_on::text as notified_on,
+  if (!view.self && !view.account) return { available: false, topics: TOPICS, grievances: [] };
+  const rows = await query<{ id: string; number: string; kind: string; status: string; handled_by: string | null; received_on: string; own_words: string; resolution: string | null; outcome: string | null; notified_on: string | null; resolved_on: string | null; hearing_by: string | null; appealed: boolean; plan: string | null; plan_phone: string | null; plan_filed_on: string | null; confirmed: boolean; letters: LetterSent[] | null }>(
+    `select g.id, g.number, g.kind, g.status, g.handled_by, g.received_on::text as received_on, g.own_words, g.resolution, g.outcome, g.notified_on::text as notified_on, g.resolved_on::text as resolved_on, g.hearing_by::text as hearing_by, g.plan_filed_on::text as plan_filed_on, g.letters,
+            y.name as plan, q.grievance_phone as plan_phone, coalesce(q.contract_reference, '') <> '' as confirmed,
             exists (select 1 from o_grievance a where a.agency_id = g.agency_id and a.original_id = g.id and a.deleted_at is null) as appealed
-       from o_grievance g where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null order by g.received_on desc, g.created_at desc`, [view.agency.id, view.member.id]);
+       from o_grievance g left join o_payer y on y.id = g.payer_id left join o_plan_requirement q on q.payer_id = g.payer_id and q.agency_id = g.agency_id and q.deleted_at is null
+      where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null and ${view.self ? 'true' : 'g.portal_account_id = $3'} order by g.received_on desc, g.created_at desc`, view.self ? [view.agency.id, view.member.id] : [view.agency.id, view.member.id, view.account!.id]);
+  const full = view.self || view.scopes.includes('documents');
   return {
     available: true, topics: TOPICS,
     grievances: rows.map((g) => {
-      // The result shows here once staff have sent the resolution letter, not while it is still being written.
-      const told = Boolean(g.notified_on); const withdrawn = g.outcome === 'withdrawn';
-      return { id: g.id, number: g.number, appeal: g.kind === 'appeal', filed_on: g.received_on, words: g.own_words, stage: withdrawn ? 'withdrawn' : told ? 'answered' : GRIEVANCE_STAGE[g.status] ?? 'working', answered_on: told ? g.notified_on : null, answer: told && !withdrawn ? g.resolution : null, can_appeal: told && !withdrawn && !g.appealed };
+      const withdrawn = g.outcome === 'withdrawn'; const plan = g.handled_by === 'plan';
+      // Our own result shows once staff have sent it, not while it is still being written. The plan's decision shows once it is on file.
+      const told = plan ? ['resolved', 'closed'].includes(g.status) : Boolean(g.notified_on);
+      const stage = withdrawn ? 'withdrawn' : told ? (plan ? 'plan_answered' : 'answered') : plan ? (g.status === 'with_plan' ? 'with_plan' : g.status === 'next_level' ? 'next_level' : 'received') : GRIEVANCE_STAGE[g.status] ?? 'working';
+      return {
+        id: g.id, number: g.number, appeal: g.kind === 'appeal', filed_on: g.received_on, words: g.own_words, stage, answered_on: told ? (plan ? g.resolved_on : g.notified_on) : null, answer: told && !withdrawn && full ? g.resolution : null, can_appeal: told && !plan && !withdrawn && !g.appealed,
+        plan: plan ? { name: g.plan, phone: g.plan_phone, sent_on: g.plan_filed_on } : null,
+        // A date the agency has not confirmed with the plan is not given to the member.
+        hearing_by: plan && told && g.confirmed ? g.hearing_by : null,
+        letters: full ? (g.letters ?? []).filter((l) => l.delivery === 'member_app' && l.body).map((l) => ({ title: l.title, on: l.sent_on, body: l.body! })) : [],
+      };
     }),
   };
 }
 
+/** Who files, for the register: the member, or a helper whose access is active (a view exists only then, and never while a safety hold is on). */
+async function filer(view: View): Promise<Record<string, unknown>> {
+  if (view.self) return { method: 'member_app', portal_account_id: view.account?.id ?? null };
+  const contact = view.viewer.kind === 'helper' ? view.viewer.contact?.id : null;
+  const [c] = contact ? await query<{ relationship: string | null }>(`select relationship from o_member_contact where id = $1 and agency_id = $2`, [contact, view.agency.id]) : [];
+  const label = c?.relationship ? (await picklistOptions(view.agency.id, 'relationship')).find((o) => o.value === c.relationship)?.label ?? c.relationship : null;
+  return { method: 'through_a_helper', portal_account_id: view.account?.id ?? null, filed_by_name: view.actorName, filed_by_relationship: label };
+}
+
 export async function fileGrievance(view: View, input: { topic: string; words: string; wanted?: string | null; urgent?: boolean }) {
-  write(view); ownOnly(view);
-  const ctx = appCtx(view);
+  write(view); if (!view.self && !view.account) throw notFound('Grievance');
+  const ctx = appCtx(view); const about = input.topic === DENIED_SERVICE;
+  // What happened is told by the grievance itself, which only the people who run compliance can open.
+  const concern = input.topic === 'privacy' ? await sysCreate(ctx, 'privacy_incident', { category: 'other', what_happened: 'A privacy concern came in on the member website. The grievance linked to it has the details.', discovered_at: now().toISOString(), reported_from: view.self ? 'member' : 'family', reporter_member_id: view.self ? view.member.id : null, reporter_name: view.self ? null : view.actorName, report_method: view.self ? 'member_app' : 'through_a_helper', phi_involved: 'undecided', source: 'Member website' }) : null;
   const row = await sysCreate(ctx, 'grievance', {
-    member_id: view.member.id, kind: 'grievance', priority: input.urgent ? 'expedited' : 'standard', received_on: agencyToday(ctx), method: 'member_app', language: view.member.written_language ?? null,
-    category: input.topic, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member website',
+    ...(await filer(view)), member_id: view.member.id, kind: about ? 'appeal' : 'grievance', priority: input.urgent ? 'expedited' : 'standard', received_on: agencyToday(ctx), language: view.member.written_language ?? null,
+    category: input.topic, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, privacy_incident_id: concern?.id ?? null, source: 'Member website',
   });
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'grievance_filed', detail: { id: row.id } });
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: kindOf(view), actorName: view.actorName, action: 'grievance_filed', detail: { id: row.id } });
   return { ok: true, number: row.number };
 }
 
 export async function appealGrievance(view: View, id: string, input: { words: string; wanted?: string | null }) {
-  write(view); ownOnly(view);
-  const ctx = appCtx(view); const g = await own(ctx, 'grievance', id, view);
+  write(view); const ctx = appCtx(view); const g = await own(ctx, 'grievance', id, view);
   if (!(await listGrievances(view)).grievances.find((x) => x.id === id)?.can_appeal) throw badRequest('This grievance cannot be appealed here. Please call us.');
-  const row = await sysCreate(ctx, 'grievance', {
-    member_id: g.member_id, kind: 'appeal', priority: g.priority, received_on: agencyToday(ctx), method: 'member_app', language: g.language, category: g.category, program_id: g.program_id, site_id: g.site_id,
-    subject_user_id: g.subject_user_id, original_id: g.id, appeal_level: Number(g.appeal_level ?? 0) + 1, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member website',
-  });
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'grievance_appealed', detail: { id: row.id } });
+  const row = await sysCreate(ctx, 'grievance', { ...carried(g), ...(await filer(view)), received_on: agencyToday(ctx), own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member website' });
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: kindOf(view), actorName: view.actorName, action: 'grievance_appealed', detail: { id: row.id } });
   return { ok: true, number: row.number };
 }
 

@@ -23,9 +23,11 @@ export interface RequestItem {
   asked_by: string | null; asked_by_name: string | null; asked_reason: string | null; reviewer_id: string | null; reviewer_name: string | null; reviewer_license: string | null; ground: string | null; ground_code: string | null; blocking_exception: string | null; decided_at: string | null;
   second_reviewer_name: string | null; second_decision: string | null; second_reason: string | null; released: boolean;
 }
+export interface Level { level: string; filed_on: string; reference: string | null; decided_on?: string | null; outcome?: string | null }
 export interface CaseDetail {
   record: RecordRow; steps: OpenStep[]; unconfirmed: string[]; manages: boolean; can_review: boolean; /** For a reviewer of withheld records: the license number on file, and what stops the decision. */ license?: { number: string | null; problem: string | null }; info_blocking?: boolean;
   linked: { actions: Array<{ id: string; number: string; action: string; status: string; due_on: string | null; assignee: string | null }>; appeals: Array<{ id: string; number: string; status: string; received_on: string }> };
+  /** A grievance: what the member's health plan asks for, and the records requested for the appeal. */ terms?: { name: string; source: string | null; confirmed: boolean; decides: string; phone: string | null; web: string | null; address: string | null } | null; request?: { id: string; number: string; status: string } | null;
   affected?: Affected[]; outside?: OutsideNotice[]; clocks?: Clock[]; evidence?: Evidence[]; /** Names of the health plans involved. */ plans?: string[]; runbook?: { id: string; name: string } | null; threshold?: number; items?: RequestItem[]; problem?: string | null; released_by_name?: string;
 }
 export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records' };

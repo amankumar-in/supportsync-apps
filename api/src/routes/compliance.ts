@@ -12,7 +12,8 @@ import type { RecordRow } from '../platform/types.js';
 import { closeTask } from '../modules/clinical/common.js';
 import * as affected from '../modules/compliance/affected.js';
 import { logRead, manages, openSteps, runStep, type Register, type Step } from '../modules/compliance/flow.js';
-import { grievanceSteps } from '../modules/compliance/grievances.js';
+import { grievanceExtras, grievanceSteps } from '../modules/compliance/grievances.js';
+import { GRIEVANCE_BY, grievanceLog, grievanceReport } from '../modules/compliance/grievance-report.js';
 import * as evidence from '../modules/compliance/evidence.js';
 import { incidentSteps } from '../modules/compliance/incidents.js';
 import { licenseOf } from '../modules/compliance/license.js';
@@ -47,7 +48,7 @@ async function detail(ctx: Ctx, object: Register, id: string) {
     actions: field ? await query(`select a.id, a.number, a.action, a.status, a.due_on::text as due_on, u.name as assignee from o_corrective_action a left join "user" u on u.id = a.assignee_id where a.agency_id = $1 and a."${field}" = $2 and a.deleted_at is null order by a.due_on`, [ctx.agency.id, id]) : [],
     appeals: object === 'grievance' ? await query(`select id, number, status, received_on::text as received_on from o_grievance where agency_id = $1 and original_id = $2 and deleted_at is null and subject_user_id is distinct from $3 order by received_on`, [ctx.agency.id, id, ctx.user.id]) : [],
   };
-  const extra = object === 'records_request' ? await requests.requestExtras(ctx, record)
+  const extra = object === 'records_request' ? await requests.requestExtras(ctx, record) : object === 'grievance' ? await grievanceExtras(ctx, record)
     : object === 'privacy_incident' ? await privacyExtras(ctx, record) : object === 'incident_report' && record.status === 'compliance_review' && record.created_by === ctx.user.id ? { problem: 'You wrote this report, so another person must close it.' } : {};
   // A step that would be refused for this person is not offered; the page shows why instead.
   const blocked = object === 'records_request' && 'problem' in extra && extra.problem ? ['gather', 'packet', 'release', 'inspected', 'accounting'] : [];
@@ -118,6 +119,9 @@ export async function complianceRoutes(app: FastifyInstance) {
     await closeTask(ctx, `safety_hold:${m.id}:review`); return { ok: true };
   });
   app.get('/api/compliance/reports', async (request) => { const ctx = await requireMember(request); const q = z.object({ from: day.optional(), to: day.optional() }).parse(request.query); const to = q.to ?? agencyToday(ctx); return work.complianceReport(ctx, q.from ?? `${to.slice(0, 4)}-01-01`, to); });
+  app.get('/api/compliance/reports/grievances', async (request) => { const ctx = await requireMember(request); const q = z.object({ from: day, to: day, by: z.enum(GRIEVANCE_BY).default('category') }).parse(request.query); return grievanceReport(ctx, q.by, q.from, q.to, agencyToday(ctx)); });
+  // The log names members, so the password is asked for first (RELEASE_ROUTES).
+  app.post('/api/compliance/reports/grievance-log', async (request, reply) => { const b = z.object({ from: day, to: day }).parse(request.body); return file(reply, await grievanceLog(await requireMember(request), b.from, b.to)); });
   app.get('/api/compliance/breach-log', async (request) => { const ctx = await requireMember(request); return { rows: await work.breachLog(ctx, z.object({ year: z.coerce.number().int().min(2000).max(2100) }).parse(request.query).year) }; });
   app.get('/api/compliance/settings', async (request) => { const ctx = await requireMember(request); const s = await settingsFor(ctx.agency.id); return { settings: s, law: LAW, unconfirmed: unconfirmed(s), confirmable: UNCONFIRMED, can_edit: manages(ctx) }; });
   app.put('/api/compliance/settings', async (request) => {

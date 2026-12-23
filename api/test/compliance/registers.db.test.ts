@@ -22,13 +22,13 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(engine.getRecord(officer, 'grievance', g.id)).rejects.toThrow();
     const [task] = await db.query<{ subject: string; member_id: string | null }>(`select subject, member_id from o_task where agency_id = $1 and source_key = $2`, [agencyId, `grievance:${g.id}:acknowledge`]);
     expect(task).toMatchObject({ subject: `Acknowledge grievance ${g.number}`, member_id: null });
-    await steps(backup, 'grievance', g.id, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', letter: 'Dear Zztest, we received it.' });
+    await steps(backup, 'grievance', g.id, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', ack_letter: 'yes', letter: 'Dear Zztest, we received it.', letter_delivery: 'pickup', letter_on: '2026-12-22' });
     const [letter] = await db.query<{ member_id: string | null }>(`select d.member_id from o_document d join doc_link l on l.document_id = d.id where l.object = 'grievance' and l.record_id = $1`, [g.id]);
     expect(letter!.member_id).toBeNull();
     await expect(steps(backup, 'grievance', g.id, 'close')).rejects.toThrow(/not open/);
     await steps(backup, 'grievance', g.id, 'findings', { findings: 'Confirmed.' });
     await steps(backup, 'grievance', g.id, 'resolve', { outcome: 'substantiated', resolution: 'New schedule.' });
-    await steps(backup, 'grievance', g.id, 'letter', { notified_on: '2026-12-22', notified_method: 'mail', letter: 'Dear Zztest, result.' });
+    await steps(backup, 'grievance', g.id, 'letter', { letter: 'Dear Zztest, result.', letter_delivery: 'pickup', letter_on: '2026-12-22' });
     const closed = await steps(backup, 'grievance', g.id, 'close');
     expect(closed.status).toBe('closed');
     await expect(engine.updateRecord(backup, 'grievance', g.id, { own_words: 'changed' })).rejects.toThrow(/closed/);
@@ -36,7 +36,7 @@ describe.skipIf(!url)('compliance registers', () => {
     const appealId = ran.go!.split('/').pop()!;
     const appeal = await get('grievance', appealId);
     expect(appeal).toMatchObject({ kind: 'appeal', original_id: g.id, appeal_level: 1 });
-    await steps(backup, 'grievance', appealId, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail' }); await steps(backup, 'grievance', appealId, 'findings', { findings: 'x' });
+    await steps(backup, 'grievance', appealId, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', ack_letter: 'no' }); await steps(backup, 'grievance', appealId, 'findings', { findings: 'x' });
     await expect(steps(backup, 'grievance', appealId, 'resolve', { outcome: 'upheld', resolution: 'x' })).rejects.toThrow(/cannot decide its appeal/);
   });
 

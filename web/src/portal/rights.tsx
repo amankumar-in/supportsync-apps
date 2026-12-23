@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Radio, Select, Tag } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { formatPhone } from '../lib/format';
+import { FormText } from '../platform/FormText';
 import { papi, type Grievance, type RecordsRequest } from './api';
 import { longDate, usePortal } from './context';
 import { Card } from './parts';
@@ -68,7 +70,7 @@ export function RecordsCard() {
 }
 
 export function GrievanceCard() {
-  const { t, lang } = usePortal(); const { message, modal } = App.useApp();
+  const { t, lang, me } = usePortal(); const { message, modal } = App.useApp();
   const q = useQuery({ queryKey: ['portal-grievances'], queryFn: () => papi<{ available: boolean; topics?: string[]; grievances: Grievance[] }>('/api/portal/grievances') });
   const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); const [wanted, setWanted] = useState(''); const [urgent, setUrgent] = useState(false);
   const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); const [busy, setBusy] = useState(false);
@@ -84,7 +86,7 @@ export function GrievanceCard() {
   const appeal = (g: Grievance) => { if (why.trim().length < 3) return void message.error(t.sayWhat); void send(`/api/portal/grievances/${g.id}/appeal`, { words: why }, () => { setAppealing(null); setWhy(''); }); };
   return (
     <Card title={t.grievances}>
-      <p className="pt-quiet">{t.grievanceIntro}</p>
+      <p className="pt-quiet">{t.grievanceIntro}{me.acting && !me.acting.self ? ` ${t.helperGrievance}` : ''}</p>
       <label className="pt-label" htmlFor="pt-topic">{t.topic}</label>
       <Select id="pt-topic" size="large" className="pt-wide" value={topic} onChange={setTopic} options={(q.data?.topics ?? []).map((x) => ({ value: x, label: t.topics[x] ?? x }))} />
       <label className="pt-label" htmlFor="pt-words">{t.whatHappened}</label>
@@ -102,7 +104,11 @@ export function GrievanceCard() {
                 <span className="pt-named"><strong>{g.appeal ? `${t.appealWord} ${g.number}` : g.number}</strong><Tag variant="filled">{t.stages[g.stage] ?? g.stage}</Tag></span>
                 <span className="pt-meta">{t.asOf(longDate(g.filed_on, lang))}</span>
                 <span className="pt-words">{g.words}</span>
-                {g.answer && <><strong>{t.ourAnswer}</strong><span className="pt-words">{g.answer}</span></>}
+                {g.plan && <span className="pt-meta">{t.planDecides(g.plan.name)}{g.plan.sent_on ? ` ${t.planSent(longDate(g.plan.sent_on, lang))}.` : ''}</span>}
+                {g.plan?.phone && g.stage !== 'withdrawn' && <a className="pt-link" href={`tel:${g.plan.phone}`}>{t.callPlan(formatPhone(g.plan.phone))}</a>}
+                {g.answer && <><strong>{g.plan ? t.planAnswer : t.ourAnswer}</strong><span className="pt-words">{g.answer}</span></>}
+                {g.hearing_by && <span className="pt-words">{t.hearingBy(longDate(g.hearing_by, lang))}</span>}
+                {g.letters.map((l) => <span key={`${l.on}${l.title}`}><Button type="link" className="pt-link" onClick={() => modal.info({ title: longDate(l.on, lang), icon: null, width: 640, okText: t.close, content: <FormText text={l.body} className="pt-terms" /> })}>{t.readLetter} ({longDate(l.on, lang)})</Button></span>)}
                 {g.can_appeal && appealing !== g.id && <span><Button onClick={() => { setAppealing(g.id); setWhy(''); }}>{t.appeal}</Button></span>}
                 {appealing === g.id && (
                   <>

@@ -8,10 +8,11 @@ import { saveCsv } from '../../lib/csv';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { GrievanceReport } from './GrievanceReport';
 import { DateInput } from '../../platform/FieldInput';
 
 type Row = Record<string, string | number | null>;
-interface Data { grievances: Row[]; incidents: Row[]; privacy: Row[]; requests: Row[] }
+interface Data { incidents: Row[]; privacy: Row[]; requests: Row[] }
 type Column = [title: string, key: string, list?: string];
 
 export function Reports() {
@@ -31,7 +32,7 @@ export function Reports() {
   return (
     <>
       <div className="cp-bar"><Space wrap><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></Space></div>
-      {block('Grievances and appeals', q.data?.grievances, [['Category', 'category', 'grievance_category'], ['Type', 'kind', 'grievance_kind'], ['Received', 'total'], ['Resolved', 'resolved'], ['Substantiated', 'substantiated'], ['Median days', 'median_days'], ['On time', 'on_time'], ['Late', 'late']], q.isLoading)}
+      <GrievanceReport from={from} to={to} />
       {block('Incident reports', q.data?.incidents, [['Type', 'type', 'incident_type'], ['Severity', 'severity', 'incident_severity'], ['Submitted', 'total'], ['Closed', 'closed'], ['Reported outside', 'reported_outside']], q.isLoading)}
       {block('Privacy incidents', q.data?.privacy, [['Category', 'category', 'privacy_category'], ['Reported', 'total'], ['Breaches', 'breaches'], ['Members affected', 'members'], ['Closed', 'closed']], q.isLoading)}
       {block('Records requests', q.data?.requests, [['Type', 'kind', 'records_kind'], ['Received', 'total'], ['Completed', 'completed'], ['On time', 'on_time'], ['Late', 'late'], ['With records withheld', 'withheld'], ['Average days', 'average_days']], q.isLoading)}

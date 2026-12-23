@@ -27,8 +27,9 @@ route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', '
 route('GET /api/compliance/safety', 'list_safety_holds', 'List members with safety holds', 'read', 'Lists the safety register.');
 route('POST /api/compliance/safety/:id/reviewed', 'record_safety_hold_review', 'Record safety hold review', 'final', 'Records that a member\'s safety hold was reviewed, with a note. id: the member.');
 route('GET /api/compliance/reports', 'get_compliance_report', 'Get compliance report', 'read', 'Returns compliance figures for a date range.');
+route('GET /api/compliance/reports/grievances', 'get_grievance_report', 'Get grievance report', 'read', 'Counts grievances and appeals by category, program, site, health plan, outcome or who decides, with the share on time and the median days.');
 route('GET /api/compliance/breach-log', 'get_breach_log', 'Get the breach log', 'read', 'Returns the breach log for a year.');
 route('GET /api/compliance/settings', 'get_compliance_settings', 'Get compliance settings', 'read', 'Returns compliance officers, deadlines and what is not confirmed.');
 route('PUT /api/compliance/settings', 'update_compliance_settings', 'Change compliance settings', 'final', 'Changes compliance officers, deadlines and fees.', { fields: { privacy_officer_id: 'staff user id', backup_officer_id: 'staff user id', confirmed: 'settings confirmed against a source' } });
 skip('the person signs on the screen', 'POST /api/compliance/policies/:id/acknowledge', 'POST /api/compliance/access-reviews/:id/sign');
-skip('a file that names the people affected, after the person entered their password', 'POST /api/compliance/privacy/:id/affected/report', 'POST /api/compliance/privacy/:id/evidence/:row');
+skip('a file that names members, after the person entered their password', 'POST /api/compliance/reports/grievance-log', 'POST /api/compliance/privacy/:id/affected/report', 'POST /api/compliance/privacy/:id/evidence/:row');

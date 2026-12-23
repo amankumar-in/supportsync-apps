@@ -72,7 +72,7 @@ export const amendmentSteps: Step[] = [
     },
     run: async (ctx, r, v) => {
       const [decision, ground = null] = String(v.answer).split(':'); const on = String(v.letter_on); const refused = decision === 'denied';
-      const sent = await sendLetter(ctx, r, 'Decision on your request for a correction', v);
+      const sent = await sendLetter(ctx, 'records_request', r, 'Decision on your request for a correction', v);
       const patch: Record<string, unknown> = { ...(await finish(ctx, r, on, refused ? { status: 'denied' } : {})), amendment_decision: decision, amendment_ground: ground, amendment_reason: v.amendment_reason, letters: sent.letters };
       const doc = await fileAmendment(ctx, { ...r, ...patch } as RecordRow);
       if (!refused) await giveTask(ctx, O, r, 'told', 'Send the correction to those who need it for', (r.assigned_to as string | null) ?? ctx.user.id, null);
@@ -106,7 +106,7 @@ export const amendmentSteps: Step[] = [
     key: 'rebut', label: 'Answer the statement', open: (r, ctx) => decided(r, 'denied') && Boolean(r.disagreement) && !r.rebuttal && works(r, ctx), warning: 'Our answer goes with the record, and the member gets a copy.',
     asks: async (r, ctx) => (await letterAsks(ctx, r, 'Our answer', `Dear ${await who(ctx, r)},\n\nWe read the statement you sent us about your request ${String(r.number)}.\n\n[Our answer.]`)),
     run: async (ctx, r, v) => {
-      const sent = await sendLetter(ctx, r, 'Our answer to your statement', v); const patch = { rebuttal: String(v.letter).replace(/^Dear [^\n]*\n+/, '') };
+      const sent = await sendLetter(ctx, 'records_request', r, 'Our answer to your statement', v); const patch = { rebuttal: String(v.letter).replace(/^Dear [^\n]*\n+/, '') };
       return { patch: { ...patch, letters: sent.letters, amend_document_id: await fileAmendment(ctx, { ...r, ...patch } as RecordRow) } };
     },
   },

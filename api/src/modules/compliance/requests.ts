@@ -213,7 +213,7 @@ export const requestSteps: Step[] = [
     // The person is told in writing without delay, 45 CFR 164.524(d)(4).
     key: 'second_letter', label: 'Send review decision', primary: true, open: (r, ctx) => Boolean(r.second_decision) && !((r.letters as LetterSent[] | null) ?? []).some((l) => l.title === REVIEW_TITLE) && works(r, ctx),
     asks: async (r, ctx) => letterAsks(ctx, r, 'Letter', await reviewDraft(ctx, r, await who(ctx, r))),
-    run: async (ctx, r, v) => { const { letters } = await sendLetter(ctx, r, REVIEW_TITLE, v); await endTask(ctx, O, r.id, 'second_letter'); return { patch: { letters } }; },
+    run: async (ctx, r, v) => { const { letters } = await sendLetter(ctx, 'records_request', r, REVIEW_TITLE, v); await endTask(ctx, O, r.id, 'second_letter'); return { patch: { letters } }; },
   },
   {
     key: 'extend', label: 'Extend due date', open: (r, ctx) => open(r) && ['accounting', 'amendment'].includes(String(r.kind)) && !r.extended_on && !(r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) && manages(ctx), warning: 'One extension of 30 days is allowed. The letter with the reason and the new date must go before the legal limit.',
@@ -221,7 +221,7 @@ export const requestSteps: Step[] = [
     run: async (ctx, r, v) => {
       if (r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) throw badRequest('The legal limit has passed, so it cannot be extended.');
       const until = addDays(String(r.outer_due_on).slice(0, 10), LAW.records_outer_days);
-      const { letters } = await sendLetter(ctx, r, 'We need more time for your request', v);
+      const { letters } = await sendLetter(ctx, 'records_request', r, 'We need more time for your request', v);
       return { patch: { extended_on: v.letter_on, extension_reason: v.extension_reason, due_on: until, outer_due_on: until, letters }, note: String(v.extension_reason) };
     },
   },
@@ -240,7 +240,7 @@ export const requestSteps: Step[] = [
       return [{ ...pick('denial_ground', 'Reason', 'records_refusal', { required: true }) }, { ...area('denial_reason', 'Details, for the file'), rows: 2 }, ...(await letterAsks(ctx, r, 'Denial letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'denial_ground', text: drafts } } : a))];
     },
     run: async (ctx, r, v) => {
-      const { letters } = await sendLetter(ctx, r, 'Your records request', v);
+      const { letters } = await sendLetter(ctx, 'records_request', r, 'Your records request', v);
       return { patch: { ...(await finish(ctx, r, String(v.letter_on), {})), status: 'denied', denial_ground: v.denial_ground ?? null, denial_reason: v.denial_reason ?? null, some_withheld: r.some_withheld || (await allWithheld(ctx, r)), letters } };
     },
   },
@@ -293,7 +293,7 @@ async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
   // The letter first: a gap in it must stop the release before anything reaches the person.
-  const letters = v.letter ? (await sendLetter(ctx, r, 'Records that are not included', { letter: v.letter, letter_delivery: v.delivery === 'inspected' ? 'pickup' : v.delivery, letter_on: v.released_on, letter_to: v.deliver_to })).letters : r.letters;
+  const letters = v.letter ? (await sendLetter(ctx, 'records_request', r, 'Records that are not included', { letter: v.letter, letter_delivery: v.delivery === 'inspected' ? 'pickup' : v.delivery, letter_on: v.released_on, letter_to: v.deliver_to })).letters : r.letters;
   const shared = await deliver(ctx, r, v, (r.packet_id as string) ?? null);
   await query(`update records_request_item set released = true where agency_id = $1 and request_id = $2 and state = 'included'`, [ctx.agency.id, r.id]);
   const s = await settingsFor(ctx.agency.id);
