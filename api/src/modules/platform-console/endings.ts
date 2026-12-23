@@ -12,12 +12,6 @@ import { catalogEntry, MODULE_CATALOG, type Entitlements } from './entitlements.
 import { holding, moduleOfObject } from './holdings.js';
 
 registerDdl(
-  // The answer of checkEntitlement in SQL, for jobs that go through all agencies in one query. A test compares the two.
-  `create or replace function module_on(p_agency uuid, p_module text, p_at timestamptz) returns boolean language sql stable as $f$
-     select coalesce((select a.status = 'active' and (e.ent is null or jsonb_typeof(e.ent->'modules') is distinct from 'object' or (coalesce((e.ent->'modules'->p_module->>'on')::boolean, false)
-         and coalesce(e.ent->'modules'->p_module->>'from', '') <= d.today and coalesce(nullif(e.ent->'modules'->p_module->>'to', ''), '9999') >= d.today))
-       from agency a cross join lateral (select to_char(agency_day(a.id, p_at), 'YYYY-MM-DD') as today) d
-       cross join lateral (select case when a.settings->'entitlements'->'next'->>'from' <= d.today then a.settings->'entitlements'->'next' else a.settings->'entitlements' end as ent) e where a.id = p_agency), false) $f$`,
   `create table if not exists pc_ending (agency_id uuid not null references agency(id) on delete cascade, module text not null, ended_on date not null, open jsonb not null, told_at timestamptz not null, primary key (agency_id, module))`,
   `create table if not exists pc_package_request (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, text text not null, asked_by_name text not null, asked_at timestamptz not null, done_at timestamptz, done_by_name text, answer text)`,
 );
