@@ -7,10 +7,12 @@ import { Link, useNavigate } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { ResultTag } from './remitShared';
 import { DataTable } from '../../platform/DataTable';
 import { useRecord } from '../../lib/records';
 import { Choose } from '../../ui/Choose';
 import { Facts, Fold, Folds, MoreActions, Notice, Section } from '../../ui/Page';
+import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { Service } from './Service';
 import { ChargeFunding } from './ChargeFunding';
@@ -18,6 +20,7 @@ import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { fixFor } from './fixes';
 import { billingPost, useBillingRefresh, useSettings } from './data';
+import { ChargeLedger } from './Ledger';
 import { RecordsCard } from './RecordsCard';
 import { codeText, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, paths, PickTag, ReasonField, usePickLabel } from './shared';
 import type { Charge, Finding } from './types';
@@ -42,7 +45,7 @@ function Correcting({ charge, field, onBack }: { charge: Charge; field: string |
 }
 
 function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClose: () => void; onBuild?: (ids: string[]) => void; onCorrect: (field: string | null) => void }) {
-  const { can, meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings();
+  const { can, meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
   const [ask, setAsk] = useState<Ask | null>(null); const [finding, setFinding] = useState<Finding | null>(null); const [busy, setBusy] = useState(false);
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const open = isOpen(charge); const canEdit = can('service_line.edit'); const canCorrect = canEdit && (open || (charge.status === 'on_claim' && Boolean(charge.claim_id))); const mayDecide = can('billing.submit'); const toApprove = open && charge.status !== 'held' && Boolean(settings.data?.settings.chargeApproval) && !charge.approved_at;
@@ -83,7 +86,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>
         <Money value={charge.charge} strong />
       </div>
-      <Notice of={[...(charge.status === 'member_bill' || (charge.self_pay && charge.status === 'paid') ? [] : situations),
+      <Notice of={[...(charge.status === 'member_bill' || (charge.self_pay && charge.status === 'paid') ? [] : situations), twice,
         charge.status === 'non_billable' && { tone: 'info' as const, title: charge.non_billable_reason ?? charge.void_reason ?? 'No reason recorded', why: [label(charge, 'non_billable_by', ''), charge.non_billable_at ? formatDateTime(charge.non_billable_at) : ''].filter(Boolean).join(', ') || undefined },
         charge.self_pay && { tone: 'info' as const, title: 'The member is billed for this charge', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/member-accounts/${charge.member_id}`}>Member account</Link> }]} />
       <Section title="Service">
@@ -102,14 +105,14 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           charge.contract_id && ['Contract', <Link key="c" to={paths.setupAt('contracts', String(charge.contract_id))}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], ...(charge.claim_id || !charge.filing_deadline ? [] : steps.length > 1 ? steps.map((s): [string, React.ReactNode] => [s.reduce_percent ? `Paid ${s.reduce_percent}% less if sent by` : 'Paid in full if sent by', <DeadlineTag key={s.until} date={s.until} />]) : [['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />] as [string, React.ReactNode]]),
         ]} />
       </Section>
-      <Section title="Amounts"><Facts items={[...money, Number(charge.balance) !== Number(charge.charge) && ['Balance', <Money key="b" value={charge.balance} strong />], charge.charge_source && ['Price from', pick('charge_source', charge.charge_source)], charge.result && ['Result', charge.result]]} /></Section>
+      <Section title="Amounts"><Facts items={[...money, Number(charge.balance) !== Number(charge.charge) && ['Balance', <Money key="b" value={charge.balance} strong />], charge.charge_source && ['Price from', pick('charge_source', charge.charge_source)], charge.result && ['Result', <ResultTag key="r" value={charge.result} />]]} /></Section>
       <SameDay charge={charge} />
       {accepted.length > 0 && <Section title="Accepted checks" count={accepted.length}><ul className="bl-plain-list">{accepted.map((o) => <li key={`${o.code}-${o.at}`}><b>{said(o.code) ?? 'Check accepted'}</b><br /><span className="ss-quiet">{[o.reason, o.by_name, o.at && formatDateTime(o.at)].filter(Boolean).join(', ')}</span></li>)}</ul></Section>}
       <Folds>
         {(charge.claim_id || Number(charge.paid) > 0) && <Fold title="Payments and follow-up" summary={Number(charge.paid) > 0 ? `${formatMoney(charge.paid)} paid` : 'None paid'}>
           <RecordsCard object="remittance_line" title="Payments and adjustments" addText="" empty="No payments" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['remittance_id', 'paid', 'allowed', 'patient_responsibility', 'adjustment_summary', 'posted']} />
           <RecordsCard object="work_item" title="Denials and follow-up" addText="" empty="No follow-up" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'type', 'status', 'amount', 'payer_reason_codes', 'follow_up_on']} />
-          <RecordsCard object="billing_transaction" title="Ledger" addText="" empty="No ledger entries" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'posted_on', 'type', 'amount', 'reference', 'reason_text']} />
+          <ChargeLedger chargeId={charge.id} />
         </Fold>}
         <Fold title="History" summary={charge.check_results?.checked_at ? `Last checked ${formatDateTime(charge.check_results.checked_at)}` : undefined}><ActivityTimeline object="service_line" id={charge.id} canAdd={canEdit} /></Fold>
       </Folds>
@@ -129,7 +132,7 @@ function SameDay({ charge }: { charge: Charge }) {
   const q = useSameDay(charge.id); const list = q.data?.services ?? []; if (list.length < 2) return null;
   return (
     <Section title="Services this day" count={list.length}>
-      <DataTable<DayService> size="small" rowKey="id" dataSource={list} pagination={false} cards={['Time', 'Staff', 'Status']} opens={{ to: (s) => `${paths.charges}?tab=all&charge=${s.id}`, when: (s) => s.id !== charge.id }} columns={[
+      <DataTable<DayService> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={list} pagination={false} cards={['Time', 'Staff', 'Status']} opens={{ to: (s) => `${paths.charges}?tab=all&charge=${s.id}`, when: (s) => s.id !== charge.id }} columns={[
         { title: 'Charge', render: (_, s) => <b>{s.id === charge.id ? 'This charge' : s.number}</b> }, { title: 'Time', render: (_, s) => times(s) }, { title: 'Code', render: (_, s) => <Service row={s} short /> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Staff', dataIndex: 'staff' }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
       ]} />
     </Section>

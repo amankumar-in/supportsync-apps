@@ -13,7 +13,7 @@ import { getObject } from '../platform/registry.js';
 import { decide, getProcess, getRequest, installStarterApprovals, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
 import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
 import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
-import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
+import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
 import { publishAlone, withdrawFor } from '../modules/workflow/draft-check.js';
 import { compareInWords } from '../modules/workflow/describe.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
@@ -117,7 +117,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const published = definition.published_version ? await getVersion(definition.id, definition.published_version) : null;
     const draft = await getVersion(definition.id, 'draft').catch(ifMissing(null));
     return {
-      definition, versions,
+      definition, versions, lockedClocks: await lockedClocks(definition),
       published: published ? { version: published.version, publishedAt: published.published_at, body: published.body } : null,
       draft: draft ? { version: draft.version, updatedAt: draft.updated_at, notes: draft.notes, body: draft.body, problems: await problemsOf(definition, draft.body) } : null,
     };
@@ -171,9 +171,14 @@ export async function workflowRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
+  // Every change to a deadline, step or role of a draft is in the history, with who made it (TASK-244).
+  const partAudit = (ctx: Ctx, definitionId: string, part: Part, key: string, did: 'Changed' | 'Removed') =>
+    audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'workflow', recordId: definitionId, recordLabel: '', summary: `${did} ${PART_WORDS[part]} “${key}” in the draft` });
+
   // Small edits to the draft, so the builder does not have to send the whole definition for one change.
   type Part = 'steps' | 'clocks' | 'responsibilities' | 'phases' | 'lanes';
   const parts: Part[] = ['steps', 'clocks', 'responsibilities', 'phases', 'lanes'];
+  const PART_WORDS: Record<Part, string> = { steps: 'the step', clocks: 'the deadline', responsibilities: 'the role', phases: 'the phase', lanes: 'the lane' };
 
   app.put<{ Params: { id: string; part: string; key: string } }>('/api/workflow/definitions/:id/draft/:part/:key', async (request) => {
     const ctx = await requireMember(request);
@@ -191,6 +196,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       else list.push({ ...input, key: request.params.key });
     });
     await withdrawFor(ctx, request.params.id, true);
+    await partAudit(ctx, request.params.id, part, request.params.key, 'Changed');
     return { version: result.version, problems: result.problems, item: (result.body[part] as unknown as Array<{ key: string }>).find((item) => item.key === request.params.key) };
   });
 
@@ -208,6 +214,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       if (part === 'steps') for (const step of body.steps) step.next = step.next.filter((b) => b.to !== request.params.key);
     });
     await withdrawFor(ctx, request.params.id, true);
+    await partAudit(ctx, request.params.id, part, request.params.key, 'Removed');
     return { version: result.version, problems: result.problems };
   });
 

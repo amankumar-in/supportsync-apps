@@ -27,7 +27,7 @@ export function MyFixesPage() {
       <Head title="My billing fixes" />
       {mine && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === 'fixes' ? {} : { tab: k })} items={[{ key: 'fixes', label: <>To fix{q.data?.fixes.length ? <Count n={q.data.fixes.length} /> : null}</> }, { key: 'services', label: 'My services' }]} />}
       {tab === 'services' ? <MyServices /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load billing fixes" /> : (
-        <DataTable<Fix> rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix it in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
+        <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix it in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
           { title: 'Member', render: (_, f) => <b>{f.member_name ?? `Charge ${f.line_number}`}</b> }, { title: 'Service', render: (_, f) => formatDate(f.service_date) }, { title: 'To fix', dataIndex: 'message' }, { title: 'Fix it in', render: (_, f) => { const p = place(f); return p ? `${p.label}${p.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; } }, { title: 'Waiting', render: (_, f) => <AgeTag since={f.since} /> },
         ]} />
       )}
@@ -45,7 +45,7 @@ function MyServices() {
         <Select className="bl-filter" aria-label="Period" value={days} onChange={(v) => set('days', String(v))} options={[{ value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 180, label: 'Last 6 months' }]} />
         <Select allowClear className="bl-filter" placeholder="Billing" aria-label="Billing" value={mark ?? undefined} onChange={(v?: string) => set('mark', v)} options={Object.entries(MARKS).map(([value, m]) => ({ value, label: `${m.label} (${all.filter((s) => s.mark === value).length})` }))} />
       </div>
-      <DataTable<MyService> rowKey={(s) => `${s.kind}:${s.id}`} loading={q.isLoading} dataSource={list} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (s) => (s.kind === 'note' ? `/notes/${s.id}` : `/o/outreach_attempt/${s.id}`) }} cards={['Billing', 'Why', 'Date']} locale={{ emptyText: <Nothing title="No services" /> }} columns={[
+      <DataTable<MyService> scroll={{ x: 'max-content' }} rowKey={(s) => `${s.kind}:${s.id}`} loading={q.isLoading} dataSource={list} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (s) => (s.kind === 'note' ? `/notes/${s.id}` : `/o/outreach_attempt/${s.id}`) }} cards={['Billing', 'Why', 'Date']} locale={{ emptyText: <Nothing title="No services" /> }} columns={[
         { title: 'Member', render: (_, s) => <b>{s.member}</b> }, { title: 'Date', render: (_, s) => formatDate(s.date) }, { title: 'Record', render: (_, s) => (s.kind === 'note' ? `Note ${s.number}` : 'Outreach attempt') }, { title: 'Billing', render: (_, s) => <Status tone={MARKS[s.mark].tone}>{MARKS[s.mark].label}</Status> }, { title: 'Why', render: (_, s) => s.reason ?? s.fixes.map((f) => f.message).join(' ') },
       ]} />
     </>

@@ -24,7 +24,7 @@ export async function refreshVolume(organizationId?: string): Promise<void> {
     `update o_organization o set referral_volume = x.band, last_referral_on = x.last from (
        select id, ${BAND} as band, last from (
          select o.id, count(r.id) filter (where r.received_at >= $1::timestamptz - interval '12 months')::int as n, date_trunc('month', max(agency_day(o.agency_id, r.received_at)))::date as last
-           from o_organization o left join o_referral r on r.agency_id = o.agency_id and r.source_organization_id = o.id and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out'
+           from o_organization o left join o_referral r on r.agency_id = o.agency_id and r.source_organization_id = o.id and r.deleted_at is null and r.sensitive_tags is null and coalesce(r.direction, 'in') <> 'out'
           where o.deleted_at is null ${organizationId ? 'and o.id = $2' : ''} group by o.id) c) x
       where x.id = o.id and (o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
 }

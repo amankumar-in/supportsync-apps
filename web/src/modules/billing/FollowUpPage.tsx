@@ -5,7 +5,7 @@ import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, Tabs
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useAggregate, useRecords } from '../../lib/records';
 import type { RecordRow, SavedView, Sort } from '../../lib/types';
@@ -14,12 +14,12 @@ import { UserInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
-import { billingPost, listAll, useAll, useBillingRefresh } from './data';
+import { billingPost, useAll, useBillingRefresh } from './data';
 import { AGE_BANDS, DEADLINES, inTab, isOpen, KEYS, logAction, patchItem, TAB_FILTERS, TABS, toFilters, type FilterKey, type FollowUpFilters, type FollowUpTab } from './followUpData';
 import { NoteDialog } from './FollowUpWork';
 import { RebillModal } from './Rebill';
 import { RejectionList, useRejections } from './RejectionList';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, saveCsv, usePhone, usePickLabel } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
 import type { Claim, WorkItem } from './types';
 import { WriteOffMany } from './WriteOff';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -43,7 +43,7 @@ function Worklist() {
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
   const sortKey = params.get('sort') ?? (tab === 'closed' ? '-resolved_at' : 'deadline'); const down = sortKey.startsWith('-'); const sortField = sortKey.replace(/^-/, ''); const sort: Sort[] = [{ field: sortField, dir: down ? 'desc' : 'asc' }, { field: 'number', dir: 'asc' }];
-  const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const listParams = { q: q || undefined, filters, sort };
+  const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const files = useListExport(); const listParams = { q: q || undefined, filters, sort };
   const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const views = useQuery({ queryKey: ['views', 'work_item'], queryFn: () => api<{ views: SavedView[] }>('/api/o/work_item/views') }); const saved = (views.data?.views ?? []).filter((v) => ((v.config as { followUp?: ViewState }).followUp?.tab as string | undefined) && TABS.includes((v.config as { followUp: ViewState }).followUp.tab)); const viewing = saved.find((v) => v.id === params.get('view_id'));
@@ -57,13 +57,6 @@ function Worklist() {
     refresh(); setChosen(left); if (left.length < chosen.length) message.success(`${done} on ${count(chosen.length - left.length, 'item')}`); if (left.length) throw new Error(`${count(left.length, 'item')} not changed. ${why}`);
   };
   const rebill = () => work(async () => { const ids = [...new Set(chosen.map((c) => c.claim_id).filter(Boolean))].slice(0, 100); setRebilling(await Promise.all(ids.map((id) => api<Claim>(`/api/o/claim/${id}`)))); });
-  const exportCsv = () => work(async () => {
-    if (grouped) { const g = rejections.data?.groups ?? []; saveCsv(`rejections-${agencyToday()}.csv`, ['Claim', 'Member', 'Payer', 'Reasons', 'Amount', 'First sent', 'Last sent', 'Sent by', 'Filing deadline', 'Follow-up'], g.flatMap((x) => x.claims.map((c) => [c.number, c.member, x.payer, x.reasons.map((r) => r.text).join(' '), c.amount, formatDate(c.first_sent_at), formatDate(c.sent_at), c.sent_by, c.filing_deadline, c.item?.number]))); return; }
-    const all = await listAll<WorkItem>('work_item', listParams, 10000);
-    saveCsv(`follow-up-${tab}-${agencyToday()}.csv`, ['Item', 'Type', 'Status', 'Claim', 'Member', 'Payer', 'Reason codes', 'Payer reason', 'Root cause', 'Amount', 'Received', 'Deadline', 'Assigned to', 'Next follow-up', 'Outcome', 'Recovered'],
-      all.map((r) => [r.number, pick('work_item_type', r.type), pick('work_item_status', r.status), label(r, 'claim_id', ''), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_reason_codes, r.payer_reason_text, pick('denial_root_cause', r.root_cause), r.amount, r.received_on, r.deadline, label(r, 'assignee_id', ''), r.follow_up_on, r.outcome, r.recovered]));
-    message.success(`${count(all.length, 'item')} exported`);
-  });
   const show = (v: SavedView) => { const s = (v.config as { followUp: ViewState }).followUp; setText(''); update({ ...cleared, ...s.filters, tab: s.tab, sort: s.sort, view_id: v.id }); };
   const removeView = (v: SavedView) => modal.confirm({ title: `Delete the view ${v.name}?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: () => work(async () => { await api(`/api/views/${v.id}`, { method: 'DELETE' }); await client.invalidateQueries({ queryKey: ['views', 'work_item'] }); update({ view_id: null }); }) });
 
@@ -86,7 +79,8 @@ function Worklist() {
   ];
   const tabOf = (t: FollowUpTab, words: string, late?: boolean) => { const k = t === 'closed' ? 0 : t === 'rejection' && can('claim.view') ? everyRejection.data?.claims ?? 0 : n(t); return { key: t, label: <>{words}{k ? <Count n={k} tone={late ? 'late' : undefined} /> : null}</> }; };
   const menu = [
-    { key: 'export', label: 'Export', onClick: () => void exportCsv() }, ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook', onClick: () => navigate(paths.playbook) }] : []), { type: 'divider' as const },
+    ...files('work_item', listParams, ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'payer_reason_text', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id', 'follow_up_on', 'outcome', 'recovered'],
+      ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id']), ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook', onClick: () => navigate(paths.playbook) }] : []), { type: 'divider' as const },
     ...saved.map((v) => ({ key: v.id, label: `${v.name}${v.shared ? ' (shared)' : ''}`, onClick: () => show(v) })), ...(filtered && !viewing ? [{ key: 'save', label: 'Save this view', onClick: () => setAsk('save') }] : []), ...(viewing && (!viewing.shared || can('setup.customize')) ? [{ key: 'drop', danger: true, label: `Delete the view ${viewing.name}`, onClick: () => removeView(viewing) }] : []),
   ].filter((x, i, all) => !('type' in x) || i < all.length - 1) as NonNullable<MenuProps['items']>;
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
@@ -104,14 +98,14 @@ function Worklist() {
         <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen items">
           <b>{chosen.length} selected, {formatMoney(sum)}</b>
           {canEdit && <Button size="small" onClick={() => setAsk('assign')}>Assign</Button>}{canEdit && <Button size="small" onClick={() => setAsk('note')}>Add note</Button>}
-          {tab !== 'closed' && (can('billing.submit') || can('billing.post')) && <Dropdown trigger={['click']} menu={{ items: [...(can('billing.submit') ? [{ key: 'rebill', label: 'Rebill', onClick: () => void rebill() }] : []), ...(can('billing.post') ? [{ key: 'off', label: 'Request write-off', onClick: () => setAsk('write-off') }] : [])] }}><Button size="small" loading={busy}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
+          {tab !== 'closed' && (can('billing.correct') || can('billing.request_write_off')) && <Dropdown trigger={['click']} menu={{ items: [...(can('billing.correct') ? [{ key: 'rebill', label: 'Rebill', onClick: () => void rebill() }] : []), ...(can('billing.request_write_off') ? [{ key: 'off', label: 'Request write-off', onClick: () => setAsk('write-off') }] : [])] }}><Button size="small" loading={busy}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
           <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
       {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
         <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={['Member', 'Payer’s reason', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
           onChange={(_, __, s, extra) => { if (extra.action !== 'sort' || Array.isArray(s)) return; update({ sort: s.order ? `${s.order === 'descend' ? '-' : ''}${String(s.columnKey)}` : null }); }}
-          rowSelection={canEdit || can('billing.post') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
+          rowSelection={canEdit || can('billing.correct') || can('billing.request_write_off') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (at, size) => { setPage(size === pageSize ? at : 1); setPageSize(size); }, showTotal: (k) => count(k, 'item') }} />
       )}

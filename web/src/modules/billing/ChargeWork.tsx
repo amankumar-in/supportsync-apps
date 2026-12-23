@@ -215,7 +215,7 @@ export function StaffReview() {
         <span className="ss-toolbar-spacer" />{person && d?.review && <span>Reviewed {formatDate(d.review.at)} by {d.review.by}</span>}{person && can('notes.cosign') && person !== meta.user.id && <Button type={d?.review ? 'default' : 'primary'} disabled={!d?.services.length} onClick={() => setFinishing(true)}>{d?.review ? 'Review again' : 'Finish review'}</Button>}
       </div>
       {!person ? (
-        <DataTable rowKey="user_id" loading={q.isLoading} dataSource={d?.people ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Services', 'On hold', 'Review']} opens={{ run: (p) => setPerson(p.user_id) }} locale={{ emptyText: <Nothing title={`No services in ${monthWords(month)}`} /> }} columns={[
+        <DataTable scroll={{ x: 'max-content' }} rowKey="user_id" loading={q.isLoading} dataSource={d?.people ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Services', 'On hold', 'Review']} opens={{ run: (p) => setPerson(p.user_id) }} locale={{ emptyText: <Nothing title={`No services in ${monthWords(month)}`} /> }} columns={[
           { title: 'Staff member', render: (_, p) => <b>{p.name}</b> }, { title: 'Services', align: 'right', dataIndex: 'services' }, { title: 'On hold', align: 'right', dataIndex: 'held' }, { title: 'Review', render: (_, p) => (p.reviewed_at ? `${formatDate(p.reviewed_at)}, ${p.reviewed_by}` : <Status tone="none">Not reviewed</Status>) },
         ]} />
       ) : (

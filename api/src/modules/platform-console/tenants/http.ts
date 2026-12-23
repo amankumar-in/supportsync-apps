@@ -92,7 +92,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'opportunity.edit');
     if (!platformInfo(ctx.agency).company) throw notFound('Request');
-    const body = z.object({ opportunityId: z.uuid(), days: z.number().int().min(1).max(90), note: z.string().max(1000).nullish() }).parse(request.body);
+    const body = z.object({ opportunityId: z.uuid(), days: z.number().int().min(1).max(90), warnDays: z.number().int().min(1).max(30).optional(), note: z.string().max(1000).nullish() }).parse(request.body);
     await getRecord(ctx, 'opportunity', body.opportunityId);
     reply.code(201);
     return { id: await openRequest('demo', body, ctx.user) };

@@ -53,7 +53,7 @@ defineAction({
     name: z.string().trim().min(1, 'Name is required.').max(80).describe('Name of the view.'), shared: z.boolean().default(false).describe('For everybody who can open the report.'),
     filters: z.object({
       date: z.union([z.string().max(40), z.tuple([isoDay.nullable(), isoDay.nullable()])]).nullable().optional().describe('A period such as last_month, or a first and a last day.'),
-      program: z.array(z.string().uuid()).max(50).optional().describe('Programs.'), payer: z.array(z.string().uuid()).max(50).optional().describe('Payers.'),
+      program: z.array(z.string().uuid()).max(50).optional().describe('Programs.'), payer: z.array(z.string().uuid()).max(50).optional().describe('Payers.'), payerCategory: z.array(z.string().max(60)).max(30).optional().describe('Payer categories, such as Medi-Cal plans or grants. A record of any chosen payer or category counts.'),
       careManager: z.array(z.string().max(80)).max(100).optional().describe('People, or “me”.'), team: z.string().uuid().nullable().optional().describe('Team.'),
     }).describe('The choices of the filter bar.'),
   }),

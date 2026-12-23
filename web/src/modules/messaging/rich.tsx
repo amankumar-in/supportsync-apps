@@ -16,6 +16,8 @@ export function wordsOf(node: JSONContent, depth = 0): string {
   }
 }
 
+const alignClass = (node: JSONContent) => (node.attrs?.textAlign === 'center' || node.attrs?.textAlign === 'right' ? `msg-align-${node.attrs.textAlign as string}` : undefined);
+const styleClass = (attrs: Record<string, unknown> | undefined) => [attrs?.color && `msg-color-${attrs.color as string}`, attrs?.fontFamily && `msg-font-${attrs.fontFamily as string}`, attrs?.fontSize && `msg-size-${attrs.fontSize as string}`].filter(Boolean).join(' ');
 function draw(node: JSONContent, key: number): ReactNode {
   const inside = (node.content ?? []).map(draw);
   switch (node.type) {
@@ -25,13 +27,14 @@ function draw(node: JSONContent, key: number): ReactNode {
         case 'italic': return <em key={key}>{words}</em>;
         case 'underline': return <u key={key}>{words}</u>;
         case 'strike': return <s key={key}>{words}</s>;
+        case 'textStyle': return <span key={key} className={styleClass(m.attrs)}>{words}</span>;
         case 'link': { const to = String(m.attrs?.href ?? ''); return /^(https?:|mailto:|tel:)/i.test(to) ? <a key={key} href={to} title={to} target="_blank" rel="noreferrer noopener">{words}</a> : words; }
         default: return words;
       }
     }, node.text ?? '');
     case 'hardBreak': return <br key={key} />;
-    case 'paragraph': return <p key={key}>{inside.length ? inside : <br />}</p>;
-    case 'heading': return <p key={key}><strong>{inside}</strong></p>;
+    case 'paragraph': return <p key={key} className={alignClass(node)}>{inside.length ? inside : <br />}</p>;
+    case 'heading': return <p key={key} className={alignClass(node)}><strong>{inside}</strong></p>;
     case 'bulletList': return <ul key={key}>{inside}</ul>;
     case 'orderedList': return <ol key={key} start={Number(node.attrs?.start ?? 1)}>{inside}</ol>;
     case 'listItem': return <li key={key}>{inside}</li>;

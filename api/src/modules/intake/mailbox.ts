@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import PostalMime from 'postal-mime';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -23,8 +24,12 @@ const PERSONAL = /@(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud
 interface Row { id: string; received_at: Date; from_name: string | null; from_address: string | null; subject: string | null; body: string | null; attachments: string[]; status: string; referral_id: string | null; reason: string | null }
 const view = (r: Row) => ({ id: r.id, receivedAt: r.received_at.toISOString(), from: r.from_name || r.from_address || 'Unknown sender', address: r.from_address, subject: r.subject || 'No subject', attachments: r.attachments, status: r.status, referralId: r.referral_id, reason: r.reason });
 
+/** Before a person has read a message nobody knows which program it is for, and it may be a sensitive one. So only intake reads the mailbox, and the backup owner the messages that wait for them. */
+const mine = (ctx: Ctx) => (ctx.can('intake.mailbox') ? null : ctx.user.id);
+const MINE = (p: string) => `(${p}::text is null or (status = 'new' and backup_owner_id::text = ${p}))`;
+
 async function one(ctx: Ctx, id: string): Promise<Row & { raw: string }> {
-  const [r] = await query<Row & { raw: string }>(`select * from intake_message where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
+  const [r] = await query<Row & { raw: string }>(`select * from intake_message where agency_id = $1 and id = $2 and ${MINE('$3')}`, [ctx.agency.id, id, mine(ctx)]);
   if (!r) throw notFound('Email not found.');
   return r;
 }
@@ -52,7 +57,7 @@ defineAction({
   description: 'Emails waiting to be turned into referrals, and whether the shared mailbox is connected.',
   input: z.object({ status: z.enum(['new', 'referral', 'not_referral']).optional().describe('Which emails.') }),
   run: async (ctx, i) => {
-    const rows = await query<Row>(`select id, received_at, from_name, from_address, subject, attachments, status, referral_id, reason from intake_message where agency_id = $1 and status = $2 order by received_at desc limit 200`, [ctx.agency.id, i.status ?? 'new']);
+    const rows = await query<Row>(`select id, received_at, from_name, from_address, subject, attachments, status, referral_id, reason from intake_message where agency_id = $1 and status = $2 and ${MINE('$3')} order by received_at desc limit 200`, [ctx.agency.id, i.status ?? 'new', mine(ctx)]);
     return { mailbox: (ctx.agency.settings as { intake?: { mailbox?: string } } | null)?.intake?.mailbox ?? null, connected: false, emails: rows.map(view) };
   },
 });
@@ -65,7 +70,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'add_intake_email', title: 'Add a saved email to the intake mailbox', effect: 'change', permission: ['referral.create'],
+  name: 'add_intake_email', title: 'Add a saved email to the intake mailbox', effect: 'change', permission: ['referral.create', 'intake.mailbox'],
   description: 'Keeps an email saved as an .eml file, unchanged, to be keyed as a referral.',
   input: z.object({ file: z.string().max(7_000_000, 'Choose an email under 5 MB.').describe('The .eml file, base64.') }),
   run: (ctx, i) => receiveEmail(ctx, Buffer.from(i.file, 'base64')),
@@ -78,10 +83,14 @@ defineAction({
   run: async (ctx, i) => {
     const r = await one(ctx, i.message_id);
     if (r.status !== 'new') throw conflict('This email is already finished.');
-    if (i.referral_id) await getRecord(ctx, 'referral', i.referral_id);
+    if (i.referral_id) {
+      // Whoever just keyed a referral to a program with a sensitive tag has not opened it, and may not be allowed to. The email still belongs to it.
+      const own = await openTags('arrival', () => query(`select 1 from o_referral where agency_id = $1 and id = $2 and created_by = $3 and sensitive_tags is not null and deleted_at is null`, [ctx.agency.id, i.referral_id, ctx.user.id]));
+      if (!own.length) await getRecord(ctx, 'referral', i.referral_id);
+    }
     else if (!i.reason?.trim()) throw badRequest('Say why it is not a referral.');
-    await query(`update intake_message set status = $3, referral_id = $4, reason = $5, handled_by = $6, handled_at = $7 where agency_id = $1 and id = $2`,
-      [ctx.agency.id, r.id, i.referral_id ? 'referral' : 'not_referral', i.referral_id ?? null, i.referral_id ? null : i.reason!.trim(), ctx.user.id, now()]);
+    await openTags('inherit', () => query(`update intake_message set status = $3, referral_id = $4, reason = $5, handled_by = $6, handled_at = $7 where agency_id = $1 and id = $2`,
+      [ctx.agency.id, r.id, i.referral_id ? 'referral' : 'not_referral', i.referral_id ?? null, i.referral_id ? null : i.reason!.trim(), ctx.user.id, now()]));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'intake_message', recordId: r.id });
     return { done: true };
   },

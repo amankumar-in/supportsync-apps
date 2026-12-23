@@ -14,6 +14,7 @@ import { now } from '../lib/clock.js';
 import { outreachGaps, refuseSecondCareManagement } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
+import { checkOwners, checkRecordTag, mayWork, quietTask } from '../modules/intake/restricted.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { count, plainWords } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
@@ -43,7 +44,7 @@ defineObject({
     num('capacity_warn_percent', 'Warn when places are this full (%)', { min: 1, max: 100, help: 'Empty warns only when full.' }), num('caseload_warn_percent', 'Warn when a caseload is this full (%)', { min: 1, max: 100, help: 'The agency’s own level. Empty warns only at the limit.' }),
     area('eligibility_criteria', 'Eligibility criteria', { help: 'One per line, as Category: criterion. Shown on each referral to this program. Enhanced Care Management keeps the state’s own tables.' }),
     json('intake_role_ids', 'Roles that do intake', { listOf: 'role' }), json('reviewer_role_ids', 'Roles that review eligibility', { listOf: 'role' }), json('supervisor_role_ids', 'Roles that supervise', { listOf: 'role' }),
-    pick('record_tag', 'Tag on its cases', 'sensitive_tag', { help: 'For a sensitive program. Cases opened from now on, and all recorded on them, are hidden until a person the privacy officer approved opens them with a reason.' }),
+    pick('record_tag', 'Tag on its referrals and cases', 'sensitive_tag', { help: 'For a sensitive program. Referrals and cases from now on, and all recorded on them, are hidden until a person the privacy officer approved opens them with a reason.' }),
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
@@ -60,6 +61,7 @@ defineObject({
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
   related: [{ object: 'episode', field: 'program_id' }, { object: 'referral', field: 'program_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: (ctx, next, existing) => checkRecordTag(ctx, next, existing) },
 });
 
 defineObject({
@@ -436,7 +438,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'referral', label: 'Incoming referral', plural: 'Incoming referrals', group: 'care', icon: 'inbox', numberPrefix: 'REF', phi: true, stageField: 'status', dateField: 'received_at',
+  key: 'referral', taggable: true, label: 'Incoming referral', plural: 'Incoming referrals', group: 'care', icon: 'inbox', numberPrefix: 'REF', phi: true, stageField: 'status', dateField: 'received_at',
   description: 'Inbound referrals',
   nameTemplate: '{number} {person_last_name} {person_first_name}',
   fields: [
@@ -446,7 +448,7 @@ defineObject({
     datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
     pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
-    ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
+    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
@@ -476,20 +478,22 @@ defineObject({
     // accepted only with the intake checks done (phase 2). See modules/intake/inbox.ts for the inbox actions.
     beforeSave: async (ctx, next, existing) => {
       const at = now();
+      // A referral with a sensitive tag is given only to people approved for it.
+      const may = !existing || next.owner_id !== undefined || next.backup_owner_id !== undefined ? await mayWork(ctx, next, existing) : null; checkOwners(ctx, next, existing, may); const fit = <T extends { user_id: string }>(all: T[]) => (may ? all.filter((p) => may.has(p.user_id)) : all);
       if (!existing) {
         if (!next.received_at || new Date(String(next.received_at)).getTime() > at.getTime()) next.received_at = at.toISOString();
         if (!next.owner_id || !next.backup_owner_id) {
           const [program] = next.program_id ? await ctx.query<{ intake: string[] | null; supervise: string[] | null }>(`select intake_role_ids as intake, supervisor_role_ids as supervise from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, next.program_id]) : [];
-          const people = await ctx.query<{ user_id: string; open: number }>(
+          const people = fit(await ctx.query<{ user_id: string; open: number }>(
             `select m.user_id, (select count(*)::int from o_referral r where r.agency_id = $1 and r.owner_id = m.user_id and r.deleted_at is null and r.status in ('new','in_review','waiting')) as open
-               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'intake_coordinator' else ro.id::text = any($2) end) order by 2, m.created_at`, [ctx.agencyId, program?.intake ?? []]);
-          const supervisors = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'supervisor' else ro.id::text = any($2) end) order by m.created_at`, [ctx.agencyId, program?.supervise ?? []]);
+               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'intake_coordinator' else ro.id::text = any($2) end) order by 2, m.created_at`, [ctx.agencyId, program?.intake ?? []]));
+          const supervisors = fit(await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'supervisor' else ro.id::text = any($2) end) order by m.created_at`, [ctx.agencyId, program?.supervise ?? []]));
           // The intake coordinator with the fewest open referrals owns it; the next one (or a supervisor) is the backup.
           if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
           if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
         }
         // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
-        if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= admins[0]?.user_id ?? null; next.backup_owner_id ??= admins.find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
+        if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
@@ -526,7 +530,7 @@ defineObject({
   nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('site_id', 'Site', 'site'),
-    ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'),
+    ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'), /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'),
     pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'), pick('consent_basis', 'Consent to take part given by', 'participation_basis'), text('consent_basis_law', 'Law or order it rests on', { maxLength: 200, requiredWhen: [{ field: 'consent_basis', in: ['minor_self', 'court_order'] }] }), datetime('assign_reminded_at', 'Reminded to assign', { readOnly: true }), text('engagement_reason', 'Reason for the engagement status', { maxLength: 300 }),
     multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'), date('acuity_set_on', 'Acuity set on', { readOnly: true }), text('acuity_reason', 'Why this acuity', { maxLength: 300 }),
     // What a qualified reviewer has ascertained, apart from what the plan's file or the referral says (research CM-R05: blank means not ascertained).
@@ -988,6 +992,7 @@ defineObject({
       if (next.remind_at !== undefined && next.remind_at !== existing?.remind_at) next.reminded_at = null;
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
+      await quietTask(ctx, next, existing);
       await checkTaskLinks(ctx, next, existing);
     },
   },

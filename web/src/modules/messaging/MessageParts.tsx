@@ -21,6 +21,8 @@ const viewable = (f: Attachment) => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime 
 export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: boolean; onChanged: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const [shown, setShown] = useState<Attachment | null>(null); const [busy, setBusy] = useState(false);
   if (!m.attachments?.length) return null;
+  const checked = (id: string) => (m.meta?.verified as Record<string, { name: string }> | undefined)?.[id];
+  const verify = async (f: Attachment) => { try { await act('verify_message_file', { message_id: m.id, file_id: f.id }); void message.success('Marked as checked'); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   const file = async (f: Attachment) => {
     setBusy(true);
     try { const d = await act<{ id: string; name: string }>('save_message_file', { message_id: m.id, file_id: f.id }); void message.open({ type: 'success', content: <>Saved to Documents<Button type="link" size="small" onClick={() => void navigate(`/o/document/${d.id}`)}>Open</Button></> }); setShown(null); onChanged(); }
@@ -29,13 +31,15 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
   const items = (f: Attachment) => [
     ...(viewable(f) ? [{ key: 'view', label: 'Preview', onClick: () => setShown(f) }] : []), { key: 'get', label: <a href={fileUrl(f.id)} target="_blank" rel="noreferrer">Download</a> },
     ...(canSave ? [{ key: 'save', label: 'Save to Documents', onClick: () => void file(f) }] : []),
+    ...(canSave && m.direction === 'in' && !checked(f.id) ? [{ key: 'verify', label: 'Mark as checked', onClick: () => void verify(f) }] : []),
   ];
   return (
     <div className="msg-attachments">
+      {m.attachments.length > 1 && <Button size="small" type="link" onClick={() => m.attachments.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = fileUrl(f.id); a.download = f.name; a.click(); }, i * 300))}>Download all</Button>}
       {m.attachments.map((f) => (
         <span key={f.id} className="msg-attachment">
           <button type="button" className="msg-attachment-open" onClick={() => { if (viewable(f)) setShown(f); else window.open(fileUrl(f.id), '_blank', 'noreferrer'); }}><Icon name={f.mime?.startsWith('image/') ? 'camera' : 'file'} /><span className="msg-attachment-name">{f.name}</span><span className="msg-quiet">{fileSize(f.size)}</span></button>
-          {m.direction === 'in' && m.channel === 'sms' && <span className="msg-quiet">Member reported, not verified</span>}
+          {m.direction === 'in' && (checked(f.id) ? <span className="msg-quiet">{`Checked by ${checked(f.id)!.name}`}</span> : <span className="msg-quiet">Member reported - not verified</span>)}
           <Dropdown trigger={['click']} menu={{ items: items(f) }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label={`Actions for ${f.name}`} /></Dropdown>
         </span>
       ))}

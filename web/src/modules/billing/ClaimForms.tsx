@@ -41,11 +41,11 @@ function useForm<T>(claim: Claim, name: string, title: string): { data?: T; wait
 
 const code = (v: ReactNode) => <span className="bl-code">{v || 'None'}</span>;
 function LineTable({ lines }: { lines: Array<Line24 | Ub04Line> }) {
-  if (lines[0] && '42_revenue_code' in lines[0]) return <DataTable<Ub04Line> opens={null} size="small" rowKey="line" pagination={false} dataSource={lines as Ub04Line[]} cards={['45 Date', '46 Units', '47 Charges']} columns={[
+  if (lines[0] && '42_revenue_code' in lines[0]) return <DataTable<Ub04Line> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="line" pagination={false} dataSource={lines as Ub04Line[]} cards={['45 Date', '46 Units', '47 Charges']} columns={[
     { title: '42 Revenue code', key: '42', render: (_, l) => <b>{code(l['42_revenue_code'])}</b> }, { title: '43 Description', key: '43', render: (_, l) => l['43_description'] || 'None' }, { title: '44 Code', key: '44', render: (_, l) => code(l['44_hcpcs']) }, { title: '45 Date', key: '45', render: (_, l) => l['45_service_date'] },
     { title: '46 Units', key: '46', align: 'right', render: (_, l) => l['46_units'] }, { title: '47 Charges', key: '47', align: 'right', render: (_, l) => `$${l['47_total_charges']}` }, { title: '48 Not covered', key: '48', align: 'right', render: (_, l) => (l['48_non_covered'] ? `$${l['48_non_covered']}` : '$0.00') },
   ]} />;
-  return <DataTable<Line24> opens={null} size="small" rowKey="line" pagination={false} dataSource={lines as Line24[]} cards={['24A Dates', '24F Charges', '24G Units']} columns={[
+  return <DataTable<Line24> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="line" pagination={false} dataSource={lines as Line24[]} cards={['24A Dates', '24F Charges', '24G Units']} columns={[
     { title: '24D Code', key: 'd', render: (_, l) => <><b>{code([l['24D_procedure'], ...l['24D_modifiers']].join(' '))}</b>{l['24_shaded'] && <p className="ss-quiet">{l['24_shaded']}</p>}</> }, { title: '24A Dates', key: 'a', render: (_, l) => (l['24A_from'] === l['24A_to'] ? l['24A_from'] : `${l['24A_from']} to ${l['24A_to']}`) }, { title: '24B Place', key: 'b', render: (_, l) => l['24B_place_of_service'] },
     { title: '24E Pointer', key: 'e', render: (_, l) => l['24E_diagnosis_pointer'] || 'None' }, { title: '24F Charges', key: 'f', align: 'right', render: (_, l) => `$${l['24F_charges']}` }, { title: '24G Units', key: 'g', align: 'right', render: (_, l) => l['24G_units'] }, { title: '24J Rendering NPI', key: 'j', render: (_, l) => code(l['24J_rendering_npi']) },
   ]} />;
@@ -57,7 +57,7 @@ function PaperView({ claim, facility }: { claim: Claim; facility: boolean }) {
   return (
     <>
       <Section title={form.copy ?? form.form} extra={<span className="bl-row"><Button size="small" type="text" onClick={() => setEmpty(!empty)}>{empty ? 'Hide empty boxes' : 'Show empty boxes'}</Button><Button size="small" onClick={() => void navigate(`${paths.claims}/print?ids=${claim.id}`)}>Print</Button></span>}>
-        <DataTable<FormBox> opens={null} size="small" rowKey="box" pagination={false} dataSource={boxes} cards={['Value', 'From']} columns={[
+        <DataTable<FormBox> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="box" pagination={false} dataSource={boxes} cards={['Value', 'From']} columns={[
           { title: 'Box', key: 'box', render: (_, b) => <><b>{b.box}</b> {b.label}</> },
           { title: 'Value', key: 'value', render: (_, b) => <>{b.value ? <span className="bl-mono">{b.value}</span> : <span className="ss-quiet">{b.note ?? 'Empty'}</span>}{b.messages?.map((m) => <p key={m.message}><Status tone={m.level === 'error' ? 'bad' : 'warn'}>{m.message}</Status></p>)}</> },
           { title: 'From', key: 'from', render: (_, b) => (b.source ? <><Link to={placeOf(b.source.object, b.source.id)}>{placeName(b.source.object)}</Link>{b.source.changed && ', changed since approval'}</> : null) },
@@ -91,7 +91,7 @@ function WorksheetView({ claim }: { claim: Claim }) {
     <>
       <Section title="To enter on the payer’s website" extra={<span className="ss-quiet">{copied.length ? `${copied.length} of ${count(w.fields.length, 'value')} copied` : null}</span>}>
         {phone && <p>Entering a claim on a payer’s website is easier on a larger screen.</p>}
-        <DataTable opens={null} size="small" rowKey="item" pagination={false} dataSource={w.fields} cards={['Value']} columns={[
+        <DataTable scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="item" pagination={false} dataSource={w.fields} cards={['Value']} columns={[
           { title: 'Item', key: 'i', render: (_, f) => <><b>{f.item}</b> {f.label}</> }, { title: 'Value', key: 'value', render: (_, f) => <span className="bl-mono">{f.value}</span> },
           { title: '', key: 'copy', render: (_, f) => <Button size="small" aria-label={`Copy ${f.label}`} onClick={() => void copy(f.item, f.value)}>{copied.includes(f.item) ? 'Copied' : 'Copy'}</Button> },
         ]} />

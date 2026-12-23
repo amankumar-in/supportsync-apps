@@ -37,3 +37,8 @@ export const TROUBLE: ReportFilter[] = [f('type', 'in', ['denial', 'rejection'])
 export const DECIDED: ReportFilter[] = [f('status', 'in', ['adjudicated', 'closed'])];
 /** Claims on which money came. A denial has a remittance too, but no payment. */
 export const PAID_CLAIMS: ReportFilter[] = [f('paid_on', 'is_not_empty'), f('submitted_at', 'is_not_empty'), f('total_paid', 'gt', 0)];
+
+/** Where the ranges of an aging end, in days: 0 to 30, 31 to 60, 61 to 90, 91 to 120, over 120. An agency sets its own in Report settings. */
+export const AGING_DAYS = [30, 60, 90, 120];
+export const agingDays = (value: unknown): number[] => { const v = Array.isArray(value) ? value.map(Number) : []; return v.length >= 1 && v.length <= 8 && v.every((x, i) => Number.isInteger(x) && x > (v[i - 1] ?? 0) && x <= 3650) ? v : AGING_DAYS; };
+export const agingRanges = (days: number[]) => [...days.map((to, i) => ({ label: `${i ? days[i - 1]! + 1 : 0}–${to} days`, ...(i ? { from: days[i - 1]! + 1 } : {}), to: to + 1 })), { label: `Over ${days.at(-1)} days`, from: days.at(-1)! + 1 }];

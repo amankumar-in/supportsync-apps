@@ -53,6 +53,8 @@ export interface DefinitionDetail {
   definition: DefinitionRow;
   versions: Array<{ version: number; status: 'draft' | 'published' | 'retired'; notes: string | null; published_at?: string | null; publishedAt?: string | null; created_at?: string; updated_at?: string; [key: string]: unknown }>;
   published: { version: number; publishedAt: string; body: WorkflowBody } | null;
+  /** Deadlines of the template or the published version that the agency may only make stricter. */
+  lockedClocks: string[];
   draft: { version: number; updatedAt: string; notes: string | null; body: WorkflowBody; problems: Problem[] } | null;
 }
 export interface TemplateSummary { key: string; name: string; description: string; subject: string; programType: string | null; payerName: string | null; version: string; status: 'full' | 'skeleton'; phases: number; steps: number; clocks: number; unconfirmedSteps: number; unconfirmedClocks: number; installed: Array<{ definitionId: string; name: string; publishedVersion: number | null }> }
@@ -68,7 +70,7 @@ export interface StepView {
 }
 export interface PhaseView { key: string; n: number; title: string; summary: string | null; mode: PhaseDef['mode']; status: 'not_started' | 'active' | 'done'; run: number; counts: { total: number; done: number; skipped: number; open: number; overdue: number }; canStart: boolean; leadsTo: string[]; steps: StepView[] }
 export interface DatedItem { stepId: string; stepKey: string; title: string; date: string | null; confirmed: boolean; label: SourceLabel; text: string; party: string | null; overdue: boolean; daysLeft: number | null; owner: { id: string; name: string } | null }
-export interface ClockView { from?: string; sourceWords?: string; key: string; name: string; label: SourceLabel; text: string; confirmed: boolean; amount: number | null; unit: ClockUnit; direction: 'after' | 'before'; party: string | null; step: string | null; date: string | null; display: 'rule' | 'not_confirmed' }
+export interface ClockView { state?: 'running' | 'at_risk' | 'met' | 'missed' | 'stopped' | null; from?: string; sourceWords?: string; key: string; name: string; label: SourceLabel; text: string; confirmed: boolean; amount: number | null; unit: ClockUnit; direction: 'after' | 'before'; party: string | null; step: string | null; date: string | null; at?: string | null; display: 'rule' | 'not_confirmed' }
 export interface Timeline {
   instance: { id: string; status: 'active' | 'completed' | 'cancelled'; definitionId: string; definitionName: string; version: number; latestVersion: number; newerVersionAvailable: boolean; subject: { object: string; id: string }; memberId: string | null; startedAt: string; completedAt: string | null; cancelledReason: string | null; startedAtStep: string | null };
   phases: PhaseView[]; current: StepView[]; overdue: StepView[]; upcoming: DatedItem[]; notConfirmed: DatedItem[]; clocks: ClockView[];
@@ -107,5 +109,5 @@ export interface BuilderOptions {
 
 /** Plain words for the source labels. The server sends longer descriptions in `labelDefinitions`. */
 export const SOURCE_LABELS: Record<SourceLabel, { text: string; color: string }> = {
-  LAW: { text: 'Law', color: 'purple' }, PLAN: { text: 'Health plan', color: 'blue' }, SS: { text: 'Product design', color: 'default' }, TV: { text: 'To verify', color: 'orange' }, AGENCY: { text: 'Agency', color: 'cyan' },
+  LAW: { text: 'Law or DHCS policy', color: 'purple' }, PLAN: { text: 'Plan document', color: 'blue' }, SS: { text: 'Agency setting', color: 'cyan' }, TV: { text: 'Not confirmed', color: 'orange' }, AGENCY: { text: 'Agency setting', color: 'cyan' },
 };

@@ -24,6 +24,8 @@ import { FieldValue } from '../../platform/FieldValue';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { DataTable } from '../../platform/DataTable';
+import { useSensitiveTags } from '../../platform/SensitiveTags';
+import { RestrictedRecord } from '../security/RestrictedRecords';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
@@ -91,9 +93,10 @@ export function ReferralPage() {
   const accepted = Boolean(r && r.status === 'converted' && can('referral.edit'));
   const missing = useMemo(() => new Set((q.data?.missing ?? []).map((m) => m.key)), [q.data]);
   const refresh = () => client.invalidateQueries({ queryKey: ['intake'] });
+  const sensitive = useSensitiveTags('referral', r ? { id, memberId: r.member_id, tags: r.sensitive_tags } : null);
 
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (q.error || !q.data || !r || !def) return <div className="ss-page"><Alert type="error" showIcon title="Referral could not be opened" description={(q.error as Error | null)?.message} action={<Button onClick={() => navigate('/referrals')}>Referral inbox</Button>} /></div>;
+  if (q.error || !q.data || !r || !def) return <RestrictedRecord object="referral" id={id} title="Restricted referral" back={{ to: '/referrals', label: 'Referral inbox' }} other={<div className="ss-page"><Alert type="error" showIcon title="Referral could not be opened" description={(q.error as Error | null)?.message} action={<Button onClick={() => navigate('/referrals')}>Referral inbox</Button>} /></div>} />;
   const d = q.data;
 
   const act = async (label: string, fn: () => Promise<unknown>, after?: (result: unknown) => void) => {
@@ -130,8 +133,9 @@ export function ReferralPage() {
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
     r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
+    ...sensitive.items,
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
-  ].filter(Boolean) as NonNullable<MenuProps['items']> : [];
+  ].filter(Boolean) as NonNullable<MenuProps['items']> : sensitive.items;
 
   return (
     <Page className="ri-detail">
@@ -140,14 +144,16 @@ export function ReferralPage() {
         status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
         about={<>{facts}{r.status === 'duplicate' && r.duplicate_of_id ? <> · <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></> : null}</>}
         actions={<>
+          {!editable && items.length > 0 && <MoreActions items={items} />}
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
           {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           {['declined', 'waitlisted', 'accepted'].includes(String(r.status)) && d.member && can('document.create') && <Button onClick={() => setLetter(true)}>Notice letter</Button>}
           {r.status === 'declined' && d.member && can('referral_out.create') && <Button type="primary" onClick={() => setOnward(true)}>Refer elsewhere</Button>}
-          {Boolean(r.episode_id) && <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>}
+          {Boolean(r.episode_id) && (r.sensitive_tags ? <Button type="primary" onClick={() => navigate(`/o/member/${String(r.member_id)}`)}>Open member</Button> : <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>)}
         </>} />
-      {letter && d.member && <CreateDocument record={{ object: 'member', id: d.member.id }} onClose={() => setLetter(false)} />}
-      {onward && d.member && <RecordForm object="referral_out" open defaults={{ member_id: d.member.id }} defaultLabels={{ member_id: d.member.name }} title="Refer elsewhere" onClose={() => setOnward(false)} onSaved={() => setOnward(false)} />}
+      {sensitive.dialog}
+      {letter && d.member && <CreateDocument record={{ object: 'referral', id }} onClose={() => setLetter(false)} />}
+      {onward && d.member && <RecordForm object="referral_out" open defaults={{ member_id: d.member.id, referral_id: id }} defaultLabels={{ member_id: d.member.name, referral_id: String(r.number) }} title="Refer elsewhere" onClose={() => setOnward(false)} onSaved={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
         editable && !d.member && { tone: 'info', title: 'No member is linked yet', why: 'Link one before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
@@ -333,7 +339,7 @@ export function ReferralPage() {
         </div>
       </Modal>
       <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
-        onAccepted={(ep) => { setDialog(null); void refresh(); if (ep) navigate(`/o/episode/${ep}`); }} />
+        onAccepted={(ep) => { setDialog(null); void refresh(); if (r.sensitive_tags) navigate(`/o/member/${String(r.member_id ?? '')}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
           <label className="ri-field"><span>Owner</span><UserInput value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>

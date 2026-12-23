@@ -15,6 +15,8 @@ import type { ReportSummary, ReportsHome } from './api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+const stepsOf = (text: string) => text.split(/[\s,;]+/).filter(Boolean).map(Number);
+
 /** Saves, says so and closes; a refusal leaves the dialog open with what was typed. */
 function useSave(onClose: () => void) {
   const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
@@ -26,9 +28,10 @@ export function SettingsDialog({ open, home, onClose }: { open: boolean; home: R
   const [form] = Form.useForm(); const { busy, save } = useSave(onClose); const s = home.settings;
   return (
     <Modal open={open} title="Report settings" width={480} onCancel={onClose} onOk={() => form.submit()} okText="Save settings" confirmLoading={busy} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={s} onFinish={(v: { fiscalStart: number; suppressThreshold: number }) => void save(() => api('/api/reports/settings', { method: 'PUT', json: { fiscalStart: v.fiscalStart, suppressThreshold: v.suppressThreshold } }), 'Report settings saved')}>
+      <Form form={form} layout="vertical" initialValues={{ ...s, agingDays: s.agingDays.join(', ') }} onFinish={(v: { fiscalStart: number; suppressThreshold: number; agingDays: string }) => void save(() => api('/api/reports/settings', { method: 'PUT', json: { fiscalStart: v.fiscalStart, suppressThreshold: v.suppressThreshold, agingDays: stepsOf(v.agingDays) } }), 'Report settings saved')}>
         <Form.Item name="fiscalStart" label="Fiscal year starts in" rules={[{ required: true, message: 'Fiscal year start is required.' }]}><Select showSearch={searchBox(12)} options={MONTHS.map((label, i) => ({ value: i + 1, label }))} /></Form.Item>
         <Form.Item name="suppressThreshold" label="Smallest number shown to people outside the case team" rules={[{ required: true, message: 'Smallest number is required.' }]} extra={`At least ${s.minSuppressThreshold}. Source: ${s.thresholdSource}.`}><InputNumber min={s.minSuppressThreshold} max={1000} precision={0} /></Form.Item>
+        <Form.Item name="agingDays" label="Aging ranges end after (days)" rules={[{ required: true, message: 'Aging ranges are required.' }, { validator: async (_, v: string) => { const d = stepsOf(v ?? ''); if (v && (d.length > 8 || d.some((x, k) => !Number.isInteger(x) || x <= (d[k - 1] ?? 0) || x > 3650))) throw new Error('Enter up to eight whole numbers from the smallest to the largest, such as 30, 60, 90, 120.'); } }]}><Input /></Form.Item>
       </Form>
     </Modal>
   );

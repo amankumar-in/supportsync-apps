@@ -6,7 +6,7 @@ import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
-import { inAgency, openTags, openedTags, scopeNow } from '../db/scope.js';
+import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
@@ -394,11 +394,11 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
-export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }): string | null {
+export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }, /** The caller deals with the tags itself. */ tagged = false): string | null {
   const parts: string[] = [];
   // A tagged record is shown only to someone who opened its tags for this request. The database keeps it back by itself (db/tags.ts); this keeps it
   // out also where work of the product has the tags open and answers a person.
-  const tags = def.fields.some((f) => f.key === 'sensitive_tags'); const opened = tags && !assistantScope() && Boolean(openedTags());
+  const tags = def.fields.some((f) => f.key === 'sensitive_tags'); const opened = tags && !assistantScope() && (tagged || Boolean(openedTags()));
   if (tags && !opened) parts.push('t.sensitive_tags is null');
   if (def.restrictedField && assistantScope()) parts.push(`t."${def.restrictedField}" is not true`);
   else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)}${opened ? ' or t.sensitive_tags is not null' : ''})`);
@@ -573,10 +573,13 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
   }
+  // A program with a sensitive tag is not named beside a member, on an authorization or a charge for example, before that person opened the member's tagged records.
+  const programs = lookupIds.get('program'); const quiet = new Map(!system && programs && object.fields.some((f) => f.key === 'member_id') ? (await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[]) and record_tag is not null`, [ctx.agency.id, [...programs]])).map((r) => [r.id, r.tag] as const) : []);
   for (const record of out) {
     const labels: Record<string, string> = {};
     for (const field of object.fields) {
       const value = record[field.key];
+      if (field.ref === 'program' && typeof value === 'string' && quiet.has(value) && !record.sensitive_tags && !(typeof record.member_id === 'string' && openedFor(record.member_id).includes(quiet.get(value)!))) { labels[field.key] = RESTRICTED; continue; }
       if ((field.type === 'lookup' || field.type === 'user') && typeof value === 'string' && names.has(value)) labels[field.key] = names.get(value)!;
     }
     for (const key of ['owner_id', 'created_by', 'updated_by']) {
@@ -672,6 +675,14 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
+}
+
+/** The tagged records of one kind that this person could work if they had opened them: their role and access let them, and only the tags stand between. The caller
+ *  shows no word of them before an opening, and nothing at all to somebody who is not approved for every tag (modules/security/sensitive-records.ts). */
+export async function closedRecords(ctx: Ctx, key: string, ids: string[] | null = null): Promise<RecordRow[]> {
+  const object = await resolveObject(ctx.agency.id, key); if (assistantScope() || !ctx.can(`${key}.view`) || !object.fieldMap.has('sensitive_tags')) return [];
+  const sql = new Sql(); const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, 't.deleted_at is null', 't.sensitive_tags is not null', ...(ids ? [`t.id = any(${sql.p(ids.filter(isUuid))}::uuid[])`] : []), accessSql(ctx, sql, object.base), restrictedSql(ctx, object.base, sql, true)].filter(Boolean);
+  return openTags('opening', () => query<RecordRow>(`select t.* from ${tableOf(object.base)} t where ${where.join(' and ')} order by t.created_at desc limit 5000`, sql.params));
 }
 
 export interface LookupOption { id: string; name: string; subtitle: string | null }
@@ -981,18 +992,22 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
   const whole = await resolveObject(ctx.agency.id, key);
   const linked = await inheritedTags(ctx, whole, input);
   // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
-  const own = !id && whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
-  const tags = own ? [...new Set([...linked, own])] : linked;
+  const own = whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
+  // A record that this person opened, and may therefore change. Moved to a program with a tag, or linked to a tagged record, it gets that tag on top of what it has.
+  const [had] = id && whole.fieldMap.has('sensitive_tags') && isUuid(id) && openedTags() ? await query<{ tags: string[] }>(`select sensitive_tags as tags from ${tableOf(whole.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id]) : [];
+  const all = own ? [...new Set([...linked, own])] : linked; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
   // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
-  const run = () => (tags.length && (options.system || !linked.length) ? openTags('inherit', () => write(ctx, key, id, input, options, tags)) : write(ctx, key, id, input, options, tags));
+  const run = () => (tags.length && (options.system || !linked.length) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));
   // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
-  return !scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run();
+  const saved = await (!scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run());
+  if (!id && linked.length && saved.id && whole.fields.some((f) => f.type === 'lookup' && f.ref && isUuid(input[f.key]) && linked.every((t) => openedFor(String(input[f.key])).includes(t)))) openAlso(saved.id);
+  return saved;
 }
 async function isTagged(ctx: Ctx, key: string, id: string): Promise<boolean> {
   const object = await resolveObject(ctx.agency.id, key); if (!object.fieldMap.has('sensitive_tags') || !isUuid(id)) return false;
   return (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0;
 }
-async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[]): Promise<RecordRow> {
+async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[], seen: boolean): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole, true);
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
@@ -1005,7 +1020,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`, 't.deleted_at is null'];
       const access = options.system ? null : accessSql(ctx, sql, def);
       if (access) where.push(access);
-      const restricted = options.system ? null : restrictedSql(ctx, def, sql);
+      const restricted = options.system ? null : restrictedSql(ctx, def, sql, seen);
       if (restricted) where.push(restricted);
       const rows = await q<RecordRow>(`select t.* from ${table} t where ${where.join(' and ')} for update`, sql.params);
       existing = rows[0] ?? null;
@@ -1144,6 +1159,8 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     return { saved, existing, changes, changed: true };
   });
 
+  // What was written about the record before it had this tag is closed with it: its files, activity and earlier changes.
+  if (result.existing && result.changed && tags.length) await (await import('../modules/security/sensitive-records.js')).tagsFollow(ctx, key, result.saved, tags);
   const [record] = await present(ctx, object, [{ ...result.saved, _name: null }], options.system, true);
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
   if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
@@ -1198,9 +1215,10 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
   await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
-  const lines = await query<{ changes: Record<string, unknown> | null }>(
+  const lines = await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
     [ctx.agency.id, key, id],
   );
-  return lines.map((l) => ({ ...l, changes: changesFor(ctx, object, l.changes) }));
+  // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.
+  return lines.map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
 }

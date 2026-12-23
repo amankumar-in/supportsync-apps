@@ -12,7 +12,7 @@ import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
-import { useBillingRefresh } from './data';
+import { useAlone, useBillingRefresh } from './data';
 import { count, FormDialog, LoadError, money, Money, NoAccess, paths, ReasonField, required } from './shared';
 import type { Charge, Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -75,7 +75,7 @@ export function UnappliedItemPage() {
 
 type Ask = 'apply' | 'transfer' | 'refund' | 'decide' | 'sent';
 function Item({ c, edit, me }: { c: Credit; edit: boolean; me: string }) {
-  const step = useStep(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const refund = openRefund(c); const mine = refund?.by_id === me;
+  const step = useStep(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const refund = openRefund(c); const alone = useAlone(); const mine = refund?.by_id === me && !alone;
   const main = !edit ? null : refund?.status === 'approved' ? <Button type="primary" onClick={() => setAsk('sent')}>Record refund</Button> : refund && !mine ? <Button type="primary" onClick={() => setAsk('decide')}>Decide refund</Button> : has(c) ? <Button type="primary" onClick={() => setAsk('apply')}>Apply to charge</Button> : null;
   const more = edit ? [...(has(c) && refund && !(refund.status === 'requested' && mine) ? [{ key: 'a', label: 'Apply to charge', onClick: () => setAsk('apply') }] : []), ...(has(c) ? [{ key: 't', label: 'Move to another payer', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Request refund', onClick: () => setAsk('refund') }] : []), ...(refund?.status === 'requested' && mine ? [{ key: 'w', label: 'Withdraw refund request', onClick: () => setAsk('decide') }] : [])] : [];
   return (
