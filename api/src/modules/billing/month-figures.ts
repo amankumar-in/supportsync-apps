@@ -8,6 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { addDays } from '../../lib/agency-date.js';
 import { usDay } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { programWordSql } from '../../platform/program-name.js';
 import { agencyPicklists } from '../../platform/engine.js';
 import { getSettings } from '../reports/store.js';
 import { agingRanges } from './figure-rules.js';
@@ -48,7 +49,7 @@ const BOOK = `with recursive up(id, at, above) as (
       case when c.billed_on < $3::date and (c.ended_on is null or c.ended_on >= $3::date) then coalesce(c.charge, 0) else 0 end as closing from charge c),
   book as (select v.*, v.closing - v.opened as moved, v.opened - v.before as opening_balance, v.closing - v.before - v.paid_in - v.contractual_in - v.other_in - v.written_in as open_balance,
       v.service_date >= $2::date and v.service_date < $3::date and (v.ended_on is null or v.ended_on >= $3::date) as delivered_now,
-      case when v.self_pay then 'Member' else coalesce(p.name, 'No payer') end as payer_name, coalesce(k.name, 'No contract') as contract_name, coalesce(g.name, 'No program') as program_name, case when v.self_pay then 'Member' else coalesce(f.name, p.name, 'Not recorded') end as plan_source
+      case when v.self_pay then 'Member' else coalesce(p.name, 'No payer') end as payer_name, coalesce(k.name, 'No contract') as contract_name, coalesce(g.name, 'No program') as program_name, coalesce(${programWordSql('g', 'Restricted')}, 'No program') as program_word, case when v.self_pay then 'Member' else coalesce(f.name, p.name, 'Not recorded') end as plan_source
       from valued v left join o_payer p on p.id = v.payer_id left join o_payer_contract k on k.id = v.contract_id left join o_program g on g.id = v.program_id
       left join lateral (select x.name from o_funding_source x where x.agency_id = $1 and x.payer_id = v.payer_id and x.type = 'medi_cal_plan' and x.deleted_at is null order by x.created_at limit 1) f on true)`;
 type Shares = Array<{ name: string; percent: number }> | null;
@@ -69,7 +70,7 @@ export async function monthFigures(ctx: Ctx, period: string): Promise<MonthFigur
         sum(opening_balance)::float as opening, sum(moved)::float as billed, coalesce(sum(moved) filter (where service_date < $2::date), 0)::float as billed_prior, sum(paid_in)::float as paid, sum(contractual_in)::float as contractual, sum(other_in)::float as other, sum(written_in)::float as written_off, sum(open_balance)::float as outstanding
         from book group by 1, 2, 3, 4, 5`, p),
     aging: await query<{ payer: string; step: number; amount: number }>(`${BOOK} select payer_name as payer, (select count(*) from unnest($6::int[]) d where $3::date - 1 - service_date >= d)::int as step, sum(open_balance)::float as amount from book where abs(open_balance) > 0.004 group by 1, 2`, [...p, steps.slice(1).map((s) => s.from)]),
-    unbilled: await query<{ id: string; number: string; date: string; code: string | null; payer: string; program: string; amount: number; status: string; hold_reason: string | null; claim: string | null; sent_on: string | null; n: number; total: number }>(`${BOOK} select b.id, b.number, b.service_date::text as date, coalesce(b.service_code, b.charge_label) as code, b.payer_name as payer, b.program_name as program, coalesce(b.charge, 0)::float as amount, b.status, b.hold_reason, c.status as claim, agency_day(b.agency_id, c.submitted_at)::text as sent_on, (count(*) over ())::int as n, (sum(b.charge) over ())::float as total
+    unbilled: await query<{ id: string; number: string; date: string; code: string | null; payer: string; program: string; amount: number; status: string; hold_reason: string | null; claim: string | null; sent_on: string | null; n: number; total: number }>(`${BOOK} select b.id, b.number, b.service_date::text as date, coalesce(b.service_code, b.charge_label) as code, b.payer_name as payer, b.program_word as program, coalesce(b.charge, 0)::float as amount, b.status, b.hold_reason, c.status as claim, agency_day(b.agency_id, c.submitted_at)::text as sent_on, (count(*) over ())::int as n, (sum(b.charge) over ())::float as total
         from book b left join o_claim c on c.id = b.claim_id where b.service_date < $3::date and (b.ended_on is null or b.ended_on >= $3::date) and (b.billed_on is null or b.billed_on >= $3::date) and b.status <> 'non_billable' order by b.service_date, b.number limit ${LISTED}`, p),
     loose: await query<LooseRow>(`select t.type, coalesce(y.name, 'Member') as payer, sum(t.amount)::float as amount from o_billing_transaction t left join o_payer y on y.id = t.payer_id where t.agency_id = $1 and t.deleted_at is null and t.status = 'posted' and t.service_line_id is null and t.type in ('payer_credit', 'payer_refund', 'interest', 'provider_adjustment', 'recoupment', 'member_credit')
         and t.posted_on >= $2::date and t.posted_on < $3::date group by 1, 2 having abs(sum(t.amount)) > 0.004 order by 2, 1`, [ctx.agency.id, from, next]),
