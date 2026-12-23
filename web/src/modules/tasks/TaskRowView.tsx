@@ -2,13 +2,14 @@
 // category color, priority and due date (red when overdue). Shared by My tasks and the queues
 // (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
 import { CheckOutlined, RetweetOutlined, UndoOutlined } from '@ant-design/icons';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Tag, Tooltip } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { api } from '../../lib/api';
+import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
 import { describeRepeat, sourceLabel, type TaskRow } from './taskUtils';
 
@@ -44,12 +45,19 @@ export function useTaskActions(onOpen: (id: string) => void) {
   return { refresh, undoable, patch, complete, restore };
 }
 
+/** Tasks that wait on an unfinished one, asked once for every list on the screen. */
+export function useWaiting(): Set<string> {
+  const ids = useQuery({ queryKey: ['tasks', 'waiting'], queryFn: () => act<{ ids: string[] }>('waiting_tasks', {}), staleTime: 30_000 }).data?.ids;
+  return new Set(ids);
+}
+
 export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
 }) {
   const { option, personName } = useMeta();
   const done = task.status === 'done';
+  const waiting = useWaiting().has(task.id);
   const overdue = !done && task.due_date && task.due_date < today;
   const labels = (task._labels ?? {}) as Record<string, string | null>;
   const from = sourceLabel(task.source);
@@ -66,6 +74,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       <button type="button" className="tk-main" onClick={() => onOpen(task.id)}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
+          {waiting && <span className="tk-waiting">Waiting on another task</span>}
           {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}

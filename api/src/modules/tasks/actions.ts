@@ -4,7 +4,10 @@ import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, listRecords } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, visibleIds } from '../../platform/engine.js';
+import { query } from '../../db/client.js';
+import { ifMissing } from '../../lib/errors.js';
+import { getDocument, linkDocument } from '../documents/files.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closedLink } from './access.js';
 
@@ -19,7 +22,7 @@ function copyOf(task: RecordRow, include: { details: boolean; dates: boolean }):
   return copy;
 }
 
-async function copyTask(ctx: Ctx, input: { task_id: string; assignee_ids: string[]; details: boolean; dates: boolean; subtasks: boolean }) {
+async function copyTask(ctx: Ctx, input: { task_id: string; assignee_ids: string[]; details: boolean; dates: boolean; subtasks: boolean; files: boolean }) {
   assertCan(ctx, 'task.view');
   const task = await getRecord(ctx, 'task', input.task_id);
   const people = input.assignee_ids.length ? [...new Set(input.assignee_ids)] : [typeof task.assignee_id === 'string' ? task.assignee_id : ctx.user.id];
@@ -29,10 +32,18 @@ async function copyTask(ctx: Ctx, input: { task_id: string; assignee_ids: string
     if (closed) throw fieldError('assignee_ids', `${id === ctx.user.id ? 'You' : 'One of these people'} cannot open this ${closed.noun}, so no copy was made.`);
   }
   const subtasks = input.subtasks ? (await listRecords(ctx, 'task', { filters: [{ field: 'parent_task_id', op: 'eq', value: task.id }], sort: [{ field: 'created_at', dir: 'asc' }], pageSize: 100 })).records.filter((s) => s.status !== 'cancelled') : [];
+  // The same files, attached to the copy too (not a second copy of each file). Ones this person cannot open are left out.
+  const files: string[] = [];
+  if (input.files) {
+    const linked = await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'task' and record_id = $2`, [ctx.agency.id, task.id]);
+    for (const { document_id } of linked) if (await getDocument(ctx, document_id).catch(ifMissing)) files.push(document_id);
+    if (files.length && !ctx.can('document.edit')) throw fieldError('files', 'Your role cannot attach files, so untick Files.');
+  }
   const ids: string[] = [];
   for (const assignee of people) {
     const made = await createRecord(ctx, 'task', { ...copyOf(task, input), assignee_id: assignee, ...(typeof task.parent_task_id === 'string' ? { parent_task_id: task.parent_task_id } : {}) });
     ids.push(made.id);
+    for (const file of files) await linkDocument(ctx, file, 'task', made.id);
     for (const sub of subtasks) await createRecord(ctx, 'task', { ...copyOf(sub, input), assignee_id: assignee, parent_task_id: made.id });
   }
   return { ids };
@@ -47,6 +58,23 @@ defineAction({
     details: z.boolean().default(true).describe('Copy the description and the checklist, unticked.'),
     dates: z.boolean().default(true).describe('Copy the due date, due time and start date.'),
     subtasks: z.boolean().default(false).describe('Copy the subtasks too.'),
+    files: z.boolean().default(false).describe('Attach the same files to each copy.'),
   }),
   run: copyTask,
+});
+
+/** Which open tasks wait on a task that is not done yet, among the ones this person can open (TASK-031). */
+async function waitingTasks(ctx: Ctx): Promise<{ ids: string[] }> {
+  assertCan(ctx, 'task.view');
+  const rows = await query<{ id: string }>(
+    `select t.id from o_task t join o_task b on b.id = t.blocked_by_id and b.agency_id = t.agency_id
+      where t.agency_id = $1 and t.deleted_at is null and b.deleted_at is null and t.status not in ('done', 'cancelled') and b.status not in ('done', 'cancelled') limit 5000`, [ctx.agency.id]);
+  return { ids: [...await visibleIds(ctx, 'task', rows.map((r) => r.id))] };
+}
+
+defineAction({
+  name: 'waiting_tasks', title: 'See which tasks are waiting', effect: 'read', permission: ['task.view'],
+  description: 'The open tasks that wait on another task which is not finished.',
+  input: z.object({}),
+  run: waitingTasks,
 });

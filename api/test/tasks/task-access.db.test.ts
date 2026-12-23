@@ -139,4 +139,19 @@ describe.skipIf(!url)('task access and links', () => {
     const next = await engine.createRecord(admin, 'task', { subject: 'Zztest next' });
     expect(next.number).not.toBe(after.number);
   });
+
+  it('attaches the same files to a copy, and names the tasks still waiting on another', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const { createDocument } = await import('../../src/modules/documents/files.js');
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest with a file', assignee_id: admin.user.id });
+    const file = await createDocument(admin, { name: 'zztest.txt', sha256: 'c'.repeat(64), size: 5, mime: 'text/plain', links: [{ object: 'task', recordId: task.id }] });
+    const { ids } = await runAction(admin, 'copy_task', { task_id: task.id, files: true }) as { ids: string[] };
+    const linked = await db.query<{ record_id: string }>(`select record_id from doc_link where agency_id = $1 and document_id = $2`, [admin.agency.id, file.id]);
+    expect(linked.map((r) => r.record_id).sort()).toEqual([task.id, ids[0]!].sort());
+    const next = await engine.createRecord(admin, 'task', { subject: 'Zztest waits', blocked_by_id: task.id });
+    const waiting = async () => (await runAction(admin, 'waiting_tasks', {}) as { ids: string[] }).ids;
+    expect(await waiting()).toContain(next.id);
+    await engine.updateRecord(admin, 'task', task.id, { status: 'done' });
+    expect(await waiting()).not.toContain(next.id);
+  });
 });

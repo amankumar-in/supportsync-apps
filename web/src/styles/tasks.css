@@ -238,6 +238,8 @@
 .tk-comment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tk-comment-edit { display: grid; gap: 8px; justify-items: end; }
 .tk-comment-edit textarea { width: 100%; }
-.tk-drawer .ant-modal-body .ant-checkbox-wrapper, .tk-copy-checks .ant-checkbox-wrapper { display: flex; }
 .tk-detail { grid-template-columns: minmax(0, 1fr); }
 .tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }
+.tk-waiting { color: var(--ant-color-warning-text); }

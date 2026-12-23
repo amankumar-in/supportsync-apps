@@ -7,7 +7,7 @@ import { searchBox } from '../../ui/Choose';
 import type { TaskRow } from './taskUtils';
 
 export function CopyTask({ task, onClose, onCopied }: { task: TaskRow; onClose: () => void; onCopied: (ids: string[]) => void }) {
-  const { meta } = useMeta();
+  const { meta, can } = useMeta();
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
@@ -24,11 +24,12 @@ export function CopyTask({ task, onClose, onCopied }: { task: TaskRow; onClose: 
   };
   return (
     <Modal open title="Copy task" okText={chosen > 1 ? `Make ${chosen} copies` : 'Copy task'} confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} width={480} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ assignee_ids: task.assignee_id ? [task.assignee_id] : [], details: true, dates: true, subtasks: false }}>
+      <Form form={form} layout="vertical" className="tk-copy-checks" initialValues={{ assignee_ids: task.assignee_id ? [task.assignee_id] : [], details: true, dates: true, subtasks: false, files: can('document.edit') }}>
         <Form.Item label="Assigned to" name="assignee_ids"><Select mode="multiple" showSearch={searchBox(people.length)} options={people} placeholder="Same person" /></Form.Item>
         <Form.Item name="details" valuePropName="checked" noStyle><Checkbox>Description and checklist</Checkbox></Form.Item>
         <Form.Item name="dates" valuePropName="checked" noStyle><Checkbox>Dates</Checkbox></Form.Item>
         <Form.Item name="subtasks" valuePropName="checked" noStyle><Checkbox>Subtasks</Checkbox></Form.Item>
+        {can('document.edit') && <Form.Item name="files" valuePropName="checked" noStyle><Checkbox>Files</Checkbox></Form.Item>}
       </Form>
     </Modal>
   );
