@@ -34,7 +34,7 @@ import { closeReview, closeTask, createTask, openReview } from '../clinical/comm
 import { recordConsent } from '../clinical/consents.js';
 import { builtInSets, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
-import { boxName, cleanLabel, inWords } from './names.js';
+import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
 import { formByMap, freshLibrary, requirementOf } from './library/store.js';
 import { practice, routeOf, type Via } from './routes-register.js';
 import { afterAnswer, afterSend, ledger, readBackProblem, whoSigns } from './steps.js';
@@ -42,7 +42,7 @@ import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } fr
 
 export interface Entries { text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
+  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
 }
@@ -92,7 +92,7 @@ export function forPersonOnly(form: FormDef, c: { type: string; name: string; pa
 /** How many of the form's answers are given: text boxes and questions with choices. A box to tick only when it applies is not a question, and a free goal row waits for a goal. */
 export function answersOf(form: FormDef, controls: ControlState[]): { filled: number; total: number } {
   const given = new Map<string, boolean>(); const options = new Map<string, number>();
-  for (const c of controls) { if (c.mode === 'never') continue; if (c.type === 'check') options.set(c.name, (options.get(c.name) ?? 0) + 1); given.set(c.name, given.get(c.name) === true || (c.type === 'check' ? Boolean(c.checked) : Boolean(String(c.text ?? '').trim()))); }
+  for (const c of controls) { if (c.mode === 'never') continue; if (c.type === 'check') options.set(c.one ?? c.name, (options.get(c.one ?? c.name) ?? 0) + 1); const q = c.one ?? c.name; given.set(q, given.get(q) === true || (c.type === 'check' ? Boolean(c.checked) : Boolean(String(c.text ?? '').trim()))); }
   if (form.kind === 'care_plan') for (const row of goalRows(form)) if (!given.get(row.goal) && !given.get(row.action)) for (const n of [row.goal, row.action, row.date, ...row.boxes.map((x) => x.name)]) given.delete(n);
   const asked = [...given].filter(([n]) => options.get(n) === undefined || options.get(n)! > 1); return { filled: asked.filter(([, v]) => v).length, total: asked.length };
 }
@@ -100,7 +100,7 @@ export function progressOf(form: FormDef, controls: ControlState[]): PageProgres
   if (form.kind !== 'assessment') return [];
   const pages = new Map<number, PageProgress>();
   const sets = new Map<string, ControlState[]>();
-  for (const c of controls) if (c.type === 'check' && c.mode !== 'never') sets.set(c.name, [...(sets.get(c.name) ?? []), c]);
+  for (const c of controls) if (c.type === 'check' && c.mode !== 'never') sets.set(c.one ?? c.name, [...(sets.get(c.one ?? c.name) ?? []), c]);
   for (const list of sets.values()) {
     if (list.length < 2) continue;
     const page = list[0]!.page;
@@ -132,13 +132,15 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
     if (!recordMode) {
       if (c.type === 'text') {
         const text = entries.text[c.name] ?? '';
+        const day = text && c.date ? dayWritten(text, c.date) : null;
+        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'This day has not come yet.' : 'This is not a date. Choose the day.', kind: 'entry' });
         if (text) values.text[c.name] = text;
         else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The plan’s blank came with this filled in. It was cleared. Fill it in if it is true.' : 'The form marks this as required.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', text, ...(c.options ? { options: c.options } : {}) });
@@ -404,7 +406,8 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (limit !== undefined && value.length > limit) throw badRequest(`“${inWords(entry.get(name)!) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
     if (bad.length) throw badRequest(`“${inWords(entry.get(name)!) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
-    if (value) next.text[name] = value; else delete next.text[name];
+    const shape = entry.get(name)!.date; const day = shape && value ? dayWritten(value, shape) : null;
+    if (value) next.text[name] = shape && day ? writeDay(day, shape) : value; else delete next.text[name];
   }
   for (const [name, raw] of Object.entries(input.checks ?? {})) {
     if (!names.has(name)) continue;
@@ -413,6 +416,9 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (on && !entry.has(`${name}|${on}`)) throw badRequest('That choice is not on the form.');
     if (on === (before.checks[name] ?? '')) continue;
     if (on) next.checks[name] = on; else delete next.checks[name];
+    // One answer only: a new choice takes the earlier one away.
+    const one = on ? form.controls.find((c) => c.name === name && c.on === on)?.one : undefined;
+    if (one) for (const c of form.controls) if (c.one === one && c.name !== name) { delete next.checks[c.name]; delete next.attested[c.name]; }
     // A tick that states a fact about the member is credited to the person who made it.
     const attests = form.controls.find((c) => c.name === name && c.attests); if (attests && !ctx.can('plan_form.attest')) throw forbidden('Your role cannot tick what a reviewer attests: a population of focus or an exclusion.');
     if (attests && on) next.attested[name] = { by: ctx.user.id, name: ctx.user.name, at };
