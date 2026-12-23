@@ -1,0 +1,120 @@
+import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
+import { registerPens } from './modules/clinical/pen.js';
+import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
+import websocket from '@fastify/websocket';
+import { fromNodeHeaders } from 'better-auth/node';
+import Fastify from 'fastify';
+import { ZodError } from 'zod';
+import './lib/zod-messages.js';
+import './objects/index.js';
+import { auth } from './auth/auth.js';
+import { query } from './db/client.js';
+import { env } from './env.js';
+import { AGENCY_HEADER, requireMember } from './lib/context.js';
+import { HttpError } from './lib/errors.js';
+import { platformRoutes } from './platform/routes.js';
+import { validateRegistry } from './platform/registry.js';
+import { moduleRoutes } from './routes/index.js';
+import { registerHandover } from './modules/documents/handover.js';
+export async function buildApp(options = {}) {
+    validateRegistry();
+    // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
+    const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+    app.removeContentTypeParser('application/json');
+    app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+        if (!body)
+            return done(null, undefined);
+        try {
+            done(null, JSON.parse(body));
+        }
+        catch {
+            done(new HttpError(400, 'invalid_json', 'The request body is not valid JSON.'), undefined);
+        }
+    });
+    await app.register(helmet, { crossOriginResourcePolicy: { policy: 'same-site' } });
+    // Connected apps call the FHIR service from their own sites with a token, never with a cookie, so any site may ask there.
+    await app.register(cors, {
+        delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
+            ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
+            : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-window', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
+    });
+    await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
+    // The live room of a video visit. Messages are small: they only help two devices find each other.
+    await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
+    watchTraffic(app);
+    app.setErrorHandler((error, request, reply) => {
+        if (error instanceof HttpError) {
+            const fields = error.fields;
+            return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
+        }
+        if (error instanceof ZodError) {
+            return reply.code(400).send({
+                code: 'invalid_input',
+                message: errorIn(request.headers, error.issues.length === 1 ? error.issues[0].message : 'Some fields need attention: ' + error.issues.map((i) => i.message).join(' ')),
+                fields: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+            });
+        }
+        const statusCode = error.statusCode;
+        if (statusCode && statusCode < 500)
+            return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, error.message) });
+        request.log.error(error);
+        void noteServerError(request, error);
+        if (env.NODE_ENV === 'test')
+            console.error(error);
+        return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.') });
+    });
+    // A sentence sent back with a finished step is answered in the page's language too.
+    app.addHook('preSerialization', async (request, _reply, payload) => {
+        const sentence = payload?.message;
+        return wantsSpanish(request.headers) && payload.ok === true && typeof sentence === 'string' ? { ...payload, message: spanishFor(sentence) ?? sentence } : payload;
+    });
+    // Diagnosis codes of a restricted record leave a charge or claim only for people who may read them.
+    app.addHook('preSerialization', async (request, reply, payload) => {
+        if (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldCodes(request.url))
+            return payload;
+        return hideRestricted(() => requireMember(request), request.url, payload);
+    });
+    // The host asks here whether this server may take traffic: the database answers and files can be written.
+    app.get('/health', async () => {
+        await query('select 1');
+        const { access, mkdir, constants } = await import('node:fs/promises');
+        await mkdir(env.UPLOAD_DIR, { recursive: true });
+        await access(env.UPLOAD_DIR, constants.W_OK);
+        return { status: 'ok' };
+    });
+    app.route({
+        method: ['GET', 'POST'],
+        url: '/api/auth/*',
+        async handler(request, reply) {
+            // Accounts are created by invitation only (see routes/setup.ts), never by open sign-up.
+            if (request.url.startsWith('/api/auth/sign-up'))
+                return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
+            const url = new URL(request.url, env.BETTER_AUTH_URL);
+            const response = await auth.handler(new Request(url, {
+                method: request.method,
+                headers: fromNodeHeaders(request.headers),
+                ...(request.body ? { body: JSON.stringify(request.body) } : {}),
+            }));
+            reply.status(response.status);
+            response.headers.forEach((value, key) => {
+                if (key.toLowerCase() !== 'set-cookie')
+                    reply.header(key, value);
+            });
+            const cookies = response.headers.getSetCookie();
+            if (cookies.length)
+                reply.header('set-cookie', cookies);
+            return reply.send(response.body ? await response.text() : null);
+        },
+    });
+    // On the app itself, before any route: a hook inside one group of routes does not cover the others.
+    registerPens(app);
+    // A staff sign-in handed to a signer reaches nothing else until it is unlocked.
+    registerHandover(app);
+    await app.register(moduleRoutes);
+    await app.register(platformRoutes);
+    return app;
+}

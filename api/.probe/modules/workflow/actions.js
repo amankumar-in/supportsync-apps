@@ -1,0 +1,330 @@
+// The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
+// become a person. One implementation so a task created by a rule and one created by a workflow
+// behave the same way.
+import { supervisorFor } from '../workforce/supervisor.js';
+import { reachesOutside } from '../platform-console/outside.js';
+import { createHmac, randomBytes } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { env } from '../../env.js';
+import { now } from '../../lib/clock.js';
+import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
+import { getObject } from '../../platform/registry.js';
+import { agencyToday } from '../../lib/agency-date.js';
+import { isAway } from '../messaging/rules.js';
+import { evaluate, leastLoaded, nextInRotation, readPath, render, renderValues } from './conditions.js';
+import { addDuration } from './deadlines.js';
+import { agencyPeople, agencySetup, notify, openTaskLoad, rotate, saveAgencySetup } from './store.js';
+// ---------- Assignment ----------
+const norm = (value) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+export function poolMembers(people, pool) {
+    return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
+}
+const poolKey = (pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;
+/** The people of a pool who can take a new record now: not on approved time off, not out of office, and below the limit of open records. */
+async function readyPool(ctx, object, pool) {
+    const agencyId = ctx.agency.id;
+    let people = poolMembers(await agencyPeople(agencyId), pool);
+    if (pool.queueId) {
+        const [queue] = await query(`select member_ids from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, pool.queueId]);
+        people = people.filter((p) => (queue?.member_ids ?? []).includes(p.user_id));
+    }
+    if (!people.length)
+        return { people, note: 'Nobody is in the group this rule assigns to.' };
+    const ids = people.map((p) => p.user_id);
+    const off = new Set((await query(`select user_id from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2 and user_id = any($3::text[])`, [agencyId, agencyToday(ctx), ids])).map((r) => r.user_id));
+    for (const r of await query(`select user_id, out_of_office from msg_user_setting where agency_id = $1 and user_id = any($2::text[])`, [agencyId, ids]))
+        if (isAway(r.out_of_office, now()))
+            off.add(r.user_id);
+    people = people.filter((p) => !off.has(p.user_id));
+    if (!people.length)
+        return { people, note: 'Everyone in this group is off today.' };
+    const def = getObject(object);
+    if (pool.openLimit && def) {
+        const stage = def.fields.find((f) => f.key === def.stageField);
+        const closed = stage?.picklist ? (await picklistOptions(agencyId, stage.picklist)).filter((o) => o.closed).map((o) => o.value) : [];
+        const load = await query(`select owner_id, count(*)::int as n from ${tableOf(def)} where agency_id = $1 and deleted_at is null and owner_id = any($2::text[]) ${stage ? `and not (coalesce("${stage.key}", '') = any($3::text[]))` : 'and $3::text[] is not null'} group by 1`, [agencyId, ids, closed]);
+        people = people.filter((p) => (load.find((l) => l.owner_id === p.user_id)?.n ?? 0) < pool.openLimit);
+        if (!people.length)
+            return { people, note: `Everyone in this group has ${pool.openLimit} or more open records.` };
+    }
+    return { people };
+}
+export async function pickFrom(agencyId, candidates, how, rotationKey, dryRun) {
+    if (!candidates.length)
+        return null;
+    if (how === 'first')
+        return [...candidates].sort()[0];
+    const load = how === 'least_loaded' ? await openTaskLoad(agencyId, candidates) : {};
+    const choose = (last) => (how === 'least_loaded' ? leastLoaded(candidates, load, last) : nextInRotation(candidates, last));
+    if (dryRun) {
+        const [row] = await query(`select last_user_id from auto_rotation where agency_id = $1 and key = $2`, [agencyId, rotationKey]);
+        return choose(row?.last_user_id ?? null);
+    }
+    return rotate(agencyId, rotationKey, choose);
+}
+export async function resolveAssignee(rule, env, rotationKey = 'default') {
+    const agencyId = env.ctx.agency.id;
+    if (!rule)
+        return { userId: stringOrNull(env.record.owner_id) };
+    switch (rule.type) {
+        case 'user': return { userId: rule.userId };
+        case 'record_owner': return { userId: stringOrNull(env.record.owner_id) };
+        case 'record_field': return { userId: stringOrNull(readPath(env.scope, rule.field)) };
+        case 'triggering_user': return { userId: env.triggeringUserId ?? null };
+        case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: `"${rule.role}" only means something inside a workflow.` };
+        case 'supervisor_of': {
+            const inner = await resolveAssignee(rule.of, env, rotationKey);
+            const supervisor = inner.userId ? await supervisorOf(agencyId, inner.userId) : null;
+            if (supervisor)
+                return { userId: supervisor };
+            if (rule.fallback)
+                return resolveAssignee(rule.fallback, env, rotationKey);
+            return { userId: null, note: inner.userId ? 'That person has no supervisor on their profile.' : 'There is no person to find the supervisor of.' };
+        }
+        case 'round_robin':
+        case 'least_loaded': {
+            const ready = await readyPool(env.ctx, env.object, rule.pool);
+            const members = ready.people.map((p) => p.user_id);
+            if (!members.length)
+                return { userId: null, note: ready.note };
+            return { userId: await pickFrom(agencyId, members, rule.type, `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun) };
+        }
+        case 'match': {
+            const { people, note } = await readyPool(env.ctx, env.object, rule.pool);
+            if (!people.length && !rule.fallback)
+                return { userId: null, note };
+            const wanted = norm(readPath(env.scope, rule.recordField));
+            const matches = wanted ? people.filter((p) => matchValues(p, rule.on).includes(wanted)) : [];
+            if (matches.length)
+                return { userId: await pickFrom(agencyId, matches.map((p) => p.user_id), rule.then ?? 'round_robin', `${rotationKey}:${rule.on}:${wanted}:${poolKey(rule.pool)}`, env.dryRun) };
+            if (rule.fallback)
+                return resolveAssignee(rule.fallback, env, rotationKey);
+            const all = people.map((p) => p.user_id);
+            return { userId: await pickFrom(agencyId, all, rule.then ?? 'round_robin', `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun), note: wanted ? `Nobody in the group matches ${rule.on} "${wanted}", so the next person in turn was chosen.` : undefined };
+        }
+    }
+}
+function matchValues(person, on) {
+    if (on === 'language')
+        return (person.languages ?? []).map(norm);
+    const raw = person.preferences?.[on === 'county' ? 'counties' : 'territories'];
+    return Array.isArray(raw) ? raw.map(norm) : [];
+}
+const stringOrNull = (value) => (typeof value === 'string' && value ? value : null);
+/** A person's supervisor (workforce/supervisor.ts holds the one rule). */
+export const supervisorOf = (agencyId, userId) => supervisorFor(agencyId, userId);
+// ---------- Running actions ----------
+/** Which lookups on a task tie it to the record the action is about. */
+export function taskLinks(object, record) {
+    const links = {};
+    const task = getObject('task');
+    const field = task?.fields.find((f) => f.type === 'lookup' && f.ref === object && f.key !== 'parent_task_id' && f.key !== 'blocked_by_id' && f.key !== 'team_queue');
+    if (field)
+        links[field.key] = record.id;
+    for (const key of ['member_id', 'episode_id', 'referral_id', 'organization_id']) {
+        if (links[key] === undefined && typeof record[key] === 'string' && task?.fields.some((f) => f.key === key))
+            links[key] = record[key];
+    }
+    return links;
+}
+const safeHost = (url) => {
+    const host = url.hostname.toLowerCase();
+    return !(host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '[::1]');
+};
+async function webhookSecret(agencyId, userId) {
+    const setup = await agencySetup(agencyId);
+    if (setup.settings.webhookSecret)
+        return setup.settings.webhookSecret;
+    const secret = randomBytes(32).toString('base64url');
+    await saveAgencySetup(agencyId, userId, { settings: { webhookSecret: secret } });
+    return secret;
+}
+/** The signature header: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body" with the agency's webhook secret>. */
+export function signPayload(secret, body, at) {
+    const t = Math.floor(at.getTime() / 1000);
+    return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+/** The rule that decided who works on a record is named on it, where the record type keeps that. */
+const ruleNamed = (object, env) => (env.source.kind === 'automation' && getObject(object)?.fields.some((f) => f.key === 'assigned_by') ? { assigned_by: (env.source.label.match(/“(.+)”/)?.[1] ?? env.source.label).slice(0, 200) } : {});
+async function runOne(action, index, actionEnv) {
+    const { ctx, object, record, scope, options, dryRun } = actionEnv;
+    const agencyId = ctx.agency.id;
+    const base = { index, type: action.type };
+    if (action.type !== 'wait' && action.onlyIf && !evaluate(action.onlyIf, scope, options))
+        return { ...base, status: 'skipped', detail: 'Its condition was not met.' };
+    const rotationKey = `${actionEnv.source.key}:${index}`;
+    const done = (detail, data) => ({ ...base, status: dryRun ? 'would_do' : 'done', detail, data });
+    switch (action.type) {
+        case 'create_task': {
+            const who = await resolveAssignee(action.assignTo, actionEnv, rotationKey);
+            const due = action.dueIn ? addDuration(now(), action.dueIn, actionEnv.calendar, actionEnv.timezone) : null;
+            const subject = render(action.subject, scope, options).slice(0, 255) || 'Task';
+            const values = {
+                subject, description: action.description ? render(action.description, scope, options) : null, assignee_id: who.userId, owner_id: who.userId, due_date: due?.date ?? null,
+                priority: action.priority ?? 'normal', type: action.taskType ?? 'to_do', source: actionEnv.source.kind, source_key: actionEnv.source.key, ...taskLinks(object, record),
+            };
+            if (due && action.dueIn && (action.dueIn.unit === 'hours' || action.dueIn.unit === 'minutes'))
+                values.due_time = new Intl.DateTimeFormat('en-GB', { timeZone: actionEnv.timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(due.at);
+            if (dryRun)
+                return done(`Would create the task "${subject}"${who.userId ? '' : ' with nobody assigned'}${due ? `, due ${due.date}` : ''}.`, { assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
+            const task = await createRecord(ctx, 'task', values, { system: true });
+            return done(`Created the task "${subject}".`, { task_id: task.id, assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
+        }
+        case 'update_fields':
+        case 'change_stage': {
+            let targetObject = object;
+            let targetId = String(record.id);
+            const alias = action.target && action.target !== 'record' && action.target !== 'subject' ? action.target : null;
+            if (alias) {
+                const related = actionEnv.relatedObjects?.[alias];
+                if (!related)
+                    return { ...base, status: 'skipped', detail: `There is no "${alias}" record to change.` };
+                targetObject = related.object;
+                targetId = related.id;
+            }
+            let values;
+            if (action.type === 'change_stage') {
+                const stageField = getObject(targetObject)?.stageField;
+                if (!stageField)
+                    return { ...base, status: 'failed', detail: 'This record type has no stage.', error: 'no_stage_field' };
+                values = { [stageField]: action.stage };
+            }
+            else {
+                values = renderValues(action.values, scope, options);
+                // A merge field with nothing behind it (an unconfirmed deadline, a missing date) leaves the field alone rather than blanking it.
+                for (const [key, value] of Object.entries(action.values))
+                    if (typeof value === 'string' && /^\{\{.*\}\}$/.test(value) && (values[key] === null || values[key] === ''))
+                        delete values[key];
+                if (!Object.keys(values).length)
+                    return { ...base, status: 'skipped', detail: 'There was nothing to fill in.' };
+            }
+            if (dryRun)
+                return done(`Would set ${Object.keys(values).join(', ')}.`, { values });
+            await updateRecord(ctx, targetObject, targetId, values, { system: true, reason: actionEnv.source.label });
+            return done(`Set ${Object.keys(values).join(', ')}.`, { values });
+        }
+        case 'assign_owner': {
+            const who = await resolveAssignee(action.rule, actionEnv, rotationKey);
+            if (!who.userId)
+                return { ...base, status: 'skipped', detail: who.note ?? 'Nobody could be chosen.' };
+            const field = action.field ?? 'owner_id';
+            if (dryRun)
+                return done(`Would assign to the chosen person.`, { [field]: who.userId, note: who.note });
+            const saved = { [field]: who.userId, ...ruleNamed(object, actionEnv) };
+            await updateRecord(ctx, object, String(record.id), saved, { system: true, reason: actionEnv.source.label });
+            // Later actions in the same run ("create a task for the owner") see the new owner.
+            record[field] = who.userId;
+            return done('Assigned.', { [field]: who.userId, note: who.note });
+        }
+        case 'assign_queue': {
+            const [queue] = await query(`select name from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null and coalesce(active, true)`, [agencyId, action.queueId]);
+            if (!queue)
+                return { ...base, status: 'failed', detail: 'This queue no longer exists or is off.', error: 'queue_missing' };
+            if (!getObject(object)?.fields.some((f) => f.key === 'queue_id'))
+                return { ...base, status: 'failed', detail: 'This record type has no queues.', error: 'no_queue_field' };
+            if (dryRun)
+                return done(`Would put it in ${queue.name}.`);
+            const values = { queue_id: action.queueId, owner_id: null, ...ruleNamed(object, actionEnv) };
+            await updateRecord(ctx, object, String(record.id), values, { system: true, reason: actionEnv.source.label });
+            Object.assign(record, values);
+            return done(`Put in ${queue.name}.`, { queue_id: action.queueId });
+        }
+        case 'notify': {
+            const who = await resolveAssignee(action.to, actionEnv, rotationKey);
+            const title = render(action.title, scope, options);
+            if (!who.userId)
+                return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to tell.' };
+            if (dryRun)
+                return done(`Would notify one person: "${title}".`, { user_id: who.userId });
+            const sent = await notify(agencyId, who.userId, { title, body: action.body ? render(action.body, scope, options) : null, link: `/o/${object}/${String(record.id)}`, kind: 'automation' });
+            return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
+        }
+        case 'queue_message': {
+            // A message to a colleague is a notification: it reaches them the way they chose, and no address is needed.
+            if (action.to === 'owner')
+                return { ...base, status: 'failed', detail: 'Use a notification to tell a colleague.', error: 'use_notify' };
+            const { sendWorkflowMessage } = await import('./messages.js');
+            const answer = await sendWorkflowMessage(action, actionEnv);
+            return { ...base, ...answer, ...(answer.status === 'done' && dryRun ? { status: 'would_do' } : {}) };
+        }
+        case 'create_record': {
+            if (!getObject(action.object))
+                return { ...base, status: 'failed', detail: `There is no record type "${action.object}".`, error: 'unknown_object' };
+            const values = renderValues(action.values, scope, options);
+            if (dryRun)
+                return done(`Would create a ${getObject(action.object).label.toLowerCase()}.`, { values });
+            const created = await createRecord(ctx, action.object, values, { system: true });
+            return done(`Created a ${getObject(action.object).label.toLowerCase()}.`, { id: created.id });
+        }
+        case 'start_workflow': {
+            if (dryRun)
+                return done(`Would start the workflow "${action.definitionKey}".`);
+            const { startByKey } = await import('./runtime.js');
+            const started = await startByKey(agencyId, action.definitionKey, object, String(record.id), { actorId: ctx.user.id, actorName: ctx.user.name });
+            return started.started ? done(`Started the workflow "${action.definitionKey}".`, { instance_id: started.instanceId }) : { ...base, status: 'skipped', detail: started.reason ?? 'The workflow was not started.' };
+        }
+        case 'generate_document': {
+            if (dryRun)
+                return done(`Would ask for the document "${action.templateKey}".`);
+            await query(`insert into wf_document_request (agency_id, template_key, title, object, record_id, source, created_at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, action.templateKey, action.title ? render(action.title, scope, options) : null, object, record.id, JSON.stringify(actionEnv.source), now()]);
+            return done(`Asked for the document "${action.templateKey}".`);
+        }
+        case 'webhook': {
+            let url;
+            try {
+                url = new URL(action.url);
+            }
+            catch {
+                return { ...base, status: 'failed', detail: 'The web address is not valid.', error: 'bad_url' };
+            }
+            if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url)))
+                return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
+            // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
+            const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
+            if (dryRun)
+                return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) });
+            if (!(await reachesOutside(agencyId, 'webhook')))
+                return { ...base, status: 'skipped', detail: `This agency holds fictional records only, so ${url.host} was not called.` };
+            const signature = signPayload(await webhookSecret(agencyId, ctx.user.id), payload, now());
+            try {
+                const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signature }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' });
+                if (!response.ok)
+                    return { ...base, status: 'failed', detail: `${url.host} answered with status ${response.status}.`, error: `http_${response.status}` };
+                return done(`Called ${url.host}.`, { status: response.status });
+            }
+            catch (error) {
+                return { ...base, status: 'failed', detail: `${url.host} could not be reached.`, error: error instanceof Error ? error.message : String(error) };
+            }
+        }
+        case 'wait':
+            return { ...base, status: 'waiting', detail: `Wait ${action.duration.amount} ${action.duration.unit.replace('_', ' ')}.` };
+    }
+}
+/** Runs actions in order from an index. Stops at a wait (to be resumed later) and carries on past a failed action so one bad step does not hide the rest. */
+export async function executeActions(actions, actionEnv, startIndex = 0) {
+    const results = [];
+    let failed = false;
+    for (let index = startIndex; index < actions.length; index++) {
+        const action = actions[index];
+        let result;
+        try {
+            result = await runOne(action, index, actionEnv);
+        }
+        catch (error) {
+            result = { index, type: action.type, status: 'failed', detail: error instanceof Error ? error.message : 'Something went wrong.', error: error instanceof Error ? error.message : String(error) };
+        }
+        results.push(result);
+        if (result.status === 'failed')
+            failed = true;
+        if (result.status === 'waiting' && action.type === 'wait') {
+            if (actionEnv.dryRun) {
+                result.status = 'would_do';
+                result.detail = `Would wait ${action.duration.amount} ${action.duration.unit.replace('_', ' ')}, then continue.`;
+                continue;
+            }
+            return { results, failed, waiting: { resumeAt: addDuration(now(), action.duration, actionEnv.calendar, actionEnv.timezone).at, nextIndex: index + 1 } };
+        }
+    }
+    return { results, failed };
+}

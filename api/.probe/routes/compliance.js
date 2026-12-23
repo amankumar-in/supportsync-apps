@@ -1,0 +1,119 @@
+// Compliance routes: the steps of each register, the lists around them, and the program. Reading and adding records goes
+// through the generic record routes, which obey each register's own row rule.
+import '../modules/guidance/library.js';
+import { z } from 'zod';
+import { agencyToday } from '../lib/agency-date.js';
+import { requireMember } from '../lib/context.js';
+import { badRequest, forbidden, ifMissing } from '../lib/errors.js';
+import { getRecord } from '../platform/engine.js';
+import { query } from '../db/client.js';
+import { closeTask } from '../modules/clinical/common.js';
+import * as affected from '../modules/compliance/affected.js';
+import { manages, openSteps, runStep } from '../modules/compliance/flow.js';
+import { grievanceSteps } from '../modules/compliance/grievances.js';
+import * as incidents from '../modules/compliance/incidents.js';
+import * as program from '../modules/compliance/program.js';
+import * as requests from '../modules/compliance/requests.js';
+import { LAW, UNCONFIRMED } from '../modules/compliance/rules.js';
+import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
+import * as work from '../modules/compliance/work.js';
+import '../modules/compliance/store.js';
+const STEPS = { grievance: grievanceSteps, incident_report: incidents.incidentSteps, privacy_incident: incidents.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps };
+const uuid = z.uuid();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const words = (n = 4000) => z.string().trim().min(1).max(n);
+const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action']);
+let timer = null;
+async function detail(ctx, object, id) {
+    const record = await getRecord(ctx, object, id, { audit: true });
+    const s = await settingsFor(ctx.agency.id);
+    const field = { grievance: 'grievance_id', incident_report: 'incident_report_id', privacy_incident: 'privacy_incident_id' }[object];
+    const linked = {
+        actions: field ? await query(`select a.id, a.number, a.action, a.status, a.due_on::text as due_on, u.name as assignee from o_corrective_action a left join "user" u on u.id = a.assignee_id where a.agency_id = $1 and a."${field}" = $2 and a.deleted_at is null order by a.due_on`, [ctx.agency.id, id]) : [],
+        appeals: object === 'grievance' ? await query(`select id, number, status, received_on::text as received_on from o_grievance where agency_id = $1 and original_id = $2 and deleted_at is null and subject_user_id is distinct from $3 order by received_on`, [ctx.agency.id, id, ctx.user.id]) : [],
+    };
+    const extra = object === 'records_request' ? await requests.requestExtras(ctx, record)
+        : object === 'privacy_incident' ? { affected: manages(ctx) ? await affected.affectedOf(ctx, id) : [], outside: incidents.outsideList(record, Number(record.affected_count ?? 0)), threshold: LAW.large_breach } : object === 'incident_report' && record.status === 'compliance_review' && record.created_by === ctx.user.id ? { problem: 'You wrote this report, so another person must close it.' } : {};
+    // A step that would be refused for this person is not offered; the page shows why instead.
+    const blocked = object === 'records_request' && 'problem' in extra && extra.problem ? ['gather', 'packet', 'release', 'inspected', 'accounting'] : [];
+    return { record, steps: (await openSteps(ctx, STEPS[object], record)).filter((x) => !blocked.includes(x.key)), linked, unconfirmed: unconfirmed(s), manages: manages(ctx), can_review: ctx.can('compliance.review_withheld'), ...extra };
+}
+export async function complianceRoutes(app) {
+    work.installCompliance();
+    app.addHook('onReady', async () => {
+        if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer)
+            return;
+        timer = setInterval(() => { work.runComplianceJobs().catch((e) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
+        timer.unref();
+    });
+    app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });
+    app.get('/api/compliance/case/:object/:id', async (request) => detail(await requireMember(request), register.parse(request.params.object), uuid.parse(request.params.id)));
+    app.post('/api/compliance/case/:object/:id/:step', async (request) => {
+        const ctx = await requireMember(request);
+        const object = register.parse(request.params.object);
+        const id = uuid.parse(request.params.id);
+        const { go } = await runStep(ctx, object, STEPS[object], id, z.string().max(40).parse(request.params.step), z.record(z.string(), z.unknown()).parse(request.body ?? {}));
+        // A step can hand the item to someone else, after which this person may no longer open it.
+        return { go: go ?? null, detail: await detail(ctx, object, id).catch(ifMissing(null)) };
+    });
+    // ----- Report a concern: everyone who can sign in, whatever their role -----
+    const concern = z.object({ category: words(80), what_happened: words(), done_so_far: z.string().max(4000).nullish(), occurred_on: day.nullish(), discovered_on: day.nullish(), subject_user_id: z.string().max(80).nullish(), phi_involved: z.enum(['yes', 'no', 'undecided']).nullish(), ongoing: z.boolean().nullish() });
+    app.post('/api/compliance/concerns', async (request, reply) => { const ctx = await requireMember(request); reply.code(201); return incidents.reportConcern(ctx, concern.parse(request.body)); });
+    // ----- Members affected -----
+    app.post('/api/compliance/privacy/:id/find', async (request) => ({ found: await affected.findAffected(await requireMember(request), z.object({ user_id: words(80), from: day, to: day }).parse(request.body)) }));
+    app.post('/api/compliance/privacy/:id/affected', async (request) => { const b = z.object({ member_ids: z.array(uuid).min(1).max(2000), found_by: z.enum(['chosen', 'audit_trail']).default('chosen') }).parse(request.body); return { added: await affected.addAffected(await requireMember(request), uuid.parse(request.params.id), b.member_ids, b.found_by) }; });
+    app.delete('/api/compliance/privacy/:id/affected/:row', async (request) => { await affected.removeAffected(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.row)); return { ok: true }; });
+    app.get('/api/compliance/privacy/:id/affected/:row/letter', async (request) => {
+        const ctx = await requireMember(request);
+        if (!manages(ctx))
+            throw forbidden();
+        const r = await getRecord(ctx, 'privacy_incident', uuid.parse(request.params.id));
+        const row = (await affected.affectedOf(ctx, r.id)).find((a) => a.id === request.params.row);
+        if (!row)
+            throw badRequest('This member is not on the list.');
+        return { letter: incidents.noticeDraft(ctx, r, row.name), safety_hold: row.safety_hold };
+    });
+    app.post('/api/compliance/privacy/:id/affected/:row/sent', async (request) => { await incidents.sendMemberNotice(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.row), z.object({ method: words(60), sent_on: day, letter: z.string().max(20_000).nullish() }).parse(request.body)); return { ok: true }; });
+    // ----- Records request items -----
+    app.post('/api/compliance/records/:id/items/:item', async (request) => ({ items: await requests.decideItem(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.item), z.object({ action: z.enum(['include', 'leave_out', 'ask', 'withhold', 'keep']), reason: z.string().max(2000).nullish(), license: z.string().max(80).nullish(), exception: z.string().max(200).nullish(), reviewer: z.string().max(80).nullish() }).parse(request.body)) }));
+    app.get('/api/compliance/reviewers', async (request) => { const ctx = await requireMember(request); return { people: await query(`select u.id, u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions) and m.user_id <> $2 order by u.name`, [ctx.agency.id, ctx.user.id]) }; });
+    // ----- Program -----
+    const id = (request) => uuid.parse(request.params.id);
+    app.post('/api/compliance/duties/:id/complete', async (request) => program.completeDuty(await requireMember(request), id(request), z.object({ done_on: day, note: z.string().max(2000).nullish() }).parse(request.body)));
+    app.get('/api/compliance/policies/:id/acks', async (request) => program.policyAcks(await requireMember(request), id(request)));
+    app.post('/api/compliance/policies/:id/acknowledge', async (request) => program.acknowledgePolicy(await requireMember(request), id(request)));
+    app.post('/api/compliance/policies/:id/publish', async (request) => program.publishPolicy(await requireMember(request), id(request), z.object({ effective_on: day, reack: z.boolean().default(true) }).parse(request.body)));
+    app.post('/api/compliance/policies/:id/retire', async (request) => program.retirePolicy(await requireMember(request), id(request)));
+    app.post('/api/compliance/holds', async (request, reply) => { reply.code(201); return program.placeHold(await requireMember(request), z.object({ matter: words(200), member_id: uuid.nullish(), reason: words() }).parse(request.body)); });
+    app.post('/api/compliance/holds/:id/release', async (request) => program.releaseHold(await requireMember(request), id(request), z.object({ reason: words() }).parse(request.body).reason));
+    app.post('/api/compliance/retention/starter', async (request) => program.addStarterRetention(await requireMember(request)));
+    app.post('/api/compliance/retention/:id/approve', async (request) => program.approveRetention(await requireMember(request), id(request)));
+    app.post('/api/compliance/access-reviews', async (request, reply) => { reply.code(201); return program.startAccessReview(await requireMember(request)); });
+    app.post('/api/compliance/access-reviews/:id/decide', async (request) => { const b = z.object({ user_id: words(80), decision: z.enum(['keep', 'change']), note: z.string().max(1000).nullish() }).parse(request.body); return program.decideAccess(await requireMember(request), id(request), b.user_id, b.decision, b.note ?? null); });
+    app.post('/api/compliance/access-reviews/:id/sign', async (request) => program.signAccessReview(await requireMember(request), id(request)));
+    // ----- Safety, reports, settings -----
+    app.get('/api/compliance/safety', async (request) => ({ members: await work.safetyRegister(await requireMember(request)) }));
+    app.post('/api/compliance/safety/:id/reviewed', async (request) => {
+        const ctx = await requireMember(request);
+        if (!ctx.can('safety.lift_hold') && !manages(ctx))
+            throw forbidden();
+        const m = await getRecord(ctx, 'member', id(request), { system: true });
+        const { audit } = await import('../platform/audit.js');
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'safety_reviewed', object: 'member', recordId: m.id, recordLabel: String(m.number), summary: 'Safety hold reviewed', reason: z.object({ note: words(1000) }).parse(request.body).note, ip: ctx.ip, userAgent: ctx.userAgent });
+        await closeTask(ctx, `safety_hold:${m.id}:review`);
+        return { ok: true };
+    });
+    app.get('/api/compliance/reports', async (request) => { const ctx = await requireMember(request); const q = z.object({ from: day.optional(), to: day.optional() }).parse(request.query); const to = q.to ?? agencyToday(ctx); return work.complianceReport(ctx, q.from ?? `${to.slice(0, 4)}-01-01`, to); });
+    app.get('/api/compliance/breach-log', async (request) => { const ctx = await requireMember(request); return { rows: await work.breachLog(ctx, z.object({ year: z.coerce.number().int().min(2000).max(2100) }).parse(request.query).year) }; });
+    app.get('/api/compliance/settings', async (request) => { const ctx = await requireMember(request); const s = await settingsFor(ctx.agency.id); return { settings: s, law: LAW, unconfirmed: unconfirmed(s), confirmable: UNCONFIRMED, can_edit: manages(ctx) }; });
+    app.put('/api/compliance/settings', async (request) => {
+        const ctx = await requireMember(request);
+        if (!manages(ctx))
+            throw forbidden('Your role cannot change compliance settings.');
+        const n = z.number().int().min(1).max(1000);
+        const opt = n.nullable();
+        const body = z.object({ privacy_officer_id: z.string().max(80).nullable(), backup_officer_id: z.string().max(80).nullable(), ack_days: opt, resolution_days: opt, expedited_hours: opt, inspect_business_days: n, copies_days: n, accounting_business_days: n, accounting_leaves_out_tpo: z.boolean(), amendment_days: n, breach_days: n,
+            triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
+        return { settings: await saveSettings(ctx, body) };
+    });
+}

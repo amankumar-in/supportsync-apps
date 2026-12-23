@@ -1,0 +1,38 @@
+import { z } from 'zod';
+const list = (fallback) => z
+    .string()
+    .default(fallback)
+    .transform((value) => value.split(',').map((item) => item.trim()).filter(Boolean));
+const schema = z.object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4310),
+    HOST: z.string().default('0.0.0.0'),
+    DATABASE_URL: z.string().min(1),
+    BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
+    BETTER_AUTH_URL: z.url(),
+    WEB_ORIGINS: list('http://localhost:5183'),
+    /** Where uploaded documents are stored (a persistent volume in production). */
+    UPLOAD_DIR: z.string().default('./uploads'),
+    /** Email through Resend. Optional; without it email is recorded in the outbox only. */
+    RESEND_API_KEY: z.string().optional(),
+    MAIL_FROM: z.string().optional(),
+    /** How eligibility checks (X12 270/271) leave the system: simulator, or a real connection configured per payer. */
+    ELIGIBILITY_TRANSPORT: z.enum(['simulator', 'stedi', 'caqh_core']).default('simulator'),
+    STEDI_API_KEY: z.string().optional(),
+    // Speech to text on the agency's own hardware (speech/server.py). Both are needed; without them it is not offered.
+    SPEECH_URL: z.string().url().optional(),
+    // Drive times on the day route: a Nominatim-style address finder and an OSRM-style router, both run by the host.
+    GEOCODE_URL: z.string().url().optional(),
+    ROUTE_SERVICE_URL: z.string().url().optional(),
+    SPEECH_TOKEN: z.string().min(16).optional(),
+    /** The account that becomes the first SupportSync Operator. Read only while there is none. */
+    PLATFORM_ADMIN_EMAIL: z.email().optional(),
+    /** Adds one Operator with the named permissions when nobody who could do it can sign in (platform-console/server-operator.ts): "email=permission,permission". */
+    OPERATOR_GRANT: z.string().max(500).optional(),
+    /** The assistant (modules/assistant/provider.ts). Without a key, or with ASSISTANT_ON=false, it is off everywhere. */
+    DEEPSEEK_API_KEY: z.string().min(1).optional(), DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'), ASSISTANT_MODEL: z.string().default('deepseek-flash'), ASSISTANT_ON: z.stringbool().default(true),
+    /** True only when a signed agreement covers member data at the provider. Until then the assistant works for agencies with fictional records only. */
+    ASSISTANT_APPROVED_FOR_PHI: z.stringbool().default(false),
+    DISABLE_JOBS: z.stringbool().optional(),
+});
+export const env = schema.parse(process.env);

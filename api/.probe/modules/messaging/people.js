@@ -1,0 +1,115 @@
+// Who a message goes to: members, their helpers, outside contacts and leads, read from their records
+// together with what each has agreed to, whether the phone or email was confirmed as theirs, and
+// whether the number or address opted out.
+import { query } from '../../db/client.js';
+import { normalizePhone } from '../../platform/engine.js';
+import { memberReach } from '../members/contact-use.js';
+import { readsMessages } from '../portal/reads-messages.js';
+export const PERSON_OBJECTS = ['member', 'member_contact', 'contact', 'lead'];
+export const kindOf = (object) => (object === 'member' ? 'member' : object === 'member_contact' ? 'helper' : object === 'contact' ? 'contact' : object === 'lead' ? 'lead' : 'unknown');
+const day = (value) => (value ? (value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)) : null);
+const clock = (value) => (value ? String(value).slice(0, 5) : null);
+export async function loadPerson(agencyId, object, id) {
+    if (object === 'member') {
+        const [m] = await query(`select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, safe_phone, unsafe_to_text, (date_of_death is not null or status = 'deceased') as deceased
+         from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+        if (!m)
+            return null;
+        const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim();
+        return {
+            object: 'member', id, kind: 'member', name, firstName: String(m.first_name ?? ''), lastName: String(m.last_name ?? ''), preferredName: m.preferred_name ?? null,
+            phone: memberReach(m, 'screen').phone, email: m.email ?? null, language: m.written_language ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
+            quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: m.time_zone ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
+            memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: m.safe_phone ?? null, unsafeToText: m.unsafe_to_text === true, careManagerId: m.care_manager_id ?? null, helper: null,
+        };
+    }
+    if (object === 'member_contact') {
+        const [h] = await query(`select h.id, h.first_name, h.last_name, h.phone, h.email, h.language, h.may_receive_messages, h.valid_from, h.valid_until, h.revoked_on, h.member_id,
+              m.first_name as m_first, m.last_name as m_last, m.safety_hold, m.care_manager_id, m.quiet_start, m.quiet_end, (m.date_of_death is not null or m.status = 'deceased') as deceased
+         from o_member_contact h left join o_member m on m.id = h.member_id and m.agency_id = h.agency_id where h.agency_id = $1 and h.id = $2 and h.deleted_at is null`, [agencyId, id]);
+        if (!h)
+            return null;
+        const allowed = h.may_receive_messages === true;
+        return {
+            object: 'member_contact', id, kind: 'helper', name: `${h.first_name ?? ''} ${h.last_name ?? ''}`.trim(), firstName: String(h.first_name ?? ''), lastName: String(h.last_name ?? ''), preferredName: null,
+            phone: h.phone ?? null, email: h.email ?? null, language: h.language ?? null, okText: allowed, okEmail: allowed,
+            quietStart: null, quietEnd: null, timeZone: null, appAccess: await readsMessages(agencyId, { object: 'member_contact', id }), memberId: h.member_id ?? null, memberName: h.member_id ? `${h.m_first ?? ''} ${h.m_last ?? ''}`.trim() : null,
+            safetyHold: h.safety_hold === true, deceased: h.deceased === true, careManagerId: h.care_manager_id ?? null,
+            helper: { mayReceiveMessages: allowed, validFrom: day(h.valid_from), validUntil: day(h.valid_until), revokedOn: day(h.revoked_on) },
+        };
+    }
+    if (object === 'contact') {
+        const [c] = await query(`select id, first_name, last_name, phone, mobile, email, language, email_opt_out, sms_ok, consent_to_contact, do_not_contact, owner_id from o_contact where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+        if (!c)
+            return null;
+        return {
+            object: 'contact', id, kind: 'contact', name: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), firstName: String(c.first_name ?? ''), lastName: String(c.last_name ?? ''), preferredName: null,
+            phone: (c.mobile ?? c.phone) ?? null, email: c.email ?? null, language: c.language ?? null,
+            // Texting needs a yes. A business email address may be written to unless the person said no; someone who came as a lead without agreeing has not said yes.
+            okText: c.sms_ok === true, okEmail: c.email_opt_out !== true && c.consent_to_contact !== false,
+            quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: c.owner_id ?? null, helper: null, doNotContact: c.do_not_contact === true,
+        };
+    }
+    if (object === 'lead') {
+        const [l] = await query(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+        if (!l)
+            return null;
+        return {
+            object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
+            phone: l.phone ?? null, email: l.email ?? null, language: l.language ?? null, okText: l.sms_ok === true, okEmail: l.consent_to_contact === true,
+            quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: l.owner_id ?? null, helper: null, doNotContact: l.do_not_contact === true,
+            noBulk: l.other_ecm === 'reported' ? 'This person may already have another ECM provider. A supervisor reviews that first.' : null,
+        };
+    }
+    return null;
+}
+export const normalizeAddress = (channel, value) => {
+    if (!value)
+        return null;
+    return channel === 'sms' ? normalizePhone(value) : value.trim().toLowerCase() || null;
+};
+export const addressOf = (person, channel) => normalizeAddress(channel, channel === 'sms' ? person.phone : channel === 'email' ? person.email : null);
+export async function addressState(agencyId, channel, address, person) {
+    if (!address)
+        return { verified: false, optedOut: false, sharedWith: 0 };
+    const [out, verified, shared] = await Promise.all([
+        query(`select 1 from msg_optout where agency_id = $1 and channel = $2 and address = $3`, [agencyId, channel, address]),
+        person ? query(`select 1 from msg_address where agency_id = $1 and channel = $2 and address = $3 and person_object = $4 and person_id = $5 and verified_at is not null`, [agencyId, channel, address, person.object, person.id]) : Promise.resolve([]),
+        channel === 'sms' ? peopleOnAddress(agencyId, 'sms', address) : Promise.resolve([]),
+    ]);
+    return { verified: verified.length > 0, optedOut: out.length > 0, sharedWith: Math.max(0, shared.length - 1) };
+}
+/** Everyone whose record carries this phone number or email (a phone is often shared by a household). */
+export async function peopleOnAddress(agencyId, channel, address) {
+    const sms = channel === 'sms';
+    return query(`select 'member' as object, id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) as name, id as member_id from o_member where agency_id = $1 and deleted_at is null and ${sms ? '(phone = $2 or phone_alt = $2)' : 'lower(email) = $2'}
+     union all select 'member_contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), member_id from o_member_contact where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}
+     union all select 'contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_contact where agency_id = $1 and deleted_at is null and ${sms ? '(mobile = $2 or phone = $2)' : 'lower(email) = $2'}
+     union all select 'lead', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_lead where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}`, [agencyId, address]);
+}
+/** Texts already sent or waiting for a number: last 24 hours and last 7 days. Answers to what the person just did or asked for do not count, nor do opt-out confirmations. */
+export async function recentCount(agencyId, channel, address, at, excludeOutboxId) {
+    if (!address)
+        return { day: 0, week: 0 };
+    const [row] = await query(`select count(*) filter (where coalesce(sent_at, created_at) > $4)::int as day, count(*)::int as week from outbox_message
+      where agency_id = $1 and channel = $2 and coalesce(to_address, "to") = $3 and status in ('queued','sent','delivered') and coalesce(sent_at, created_at) > $5
+        and coalesce(kind, '') not in ('optout_confirmation', 'help_reply') and coalesce(meta->>'answer', '') <> 'true' and ($6::uuid is null or id <> $6)`, [agencyId, channel, address, new Date(at.getTime() - 86400_000), new Date(at.getTime() - 7 * 86400_000), excludeOutboxId ?? null]);
+    return { day: row?.day ?? 0, week: row?.week ?? 0 };
+}
+export function mergeData(person, extra) {
+    const p = person ? { first_name: person.firstName, last_name: person.lastName, preferred_name: person.preferredName || person.firstName, name: person.name } : {};
+    const member = extra.member ? { first_name: extra.member.firstName, last_name: extra.member.lastName, name: extra.member.name, preferred_name: extra.member.firstName } : person?.kind === 'member' ? p : {};
+    return {
+        person: p, contact: p, lead: p, member,
+        agency: { name: extra.agency.name, phone: extra.agency.phone ?? '' },
+        me: extra.me ? { name: extra.me.name, first_name: extra.me.name.split(/\s+/)[0] ?? '', title: extra.me.title ?? '' } : {},
+        link: { secure: extra.link ?? '' },
+    };
+}
+export const MERGE_FIELDS = [
+    { key: 'person.first_name', label: 'Their first name' }, { key: 'person.preferred_name', label: 'The name they go by' }, { key: 'person.last_name', label: 'Their last name' },
+    { key: 'member.first_name', label: 'Member’s first name' }, { key: 'agency.name', label: 'Your agency’s name' }, { key: 'agency.phone', label: 'Your agency’s phone' },
+    { key: 'me.first_name', label: 'Your first name' }, { key: 'me.name', label: 'Your full name' }, { key: 'me.title', label: 'Your job title' }, { key: 'link.secure', label: 'Link to the secure inbox' },
+    // Filled in only when the template is used for an appointment reminder.
+    { key: 'appointment.date', label: 'Appointment date (reminders)' }, { key: 'appointment.time', label: 'Appointment time (reminders)' }, { key: 'link.appointment', label: 'Link to confirm or cancel (reminders)' },
+];

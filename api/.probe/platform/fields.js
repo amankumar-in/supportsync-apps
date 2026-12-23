@@ -1,0 +1,245 @@
+import { count } from '../lib/words.js';
+import { tableOf } from './ddl.js';
+import { compileFormula, fieldAt, fieldsIn, FormulaError, parseFormula } from './formula.js';
+/** The settings kept with a custom field. A setup pack carries the same ones. */
+export const FIELD_SETTINGS = ['required', 'help', 'sensitive', 'picklist', 'ref', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'decimals', 'pattern', 'dates', 'after', 'dependsOn', 'access', 'formula', 'rollup', 'numbering', 'display'];
+/** What an agency may set on a field that comes with the product, besides its name, help and whether it is required. */
+export const STANDARD_SETTINGS = ['placeholder', 'default', 'dependsOn'];
+export function customField(row, required) {
+    const settings = Object.fromEntries(FIELD_SETTINGS.filter((k) => row.config[k] !== undefined && row.config[k] !== null && row.config[k] !== '').map((k) => [k, row.config[k]]));
+    const computed = Boolean(settings.formula || settings.rollup);
+    return {
+        ...settings, key: row.key, label: row.label, type: row.type, custom: true, required: !computed && row.type !== 'autonumber' && (Boolean(row.config.required) || required), sensitive: Boolean(row.config.sensitive),
+        searchable: !computed && (row.type === 'text' || row.type === 'autonumber'), ...(computed ? { readOnly: true } : {}),
+    };
+}
+/** The SQL of a field for the row with this alias. */
+export function columnExpr(field, alias = 't') {
+    if (field.sql)
+        return field.sql(alias);
+    if (!field.custom)
+        return `${alias}."${field.key}"`;
+    const raw = `${alias}.custom->>'${field.key}'`;
+    switch (field.type) {
+        case 'number':
+        case 'currency':
+        case 'percent': return `(${raw})::numeric`;
+        case 'date': return `(${raw})::date`;
+        case 'datetime': return `(${raw})::timestamptz`;
+        case 'boolean': return `(${raw})::boolean`;
+        case 'lookup': return `(${raw})::uuid`;
+        case 'multipicklist':
+        case 'tags': return `array(select jsonb_array_elements_text(coalesce(${alias}.custom->'${field.key}', '[]'::jsonb)))`;
+        default: return `(${raw})`;
+    }
+}
+/** The worked-out fields of a record type as columns of a select, under names no stored column has. */
+export const computedSelect = (fields, alias = 't') => fields.filter((f) => f.sql).map((f) => `, ${f.sql(alias)} as "=${f.key}"`).join('');
+export const computedKey = (f) => `=${f.key}`;
+const NUMBERS = ['number', 'currency', 'percent'];
+const DATES = ['date', 'datetime'];
+const nullOf = (type) => `null::${NUMBERS.includes(type) ? 'numeric' : type === 'date' ? 'date' : type === 'datetime' ? 'timestamptz' : type === 'boolean' ? 'boolean' : 'text'}`;
+export const TYPES_OF_KIND = { number: NUMBERS, text: ['text'], date: ['date'], datetime: ['date', 'datetime'], boolean: ['boolean'] };
+const MOST_SQL = 30_000;
+/** Rows of these types are not everybody's to see, so a number or value taken from them would tell what the row hides. */
+const closedType = (o) => Boolean(o.base.rowFilter || o.base.ownAccessRule);
+/** Gives every formula and total its SQL. One that cannot work (a field it reads is gone, it reads itself) stays empty and says why in `problem`. */
+export function linkComputed(objects, options, filterSql) {
+    const state = new Map();
+    const env = (o) => ({ object: o, objectOf: (k) => objects.get(k), options, column: (f, alias) => (f.type === 'time' && !f.custom ? `to_char(${columnExpr(f, alias)}, 'HH24:MI')` : columnExpr(f, alias)) });
+    const source = (field, o, from, own) => {
+        settle(o, from);
+        if (from.problem)
+            throw new FormulaError(`“${from.label}” does not work: ${from.problem}`);
+        const { types, fields } = field.needs();
+        const its = from.needs?.();
+        if (o !== own)
+            types.add(o.key);
+        for (const k of its?.types ?? [])
+            types.add(k);
+        if (from.custom)
+            fields.push(from, ...(its?.fields ?? []));
+        if (from.sensitive)
+            field.sensitive = true;
+    };
+    const settle = (o, field) => {
+        if (!field.formula && !field.rollup)
+            return;
+        const at = state.get(field);
+        if (at === 'done')
+            return;
+        if (at === 'open')
+            throw new FormulaError(`“${field.label}” would depend on itself.`);
+        state.set(field, 'open');
+        const needs = { types: new Set(), fields: [] };
+        field.needs = () => needs;
+        try {
+            field.sql = field.formula ? formula(o, field) : total(o, field, field.rollup);
+            if (field.sql('t').length > MOST_SQL)
+                throw new FormulaError('This is too long to work out. Use fewer fields.');
+        }
+        catch (error) {
+            if (!(error instanceof FormulaError))
+                throw error;
+            field.problem = error.message;
+            field.sql = () => nullOf(field.type);
+        }
+        state.set(field, 'done');
+    };
+    const formula = (o, field) => {
+        const e = env(o);
+        const tree = parseFormula(field.formula);
+        for (const f of fieldsIn(field.formula, e)) {
+            const holder = objects.get(f.object.key);
+            if (f.via) {
+                source(field, o, f.via, o);
+                if (closedType(holder) || holder.base.restrictedField)
+                    throw new FormulaError(`${holder.plural} are not open to every role, so other records cannot show their fields.`);
+            }
+            source(field, holder, f.field, o);
+        }
+        const { kind } = compileFormula(tree, e);
+        if (!TYPES_OF_KIND[kind]?.includes(field.type))
+            throw new FormulaError(`The formula gives ${RESULT[kind] ?? 'a value that cannot be shown'}, not ${RESULT_OF_TYPE[field.type] ?? 'this kind of value'}.`);
+        const cast = field.type === 'datetime' ? '::timestamptz' : '';
+        return (alias) => `(${compileFormula(tree, e, alias).sql})${cast}`;
+    };
+    const total = (o, field, r) => {
+        const child = objects.get(r.object);
+        if (!child)
+            throw new FormulaError('The linked record type is no longer there.');
+        if (closedType(child))
+            throw new FormulaError(`${child.plural} are not open to every role, so they cannot be counted here.`);
+        const link = child.fieldMap.get(r.field);
+        if (link?.type !== 'lookup' || link.ref !== o.key)
+            throw new FormulaError(`${child.plural} no longer link to ${o.plural.toLowerCase()} through this field.`);
+        const of = r.op === 'count' ? undefined : child.fieldMap.get(r.of ?? '');
+        if (r.op !== 'count' && !of)
+            throw new FormulaError('Choose the field to add up.');
+        if (of && !(NUMBERS.includes(of.type) || (DATES.includes(of.type) && (r.op === 'min' || r.op === 'max'))))
+            throw new FormulaError(`“${of.label}” cannot be used for this.`);
+        if (field.type !== (of && DATES.includes(of.type) ? of.type : field.type) || (!of && field.type !== 'number') || (of && NUMBERS.includes(of.type) && !NUMBERS.includes(field.type)))
+            throw new FormulaError('The kind of the total does not fit its field.');
+        source(field, child, link, o);
+        if (of)
+            source(field, child, of, o);
+        for (const f of r.filters ?? []) {
+            const x = child.fieldMap.get(f.field);
+            if (x)
+                source(field, child, x, o);
+        }
+        return (alias) => {
+            const c = `${alias}c`;
+            if (c.length > 50)
+                throw new FormulaError('This has too many steps to work out.');
+            const value = !of ? 'count(*)::numeric' : r.op === 'sum' ? `coalesce(sum(${columnExpr(of, c)}), 0)` : r.op === 'avg' ? `round(avg(${columnExpr(of, c)}), 6)` : `${r.op}(${columnExpr(of, c)})`;
+            const where = [`${columnExpr(link, c)} = ${alias}.id`, `${c}.agency_id = ${alias}.agency_id`, `${c}.deleted_at is null`, ...(child.base.restrictedField ? [`${c}."${child.base.restrictedField}" is not true`] : [])];
+            const rules = (r.filters ?? []).map((f) => filterSql(child, f, c));
+            if (rules.length)
+                where.push(`(${rules.join(r.match === 'or' ? ' or ' : ' and ')})`);
+            return `(select ${value} from ${tableOf(child.key)} ${c} where ${where.join(' and ')})`;
+        };
+    };
+    for (const o of objects.values())
+        for (const f of o.fieldMap.values())
+            settle(o, f);
+}
+const RESULT = { number: 'a number', text: 'text', date: 'a date', datetime: 'a date', boolean: 'yes or no', link: 'a linked record', choices: 'a list of values' };
+const RESULT_OF_TYPE = { number: 'a number', currency: 'an amount', percent: 'a percent', text: 'text', date: 'a date', datetime: 'a date and time', boolean: 'yes or no' };
+export { fieldAt };
+/** This role always sees every field, so that a mistake here can be put right. */
+export const OPEN_ROLE = 'agency_admin';
+const closedTo = (ctx, own, f, level) => {
+    const role = ctx.role?.key;
+    const says = (x) => (role && role !== OPEN_ROLE ? x.access?.[role] : undefined);
+    if (level === 'read')
+        return says(f) === 'read';
+    return says(f) === 'hidden' || Boolean(f.needs?.().fields.some((x) => says(x) === 'hidden')) || [...(f.needs?.().types ?? [])].some((k) => k !== own && !ctx.can(`${k}.view`));
+};
+const guarded = new WeakMap();
+const views = new WeakMap();
+const guardedFields = (o) => { let list = guarded.get(o); if (!list) {
+    list = [...o.fieldMap.values()].filter((f) => f.access || f.needs);
+    guarded.set(o, list);
+} return list; };
+/** The keys of the fields this person's role may not see. */
+export const hiddenFields = (ctx, o) => guardedFields(o).filter((f) => closedTo(ctx, o.key, f, 'hidden')).map((f) => f.key);
+/** A line of the audit trail as this person may read it: without the fields the role does not see. */
+export function changesFor(ctx, o, changes) {
+    const hidden = o && changes ? hiddenFields(ctx, o) : [];
+    return hidden.length ? Object.fromEntries(Object.entries(changes).filter(([k]) => !hidden.includes(k))) : changes;
+}
+/**
+ * The record type as this person's role has it: the one rule on field access. For reading, a hidden field is not there and one the role may only
+ * read cannot be edited. For writing (`write`), both stay, closed to what was typed, so that a new record still gets its default.
+ */
+export function fieldsFor(ctx, o, write = false) {
+    const list = guardedFields(o);
+    if (!list.length)
+        return o;
+    const hidden = new Set(hiddenFields(ctx, o));
+    const read = new Set(list.filter((f) => closedTo(ctx, o.key, f, 'read')).map((f) => f.key));
+    if (!hidden.size && !read.size)
+        return o;
+    const id = `${write}|${[...hidden]}|${[...read]}`;
+    const kept = views.get(o) ?? new Map();
+    views.set(o, kept);
+    const hit = kept.get(id);
+    if (hit)
+        return hit;
+    const shape = (f) => (read.has(f.key) || (write && hidden.has(f.key)) ? { ...f, readOnly: true, required: false } : f);
+    const there = (k) => write || !hidden.has(k);
+    const view = {
+        ...o, fields: o.fields.filter((f) => there(f.key)).map(shape), fieldMap: new Map([...o.fieldMap].filter(([k]) => there(k)).map(([k, f]) => [k, shape(f)])),
+        sections: o.sections.map((s) => ({ ...s, fields: s.fields.filter(there) })), listColumns: o.listColumns.filter(there),
+    };
+    kept.set(id, view);
+    return view;
+}
+// ---------- The rules of a field's settings, checked on every save ----------
+/** 9 is a digit, A a letter, * either; every other sign stands for itself. */
+export const patternFits = (pattern, value) => value.length === pattern.length && [...pattern].every((p, i) => (p === '9' ? /\d/ : p === 'A' ? /[a-z]/i : p === '*' ? /[a-z0-9]/i : { test: (c) => c === p }).test(value[i]));
+const keyOf = (v) => (v === true ? 'true' : v === false ? 'false' : String(v));
+/** The choices a dependent list offers for this answer to the field it depends on. Null: no limit. */
+export const choicesFor = (field, parent) => (field.dependsOn ? field.dependsOn.map[keyOf(parent)] ?? null : null);
+export function settingProblems(fields, s) {
+    const out = [];
+    for (const f of fields) {
+        const v = s.value(f.key);
+        const say = (message) => out.push({ path: f.key, message: `${f.label}: ${message}` });
+        if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length))
+            continue;
+        const day = (x) => (typeof x === 'string' && x.length > 10 ? s.dayOf(x) : x instanceof Date ? s.dayOf(x.toISOString()) : String(x));
+        if (s.changed.has(f.key)) {
+            if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v))
+                say(`use the form ${f.pattern.replace(/9/g, '0')}.`);
+            if (f.decimals !== undefined && typeof v === 'number' && Math.abs(v * 10 ** f.decimals - Math.round(v * 10 ** f.decimals)) > 1e-6)
+                say(f.decimals ? `use ${count(f.decimals, 'decimal')} or fewer.` : 'enter a whole number.');
+            if (f.dates === 'not_future' && day(v) > s.today)
+                say('enter today or an earlier date.');
+            if (f.dates === 'not_past' && day(v) < s.today)
+                say('enter today or a later date.');
+        }
+        if (f.after && (s.changed.has(f.key) || s.changed.has(f.after))) {
+            const other = s.value(f.after);
+            const from = fields.find((x) => x.key === f.after);
+            if (from && other && day(v) < day(other))
+                say(`must not be before ${from.label}.`);
+        }
+        if (f.dependsOn && s.person && (s.changed.has(f.key) || s.changed.has(f.dependsOn.field))) {
+            const parent = fields.find((x) => x.key === f.dependsOn.field);
+            if (!parent)
+                continue;
+            const at = s.value(parent.key);
+            if (at === null || at === undefined || at === '') {
+                say(`choose ${parent.label} first.`);
+                continue;
+            }
+            const allowed = choicesFor(f, at);
+            const wrong = allowed && [v].flat().map(String).find((x) => !allowed.includes(x));
+            if (wrong)
+                say(`“${s.labelOf(f, wrong)}” does not go with this ${parent.label}. Choose another.`);
+        }
+    }
+    return out;
+}

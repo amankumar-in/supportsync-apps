@@ -1,0 +1,216 @@
+// Insurance eligibility: run a check for one member, run many as a batch, record a check made by
+// hand, and read the history. The contract for screens is in docs/api/eligibility.md.
+import '../modules/eligibility/settings.js';
+import { now } from '../lib/clock.js';
+import { z } from 'zod';
+import { query } from '../db/client.js';
+import { env } from '../env.js';
+import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { badRequest, notFound } from '../lib/errors.js';
+import { audit } from '../platform/audit.js';
+import { getRecord, listRecords } from '../platform/engine.js';
+import { statusLabels } from '../modules/eligibility/changes.js';
+import { benefitCodes, rejectReasons, serviceTypes } from '../modules/eligibility/codes.js';
+import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js';
+import { cancelBatch, createBatch, eligibilitySettings, isRealDate, recordManualCheck, retryBatch, runCheck, startEligibilityJobs, stopEligibilityJobs, todayIn, transportFor, } from '../modules/eligibility/service.js';
+import * as reviews from '../modules/eligibility/reviews.js';
+import { coverageWarnings } from '../modules/eligibility/order.js';
+import { simulatorGuide } from '../modules/eligibility/simulator.js';
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.').refine(isRealDate, 'Enter a real calendar date.');
+const serviceTypeCodes = z.array(z.string().regex(/^[A-Za-z0-9]{1,2}$/, 'Choose a valid service type.')).max(20).optional();
+const uuid = (label) => z.string().refine(isUuid, `Choose ${label}.`);
+const present = (result) => ({
+    check: result.check,
+    statusLabel: statusLabels[String(result.check.status)] ?? String(result.check.status),
+    summary: result.summary,
+    changes: result.changes,
+    duplicate: result.duplicate,
+    taskId: result.taskId,
+});
+/** The columns a history list needs; the raw messages and full answer are left for the single-check view. */
+const LIST_COLUMNS = `c.id, c.number, c.member_id, c.payer_id, c.coverage_id, c.service_date, c.service_type, c.status, c.method, c.active, c.headline, c.plan_name, c.managed_care_plan,
+  c.coverage_start, c.coverage_end, c.aid_code, c.county_code, c.share_of_cost, c.pcp, c.other_coverage, c.medicare, c.trace_number, c.reject_reason, c.reject_fix, c.reject_code,
+  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.created_at`;
+async function history(ctx, memberId, limit, payerId) {
+    const params = [ctx.agency.id, memberId, limit];
+    if (payerId)
+        params.push(payerId);
+    const rows = await query(`select ${LIST_COLUMNS}, p.name as payer_name, u.name as run_by_name
+       from o_eligibility_check c left join o_payer p on p.id = c.payer_id left join "user" u on u.id = c.run_by
+      where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null ${payerId ? 'and c.payer_id = $4' : ''}
+      order by c.run_at desc nulls last, c.created_at desc limit $3`, params);
+    return rows.map((row) => ({ ...row, status_label: statusLabels[String(row.status)] ?? String(row.status) }));
+}
+export async function eligibilityRoutes(app) {
+    // Everything a screen needs to draw its controls.
+    app.get('/api/eligibility/options', async (request) => {
+        const ctx = await requireMember(request);
+        const settings = eligibilitySettings(ctx);
+        const payers = await query(`select id, name, short_name, type, eligibility_transport, provider_portal_url from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
+        return {
+            canRun: ctx.can('eligibility.run'),
+            today: todayIn(ctx.agency.timezone),
+            settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays },
+            statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+            serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
+            benefitCodes: Object.entries(benefitCodes).map(([value, label]) => ({ value, label })),
+            rejectReasons: Object.entries(rejectReasons).map(([code, r]) => ({ code, meaning: r.meaning, fix: r.fix })),
+            payers: payers.map((p) => {
+                const transport = transportFor(p, settings);
+                return { id: p.id, name: p.name, shortName: p.short_name, type: p.type, transport, manual: transport === 'manual', simulated: transport === 'simulator', portalUrl: p.provider_portal_url };
+            }),
+            /** Shown only while the simulator is in use, so testers know which member gives which answer. */
+            simulator: payers.some((p) => transportFor(p, settings) === 'simulator') ? { notice: 'Answers come from the built-in simulator. They are fictional and are not real eligibility results.', guide: simulatorGuide } : null,
+        };
+    });
+    app.get('/api/eligibility/overview', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility_check.view');
+        const settings = eligibilitySettings(ctx);
+        const [row] = await query(`with cov as (
+         select c.* from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null and m.status in ('active', 'prospect')
+          where c.agency_id = $1 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date)
+       )
+       select (select count(*)::int from cov) as coverages,
+              (select count(*)::int from cov where last_verified_on >= $2::date) as verified,
+              (select count(*)::int from cov where last_verified_on is null or last_verified_on < $2::date) as not_verified,
+              (select count(*)::int from cov where last_verified_on is null) as never_checked,
+              (select count(*)::int from cov where last_verified_result is not null and last_verified_result not ilike 'Active%') as problems,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= $4::timestamptz - interval '30 days') as changes_30_days,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $4::timestamptz - interval '7 days') as unanswered_7_days`, [ctx.agency.id, new Date(new Date(`${todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() - settings.recheckDays * 86_400_000).toISOString().slice(0, 10), todayIn(ctx.agency.timezone), now().toISOString()]);
+        return { recheckDays: settings.recheckDays, ...row };
+    });
+    // ----- One check -----
+    app.post('/api/eligibility/checks', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        const body = z.object({
+            memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
+            serviceType: z.string().regex(/^[A-Za-z0-9]{1,2}$/, 'Choose a valid service type.').nullish(), serviceTypes: serviceTypeCodes,
+            idempotencyKey: z.string().min(8).max(120).nullish(), force: z.boolean().optional(),
+        }).parse(request.body);
+        const result = await runCheck(ctx, {
+            memberId: body.memberId, coverageId: body.coverageId, payerId: body.payerId, serviceDate: body.serviceDate, serviceTypes: body.serviceTypes?.length ? body.serviceTypes : body.serviceType ? [body.serviceType] : null,
+            idempotencyKey: body.idempotencyKey ?? (typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : null), force: body.force, reason: 'on_demand',
+        });
+        reply.code(result.duplicate ? 200 : 201);
+        return present(result);
+    });
+    app.post('/api/eligibility/checks/:id/recheck', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        const body = z.object({ serviceDate: isoDate.nullish(), idempotencyKey: z.string().min(8).max(120).nullish() }).parse(request.body ?? {});
+        const earlier = await getRecord(ctx, 'eligibility_check', request.params.id, { audit: false });
+        const result = await runCheck(ctx, {
+            memberId: String(earlier.member_id), coverageId: earlier.coverage_id ?? null, payerId: String(earlier.payer_id), serviceDate: body.serviceDate ?? todayIn(ctx.agency.timezone),
+            serviceTypes: String(earlier.service_type ?? '').split(',').filter(Boolean), idempotencyKey: body.idempotencyKey, force: true, reason: 'recheck',
+        });
+        reply.code(result.duplicate ? 200 : 201);
+        return present(result);
+    });
+    app.get('/api/eligibility/checks/:id', async (request) => {
+        const ctx = await requireMember(request);
+        const check = await getRecord(ctx, 'eligibility_check', request.params.id);
+        const previous = isUuid(check.previous_check_id)
+            ? (await query(`select ${LIST_COLUMNS} from o_eligibility_check c where c.id = $1 and c.agency_id = $2 and c.deleted_at is null`, [check.previous_check_id, ctx.agency.id]))[0] ?? null
+            : null;
+        return { check, statusLabel: statusLabels[String(check.status)] ?? String(check.status), summary: check.summary ?? null, changes: check.changes ?? [], previous };
+    });
+    app.get('/api/eligibility/members/:memberId/history', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility_check.view');
+        // Reading the member through the engine applies the person's record access.
+        const member = await getRecord(ctx, 'member', request.params.memberId, { audit: false });
+        const payerId = request.query.payerId;
+        if (payerId && !isUuid(payerId))
+            throw badRequest('Choose a payer.');
+        const limit = Math.min(Math.max(1, Number(request.query.limit) || 50), 200);
+        const coverage = await query(`select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id,
+              p.type as payer_type, c.aid_code, c.county, c.managed_care_plan, c.share_of_cost::float as share_of_cost, c.no_copay, c.copay::float as copay, c.deductible::float as deductible, c.coinsurance_pct::float as coinsurance_pct, c.state_verified_on, c.plan_verified_on, c.imported_unverified,
+              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts
+         from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.rank asc nulls last, c.effective_date desc`, [ctx.agency.id, member.id]);
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'eligibility_check', recordId: member.id, summary: 'Viewed eligibility history', ip: ctx.ip, userAgent: ctx.userAgent });
+        const iso = (v) => (v ? String(v).slice(0, 10) : null);
+        const today = todayIn(ctx.agency.timezone);
+        const warnings = coverageWarnings(coverage.map((c) => ({ id: String(c.id), name: String(c.payer_name ?? c.plan_name ?? 'Coverage'), type: String(c.payer_type ?? ''), rank: c.rank === null ? null : Number(c.rank), from: iso(c.effective_date), to: iso(c.end_date), active: (c.status ?? 'active') === 'active' })), today);
+        return { memberId: member.id, coverage, warnings, changes: ctx.can('coverage.view') ? (await reviews.changeWorklist(ctx, { memberId: member.id })).rows : [], checks: await history(ctx, member.id, limit, payerId) };
+    });
+    // ----- A check made by hand on the payer's portal -----
+    app.post('/api/eligibility/manual', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        const body = z.object({
+            memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
+            result: z.enum(['active', 'inactive', 'not_found'], 'Choose what the payer showed.'), source: z.enum(['portal', 'phone', 'letter', 'other']).optional(),
+            planName: z.string().max(200).nullish(), managedCarePlan: z.string().max(200).nullish(), coverageStart: isoDate.nullish(), coverageEnd: isoDate.nullish(),
+            aidCode: z.string().max(4).nullish(), countyCode: z.string().max(4).nullish(), shareOfCost: z.number().min(0).max(100000).nullish(),
+            primaryCareProvider: z.string().max(200).nullish(), otherCoverage: z.string().max(500).nullish(), medicare: z.boolean().nullish(),
+            evidenceNote: z.string().trim().min(3, 'Describe what you looked at and what it showed.').max(4000), evidenceReference: z.string().max(500).nullish(),
+        }).parse(request.body);
+        const result = await recordManualCheck(ctx, body);
+        reply.code(201);
+        return present(result);
+    });
+    // Read a 271, 999 or TA1 someone pasted (for example downloaded from a portal). Nothing is stored.
+    app.post('/api/eligibility/parse', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        const body = z.object({ x12: z.string().min(20, 'Paste the whole message.').max(500_000) }).parse(request.body);
+        try {
+            const parsed = parseResponse(body.x12);
+            return { kind: parsed.kind, parsed, summary: parsed.kind === '271' ? summarize271(parsed) : null };
+        }
+        catch (error) {
+            throw badRequest(`This message could not be read. ${error.message}`);
+        }
+    });
+    // ----- Coverage changes: what a person still has to decide -----
+    app.get('/api/eligibility/changes', async (request) => reviews.changeWorklist(await requireMember(request), { status: request.query.status, memberId: request.query.member && isUuid(request.query.member) ? request.query.member : undefined }));
+    app.get('/api/eligibility/changes/:id', async (request) => reviews.changeDetail(await requireMember(request), z.uuid().parse(request.params.id)));
+    app.post('/api/eligibility/changes/:id/steps/:step', async (request) => reviews.runChangeStep(await requireMember(request), z.uuid().parse(request.params.id), request.params.step, z.record(z.string(), z.unknown()).parse(request.body ?? {})));
+    // ----- Batches -----
+    app.post('/api/eligibility/batches', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        const body = z.object({
+            kind: z.enum(['members', 'appointments', 'unverified', 'monthly'], 'Choose which members to check.'), memberIds: z.array(z.string()).max(5000).optional(), days: z.number().int().min(1).max(365).optional(),
+            payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(), serviceTypes: serviceTypeCodes, title: z.string().max(120).nullish(),
+        }).parse(request.body);
+        const batch = await createBatch(ctx, body);
+        reply.code(202);
+        return { batch };
+    });
+    app.get('/api/eligibility/batches', async (request) => {
+        const ctx = await requireMember(request);
+        const result = await listRecords(ctx, 'eligibility_batch', { page: Number(request.query.page) || 1, pageSize: Math.min(Number(request.query.pageSize) || 25, 100), sort: [{ field: 'created_at', dir: 'desc' }] });
+        // The per-member list can be long; it is returned by the single-batch route.
+        return { ...result, records: result.records.map(({ items: _items, ...rest }) => rest) };
+    });
+    app.get('/api/eligibility/batches/:id', async (request) => {
+        const ctx = await requireMember(request);
+        const batch = await getRecord(ctx, 'eligibility_batch', request.params.id, { audit: false });
+        const total = Number(batch.total) || 0;
+        const done = Number(batch.done) || 0;
+        return { batch, progress: { total, done, percent: total ? Math.round((done / total) * 100) : 0, finished: !['queued', 'running'].includes(String(batch.status)) } };
+    });
+    app.post('/api/eligibility/batches/:id/cancel', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        if (!isUuid(request.params.id))
+            throw notFound('Batch');
+        return { batch: await cancelBatch(ctx, request.params.id) };
+    });
+    app.post('/api/eligibility/batches/:id/retry', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'eligibility.run');
+        if (!isUuid(request.params.id))
+            throw notFound('Batch');
+        reply.code(202);
+        return { batch: await retryBatch(ctx, request.params.id) };
+    });
+    // The monthly re-check and unfinished batches, unless background jobs are switched off (tests, one-off scripts).
+    if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') {
+        app.addHook('onReady', async () => { startEligibilityJobs(app.log); });
+        app.addHook('onClose', async () => { stopEligibilityJobs(); });
+    }
+}

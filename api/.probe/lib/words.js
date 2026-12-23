@@ -1,0 +1,29 @@
+/** A number with its word, right for one: count(1, 'charge') is "1 charge", count(3, 'charge') is "3 charges". */
+export function count(n, one, many = `${one}s`) {
+    const value = Number(n ?? 0);
+    return `${typeof n === 'string' ? n : value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
+}
+/** A US phone number as people write it: (805) 555-0100. Anything else is returned as typed. */
+export const phoneText = (value) => {
+    const digits = (value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : (value ?? '');
+};
+/** A stored day in words, for sentences a person reads. */
+export const usDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+/** The month of a stored day: January 2026. */
+export const usMonth = (iso) => new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** The same for every stored day inside a sentence. */
+export const usDays = (text) => text.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, usDay);
+const INTERNAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\([0-9a-f]{8}\)|(?:^|[\s(:“"])[a-z]+(?:_[a-z0-9]+)+(?=$|[\s):.,;”"])/;
+/** Whether a text for people holds an internal id or a stored code ("rate_not_set"). */
+export const hasInternalWords = (text) => INTERNAL.test((text ?? '').replace(/@\[[^\]]*\]\([^)]*\)/g, '').replace(/(?:https?:\/\/|(?<=^|\s)\/)\S+/g, ''));
+/** Every task and notification the product writes passes here. A slip stops the tests and is logged in use; the text still goes out. */
+export function plainWords(where, ...texts) {
+    const bad = texts.find(hasInternalWords);
+    if (!bad)
+        return;
+    const message = `${where} shows an internal id or code: ${bad.slice(0, 160)}`;
+    if (process.env.NODE_ENV === 'test')
+        throw new Error(message);
+    console.error(message);
+}

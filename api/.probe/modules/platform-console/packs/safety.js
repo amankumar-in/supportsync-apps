@@ -1,0 +1,148 @@
+// Safety rules for configuration packs, as pure functions (no database), so they can be tested on their own.
+// A pack carries configuration only. It never carries members, people, users, sign-in details, secrets,
+// or the IDs of one agency's records or users.
+import { createHash } from 'node:crypto';
+export const SECTION_KEYS = ['programs', 'picklists', 'custom_fields', 'record_types', 'saved_views', 'roles', 'workflows', 'automation_rules', 'approvals', 'forms', 'care_goals', 'care_plans', 'appointment_types', 'task_templates', 'holidays', 'reports', 'document_templates', 'message_templates'];
+export const SECTION_LABELS = {
+    programs: 'Programs', approvals: 'Approval processes', care_goals: 'Own care plan goals and actions', care_plans: 'Own care plan templates', appointment_types: 'Appointment types', task_templates: 'Task templates', holidays: 'Holidays',
+    picklists: 'Dropdown list values', custom_fields: 'Custom fields', record_types: 'Record type names and page layouts', saved_views: 'Shared list views',
+    roles: 'Role templates', workflows: 'Workflows', automation_rules: 'Automation rules', forms: 'Own forms and note templates', reports: 'Own shared reports',
+    document_templates: 'Document templates', message_templates: 'Message templates',
+};
+export const PACK_FORMAT = 'supportsync.configuration-pack';
+/** JSON with keys in a fixed order, so the same content always gives the same text and the same fingerprint. */
+export function stable(value) {
+    if (value === null || value === undefined)
+        return 'null';
+    if (Array.isArray(value))
+        return `[${value.map(stable).join(',')}]`;
+    if (typeof value === 'object') {
+        const entries = Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+export const hashOf = (value) => createHash('sha256').update(stable(value)).digest('hex');
+/** Copies only the named keys. Everything a section exports goes through an allow-list like this one. */
+export function pick(source, keys) {
+    const out = {};
+    for (const key of keys)
+        if (source[key] !== undefined && source[key] !== null)
+            out[key] = source[key];
+    return out;
+}
+const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i;
+const ID_KEYS = /^(agency_?id|user_?id|owner_?id|created_?by|updated_?by|membership_?id|member_?id|session_?id)$/i;
+const SECRET_KEYS = /(pass(word|wd|phrase)?$|^pwd$|secret|token|api[_-]?key|private[_-]?key|credential|^authorization$|^cookie$|bearer)/i;
+const PERSONAL_KEYS = /^(ssn|social_security(_number)?|date_of_birth|dob|cin|mbi|medicare_id|medi_cal_id|first_name|last_name|email|phone|home_address|address_line_?1)$/i;
+const PEOPLE_SECTIONS = /^(members?|users?|people|persons?|memberships?|staff|contacts?|records?|accounts?|sessions?|invitations?|audit(_log)?|attachments?|files?|documents)$/i;
+/** Record types that hold a person's own information. A pack that carries rows of these is refused. */
+const MEMBER_RECORD_TYPES = /^(member|member_contact|coverage|episode|referral|note|authorization|lead|contact|consent|diagnosis|medication|allergy|form_response|claim|service_line|calendar_event)$/;
+const SECRET_VALUES = [
+    [/\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/, 'what looks like a Social Security number'],
+    [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
+    [/\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{10,}/, 'what looks like an API key'],
+    [/\bBearer\s+[A-Za-z0-9._~+/-]{20,}/, 'a sign-in token'],
+    [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, 'a sign-in token'],
+];
+/** Maps keyed by a field's own key (labels, help text) are configuration even when the field is called "ssn". */
+const FIELD_KEYED_MAPS = new Set(['fieldLabels', 'fieldHelp', 'values', 'valueMap', 'translations']);
+const isFilled = (value) => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0);
+/** Walks any value and reports member data, people, sign-in details, secrets and agency or user IDs. */
+export function scanValue(value, path = '', findings = [], parentKey = '') {
+    if (findings.length >= 50)
+        return findings;
+    if (typeof value === 'string') {
+        if (UUID.test(value))
+            findings.push({ path, reason: 'the ID of one agency’s own record or user' });
+        for (const [pattern, what] of SECRET_VALUES)
+            if (pattern.test(value))
+                findings.push({ path, reason: what });
+        return findings;
+    }
+    if (Array.isArray(value)) {
+        value.forEach((v, i) => scanValue(v, `${path}[${i}]`, findings, parentKey));
+        return findings;
+    }
+    if (value && typeof value === 'object') {
+        for (const [key, child] of Object.entries(value)) {
+            const at = path ? `${path}.${key}` : key;
+            if (!FIELD_KEYED_MAPS.has(parentKey) && isFilled(child)) {
+                if (SECRET_KEYS.test(key) && typeof child !== 'boolean')
+                    findings.push({ path: at, reason: 'a password, key, token or other secret' });
+                else if (ID_KEYS.test(key) && typeof child === 'string')
+                    findings.push({ path: at, reason: 'the ID of an agency, a user or a member' });
+                else if (PERSONAL_KEYS.test(key) && (typeof child === 'string' || typeof child === 'number') && !looksLikeConfiguration(key, child))
+                    findings.push({ path: at, reason: 'a person’s own information' });
+            }
+            scanValue(child, at, findings, key);
+        }
+    }
+    return findings;
+}
+/** A merge field such as {{member.first_name}} or a field key is configuration, not a person's information. */
+function looksLikeConfiguration(key, value) {
+    if (typeof value !== 'string')
+        return false;
+    return value.includes('{{') || value === key || /^(subject|record|member|owner)\.[a-z_.]+$/.test(value);
+}
+/**
+ * Checks a whole pack (an export about to be saved, or a file someone uploaded). Returns the reasons to refuse it;
+ * an empty list means the pack is safe to store.
+ */
+export function scanPack(raw) {
+    const findings = [];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+        return [{ path: '', reason: 'not a configuration pack file' }];
+    const pack = raw;
+    if (pack.format !== PACK_FORMAT)
+        findings.push({ path: 'format', reason: 'not a SupportSync configuration pack file' });
+    if (pack.formatVersion !== 1)
+        findings.push({ path: 'formatVersion', reason: 'made by a version of SupportSync this one cannot read' });
+    for (const key of Object.keys(pack)) {
+        if (!['format', 'formatVersion', 'name', 'description', 'sections', 'leftOut', 'exportedAt', 'version', 'hash', 'notes'].includes(key))
+            findings.push({ path: key, reason: PEOPLE_SECTIONS.test(key) ? 'a list of people or records, which a pack must never carry' : 'a part this version of SupportSync does not know' });
+    }
+    const sections = pack.sections;
+    if (!sections || typeof sections !== 'object' || Array.isArray(sections)) {
+        findings.push({ path: 'sections', reason: 'no configuration sections' });
+        return findings;
+    }
+    for (const [section, items] of Object.entries(sections)) {
+        if (!SECTION_KEYS.includes(section)) {
+            findings.push({ path: `sections.${section}`, reason: PEOPLE_SECTIONS.test(section) || MEMBER_RECORD_TYPES.test(section) ? 'member records, people or users, which a pack must never carry' : 'a section this version of SupportSync does not know' });
+            continue;
+        }
+        if (!Array.isArray(items)) {
+            findings.push({ path: `sections.${section}`, reason: 'not a list of items' });
+            continue;
+        }
+        items.forEach((item, index) => {
+            const at = `sections.${section}[${index}]`;
+            if (!item || typeof item !== 'object' || typeof item.key !== 'string' || typeof item.label !== 'string' || !item.data || typeof item.data !== 'object') {
+                findings.push({ path: at, reason: 'an item with no key, name or content' });
+                return;
+            }
+            for (const key of Object.keys(item))
+                if (!['key', 'label', 'data', 'refs'].includes(key))
+                    findings.push({ path: `${at}.${key}`, reason: 'a part this version of SupportSync does not know' });
+            const data = item.data;
+            // Rows of a member record type hidden inside a section.
+            const object = typeof data.object === 'string' ? data.object : null;
+            if (Array.isArray(data.records) || Array.isArray(data.rows) || Array.isArray(data.members) || Array.isArray(data.users))
+                findings.push({ path: `${at}.data`, reason: object && MEMBER_RECORD_TYPES.test(object) ? 'member records' : 'rows of records, which a pack must never carry' });
+            scanValue(data, `${at}.data`, findings);
+            scanValue(item.refs ?? {}, `${at}.refs`, findings);
+        });
+    }
+    return findings;
+}
+/** One sentence an Operator can act on. Never repeats the offending value. */
+export function refusalMessage(findings) {
+    const reasons = [...new Set(findings.map((f) => f.reason))].slice(0, 4);
+    return `This pack was refused because it contains ${reasons.join('; ')}. A configuration pack carries settings only, never members, people, users, sign-in details or secrets. Found at: ${findings.slice(0, 5).map((f) => f.path || 'the top of the file').join(', ')}.`;
+}
+/** True when a piece of configuration points at one agency's own record or user and so cannot travel. */
+export const carriesIds = (value) => scanValue(value).some((f) => f.reason.includes('ID'));
+/** What a pack never holds, said wherever a setup is copied. */
+export const NOT_IN_PACK = [['Standard forms, reports, goals and care plan templates', 'Every agency has them already. Only what the agency made or changed is counted and copied.'], ['Health plans, contracts, rates and billing rules', 'Each agency has its own. Changes to them need a source document and a second person.'], ['Agency profile, sites, teams, staff, queues and working hours', 'They belong to one agency.'], ['Connections, sender numbers and passwords', 'They are set up in each agency.'], ['Members and their records', 'Never copied.']];

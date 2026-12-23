@@ -1,0 +1,650 @@
+// One handler per kind of configuration a pack can carry. Each handler knows how to read that configuration out of
+// an agency (through an allow-list of keys), check an item against a target agency, apply it and put back what was there.
+// Wherever the owning module has functions for a change, those are used instead of writing to its tables.
+import { randomUUID } from 'node:crypto';
+import { checkProcess, forgetProcesses, saveProcess } from '../../workflow/approvals.js';
+import { count } from '../../../lib/words.js';
+import { query } from '../../../db/client.js';
+import { now } from '../../../lib/clock.js';
+import { badRequest } from '../../../lib/errors.js';
+import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
+import { FIELD_SETTINGS } from '../../../platform/fields.js';
+import { allPermissionKeys } from '../../../platform/permissions.js';
+import { getObject, getPicklist, slug } from '../../../platform/registry.js';
+import { createForm, saveFormDraft } from '../../clinical/forms.js';
+import { installLibrary } from '../../reports/library.js';
+import { createReport, deleteReport, updateReport } from '../../reports/store.js';
+import { checkRule, forgetRules, saveRule } from '../../workflow/automation.js';
+import { checkBody, createDefinition, getVersion, publishDraft, saveDraft, updateDefinition } from '../../workflow/definitions.js';
+import { ensureWorkflowTables } from '../../workflow/store.js';
+import { pick, scanValue, SECTION_KEYS } from './safety.js';
+/** The Operator acting inside one agency for a configuration or import job. Every write is audited under this name. */
+export function operatorCtx(agency, operator, what = 'SupportSync') {
+    const permissions = new Set(allPermissionKeys());
+    return {
+        user: { id: operator.user.id, name: `${operator.user.name} (${what})`, email: operator.user.email }, agency: agency,
+        membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} },
+        role: { id: '', key: 'supportsync_operator', name: 'SupportSync', record_access: 'all' }, permissions, can: () => true, ip: operator.ip, userAgent: operator.userAgent ?? 'console',
+    };
+}
+export async function loadEnv(agency, operator) {
+    await ensureWorkflowTables();
+    const ctx = operatorCtx(agency, operator, 'SupportSync configuration');
+    const [programs, payers, roles, lists, fields, forms] = await Promise.all([
+        query(`select id, name, code, type from o_program where agency_id = $1 and deleted_at is null`, [agency.id]),
+        query(`select id, name from o_payer where agency_id = $1 and deleted_at is null`, [agency.id]),
+        query(`select key from role where agency_id = $1`, [agency.id]),
+        query(`select key from picklist_override where agency_id = $1`, [agency.id]),
+        query(`select object, key from custom_field where agency_id = $1`, [agency.id]),
+        query(`select id, key, standard, published_version from o_form_definition where agency_id = $1 and deleted_at is null`, [agency.id]),
+    ]);
+    const customFields = new Map();
+    for (const f of fields)
+        customFields.set(f.object, (customFields.get(f.object) ?? new Set()).add(f.key));
+    return {
+        agencyId: agency.id, ctx, actor: { id: ctx.user.id, name: ctx.user.name }, programs, payers, roleKeys: new Set(roles.map((r) => r.key)), listKeys: new Set(lists.map((l) => l.key)), customFields,
+        forms: new Map(forms.map((f) => [f.key, { id: f.id, standard: Boolean(f.standard), published: Boolean(f.published_version) }])),
+    };
+}
+const ok = () => ({ problems: [], warnings: [], mapping: [] });
+const text = (v) => (typeof v === 'string' ? v : '');
+const norm = (v) => text(v).trim().toLowerCase();
+const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
+/** Keeps the items that are safe to carry and lists the rest with the reason. */
+function sift(section, items, extra = []) {
+    const kept = [];
+    const leftOut = [...extra];
+    for (const item of items) {
+        const found = scanValue({ data: item.data, refs: item.refs ?? {} });
+        if (found.length)
+            leftOut.push({ section, label: item.label, reason: `It refers to ${found[0].reason}, which cannot travel to another agency.` });
+        else
+            kept.push(item);
+    }
+    kept.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return { items: kept, leftOut };
+}
+// ---------- Programs and payers are carried by code and name ----------
+export function resolveRef(ref, env) {
+    if (ref.kind === 'payer') {
+        const hit = env.payers.filter((p) => norm(p.name) === norm(ref.name));
+        return hit.length === 1 ? { id: hit[0].id, line: `Payer “${ref.name}” is matched to this agency’s payer “${hit[0].name}”.` } : { id: null, line: hit.length ? `This agency has more than one payer called “${ref.name}”.` : `This agency has no payer called “${ref.name}”. Add the payer first.` };
+    }
+    const byCode = ref.code ? env.programs.filter((p) => norm(p.code) === norm(ref.code)) : [];
+    const byName = env.programs.filter((p) => norm(p.name) === norm(ref.name));
+    const byType = ref.type ? env.programs.filter((p) => p.type === ref.type) : [];
+    const hit = byCode.length === 1 ? byCode[0] : byName.length === 1 ? byName[0] : byType.length === 1 ? byType[0] : null;
+    if (hit)
+        return { id: hit.id, line: `Program “${ref.name}” is matched to this agency’s program “${hit.name}”${byCode.length === 1 ? ' by its short code' : byName.length === 1 ? ' by name' : ' (the only program of that type)'}.` };
+    return { id: null, line: byType.length > 1 ? `This agency has ${count(byType.length, 'program')} of that type and none is called “${ref.name}”. Rename one or add the program first.` : `This agency has no program called “${ref.name}”. Add the program first.` };
+}
+function checkRefs(item, env, out, pack) {
+    for (const ref of Object.values(item.refs ?? {})) {
+        // A program that comes with the same pack is there by the time it is needed.
+        if (ref.kind === 'program' && !resolveRef(ref, env).id && (pack?.sections.programs ?? []).some((p) => norm(p.data.name) === norm(ref.name))) {
+            out.mapping.push(`Program “${ref.name}” comes with this pack.`);
+            continue;
+        }
+        const { id, line } = resolveRef(ref, env);
+        if (id)
+            out.mapping.push(line);
+        else
+            out.problems.push(line);
+    }
+}
+// ---------- Dropdown lists ----------
+const picklists = {
+    key: 'picklists', about: 'The agency’s own values, names, colors and order for dropdown lists.',
+    async read(env) {
+        const rows = await query(`select key, options from picklist_override where agency_id = $1 order by key`, [env.agencyId]);
+        return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed'])) } })));
+    },
+    check(item) {
+        const out = ok();
+        const base = getPicklist(item.key);
+        if (!base && !item.key.startsWith('custom.'))
+            out.problems.push('This version of SupportSync has no dropdown list with this key.');
+        if (base?.locked)
+            out.problems.push('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
+        const options = Array.isArray(item.data.options) ? item.data.options : [];
+        if (!options.length || options.some((o) => !text(o.value) || !text(o.label)))
+            out.problems.push('Every value needs a stored value and a name.');
+        if (new Set(options.map((o) => o.value)).size !== options.length)
+            out.problems.push('The same value is listed twice.');
+        return out;
+    },
+    async apply(env, item) {
+        await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [env.agencyId, item.key, JSON.stringify(item.data.options), now()]);
+    },
+    async restore(env, key, before) {
+        if (before)
+            await picklists.apply(env, before);
+        else
+            await query(`delete from picklist_override where agency_id = $1 and key = $2`, [env.agencyId, key]);
+    },
+};
+// ---------- Custom fields ----------
+const customFields = {
+    key: 'custom_fields', about: 'Fields the agency added to record types. Only the field definitions travel, never the values saved in them.',
+    async read(env) {
+        const rows = await query(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 order by object, key`, [env.agencyId]);
+        return sift('custom_fields', rows.map((r) => ({
+            key: `${r.object}.${r.key}`, label: `${getObject(String(r.object))?.label ?? r.object}: ${r.label}`,
+            data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}), FIELD_SETTINGS) },
+        })));
+    },
+    check(item, existing, env, pack) {
+        const out = ok();
+        const d = item.data;
+        const def = getObject(text(d.object));
+        if (!def) {
+            out.problems.push(`This version of SupportSync has no record type “${text(d.object)}”.`);
+            return out;
+        }
+        if (!/^[a-z][a-z0-9_]*$/.test(text(d.key)) || item.key !== `${d.object}.${d.key}`)
+            out.problems.push('The field key is not valid.');
+        if (!CUSTOM_TYPES.includes(text(d.type)))
+            out.problems.push(`“${text(d.type)}” is not a field type an agency can add.`);
+        if (def.fields.some((f) => f.key === d.key))
+            out.problems.push(`${def.label} already has a built-in field with the key “${text(d.key)}”.`);
+        if (existing && existing.data.type !== d.type)
+            out.problems.push(`This agency already has this field as a different type (${text(existing.data.type)}). Values already saved would not fit.`);
+        const config = (d.config ?? {});
+        if (config.ref && !getObject(text(config.ref)))
+            out.problems.push(`It links to a record type that does not exist here (${text(config.ref)}).`);
+        if (d.type === 'lookup' && !config.ref)
+            out.problems.push('A link field must say which record type it links to.');
+        if ((d.type === 'picklist' || d.type === 'multipicklist')) {
+            const list = text(config.picklist);
+            if (!list)
+                out.problems.push('A dropdown field must name its list.');
+            else if (!getPicklist(list) && !env.listKeys.has(list) && !(pack.sections.picklists ?? []).some((p) => p.key === list))
+                out.problems.push(`Its dropdown list (${list}) is not in this agency and not in this pack. Include “Dropdown list values” in the pack.`);
+        }
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        await query(`insert into custom_field (agency_id, object, key, label, type, config, section, position, active, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
+       on conflict (agency_id, object, key) do update set label = excluded.label, config = excluded.config, section = excluded.section, position = excluded.position, active = excluded.active, updated_at = excluded.updated_at`, [env.agencyId, d.object, d.key, d.label, d.type, JSON.stringify(d.config ?? {}), d.section ?? null, d.position ?? 100, d.active ?? true, now()]);
+    },
+    async restore(env, key, before) {
+        if (before)
+            return customFields.apply(env, before);
+        const [object, ...rest] = key.split('.');
+        await query(`delete from custom_field where agency_id = $1 and object = $2 and key = $3`, [env.agencyId, object, rest.join('.')]);
+    },
+};
+// ---------- Record type names and page layouts ----------
+const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFields', 'requiredFields', 'sections', 'listColumns', 'fieldSettings'];
+const SYSTEM_FIELDS = ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'];
+const recordTypes = {
+    key: 'record_types', about: 'What the agency calls each record type and its fields, which fields are hidden or required, the page layout and the default list columns.',
+    async read(env) {
+        const rows = await query(`select object, config from object_override where agency_id = $1 order by object`, [env.agencyId]);
+        return sift('record_types', rows.filter((r) => Object.keys(pick(r.config ?? {}, OVERRIDE_KEYS)).length).map((r) => ({ key: r.object, label: getObject(r.object)?.plural ?? r.object, data: pick(r.config ?? {}, OVERRIDE_KEYS) })));
+    },
+    check(item, _existing, env, pack) {
+        const out = ok();
+        const def = getObject(item.key);
+        if (!def) {
+            out.problems.push(`This version of SupportSync has no record type “${item.key}”.`);
+            return out;
+        }
+        const d = item.data;
+        const known = new Set([...def.fields.map((f) => f.key), ...SYSTEM_FIELDS, ...(env.customFields.get(def.key) ?? []), ...(pack.sections.custom_fields ?? []).filter((f) => f.data.object === def.key).map((f) => text(f.data.key))]);
+        const required = new Set(def.fields.filter((f) => f.required).map((f) => f.key));
+        if (Array.isArray(d.hiddenFields) && d.hiddenFields.some((k) => required.has(String(k))))
+            out.problems.push('It hides a field that is always required.');
+        const used = [...(Array.isArray(d.sections) ? d.sections.flatMap((s) => s.fields ?? []) : []), ...(Array.isArray(d.listColumns) ? d.listColumns : []), ...(Array.isArray(d.hiddenFields) ? d.hiddenFields : []), ...(Array.isArray(d.requiredFields) ? d.requiredFields : []), ...Object.keys((d.fieldLabels ?? {}))].map(String);
+        const missing = [...new Set(used.filter((k) => !known.has(k)))];
+        if (missing.length)
+            out.warnings.push(`It mentions ${missing.length === 1 ? 'a field' : 'fields'} this agency does not have (${missing.slice(0, 6).join(', ')}). Those will not appear until the field exists; include “Custom fields” in the pack if they are custom fields.`);
+        return out;
+    },
+    async apply(env, item) {
+        await query(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [env.agencyId, item.key, JSON.stringify(pick(item.data, OVERRIDE_KEYS)), now()]);
+    },
+    async restore(env, key, before) {
+        if (before)
+            await recordTypes.apply(env, before);
+        else
+            await query(`delete from object_override where agency_id = $1 and object = $2`, [env.agencyId, key]);
+    },
+};
+// ---------- Shared list views ----------
+const savedViews = {
+    key: 'saved_views', about: 'List views shared with the whole agency (filters, columns, sort and layout). A person’s private views are never copied.',
+    async read(env) {
+        const rows = await query(`select object, name, config, position from saved_view where agency_id = $1 and user_id is null order by object, position, name`, [env.agencyId]);
+        return sift('saved_views', rows.map((r) => ({ key: `${r.object}:${slug(String(r.name))}`, label: `${getObject(String(r.object))?.plural ?? r.object}: ${r.name}`, data: { object: r.object, name: r.name, config: r.config ?? {}, position: r.position ?? 0 } })));
+    },
+    check(item) {
+        const out = ok();
+        if (!getObject(text(item.data.object)))
+            out.problems.push(`This version of SupportSync has no record type “${text(item.data.object)}”.`);
+        if (!text(item.data.name))
+            out.problems.push('The view has no name.');
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        const [existing] = await query(`select id from saved_view where agency_id = $1 and object = $2 and user_id is null and regexp_replace(regexp_replace(lower(name), '[^a-z0-9]+', '_', 'g'), '^_+|_+$', '', 'g') = $3 limit 1`, [env.agencyId, d.object, item.key.split(':').slice(1).join(':')]);
+        if (existing)
+            await query(`update saved_view set name = $2, config = $3, position = $4, updated_at = $5 where id = $1`, [existing.id, d.name, JSON.stringify(d.config ?? {}), d.position ?? 0, now()]);
+        else
+            await query(`insert into saved_view (agency_id, user_id, object, name, config, position, created_at, updated_at) values ($1,null,$2,$3,$4,$5,$6,$6)`, [env.agencyId, d.object, d.name, JSON.stringify(d.config ?? {}), d.position ?? 0, now()]);
+    },
+    async restore(env, key, before) {
+        if (before)
+            return savedViews.apply(env, before);
+        const [object, ...rest] = key.split(':');
+        await query(`delete from saved_view where agency_id = $1 and object = $2 and user_id is null and regexp_replace(regexp_replace(lower(name), '[^a-z0-9]+', '_', 'g'), '^_+|_+$', '', 'g') = $3`, [env.agencyId, object, rest.join(':')]);
+    },
+};
+// ---------- Role templates (never the people who hold them) ----------
+const roles = {
+    key: 'roles', about: 'Roles with their permissions and record access. The people who hold each role are never copied.',
+    async read(env) {
+        const rows = await query(`select key, name, description, permissions, record_access from role where agency_id = $1 order by key`, [env.agencyId]);
+        return sift('roles', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), permissions: [...(r.permissions ?? [])].sort(), recordAccess: r.record_access } })));
+    },
+    check(item, existing) {
+        const out = ok();
+        const d = item.data;
+        if (!/^[a-z][a-z0-9_]{1,79}$/.test(item.key))
+            out.problems.push('The role key is not valid.');
+        if (!['own', 'team', 'all'].includes(text(d.recordAccess)))
+            out.problems.push('Record access must be own, team or all.');
+        const wanted = Array.isArray(d.permissions) ? d.permissions.map(String) : [];
+        const valid = new Set(allPermissionKeys());
+        const unknown = wanted.filter((p) => !valid.has(p));
+        if (unknown.length)
+            out.problems.push(`It grants ${unknown.length === 1 ? 'a permission' : 'permissions'} this version of SupportSync does not have (${unknown.slice(0, 5).join(', ')}).`);
+        const had = existing && Array.isArray(existing.data.permissions) ? existing.data.permissions.map(String) : [];
+        for (const key of ['setup.roles', 'setup.users'])
+            if (had.includes(key) && !wanted.includes(key))
+                out.problems.push(`It would take “${key === 'setup.roles' ? 'Manage roles and permissions' : 'Manage users, teams and invitations'}” away from a role that has it today. The agency could lock itself out; change this in the agency’s Setup instead.`);
+        const removed = had.filter((p) => !wanted.includes(p)).length;
+        if (removed)
+            out.warnings.push(`People who hold this role lose ${removed} permission${removed === 1 ? '' : 's'}.`);
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        await query(`insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7)
+       on conflict (agency_id, key) do update set name = excluded.name, description = excluded.description, permissions = excluded.permissions, record_access = excluded.record_access, updated_at = excluded.updated_at`, [env.agencyId, item.key, d.name, d.description ?? null, d.permissions ?? [], d.recordAccess ?? 'own', now()]);
+    },
+    async restore(env, key, before) {
+        if (before)
+            return roles.apply(env, before);
+        const [used] = await query(`select count(*)::int as n from membership m join role r on r.id = m.role_id where r.agency_id = $1 and r.key = $2`, [env.agencyId, key]);
+        if (used && used.n > 0)
+            throw badRequest(`${used.n} ${used.n === 1 ? 'person holds' : 'people hold'} this role now. Move them to another role first.`);
+        await query(`delete from role where agency_id = $1 and key = $2 and system = false`, [env.agencyId, key]);
+    },
+};
+function refsOf(env, programId, payerId) {
+    const refs = {};
+    const program = env.programs.find((p) => p.id === programId);
+    const payer = env.payers.find((p) => p.id === payerId);
+    if (program)
+        refs.program = { kind: 'program', name: program.name, code: program.code, type: program.type };
+    if (payer)
+        refs.payer = { kind: 'payer', name: payer.name };
+    return Object.keys(refs).length ? refs : undefined;
+}
+const refId = (item, name, env) => (item.refs?.[name] ? resolveRef(item.refs[name], env).id : null);
+const workflows = {
+    key: 'workflows', about: 'Published workflows: phases, steps, responsibilities, deadlines and branches. Running workflows on members are never copied.',
+    async read(env) {
+        const defs = await query(`select id, key, name, description, subject_object, program_id, payer_id, auto_start, status, published_version from wf_definition where agency_id = $1 and status = 'active' order by key`, [env.agencyId]);
+        const items = [];
+        const leftOut = [];
+        for (const def of defs) {
+            if (!def.published_version) {
+                leftOut.push({ section: 'workflows', label: def.name, reason: 'It has never been published. Only published workflows are copied.' });
+                continue;
+            }
+            const version = await getVersion(def.id, 'published');
+            items.push({ key: def.key, label: def.name, data: { name: def.name, ...(def.description ? { description: def.description } : {}), subjectObject: def.subject_object, autoStart: def.auto_start, body: version.body }, refs: refsOf(env, def.program_id, def.payer_id) });
+        }
+        return sift('workflows', items, leftOut);
+    },
+    check(item, _existing, env, pack) {
+        const out = ok();
+        const d = item.data;
+        if (!getObject(text(d.subjectObject)))
+            out.problems.push(`It runs on a record type that does not exist here (${text(d.subjectObject)}).`);
+        try {
+            const { problems } = checkBody(d.body);
+            if (problems.length)
+                out.problems.push(`The workflow has problems that stop it being published: ${problems.slice(0, 4).join(' ')}`);
+        }
+        catch {
+            out.problems.push('The workflow definition is not in a shape this version of SupportSync can read.');
+        }
+        checkRefs(item, env, out, pack);
+        out.warnings.push('Members already on an earlier version stay on it until the agency moves them.');
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        const programId = refId(item, 'program', env);
+        const payerId = refId(item, 'payer', env);
+        let [def] = await query(`select * from wf_definition where agency_id = $1 and key = $2`, [env.agencyId, item.key]);
+        if (!def) {
+            const made = await createDefinition(env.agencyId, env.actor, { name: text(d.name), description: d.description ?? null, subjectObject: text(d.subjectObject), programId, payerId, autoStart: d.autoStart !== false });
+            def = made.definition;
+            // The module names the workflow from its title; a pack keeps its own key so later versions of the pack find it again.
+            if (def.key !== item.key)
+                await query(`update wf_definition set key = $3 where agency_id = $1 and id = $2`, [env.agencyId, def.id, item.key]);
+        }
+        else {
+            await updateDefinition(env.agencyId, def.id, env.actor, { name: text(d.name), description: d.description ?? null, programId, payerId, autoStart: d.autoStart !== false, status: 'active' });
+        }
+        await saveDraft(env.agencyId, def.id, env.actor, d.body, 'Installed from a SupportSync configuration pack.');
+        await publishDraft(env.agencyId, def.id, env.actor, 'Installed from a SupportSync configuration pack.');
+    },
+    async restore(env, key, before) {
+        const [def] = await query(`select * from wf_definition where agency_id = $1 and key = $2`, [env.agencyId, key]);
+        if (!def)
+            return;
+        if (!before) {
+            await updateDefinition(env.agencyId, def.id, env.actor, { status: 'archived' });
+            return;
+        }
+        await updateDefinition(env.agencyId, def.id, env.actor, { name: text(before.data.name), description: before.data.description ?? null, programId: refId(before, 'program', env), payerId: refId(before, 'payer', env), autoStart: before.data.autoStart !== false });
+        await saveDraft(env.agencyId, def.id, env.actor, before.data.body, 'Restored by rolling back a configuration pack.');
+        await publishDraft(env.agencyId, def.id, env.actor, 'Restored by rolling back a configuration pack.');
+    },
+};
+const ruleKey = (r) => r.seed_key ?? slug(r.name).slice(0, 80);
+const liveRules = (agencyId) => query(`select id, name, description, object, category, enabled, body, seed_key from auto_rule where agency_id = $1 and deleted_at is null order by created_at`, [agencyId]);
+const automationRules = {
+    key: 'automation_rules', about: 'Automation rules: what sets each one off, its conditions and its actions. Whether a rule is switched on stays each agency’s own choice.',
+    async read(env) {
+        const rows = await liveRules(env.agencyId);
+        return sift('automation_rules', rows.map((r) => ({ key: ruleKey(r), label: r.name, data: { name: r.name, ...(r.description ? { description: r.description } : {}), object: r.object, category: r.category, body: r.body } })));
+    },
+    check(item, existing, env, pack) {
+        const out = ok();
+        const d = item.data;
+        if (!getObject(text(d.object))) {
+            out.problems.push(`It works on a record type that does not exist here (${text(d.object)}).`);
+            return out;
+        }
+        try {
+            checkRule(text(d.object), d.body);
+        }
+        catch (error) {
+            out.problems.push(`The rule would be refused: ${error instanceof Error ? error.message.slice(0, 200) : 'it is not in a shape this version can read'}`);
+        }
+        if (existing && existing.data.object !== d.object)
+            out.problems.push('This agency has a rule with the same key on a different record type.');
+        const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
+        const wanted = [...JSON.stringify(d.body).matchAll(/"roleKey":"([^"]+)"/g)].map((m) => m[1]).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
+        if (wanted.length)
+            out.warnings.push(`It gives work to ${wanted.length === 1 ? 'a role' : 'roles'} this agency does not have (${[...new Set(wanted)].join(', ')}). Until the role exists the rule has nobody to give it to.`);
+        if (!existing)
+            out.warnings.push('A new rule arrives switched off. The agency switches it on in Setup when it is ready.');
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        const existing = (await liveRules(env.agencyId)).find((r) => ruleKey(r) === item.key);
+        await saveRule(env.ctx, existing?.id ?? null, { name: text(d.name), description: d.description ?? null, object: text(d.object), category: text(d.category) || 'automation', enabled: existing ? existing.enabled : false, body: d.body, seedKey: item.key });
+    },
+    async restore(env, key, before) {
+        const existing = (await liveRules(env.agencyId)).find((r) => ruleKey(r) === key);
+        if (!existing)
+            return;
+        if (before) {
+            await saveRule(env.ctx, existing.id, { name: text(before.data.name), description: before.data.description ?? null, object: text(before.data.object), category: text(before.data.category) || 'automation', enabled: existing.enabled, body: before.data.body });
+            return;
+        }
+        await query(`update auto_rule set deleted_at = $3, enabled = false, updated_at = $3 where agency_id = $1 and id = $2`, [env.agencyId, existing.id, now()]);
+        forgetRules(env.agencyId);
+    },
+};
+// ---------- Forms ----------
+const forms = {
+    key: 'forms', about: 'The agency’s own forms (note templates, assessments, intake forms). Standard forms that ship with SupportSync and completed forms are never copied.',
+    async read(env) {
+        const rows = await query(`select key, name, category, description, note_types, draft, license_status, program_id from o_form_definition where agency_id = $1 and deleted_at is null and standard is not true order by key`, [env.agencyId]);
+        const items = [];
+        const leftOut = [];
+        for (const r of rows) {
+            if (r.license_status === 'permission_needed') {
+                leftOut.push({ section: 'forms', label: String(r.name), reason: 'Its owner requires permission for each use, so it cannot be copied to another agency.' });
+                continue;
+            }
+            if (!r.draft) {
+                leftOut.push({ section: 'forms', label: String(r.name), reason: 'It has no content yet.' });
+                continue;
+            }
+            if (r.program_id)
+                leftOut.push({ section: 'forms', label: String(r.name), reason: 'The form is copied, but its “only for this program” limit is not. Set it again in the target agency.' });
+            items.push({ key: String(r.key), label: String(r.name), data: { name: r.name, category: r.category ?? 'other', ...(r.description ? { description: r.description } : {}), note_types: (r.note_types ?? []), definition: r.draft } });
+        }
+        return sift('forms', items, leftOut);
+    },
+    check(item, _existing, env) {
+        const out = ok();
+        if (!/^[a-z][a-z0-9_]*$/.test(item.key))
+            out.problems.push('The form’s short key is not valid.');
+        if (env.forms.get(item.key)?.standard)
+            out.problems.push('This agency has a standard SupportSync form with the same short key. Standard forms are not replaced by a pack.');
+        if (!item.data.definition || typeof item.data.definition !== 'object')
+            out.problems.push('The form has no content.');
+        out.warnings.push(env.forms.get(item.key)?.published ? 'The change arrives as a draft. The published version stays in use until the agency publishes the draft.' : 'The form arrives as a draft. The agency publishes it when it is ready.');
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        const existing = env.forms.get(item.key) ?? (await currentForm(env, item.key));
+        if (!existing) {
+            const made = await createForm(env.ctx, { key: item.key, name: text(d.name), category: text(d.category) || 'other', description: d.description ?? null, definition: d.definition, note_types: (d.note_types ?? []) });
+            env.forms.set(item.key, { id: made.form.id, standard: false, published: false });
+            return;
+        }
+        await updateRecord(env.ctx, 'form_definition', existing.id, { name: d.name, category: d.category ?? 'other', description: d.description ?? null, note_types: d.note_types ?? [] }, { system: true });
+        await saveFormDraft(env.ctx, existing.id, d.definition);
+        // The form module names the form from the definition's own title; the pack's name is what the agency should see.
+        await updateRecord(env.ctx, 'form_definition', existing.id, { name: d.name }, { system: true });
+    },
+    async restore(env, key, before) {
+        const existing = await currentForm(env, key);
+        if (!existing)
+            return;
+        if (!before) {
+            if (existing.published)
+                throw badRequest('The agency has published this form since the install. A published form is kept; retire it in the agency’s Forms screen instead.');
+            await deleteRecord(env.ctx, 'form_definition', existing.id, { system: true });
+            env.forms.delete(key);
+            return;
+        }
+        await forms.apply(env, before);
+    },
+};
+async function currentForm(env, key) {
+    const [row] = await query(`select id, standard, published_version from o_form_definition where agency_id = $1 and key = $2 and deleted_at is null`, [env.agencyId, key]);
+    return row ? { id: row.id, standard: Boolean(row.standard), published: Boolean(row.published_version) } : null;
+}
+const reportKey = (r) => r.library_key ?? `${r.kind}:${slug(r.name)}`;
+const sharedReports = (agencyId) => query(`select id, kind, name, description, definition, shared_roles, library_key from report where agency_id = $1 and deleted_at is null and visibility = 'shared' order by name`, [agencyId]);
+const reports = {
+    key: 'reports', about: 'Reports shared with the agency (the definition only: what to count and how to group it). Private reports, results, schedules and folders are never copied.',
+    async standard(env) { return new Set((await query(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null and version = 1`, [env.agencyId])).map((r) => r.library_key)); },
+    async read(env) {
+        // The standard reports come first, so that a pack never adds a second one beside them.
+        await installLibrary(env.agencyId, null);
+        const rows = await sharedReports(env.agencyId);
+        return sift('reports', rows.map((r) => ({ key: reportKey(r), label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition: r.definition ?? {}, sharedRoles: [...(r.shared_roles ?? [])].sort() } })));
+    },
+    check(item, _existing, env, pack) {
+        const out = ok();
+        const d = item.data;
+        if (!['report', 'pack'].includes(text(d.kind)))
+            out.problems.push('It is neither a report nor a report pack.');
+        const object = text(d.definition?.object);
+        if (object && !getObject(object))
+            out.problems.push(`It reports on a record type that does not exist here (${object}).`);
+        const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
+        const missing = (Array.isArray(d.sharedRoles) ? d.sharedRoles.map(String) : []).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
+        if (missing.length)
+            out.warnings.push(`It is shared with ${missing.length === 1 ? 'a role' : 'roles'} this agency does not have (${missing.join(', ')}).`);
+        return out;
+    },
+    async apply(env, item) {
+        const d = item.data;
+        const existing = (await sharedReports(env.agencyId)).find((r) => reportKey(r) === item.key);
+        const input = { name: text(d.name), description: d.description ?? null, definition: d.definition ?? {}, visibility: 'shared', sharedRoles: (d.sharedRoles ?? []), note: 'Installed from a SupportSync configuration pack.' };
+        if (existing)
+            await updateReport(env.ctx, existing.id, input);
+        else
+            await createReport(env.ctx, { ...input, kind: d.kind === 'pack' ? 'pack' : 'report', ownerId: null });
+    },
+    async restore(env, key, before) {
+        if (before)
+            return reports.apply(env, before);
+        const existing = (await sharedReports(env.agencyId)).find((r) => reportKey(r) === key);
+        if (existing)
+            await deleteReport(env.ctx, existing.id);
+    },
+};
+// ---------- Templates stored as records (documents, messages) ----------
+function recordSection(options) {
+    const def = () => getObject(options.object);
+    const clean = (row) => {
+        const out = {};
+        for (const key of options.fields) {
+            const value = row[key];
+            const field = def()?.fields.find((f) => f.key === key);
+            if (value === null || value === undefined || value === '')
+                continue;
+            out[key] = field && ['number', 'currency', 'percent'].includes(field.type) ? Number(value) : value;
+        }
+        return out;
+    };
+    const rows = (agencyId) => query(`select * from o_${options.object} where agency_id = $1 and deleted_at is null${options.only ? ` and ${options.only}` : ''} order by created_at`, [agencyId]);
+    const handler = {
+        key: options.key, about: options.about,
+        ...(options.standard ? { async standard(env) { return new Set((await query(`select * from o_${options.object} where agency_id = $1 and deleted_at is null and ${options.standard}`, [env.agencyId])).map((r) => options.keyOf(r))); } } : {}),
+        async read(env) {
+            await options.before?.(env);
+            if (!def())
+                return { items: [], leftOut: [] };
+            const items = [];
+            const leftOut = [];
+            for (const row of await rows(env.agencyId)) {
+                const reason = options.skip?.(row);
+                if (reason) {
+                    leftOut.push({ section: options.key, label: String(row.name), reason });
+                    continue;
+                }
+                const lost = Object.entries(options.dropped ?? {}).filter(([k]) => (Array.isArray(row[k]) ? row[k].length : row[k])).map(([, words]) => words);
+                if (lost.length)
+                    leftOut.push({ section: options.key, label: String(row.name ?? row.title), reason: `It is copied without: ${lost.join(', ')}. Set them again in the other agency.` });
+                items.push({ key: options.keyOf(row), label: String(row.name ?? row.title), data: clean(row) });
+            }
+            return sift(options.key, items, leftOut);
+        },
+        check(item) {
+            const out = ok();
+            if (!def()) {
+                out.problems.push('This version of SupportSync does not have this kind of template.');
+                return out;
+            }
+            const known = new Set(options.fields);
+            const extra = Object.keys(item.data).filter((k) => !known.has(k));
+            if (extra.length)
+                out.problems.push(`It carries ${extra.length === 1 ? 'a part' : 'parts'} a template pack may not carry (${extra.slice(0, 5).join(', ')}).`);
+            if (!text(item.data.name) && !text(item.data.title))
+                out.problems.push('It has no name.');
+            if (options.note)
+                out.warnings.push(options.note);
+            return out;
+        },
+        async apply(env, item) {
+            const existing = (await rows(env.agencyId)).find((r) => options.keyOf(r) === item.key);
+            const blank = Object.fromEntries(options.fields.filter((k) => item.data[k] === undefined && existing && existing[k] !== null && existing[k] !== undefined).map((k) => [k, null]));
+            if (existing)
+                await updateRecord(env.ctx, options.object, String(existing.id), { ...blank, ...pick(item.data, options.fields), [SYSTEM_WRITE]: true }, { system: true });
+            else
+                await createRecord(env.ctx, options.object, { ...pick(item.data, options.fields), ...options.system, owner_id: null, [SYSTEM_WRITE]: true }, { system: true });
+        },
+        async restore(env, key, before) {
+            if (before)
+                return handler.apply(env, before);
+            const existing = (await rows(env.agencyId)).find((r) => options.keyOf(r) === key);
+            if (existing)
+                await deleteRecord(env.ctx, options.object, String(existing.id), { system: true });
+        },
+    };
+    return handler;
+}
+const documentTemplates = recordSection({
+    key: 'document_templates', object: 'document_template',
+    about: 'Letter, packet and signing templates: the wording, merge fields and signing questions. Filled-in documents are never copied.',
+    fields: ['name', 'kind', 'category', 'language', 'description', 'body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'flatten_on_finalize'],
+    keyOf: (r) => `${r.kind ?? 'letter'}:${slug(String(r.name))}`,
+    skip: (r) => (r.blank_document_id ? 'It fills in a PDF form stored in the agency’s documents. The PDF file and its mapping do not travel in a pack.' : null),
+    note: 'A new template arrives as a draft. The agency publishes it in Documents.',
+});
+const messageTemplates = recordSection({
+    key: 'message_templates', object: 'message_template',
+    about: 'Saved message wording with merge fields. Conversations and sent messages are never copied.',
+    fields: ['name', 'channel', 'purpose', 'language', 'folder', 'scope', 'subject', 'body', 'shortcut', 'active'],
+    keyOf: (r) => `${r.language ?? 'english'}:${r.channel ?? 'any'}:${slug(String(r.name))}`,
+    note: 'Approval for sending outside the secure inbox is not copied. The agency approves the wording itself. Links between language versions are not copied.',
+});
+const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
+const programs = recordSection({ key: 'programs', object: 'program', about: 'Programs with their type and size. Their managers are not copied.', fields: ['name', 'code', 'type', 'status', 'capacity', 'caseload_target', 'description'], keyOf: (r) => `${r.type ?? 'other'}:${slug(String(r.code || r.name))}` });
+const appointmentTypes = recordSection({ key: 'appointment_types', object: 'appointment_type', about: 'Appointment types with their length, codes, reminders and booking rules.', before: async () => { const { ensureStarterAppointmentTypes } = await import('../../scheduling/starter.js'); await ensureStarterAppointmentTypes(); },
+    fields: ['name', 'color', 'description', 'default_duration', 'modalities', 'default_location_type', 'place_of_service', 'service_code', 'note_type', 'buffer_before', 'buffer_after', 'interpreter_task', 'ride_task', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'default_reminders', 'follow_up_on_no_show', 'status', 'position'], keyOf: (r) => slug(String(r.name)),
+    dropped: { required_credentials: 'required credentials', note_template_id: 'note template', allowed_staff: 'staff', allowed_programs: 'programs', allowed_sites: 'sites', allowed_rooms: 'rooms', intake_form: 'intake form', required_forms: 'required forms', required_consents: 'required consents', consent_documents: 'consent documents', member_messages: 'messages to the member' } });
+const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
+const holidays = recordSection({ key: 'holidays', object: 'agency_holiday', about: 'Days the agency is closed.', fields: ['name', 'date', 'repeats_yearly', 'closed', 'notes'], keyOf: (r) => `${r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10)}:${slug(String(r.name))}`, dropped: { site_id: 'site' } });
+const careGoals = recordSection({ key: 'care_goals', object: 'care_plan_template', about: 'Goals, interventions and actions the agency wrote or changed.', before: async (env) => { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); }, standard: 'library_key is not null and updated_at = created_at',
+    fields: ['kind', 'title', 'domain', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'objectives', 'interventions', 'core_services', 'status', 'source', 'library_key'], keyOf: (r) => (r.library_key ? String(r.library_key) : `${r.kind ?? 'goal'}:${slug(String(r.title))}`), dropped: { program_id: 'program' } });
+/** A published care plan template is never edited: a copy that differs becomes its next version, and the one before is retired. */
+const carePlans = (() => {
+    const FIELDS = ['name', 'program_type', 'population', 'condition', 'summary', 'goals', 'consider', 'source', 'library_key'];
+    const live = (agencyId) => query(`select * from o_care_plan_set where agency_id = $1 and deleted_at is null and status = 'active' order by name`, [agencyId]);
+    const keyOf = (r) => (r.library_key ? String(r.library_key) : `own:${slug(String(r.name))}`);
+    const publish = async (env, old, data) => { const at = now().toISOString(); if (old)
+        await updateRecord(env.ctx, 'care_plan_set', String(old.id), { status: 'retired', retired_on: at.slice(0, 10), [SYSTEM_WRITE]: true }, { system: true }); await createRecord(env.ctx, 'care_plan_set', { ...pick(data, FIELDS), version: Number(old?.version ?? 0) + 1, lineage_id: old?.lineage_id ?? randomUUID(), status: 'active', published_on: at.slice(0, 10), change_note: 'Installed from a SupportSync configuration pack.', owner_id: null, [SYSTEM_WRITE]: true }, { system: true }); };
+    return {
+        key: 'care_plans', about: 'Care plan templates the agency wrote or changed: the published version only.',
+        async standard(env) { return new Set((await live(env.agencyId)).filter((r) => r.library_key && Number(r.version) === 1).map(keyOf)); },
+        async read(env) { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); return sift('care_plans', (await live(env.agencyId)).map((r) => ({ key: keyOf(r), label: String(r.name), data: Object.fromEntries(FIELDS.filter((f) => r[f] !== null && r[f] !== undefined && r[f] !== '').map((f) => [f, r[f]])) }))); },
+        check(item) { const out = ok(); if (!Array.isArray(item.data.goals))
+            out.problems.push('It has no goals.'); out.warnings.push('Have it reviewed in the other agency before staff use it.'); return out; },
+        async apply(env, item) { await publish(env, (await live(env.agencyId)).find((r) => keyOf(r) === item.key), item.data); },
+        async restore(env, key, before) { const old = (await live(env.agencyId)).find((r) => keyOf(r) === key); if (before)
+            await publish(env, old, before.data);
+        else if (old)
+            await updateRecord(env.ctx, 'care_plan_set', String(old.id), { status: 'retired', [SYSTEM_WRITE]: true }, { system: true }); },
+    };
+})();
+const approvals = {
+    key: 'approvals', about: 'Approval processes: what needs approval, the steps and who decides. Whether one is switched on stays each agency’s choice.',
+    async read(env) { const rows = await query(`select * from approval_process where agency_id = $1 order by key`, [env.agencyId]); return sift('approvals', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), object: r.object, body: r.body } }))); },
+    check(item) { const out = ok(); try {
+        checkProcess(text(item.data.object), item.data.body, item.data.body?.gate ?? null);
+    }
+    catch (e) {
+        out.problems.push(`It would be refused: ${e instanceof Error ? e.message.slice(0, 200) : 'it cannot be read'}`);
+    } return out; },
+    async apply(env, item) { const [old] = await query(`select id, enabled from approval_process where agency_id = $1 and key = $2`, [env.agencyId, item.key]); await saveProcess(env.ctx, old?.id ?? null, { key: item.key, name: text(item.data.name), description: item.data.description ?? null, object: text(item.data.object), enabled: old?.enabled ?? false, body: item.data.body, gate: item.data.body?.gate ?? null }); },
+    async restore(env, key, before) { if (before)
+        return approvals.apply(env, before); await query(`delete from approval_process where agency_id = $1 and key = $2 and not exists (select 1 from approval_request r where r.process_id = approval_process.id)`, [env.agencyId, key]); forgetProcesses(env.agencyId); },
+};
+export const HANDLERS = {
+    programs, approvals, care_goals: careGoals, care_plans: carePlans, appointment_types: appointmentTypes, task_templates: taskTemplates, holidays,
+    picklists, custom_fields: customFields, record_types: recordTypes, saved_views: savedViews, roles, workflows, automation_rules: automationRules, forms, reports,
+    document_templates: documentTemplates, message_templates: messageTemplates,
+};
+/** Applying in this order means a later section can rely on an earlier one (a field needs its list, a layout needs its fields). */
+export const APPLY_ORDER = [...SECTION_KEYS];

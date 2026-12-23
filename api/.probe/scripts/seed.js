@@ -1,0 +1,46 @@
+// Creates a demonstration agency with fictional people and records. Safe to run again: it stops if the agency exists.
+// Sign-in details are read from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (env), never written in the repository.
+import '../objects/index.js';
+import { randomBytes } from 'node:crypto';
+import { pool, query } from '../db/client.js';
+import { runMigrations } from '../db/migrate.js';
+import { addUserToAgency, createAgency } from '../lib/agencies.js';
+import { syncObjectTables } from '../platform/ddl.js';
+import { loadDemoRecords } from '../modules/platform-console/tenants/demo-data.js';
+import { validateRegistry } from '../platform/registry.js';
+validateRegistry();
+await runMigrations();
+await syncObjectTables();
+const slug = process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
+const existing = await query(`select 1 from agency where slug = $1`, [slug]);
+if (existing.length) {
+    console.log(`Agency ${slug} already exists; nothing to do.`);
+    await pool.end();
+    process.exit(0);
+}
+const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@demo.supportsync.test';
+const password = process.env.SEED_ADMIN_PASSWORD ?? randomBytes(12).toString('base64url');
+const agency = await createAgency({ name: process.env.SEED_AGENCY_NAME ?? 'Harbor Community Care (demo)', slug, legalName: 'Harbor Community Care Services (fictional)' });
+const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin, name: 'Avery Admin', email, password, title: 'Agency administrator' });
+const staff = [
+    ['Sam Supervisor', 'supervisor', 'Program supervisor', 'LCSW'], ['Casey Caremanager', 'care_manager', 'Lead care manager', 'CHW'], ['Jordan Intake', 'intake_coordinator', 'Intake coordinator', ''],
+    ['Riley Clinician', 'clinician', 'Clinician', 'LMFT'], ['Blake Biller', 'billing_specialist', 'Billing specialist', 'CPC'], ['Pat Privacy', 'privacy_officer', 'Privacy officer', ''],
+];
+const ids = { agency_admin: adminId };
+for (const [name, role, title, credentials] of staff) {
+    ids[role] = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role], name, email: `${role}@demo.supportsync.test`, password, title, credentials });
+}
+// Staff type decides the ECM code and modifier: a license of a listed clinical type is clinical, a certification without a license is not.
+await query(`update o_staff_profile p set staff_classification = case when p.credential_suffix in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end
+  where p.agency_id = $1 and p.credential_suffix in ('LCSW', 'LMFT', 'CHW') and p.staff_classification is null`, [agency.id]);
+const [agencyRow] = await query(`select * from agency where id = $1`, [agency.id]);
+const ctx = {
+    user: { id: adminId, name: 'Avery Admin', email }, agency: agencyRow, membership: { id: '', role_id: agency.roles.agency_admin, team_id: null, title: null, credentials: null, preferences: {} },
+    role: { id: agency.roles.agency_admin, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'seed', userAgent: 'seed',
+};
+await loadDemoRecords(ctx, ids);
+console.log(`Created agency "${agencyRow.name}" with ${staff.length + 1} staff sign-ins.`);
+console.log(`Admin sign-in: ${email}`);
+if (!process.env.SEED_ADMIN_PASSWORD)
+    console.log(`Generated password (shown once): ${password}`);
+await pool.end();

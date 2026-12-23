@@ -1,0 +1,30 @@
+// What pays for staff time and expenses. Each Medi-Cal managed care plan the agency works with has one funding source, made by the
+// system (WORK-181); grants bring their own when they start. Staff choose by name and never see a grant's money or terms.
+import { query } from '../../db/client.js';
+import { badRequest } from '../../lib/errors.js';
+import { sysCreate } from '../clinical/common.js';
+import { systemCtxFor } from '../workflow/store.js';
+export async function ensureSources(ctx) {
+    const system = systemCtxFor(ctx.agency);
+    const payers = await query(`select p.id, p.name from o_payer p where p.agency_id = $1 and p.deleted_at is null and p.type = 'medi_cal_mcp' and coalesce(p.status, 'active') = 'active' and not exists (select 1 from o_funding_source f where f.agency_id = p.agency_id and f.payer_id = p.id and f.deleted_at is null)`, [ctx.agency.id]);
+    // Two people opening the page together: the second one loses to the unique index, which is what is wanted.
+    const make = (values) => sysCreate(system, 'funding_source', { ...values, active: true, system_created: true }).catch((e) => { if (e.code !== '23505')
+        throw e; });
+    for (const p of payers)
+        await make({ name: p.name, type: 'medi_cal_plan', payer_id: p.id });
+    const [own] = await query(`select 1 from o_funding_source where agency_id = $1 and type = 'agency_unfunded' and deleted_at is null`, [ctx.agency.id]);
+    if (!own)
+        await make({ name: 'Agency funds', type: 'agency_unfunded' });
+}
+export async function sources(ctx) {
+    await ensureSources(ctx);
+    const rows = await query(`select id, name, type, cost_code, payer_id, grant_id, active is not false as active from o_funding_source where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    return ctx.role.key === 'trainee' ? rows.filter((r) => r.type !== 'grant') : rows;
+}
+export async function sourceFor(ctx, id) {
+    const s = (await sources(ctx)).find((x) => x.id === id);
+    if (!s)
+        throw badRequest('Choose a funding source.');
+    return s;
+}
+export const programs = (ctx) => query(`select id, name, code from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);

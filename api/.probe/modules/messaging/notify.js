@@ -1,0 +1,135 @@
+// The notification centre. Other modules call notify(agencyId, userId, {...}); each person chooses,
+// per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
+// summary) and as a browser notification. Email and browser notifications never carry details:
+// they say that something is waiting and link back to SupportSync.
+import { usDays } from '../../lib/words.js';
+import { createPrivateKey, createSign } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { env } from '../../env.js';
+import { now } from '../../lib/clock.js';
+import { localParts, quietHours } from './rules.js';
+import { userSetting } from './settings.js';
+const catalog = new Map();
+/** Modules add their own kinds of notification here so people can choose how to hear about them. */
+export function registerNotificationEvent(event) {
+    catalog.set(event.key, { ...event, defaults: { in_app: true, email: 'off', push: false, ...(event.defaults ?? {}) } });
+}
+export const notificationEvents = () => [...catalog.values()];
+registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', label: 'A conversation is assigned to me', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
+registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
+registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
+registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
+registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
+registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
+registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
+export function prefFor(events, event) {
+    const base = catalog.get(event)?.defaults ?? catalog.get('general').defaults;
+    return { ...base, ...(events[event] ?? (catalog.has(event) ? {} : events.general) ?? {}) };
+}
+const appUrl = () => env.WEB_ORIGINS[0] ?? env.BETTER_AUTH_URL;
+/** Tells one person about something, the way they have chosen to hear about it. Never throws: a failed notification must not undo the work that caused it. */
+export async function notify(agencyId, userId, input) {
+    const nothing = { inApp: false, email: 'off', push: false, id: null };
+    if (!userId)
+        return nothing;
+    input = { ...input, title: usDays(input.title), ...(input.body ? { body: usDays(input.body) } : {}) };
+    try {
+        const member = await query(`select u.email, a.timezone, a.name as agency from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+        if (!member[0])
+            return nothing;
+        const setting = await userSetting(agencyId, userId);
+        const event = input.event ?? 'general';
+        const pref = prefFor(setting.notify.events, event);
+        const at = now();
+        const paused = Boolean(setting.notify.pausedUntil && new Date(setting.notify.pausedUntil) > at);
+        const dnd = !input.urgent && (paused || quietHours(at, member[0].timezone, setting.notify.quietStart, setting.notify.quietEnd).quiet);
+        let id = null;
+        if (pref.in_app) {
+            const rows = await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at, event) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event]);
+            id = rows[0]?.id ?? null;
+        }
+        if (pref.email === 'instant' && !dnd) {
+            await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, `Something needs your attention in SupportSync.\n\nOpen it: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+            if (id)
+                await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
+        }
+        let pushed = false;
+        if (pref.push && !dnd && setting.push_subscriptions.length)
+            pushed = (await Promise.all(setting.push_subscriptions.map((s) => sendPush(s.endpoint)))).some(Boolean);
+        return { inApp: pref.in_app, email: pref.email, push: pushed, id };
+    }
+    catch {
+        return nothing;
+    }
+}
+export const notifyMany = (agencyId, userIds, input) => Promise.all([...new Set(userIds.filter((id) => Boolean(id)))].map((id) => notify(agencyId, id, input)));
+async function queueStaffEmail(agencyId, userId, to, subject, body, kind) {
+    await query(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,$6,$7,$8)`, [agencyId, to, subject, body, userId, kind, JSON.stringify({ staff: true }), now()]);
+}
+/**
+ * Daily and weekly summaries. Runs from the background loop: once the person's chosen hour has
+ * passed (weekly: on Mondays), unread notifications of the kinds they chose are counted and one
+ * email is queued. Counts only, no details.
+ */
+export async function sendDigests() {
+    const at = now();
+    const rows = await query(`select s.agency_id, s.user_id, s.notify, s.digest_sent_at, u.email, a.timezone, a.name as agency
+       from msg_user_setting s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' join "user" u on u.id = s.user_id join agency a on a.id = s.agency_id
+      where s.notify::text like '%"daily"%' or s.notify::text like '%"weekly"%'`);
+    let sent = 0;
+    for (const row of rows) {
+        const local = localParts(at, row.timezone);
+        if (local.hour < (row.notify.digestHour ?? 8))
+            continue;
+        const last = row.digest_sent_at ? new Date(row.digest_sent_at) : null;
+        if (last && at.getTime() - last.getTime() < 20 * 3600_000)
+            continue;
+        const events = row.notify.events ?? {};
+        const wanted = notificationEvents().filter((e) => { const p = prefFor(events, e.key).email; return p === 'daily' || (p === 'weekly' && local.weekday === 1); });
+        await query(`update msg_user_setting set digest_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
+        if (!wanted.length)
+            continue;
+        const since = last ?? new Date(at.getTime() - 7 * 86400_000);
+        const counts = await query(`select coalesce(event, 'general') as event, count(*)::int as count from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3 group by 1`, [row.agency_id, row.user_id, since]);
+        const lines = wanted.map((e) => ({ label: e.label, count: counts.filter((c) => c.event === e.key || (e.key === 'general' && !notificationEvents().some((k) => k.key === c.event))).reduce((n, c) => n + c.count, 0) })).filter((l) => l.count > 0);
+        if (!lines.length)
+            continue;
+        await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`, `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
+        sent += 1;
+    }
+    return sent;
+}
+// ---------- Browser notifications (Web Push) ----------
+// Sent without a payload, so nothing about a member ever passes through a browser vendor's servers.
+// The page's service worker shows "You have a new notification" and opens SupportSync.
+const b64url = (input) => Buffer.from(input).toString('base64url');
+export const vapid = () => ({ publicKey: process.env.VAPID_PUBLIC_KEY?.trim() || null, privateKey: process.env.VAPID_PRIVATE_KEY?.trim() || null, subject: process.env.VAPID_SUBJECT?.trim() || `mailto:${env.MAIL_FROM?.replace(/^.*<|>.*$/g, '') || 'admin@example.test'}` });
+export const pushConfigured = () => { const v = vapid(); return Boolean(v.publicKey && v.privateKey); };
+/** The signed "who is sending" header a push service asks for (VAPID, RFC 8292). */
+export function vapidAuthorization(endpoint, keys, atMs) {
+    const pub = Buffer.from(keys.publicKey, 'base64url');
+    if (pub.length !== 65 || pub[0] !== 4)
+        throw new Error('VAPID public key must be an uncompressed P-256 point.');
+    const key = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: keys.privateKey, x: b64url(pub.subarray(1, 33)), y: b64url(pub.subarray(33, 65)) } });
+    const unsigned = `${b64url(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))}.${b64url(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(atMs / 1000) + 12 * 3600, sub: keys.subject }))}`;
+    const signature = createSign('SHA256').update(unsigned).sign({ key, dsaEncoding: 'ieee-p1363' });
+    return `vapid t=${unsigned}.${b64url(signature)}, k=${keys.publicKey}`;
+}
+/** Wakes one browser. Returns false when push is not set up or the browser's subscription is gone. */
+export async function sendPush(endpoint, fetchImpl = fetch) {
+    const keys = vapid();
+    if (!keys.publicKey || !keys.privateKey)
+        return false;
+    try {
+        const response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: vapidAuthorization(endpoint, { publicKey: keys.publicKey, privateKey: keys.privateKey, subject: keys.subject }, now().getTime()), ttl: '3600', urgency: 'normal', 'content-length': '0' }, signal: AbortSignal.timeout(10_000) });
+        if (response.status === 404 || response.status === 410)
+            await query(`update msg_user_setting set push_subscriptions = coalesce((select jsonb_agg(s) from jsonb_array_elements(push_subscriptions) s where s->>'endpoint' <> $1), '[]'::jsonb) where push_subscriptions::text like '%' || $1 || '%'`, [endpoint]);
+        return response.ok;
+    }
+    catch {
+        return false;
+    }
+}

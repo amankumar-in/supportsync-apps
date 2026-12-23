@@ -1,0 +1,32 @@
+// The agency's own eligibility rules, saved by an administrator.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { invalidateAgencySetup } from '../../platform/engine.js';
+import { ALWAYS } from './reviews.js';
+import { eligibilitySettings } from './service.js';
+defineAction({
+    name: 'save_eligibility_settings', title: 'Save eligibility settings', effect: 'change', permission: ['setup.agency'], description: 'Sets how long a check counts, which checks run by themselves, what is asked, and who gets the follow-up task.',
+    input: z.object({
+        recheck_days: z.number({ error: 'Days are required.' }).int().min(1).max(365).optional().describe('Coverage not checked within this many days counts as not verified.'), monthly_recheck: z.boolean().optional().describe('Check every active member at the start of each month.'),
+        appointment_days: z.number().int().min(1).max(14).nullable().optional().describe('Check members this many days before an appointment, every morning. Null: never.'), service_types: z.array(z.string().regex(/^[A-Z0-9]{1,2}$/)).min(1, 'Choose at least one service type.').max(10).optional().describe('Service type codes asked about when nobody chooses, for example 30.'),
+        fallback_assignee_id: z.string().max(80).nullable().optional().describe('Who gets the follow-up task when a member has no care manager. Null: the person who ran the check.'),
+        quiet_kinds: z.array(z.string().max(40)).max(20).optional().describe('Kinds of coverage change that should not ask anyone for a decision. Loss of coverage and a change of plan always do.'), aging_days: z.number().int().min(1).max(30).optional().describe('Days a coverage change may stay open before the backup and the supervisor are told.'),
+    }),
+    run: async (ctx, i) => {
+        if (i.quiet_kinds?.some((k) => ALWAYS.includes(k)))
+            throw fieldError('quiet_kinds', 'Loss of coverage, a change of plan and a disagreement between payers always need a decision.');
+        if (i.fallback_assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.fallback_assignee_id])).length)
+            throw fieldError('fallback_assignee_id', 'Choose a person in this agency.');
+        const before = (ctx.agency.settings ?? {}).eligibility ?? {};
+        const keys = { recheck_days: 'recheckDays', monthly_recheck: 'monthlyRecheck', appointment_days: 'appointmentDays', service_types: 'defaultServiceTypes', fallback_assignee_id: 'fallbackAssigneeId', quiet_kinds: 'quietKinds', aging_days: 'agingDays' };
+        const next = { ...before, ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined).map(([k, v]) => [keys[k], v])) };
+        await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibility}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
+        ctx.agency.settings = { ...ctx.agency.settings, eligibility: next };
+        invalidateAgencySetup(ctx.agency.id);
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed eligibility settings', changes: { eligibility: { from: before, to: next } }, ip: ctx.ip });
+        return { settings: eligibilitySettings(ctx) };
+    },
+});

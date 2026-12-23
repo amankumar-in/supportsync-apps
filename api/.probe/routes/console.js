@@ -1,0 +1,14 @@
+import '../modules/platform-console/access.js';
+import '../modules/crm/lead-response.js';
+export async function consoleRoutes(app) {
+    await app.register((await import('../modules/platform-console/readiness/http.js')).readinessRoutes);
+    await app.register((await import('../modules/platform-console/tenants/http.js')).tenantRoutes);
+    await app.register((await import('../modules/platform-console/packs/http.js')).packsRoutes);
+    await app.register((await import('../modules/platform-console/imports/http.js')).importsRoutes);
+    await app.register((await import('../modules/platform-console/controls-http.js')).controlRoutes);
+    await app.register((await import('../modules/platform-console/usage-http.js')).usageRoutes);
+    await app.register((await import('../modules/platform-console/tenants/life-http.js')).lifeRoutes);
+    await app.register((await import('../modules/platform-console/operations-http.js')).operationsRoutes);
+    await app.register((await import('../modules/guidance/http.js')).guidanceConsoleRoutes);
+    await app.register((await import('../modules/planforms/library/http.js')).formLibraryRoutes);
+}

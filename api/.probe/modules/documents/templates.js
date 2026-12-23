@@ -1,0 +1,351 @@
+// Making documents from templates: letters and packets merged into a PDF, and publishers' PDF forms
+// filled from a mapping into a draft that a person checks before it is finished.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { canonical } from './chain.js';
+import { createDocument, createDocumentFromBuffer, getDocument, logAccess, todayIn } from './files.js';
+import { buildMergeData } from './merge.js';
+import { formSets } from '../planforms/maps.js';
+import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf } from './pdf.js';
+import { keepBuffer, readBlob, sha256Of } from './storage.js';
+import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
+export const getTemplate = async (ctx, id) => (await getRecord(ctx, 'document_template', id));
+const bumpUse = (ctx, id) => query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+/** The data for a preview or a letter the person has agreed to make with fields left out. */
+const shown = async (ctx, subject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true });
+export async function previewText(ctx, body, subject) {
+    const data = await shown(ctx, subject);
+    const result = renderTemplate(body, data, String(data.today));
+    const held = heldFields(body, data);
+    return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
+}
+export async function renderLetter(ctx, template, subject, withoutHeld = false) {
+    if (!template.body?.trim())
+        throw badRequest('This template has no text yet.');
+    const data = await buildMergeData(ctx, subject);
+    if (withoutHeld)
+        data._accept_held = true;
+    const merged = renderTemplate(template.body, data, String(data.today));
+    const held = heldFields(template.body, data);
+    const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+    return { pdf, text: merged.text, missing: merged.missing, held };
+}
+const subjectLinks = (subject) => [
+    ...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []),
+    ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : []),
+    ...(subject.memberId && subject.object !== 'member' ? [{ object: 'member', recordId: subject.memberId }] : []),
+];
+export async function generateLetter(ctx, templateId, input) {
+    if (!ctx.can('document.create'))
+        throw forbidden('Your role does not allow you to add documents.');
+    const template = await getTemplate(ctx, templateId);
+    if (template.kind === 'pdf_form')
+        throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
+    if (template.status === 'retired')
+        throw badRequest('This template is retired. Choose one that is in use.');
+    const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld);
+    const today = todayIn(ctx.agency.timezone);
+    const document = await createDocumentFromBuffer(ctx, pdf, {
+        name: `${input.name?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
+        kind: 'generated', source: 'template', memberId: input.memberId ?? null, links: subjectLinks(input), documentDate: today, sensitive: input.sensitive, text,
+        description: `Made from the template “${template.name}” (version ${template.version ?? 1}).`,
+    });
+    await bumpUse(ctx, template.id);
+    return { document, missing };
+}
+// ---------- PDF forms: mapping ----------
+export async function formControls(ctx, documentId) {
+    const doc = await getDocument(ctx, documentId);
+    if (doc.mime !== 'application/pdf')
+        throw badRequest('Choose a PDF form.');
+    const controls = await inspectForm(await readBlob(ctx.agency.id, doc.sha256));
+    // A health plan's own form is filled on the plan form pages, from the facts checked there, never through a mapping here.
+    const planForm = formSets().flatMap((set) => set.forms).find((f) => f.sha256 === doc.sha256);
+    return { sha256: doc.sha256, plan_form: planForm ? `${planForm.number} ${planForm.title}`.trim() : null, controls: controls.map((c) => ({ ...c, signature: looksLikeSignature({ control: c.name }, c.type), attestation: looksLikeAttestation({ control: c.name }, c.type) })) };
+}
+/** Saves a mapping after checking every row against the controls the blank form really has. */
+export async function saveMapping(ctx, templateId, rows) {
+    if (!ctx.can('document_template.edit'))
+        throw forbidden();
+    const template = await getTemplate(ctx, templateId);
+    if (!template.blank_document_id)
+        throw badRequest('Choose the blank form first.');
+    const mapping = checkMapping(rows);
+    const { controls, plan_form } = await formControls(ctx, template.blank_document_id);
+    if (plan_form)
+        throw badRequest(`This is the health plan form ${plan_form}. It is filled on the plan form pages, not mapped here.`);
+    const byName = new Map(controls.map((c) => [c.name, c]));
+    for (const row of mapping) {
+        const control = byName.get(row.control);
+        if (!control)
+            throw badRequest(`The form has no control named “${row.control}”. Choose controls from the list read from the form.`);
+        if (row.rule === 'mapped' && looksLikeSignature(row, control.type))
+            throw badRequest(`“${row.label || row.control}” is a signature. The software never fills in signatures; set it to “A person completes it by hand”.`);
+        if (row.rule === 'attested' && control.type !== 'checkbox')
+            throw badRequest(`“${row.label || row.control}” is not a tick box, so it cannot be an attestation.`);
+    }
+    return (await updateRecord(ctx, 'document_template', templateId, { mapping }));
+}
+async function loadDraft(ctx, id) {
+    const [draft] = await query(`select * from doc_draft where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+    if (!draft)
+        throw notFound('Draft');
+    // Seeing a draft needs the same access as seeing its file.
+    if (draft.document_id)
+        await getDocument(ctx, draft.document_id, { deleted: true });
+    return draft;
+}
+async function fill(ctx, template, subject, entries, attestations, flatten, asOf) {
+    if (template.kind !== 'pdf_form' || !template.blank_document_id || !template.mapping?.length)
+        throw badRequest('This template has no blank form and mapping yet.');
+    const [blankDoc] = await query(`select sha256 from o_document where id = $1 and agency_id = $2`, [template.blank_document_id, ctx.agency.id]);
+    if (!blankDoc)
+        throw badRequest('The blank form for this template is no longer on file.');
+    // A mapping belongs to one exact edition of a form. If the blank file changed, the mapping must be confirmed again.
+    if (blankDoc.sha256 !== template.blank_sha256)
+        throw badRequest('The blank form was replaced after this mapping was made. Open the template, check the mapping against the new form and save it again.');
+    const blank = await readBlob(ctx.agency.id, blankDoc.sha256);
+    // A draft finished on a later day keeps the date, and the coverage in force then, that it was drafted and checked with.
+    const data = { ...(await buildMergeData(ctx, { ...subject, date: asOf })), _accept_held: true };
+    const today = String(data.today);
+    const filledForm = await fillForm({ blank, mapping: template.mapping, data, today, staffEntries: entries, attestations, flatten });
+    const { bytes } = filledForm;
+    // A box left empty because the value is held back says why, so that the reviewer decides it.
+    const sources = new Map(template.mapping.map((row) => [row.control, row.source ?? '']));
+    const fields = filledForm.fields.map((field) => {
+        const source = sources.get(field.control) ?? '';
+        const held = field.rule === 'mapped' && source ? heldFields(source.includes('{{') ? source : `{{${source}}}`, data) : [];
+        return held.length ? { ...field, reason: held[0].reason } : field;
+    });
+    // The snapshot records exactly which recorded facts went into the form, so the draft can be explained later.
+    const snapshot = {};
+    for (const row of template.mapping)
+        if (row.rule === 'mapped' && row.source)
+            snapshot[row.source] = evaluateSource(row.source, data, today);
+    return { bytes, fields, blankSha: blankDoc.sha256, snapshot, template };
+}
+const draftName = (template, version, today, final = false) => `${template.name} ${today}${final ? '' : ` (draft ${version})`}.pdf`;
+export async function createDraft(ctx, templateId, subject, previous, entries = {}, attestations = {}) {
+    if (!ctx.can('document.create'))
+        throw forbidden('Your role does not allow you to add documents.');
+    const template = await getTemplate(ctx, templateId);
+    if (template.status === 'retired')
+        throw badRequest('This template is retired. Choose one that is in use.');
+    const filled = await fill(ctx, template, subject, entries, attestations, false);
+    const version = (previous?.version ?? 0) + 1;
+    const today = todayIn(ctx.agency.timezone);
+    const document = await createDocumentFromBuffer(ctx, filled.bytes, {
+        name: draftName(template, version, today), mime: 'application/pdf', folderId: subject.folderId ?? null, category: template.category ?? 'plan_form', kind: 'form_draft', source: 'template',
+        memberId: subject.memberId ?? null, links: subjectLinks(subject), documentDate: today,
+        description: `Draft filled in by the software from “${template.name}”. A person must check it before it is used.`,
+    });
+    const [draft] = await query(`insert into doc_draft (agency_id, template_id, template_version, mapping_version, version, previous_draft_id, document_id, blank_sha256, source_snapshot, source_hash, status, fields, staff_entries, attestations, object, record_id, member_id, episode_id, created_by, created_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'draft',$11,$12,$13,$14,$15,$16,$17,$18,$19) returning *`, [ctx.agency.id, template.id, template.version ?? 1, template.mapping_version ?? 1, version, previous?.id ?? null, document.id, filled.blankSha, JSON.stringify(filled.snapshot), sha256Of(canonical(filled.snapshot)),
+        JSON.stringify(filled.fields), JSON.stringify(entries), JSON.stringify(attestations), subject.object ?? null, subject.recordId ?? null, document.member_id, subject.episodeId ?? null, ctx.user.id, now()]);
+    if (previous)
+        await query(`update doc_draft set status = 'superseded' where id = $1 and agency_id = $2 and status = 'draft'`, [previous.id, ctx.agency.id]);
+    else
+        await bumpUse(ctx, template.id);
+    return draft;
+}
+const subjectOf = (draft) => ({ memberId: draft.member_id, episodeId: draft.episode_id, object: draft.object, recordId: draft.record_id });
+/** A reviewer types the staff-entry values and ticks attestations. That makes a new draft version; the earlier one is kept. */
+export async function reviseDraft(ctx, id, input) {
+    if (!ctx.can('document.edit'))
+        throw forbidden();
+    const draft = await loadDraft(ctx, id);
+    if (draft.status !== 'draft')
+        throw badRequest('Only the current draft can be changed.');
+    const template = await getTemplate(ctx, draft.template_id);
+    const rules = new Map((template.mapping ?? []).map((row) => [row.control, row]));
+    const at = now().toISOString();
+    const entries = { ...draft.staff_entries };
+    for (const [control, value] of Object.entries(input.entries ?? {})) {
+        if (rules.get(control)?.rule !== 'staff_entry')
+            throw badRequest(`“${control}” is not a box a person types into on this form.`);
+        if (value === '' || value === null)
+            delete entries[control];
+        else
+            entries[control] = { value, by: ctx.user.id, at };
+    }
+    const attestations = { ...draft.attestations };
+    for (const control of input.attest ?? []) {
+        const row = rules.get(control);
+        if (!row || (row.rule !== 'attested' && !(row.rule === 'mapped' && looksLikeAttestation(row, 'checkbox'))))
+            throw badRequest(`“${control}” is not a box a reviewer attests to on this form.`);
+        // The attestation is the signed-in reviewer's own: it is recorded under their name and nobody else's.
+        attestations[control] = { by: ctx.user.id, at };
+    }
+    for (const control of input.unattest ?? [])
+        delete attestations[control];
+    return createDraft(ctx, draft.template_id, subjectOf(draft), draft, entries, attestations);
+}
+/** A person has checked the draft. The form is filled once more from the same facts, its boxes are locked, and the result is kept unchangeable. */
+export async function finalizeDraft(ctx, id, input) {
+    if (!ctx.can('document.edit'))
+        throw forbidden();
+    const draft = await loadDraft(ctx, id);
+    if (draft.status !== 'draft')
+        throw badRequest(draft.status === 'final' ? 'This draft was already finished. To change a finished form, start a corrected one.' : 'Only the current draft can be finished.');
+    const waiting = draft.fields.filter((f) => f.status === 'needs_entry' || f.status === 'blank' || f.status === 'preset_cleared');
+    if (waiting.length && !input.acceptBlanks)
+        throw badRequest(`${waiting.length} ${waiting.length === 1 ? 'box is' : 'boxes are'} still empty (${waiting.slice(0, 3).map((f) => f.label).join(', ')}${waiting.length > 3 ? '…' : ''}). Fill them in, or confirm that they should stay empty.`);
+    if (waiting.length && !input.note?.trim())
+        throw badRequest('Say why the empty boxes should stay empty.');
+    const template = await getTemplate(ctx, draft.template_id);
+    if ((template.mapping_version ?? 1) !== draft.mapping_version)
+        throw badRequest('The mapping changed after this draft was made. Make a new draft so it uses the current mapping.');
+    const filled = await fill(ctx, template, subjectOf(draft), draft.staff_entries, draft.attestations, template.flatten_on_finalize !== false, todayIn(ctx.agency.timezone, new Date(draft.created_at)));
+    if (sha256Of(canonical(filled.snapshot)) !== draft.source_hash)
+        throw badRequest('The member’s information changed after this draft was made. Make a new draft so the form shows the current facts, then check it again.');
+    const draftDoc = draft.document_id ? await getDocument(ctx, draft.document_id) : null;
+    const today = todayIn(ctx.agency.timezone);
+    const kept = await keepBuffer(ctx.agency.id, filled.bytes, 'application/pdf');
+    const document = await createDocument(ctx, {
+        ...kept, name: draftName(template, draft.version, today, true), mime: 'application/pdf', folderId: draftDoc?.folder_id ?? null, category: template.category ?? 'plan_form', kind: 'form_final', source: 'template',
+        locked: true, lockReason: 'This is a finished form. It is kept exactly as it was checked. To change it, make a corrected form.', memberId: draft.member_id, links: subjectLinks(subjectOf(draft)), documentDate: today,
+        description: `Finished form from “${template.name}”, checked by ${ctx.user.name}. Blank form ${draft.blank_sha256.slice(0, 12)}, mapping version ${draft.mapping_version}.`,
+    });
+    const at = now();
+    const [updated] = await query(`update doc_draft set status = 'final', final_document_id = $3, reviewed_by = $4, reviewed_at = $5, review_note = $6 where id = $1 and agency_id = $2 returning *`, [id, ctx.agency.id, document.id, ctx.user.id, at, input.note?.trim() || null]);
+    if (draftDoc)
+        await query(`update o_document set superseded_by_id = $2 where id = $1 and agency_id = $3`, [draftDoc.id, document.id, ctx.agency.id]);
+    await logAccess(ctx, document, 'upload', `Finished the form after review (draft ${draft.version})`);
+    return { draft: updated, document };
+}
+/** A rejected draft is never deleted: it stays on file with the reason. */
+export async function rejectDraft(ctx, id, reason) {
+    if (!ctx.can('document.edit'))
+        throw forbidden();
+    const draft = await loadDraft(ctx, id);
+    if (draft.status !== 'draft')
+        throw badRequest('Only the current draft can be rejected.');
+    if (!reason.trim())
+        throw badRequest('Say why this draft is rejected.');
+    const [updated] = await query(`update doc_draft set status = 'rejected', reviewed_by = $3, reviewed_at = $4, review_note = $5 where id = $1 and agency_id = $2 returning *`, [id, ctx.agency.id, ctx.user.id, now(), reason.trim()]);
+    return updated;
+}
+export async function listDrafts(ctx, filter) {
+    if (!ctx.can('document.view'))
+        throw forbidden();
+    const params = [ctx.agency.id];
+    const where = ['r.agency_id = $1'];
+    if (filter.status) {
+        params.push(filter.status);
+        where.push(`r.status = $${params.length}`);
+    }
+    if (filter.memberId) {
+        params.push(filter.memberId);
+        where.push(`r.member_id = $${params.length}`);
+    }
+    if (filter.templateId) {
+        params.push(filter.templateId);
+        where.push(`r.template_id = $${params.length}`);
+    }
+    if (!ctx.can('phi.sensitive'))
+        where.push('coalesce(d.sensitive, false) = false');
+    if (ctx.role.record_access !== 'all') {
+        params.push(ctx.user.id);
+        where.push(`(r.created_by = $${params.length} or d.owner_id = $${params.length})`);
+    }
+    return query(`select r.id, r.template_id, t.name as template_name, r.version, r.status, r.document_id, r.final_document_id, r.member_id, r.created_by, r.created_at, r.reviewed_by, r.reviewed_at, r.review_note, r.mapping_version, d.name as document_name,
+            (select count(*)::int from jsonb_array_elements(r.fields) f where f->>'status' in ('needs_entry','blank','preset_cleared','needs_attestation')) as open_items
+       from doc_draft r join o_document_template t on t.id = r.template_id left join o_document d on d.id = r.document_id where ${where.join(' and ')} order by r.created_at desc limit 200`, params);
+}
+export async function draftDetail(ctx, id) {
+    const draft = await loadDraft(ctx, id);
+    const template = await getTemplate(ctx, draft.template_id);
+    const history = await query(`select id, version, status, created_at, created_by, reviewed_by, reviewed_at, review_note, document_id from doc_draft where agency_id = $1 and template_id = $2 and coalesce(record_id::text, member_id::text, id::text) = $3 order by version desc`, [ctx.agency.id, draft.template_id, draft.record_id ?? draft.member_id ?? draft.id]);
+    const controls = template.blank_document_id ? (await formControls(ctx, template.blank_document_id).catch(() => ({ controls: [] }))).controls : [];
+    return { draft, template: { id: template.id, name: template.name, mapping_version: template.mapping_version, flatten_on_finalize: template.flatten_on_finalize !== false }, history, options: Object.fromEntries(controls.filter((c) => c.options).map((c) => [c.name, c.options])) };
+}
+// ---------- Starter content ----------
+const SAMPLE_LETTER = `# Welcome to {{agency.name}}
+
+{{today | longdate}}
+
+Dear {{member.preferred_name | default:"member"}},
+
+Thank you for talking with us. This letter confirms that you are working with {{staff.name}}{{#if staff.title}}, {{staff.title}}{{/if}}.
+
+{{#if episode.program}}You are enrolled in {{episode.program}}.{{else}}We will tell you which program you are enrolled in as soon as it is confirmed.{{/if}}
+
+## How to reach us
+{{#if agency.phone}}- Phone: {{agency.phone | phone}}{{/if}}
+{{#if agency.address}}- Address: {{agency.address}}{{/if}}
+
+{{#if member.contacts}}## People you told us we may contact
+{{#each member.contacts}}- {{first_name}} {{last_name}} ({{relationship | default:"relationship not recorded"}})
+{{/each}}{{/if}}
+{{#if member.interpreter_needed}}We will arrange an interpreter for our visits.{{/if}}
+
+Sincerely,
+
+{{staff.name}}
+{{staff.credentials}}
+`;
+const SAMPLE_CONSENT = `# Consent to receive care coordination
+
+I, {{member.full_name}}, born {{member.date_of_birth | date}}, agree to receive care coordination services from {{agency.name}}.
+
+I understand that:
+- Taking part is my choice. I can stop at any time by telling my care manager.
+- {{agency.name}} will work with my doctors and other providers to coordinate my care.
+- Stopping will not change my health plan benefits.
+
+This is a fictional example for testing. An agency replaces this text with wording its own counsel has approved.
+`;
+/** Starter folders, one letter, one document to sign, and the worked PDF form example. Safe to run twice. */
+export async function createStarterContent(ctx) {
+    if (!ctx.can('setup.customize'))
+        throw forbidden('Only people who can customize the agency’s setup can add the starter content.');
+    const created = [];
+    const folders = await query(`select id, name from o_document_folder where agency_id = $1 and deleted_at is null`, [ctx.agency.id]);
+    const folderIds = new Map(folders.map((f) => [f.name.toLowerCase(), f.id]));
+    for (const [name, description] of [['Policies and procedures', 'The agency’s own policies.'], ['Forms and templates', 'Blank forms and reference copies.'], ['Contracts and agreements', 'Plan contracts, business associate agreements, memoranda.'], ['Training', 'Training material for staff.']]) {
+        if (folderIds.has(name.toLowerCase()))
+            continue;
+        const folder = await createRecord(ctx, 'document_folder', { name, description }, { system: true });
+        folderIds.set(name.toLowerCase(), folder.id);
+        created.push(`Folder: ${name}`);
+    }
+    const templates = await query(`select name from o_document_template where agency_id = $1 and deleted_at is null`, [ctx.agency.id]);
+    const has = (name) => templates.some((t) => t.name === name);
+    if (!has('Welcome letter (example)')) {
+        await createRecord(ctx, 'document_template', { name: 'Welcome letter (example)', kind: 'letter', status: 'active', category: 'correspondence', body: SAMPLE_LETTER, description: 'An example that shows merge fields, conditions and lists.' }, { system: true });
+        created.push('Template: Welcome letter (example)');
+    }
+    if (!has('Consent to care coordination (example)')) {
+        await createRecord(ctx, 'document_template', {
+            name: 'Consent to care coordination (example)', kind: 'signable', status: 'active', category: 'consent', body: SAMPLE_CONSENT, font_size: 14,
+            summary: 'This says you agree to get care coordination from us.', what_it_means: 'We will work with your doctors and other providers. You can stop at any time and it will not change your health plan benefits.',
+            check_question: 'Can you stop taking part later?', check_options: ['Yes, at any time', 'No, never', 'Only after one year'], check_answer: 'Yes, at any time',
+            verbal_allowed: true, verbal_script: 'I am going to read you a short consent. Please tell me if you agree after I finish. You agree to receive care coordination from us. Taking part is your choice and you can stop at any time. Do you agree?',
+            description: 'A fictional example of a document to sign, with an explanation and a question that checks understanding.',
+        }, { system: true });
+        created.push('Template: Consent to care coordination (example)');
+    }
+    if (!has('ZZTEST service request form (example)')) {
+        const bytes = await buildSampleForm();
+        const blank = await createDocumentFromBuffer(ctx, bytes, {
+            name: 'ZZTEST service request form (blank).pdf', mime: 'application/pdf', folderId: folderIds.get('forms and templates') ?? null, category: 'template', kind: 'blank', source: 'system',
+            description: 'A fictional form made by SupportSync to show how a PDF form mapping works. It is not a real plan form.',
+        });
+        await createRecord(ctx, 'document_template', {
+            name: 'ZZTEST service request form (example)', kind: 'pdf_form', status: 'active', category: 'plan_form', blank_document_id: blank.id, mapping: SAMPLE_MAPPING,
+            description: 'A worked example: boxes filled from the member’s record, boxes left blank by rule, a box only a reviewer may tick, and a signature the software never fills in.',
+        }, { system: true });
+        created.push('Template: ZZTEST service request form (example)');
+    }
+    const requirements = await query(`select 1 from o_document_requirement where agency_id = $1 and deleted_at is null limit 1`, [ctx.agency.id]);
+    if (!requirements.length) {
+        const starter = [['Consent to participate', 'consent', false, true], ['Photo identification', 'id', true, false], ['Insurance card', 'insurance', true, false], ['Release of information', 'release', true, true]];
+        for (const [index, [label, category, current, signed]] of starter.entries()) {
+            await createRecord(ctx, 'document_requirement', { label, category, must_be_current: current, must_be_signed: signed, active: true, position: index + 1 }, { system: true });
+        }
+        created.push('Required documents: consent, photo ID, insurance card, release of information');
+    }
+    return { created };
+}

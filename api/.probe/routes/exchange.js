@@ -1,0 +1,570 @@
+// Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
+// The contract for screens is in docs/api/exchange.md.
+import { moduleOpen } from '../modules/platform-console/holdings.js';
+import { count } from '../lib/words.js';
+import { now } from '../lib/clock.js';
+import { z } from 'zod';
+import { query } from '../db/client.js';
+import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { audit } from '../platform/audit.js';
+import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
+import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
+import { dryRun, readForMapping, runExport, runImport } from '../modules/exchange/generic.js';
+import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
+import '../modules/exchange/proposals.js';
+import { followUpSentFiles } from '../modules/exchange/delivery.js';
+import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf } from '../modules/exchange/packaging.js';
+import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
+import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues } from '../modules/exchange/schema.js';
+import { defaultSettings, getSettings, logEvent, saveSettings, todayIn } from '../modules/exchange/settings.js';
+import { reconcile } from '../modules/exchange/reconcile.js';
+import { createTask } from '../modules/clinical/common.js';
+import { connectionFor, pullFiles, pullKey, release, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
+import { keepFile, readKept } from '../modules/exchange/store.js';
+import { conditionText } from '../modules/exchange/validate.js';
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.');
+const uuid = (label) => z.string().refine(isUuid, `Choose ${label}.`);
+const STATEWIDE_NOTE = 'The columns, codes and rules follow the layout DHCS publishes for every plan. Each plan’s own packaging (file type, headers, order, names, timing and route) must be confirmed with that plan before real use.';
+async function upload(request) {
+    if (!request.isMultipart())
+        throw badRequest('Choose a file to upload.');
+    const part = await request.file();
+    if (!part)
+        throw badRequest('Choose a file to upload.');
+    const data = await part.toBuffer();
+    if (part.file.truncated)
+        throw badRequest('The file is too large (50 MB at most).');
+    const fields = {};
+    for (const [key, value] of Object.entries(part.fields)) {
+        const field = Array.isArray(value) ? value[0] : value;
+        if (field && 'value' in field && typeof field.value === 'string')
+            fields[key] = field.value;
+    }
+    return { data, fileName: part.filename || 'file', fields };
+}
+const FILE_SQL = `select f.*, p.name as payer_name, pr.name as profile_name, pr.status as profile_status,
+    u1.name as received_by_name, u2.name as prepared_by_name, u3.name as approved_by_name, u4.name as delivered_by_name, u5.name as applied_by_name, u6.name as ack_recorded_by_name
+  from o_exchange_file f left join o_payer p on p.id = f.payer_id left join o_exchange_profile pr on pr.id = f.profile_id
+  left join "user" u1 on u1.id = f.received_by left join "user" u2 on u2.id = f.prepared_by left join "user" u3 on u3.id = f.approved_by
+  left join "user" u4 on u4.id = f.delivered_by left join "user" u5 on u5.id = f.applied_by left join "user" u6 on u6.id = f.ack_recorded_by`;
+async function fileView(ctx, id) {
+    if (!isUuid(id))
+        throw notFound('File');
+    const [file] = await query(`${FILE_SQL} where f.agency_id = $1 and f.id = $2`, [ctx.agency.id, id]);
+    if (!file)
+        throw notFound('File');
+    const events = await query(`select id, at, user_name, action, summary from exchange_event where agency_id = $1 and file_id = $2 order by at desc, id desc limit 200`, [ctx.agency.id, id]);
+    const inbound = file.direction === 'inbound';
+    const settings = await getSettings(ctx.agency.id);
+    const versions = file.direction === 'outbound' && file.kind !== 'CUSTOM'
+        ? await query(`select id, number, version, status, delivered_at from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'outbound' and period_start = $4 and period_end = $5 and deleted_at is null order by version`, [ctx.agency.id, file.kind, file.payer_id, file.period_start, file.period_end])
+        : [];
+    return {
+        file, events, versions,
+        kindName: isFileKind(file.kind) ? FILE_NAMES[file.kind].name : 'Other file',
+        summary: file.kind === 'CUSTOM' ? file.counts : inbound ? { ...(file.counts ?? {}), ...(await summarizeInbound(id)) } : await outboundSummary(id),
+        warning: file.practice === true ? NOT_CONFIRMED_WARNING : null,
+        rules: { requireSecondApprover: settings.requireSecondApprover, youPrepared: file.prepared_by === ctx.user.id },
+        // Shown on a file still being prepared or approved, so nobody signs off on rows that no longer match the records.
+        outOfDate: file.kind !== 'CUSTOM' && !inbound && ['draft', 'awaiting_approval'].includes(String(file.status)) ? changesText(await changesSinceBuilt(ctx, file)) : null,
+        connection: file.direction === 'outbound' && file.payer_id ? Boolean(await connectionFor(ctx, String(file.payer_id), 'rtf')) : false,
+    };
+}
+/** One calendar line per expected file, with whether it arrived or left. */
+export async function calendar(ctx, today) {
+    const from = addDays(today, -45);
+    const to = addDays(today, 45);
+    const profiles = await query(`select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
+    const files = await query(`select id, number, kind, payer_id, direction, status, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
+            to_char((created_at at time zone $2)::date, 'YYYY-MM-DD') as created_on, to_char((delivered_at at time zone $2)::date, 'YYYY-MM-DD') as delivered_on
+       from o_exchange_file where agency_id = $1 and deleted_at is null and kind <> 'CUSTOM' and status not in ('cancelled','blocked') and created_at > $3::date - 120 order by created_at`, [ctx.agency.id, ctx.agency.timezone || 'America/Los_Angeles', today]);
+    const items = [];
+    for (const profile of profiles) {
+        for (const kind of FILE_KINDS) {
+            const spec = profile.files?.[kind];
+            if (!spec || spec.enabled === false)
+                continue;
+            const direction = allFiles().find((f) => f.id === kind).direction;
+            const mine = files.filter((f) => f.kind === kind && f.payer_id === profile.payer_id);
+            const used = new Set();
+            for (const cadence of (spec.cadences ?? [])) {
+                // Nothing was expected before the plan's file setup existed: a new agency does not start with a list of overdue files.
+                const expected = expectedDates(cadence, profile.set_up_on > from ? profile.set_up_on : from, to);
+                expected.forEach((e, index) => {
+                    const next = expected[index + 1]?.due ?? addDays(e.due, cadence.every === 'month' ? 31 : cadence.every === 'two_weeks' ? 14 : 7);
+                    let match = direction === 'outbound'
+                        ? mine.filter((f) => f.period_start === e.periodStart && f.period_end === e.periodEnd).sort((a, b) => (SENT.includes(a.status) ? -1 : 1) - (SENT.includes(b.status) ? -1 : 1))[0]
+                        // A received file counts toward the expected date it arrived on or after (allowing three days early), up to the next expected date.
+                        : mine.find((f) => !used.has(f.id) && f.created_on >= addDays(e.windowStart ?? e.due, -3) && f.created_on < next);
+                    if (match && direction === 'inbound')
+                        used.add(match.id);
+                    if (!match)
+                        match = undefined;
+                    const done = match && (direction === 'inbound' || SENT.includes(match.status));
+                    const state = done ? 'done' : e.due < today ? 'overdue' : match ? 'in_progress' : e.due === today ? 'due_today' : 'upcoming';
+                    items.push({
+                        key: `${profile.id}:${kind}:${cadence.label ?? ''}:${e.due}`, kind, kindName: FILE_NAMES[kind].name, direction, payerId: profile.payer_id, payerName: profile.payer_name, profileId: profile.id, profileStatus: profile.status,
+                        label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, timingConfirmed: e.confirmed, basis: e.basis,
+                        file: match ? { id: match.id, number: match.number, status: match.status } : null,
+                        message: state === 'overdue' ? (direction === 'inbound' ? 'Expected from the plan and not received.' : match ? 'Past its date and not sent yet.' : 'Past its date and not started.') : null,
+                    });
+                });
+            }
+        }
+    }
+    return items.sort((a, b) => String(a.due).localeCompare(String(b.due)));
+}
+/** Who prepares the plan files: the person chosen in the plan file settings while they work here, else somebody whose role prepares files. */
+export async function reportingOwner(agencyId) {
+    const chosen = (await getSettings(agencyId)).taskAssigneeId;
+    const [who] = await query(`select m.user_id as id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and (m.user_id = $2 or r.permissions @> array['exchange_file.create']::text[]) order by (m.user_id = $2) desc nulls last, (r.key = 'agency_admin') asc, m.created_at limit 1`, [agencyId, chosen]);
+    return who ?? null;
+}
+/**
+ * The reporting cycle starts with a task. For each file a plan requires, a task is made when its period has
+ * ended (or its date is within a week) and nobody has started the file. One task per file and date; it is not made
+ * again once the file exists. The task goes to the person the agency chose for plan files, else to someone who may
+ * prepare them.
+ */
+export async function makeReportingTasks(ctx, today = todayIn(ctx.agency.timezone)) {
+    const items = (await calendar(ctx, today));
+    const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, 7) && (!i.periodEnd || i.periodEnd < today));
+    if (!owed.length)
+        return 0;
+    const assignee = (await reportingOwner(ctx.agency.id))?.id ?? null;
+    if (!assignee)
+        return 0;
+    let made = 0;
+    for (const item of owed) {
+        const key = `exchange-report:${item.key}`;
+        const [has] = await query(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key]);
+        if (has)
+            continue;
+        const words = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+        const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
+        await createTask(ctx, {
+            subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due < today ? today : item.due, assignee_id: assignee, type: 'follow_up',
+            description: `Due ${words(item.due)}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
+            source: 'Plan data files', source_key: key,
+        });
+        made += 1;
+    }
+    return made;
+}
+let reportingTimer = null;
+export async function exchangeRoutes(app) {
+    // Every six hours: a task for each required file that nobody has started.
+    app.addHook('onReady', async () => {
+        if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || reportingTimer)
+            return;
+        const tick = async () => {
+            try {
+                const { systemCtx } = await import('../modules/workflow/store.js');
+                for (const a of await query(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) {
+                    const ctx = await systemCtx(a.id);
+                    await makeReportingTasks(ctx);
+                    await followUpSentFiles(ctx);
+                }
+            }
+            catch (error) {
+                app.log.error({ error: error.message }, 'Reporting task check failed');
+            }
+        };
+        reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000);
+        reportingTimer.unref();
+        setTimeout(() => { void tick(); }, 90_000).unref();
+    });
+    // ---------- what every screen needs ----------
+    app.get('/api/exchange/options', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        await ensureDefaults(ctx);
+        const payers = await query(`select id, name, short_name, type, ack_window_days from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
+        const profiles = await query(`select id, name, payer_id, status, is_reference, confirmation_ref, confirmed_on, files from o_exchange_profile where agency_id = $1 and deleted_at is null order by is_reference desc nulls last, name`, [ctx.agency.id]);
+        const connections = await query(`select id, name, payer_id, status, last_test_ok, last_tested_at, secret_name from o_exchange_connection where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+        const programs = await query(`select id, name, type from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+        const people = await query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
+        return {
+            today: todayIn(ctx.agency.timezone), schemaVersion: SCHEMA_VERSION, statewideNote: STATEWIDE_NOTE, notConfirmedWarning: NOT_CONFIRMED_WARNING,
+            files: schemaSummary(), payers, programs, people,
+            profiles: profiles.map((p) => ({ ...p, files: undefined, enabled: FILE_KINDS.filter((k) => p.files?.[k]?.enabled !== false && p.files?.[k]) })),
+            connections: connections.map(({ secret_name, ...c }) => ({ ...c, secretIsSet: secretIsSet(secret_name) })),
+            routes: Object.entries(routeLabels).map(([value, label]) => ({ value, label })), extraSources: EXTRA_SOURCES, questionsForPlan: QUESTIONS_FOR_PLAN,
+            can: {
+                receive: ctx.can('exchange_file.create'), work: ctx.can('exchange_file.edit'), setup: ctx.can('exchange_profile.edit'), createSetup: ctx.can('exchange_profile.create'),
+                connections: ctx.can('exchange_connection.edit'), seeConnections: ctx.can('exchange_connection.view'), maps: ctx.can('exchange_mapping.view'), editMaps: ctx.can('exchange_mapping.edit'), importData: ctx.can('data.import'), exportData: ctx.can('data.export'),
+            },
+        };
+    });
+    /** The statewide layout in full: every column of every file, the formats and the code lists. */
+    app.get('/api/exchange/schemas', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        return {
+            version: SCHEMA_VERSION, note: STATEWIDE_NOTE,
+            files: allFiles().map((f) => ({
+                ...f, name: FILE_NAMES[f.id].name, plain: FILE_NAMES[f.id].plain,
+                columns: f.columns.map((c) => ({ ...c, requirementLabel: requirementLabel[c.requirement], conditionText: c.condition ? conditionText(f.id, c.condition) : null, formatText: c.format === 'code' ? null : formats()[c.format]?.description ?? c.format, nullMeaning: nullSemantics(c.format) })),
+            })),
+            codeLists: codeLists(), sourceIssues: sourceIssues(),
+        };
+    });
+    app.get('/api/exchange/overview', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        await ensureDefaults(ctx);
+        const today = todayIn(ctx.agency.timezone);
+        const [counts] = await query(`select (select count(*)::int from exchange_file_row r join o_exchange_file f on f.id = r.file_id where r.agency_id = $1 and r.match_status = 'review' and f.deleted_at is null) as review,
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'inbound' and status = 'checked') as to_apply,
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'draft') as drafts,
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'awaiting_approval') as awaiting_approval,
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status in ('approved','generated')) as to_send,
+              (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'sent') as awaiting_plan`, [ctx.agency.id]);
+        const recent = await query(`${FILE_SQL} where f.agency_id = $1 and f.deleted_at is null order by f.created_at desc limit 8`, [ctx.agency.id]);
+        const items = await calendar(ctx, today);
+        const unconfirmed = await query(`select pr.id, pr.name, p.name as payer_name from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.status = 'not_confirmed'`, [ctx.agency.id]);
+        return { today, counts: { ...counts, overdue: items.filter((i) => i.state === 'overdue').length }, calendar: items, recent, unconfirmed, statewideNote: STATEWIDE_NOTE };
+    });
+    // ---------- settings ----------
+    app.get('/api/exchange/settings', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        return { settings: await getSettings(ctx.agency.id), defaults: defaultSettings(), canEdit: ctx.can('exchange_profile.edit') };
+    });
+    app.put('/api/exchange/settings', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_profile.edit');
+        const body = z.object({
+            requireSecondApprover: z.boolean().optional(), reviewScore: z.number().int().min(40, 'Use a number from 40 to 100.').max(100, 'Use a number from 40 to 100.').optional(), taskAssigneeId: z.string().nullable().optional(),
+            staff: z.record(z.string(), z.object({ type: z.enum(['1', '2']).optional(), phone: z.string().regex(/^\d{10}$/, 'Enter phone numbers as 10 digits.').optional().or(z.literal('')) })).optional(),
+            csServiceByProgram: z.record(z.string(), z.string()).optional(), repeatReferralStatus: z.record(z.string(), z.boolean()).optional(), ackDays: z.record(z.string(), z.number().int().min(1).max(60)).optional(), crosswalks: z.record(z.string(), z.unknown()).optional(),
+        }).parse(request.body);
+        const before = await getSettings(ctx.agency.id);
+        const saved = await saveSettings(ctx, body);
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'exchange_settings', summary: 'Changed plan data file settings', changes: Object.fromEntries(Object.keys(body).map((k) => [k, { from: before[k], to: saved[k] }])), ip: ctx.ip, userAgent: ctx.userAgent });
+        return { settings: saved };
+    });
+    // ---------- plan file setups ----------
+    app.get('/api/exchange/profiles/:id', async (request) => {
+        const ctx = await requireMember(request);
+        const record = await getRecord(ctx, 'exchange_profile', request.params.id);
+        const profile = toProfile(record);
+        const [payer] = record.payer_id ? await query(`select name from o_payer where id = $1 and agency_id = $2`, [record.payer_id, ctx.agency.id]) : [];
+        return {
+            profile: record, payerName: payer?.name ?? null, problems: checkProfile({ ...profile, status: 'not_confirmed' }),
+            warning: record.status === 'not_confirmed' ? NOT_CONFIRMED_WARNING : null,
+            headers: Object.fromEntries(FILE_KINDS.map((kind) => [kind, headerSlots(profile, kind).map((s) => ({ header: s.header, columnId: s.columnId, extra: Boolean(s.extra) }))])),
+            cadenceText: Object.fromEntries(FILE_KINDS.map((kind) => [kind, (packagingOf(profile, kind).cadences ?? []).map(cadenceText)])),
+            exampleNames: Object.fromEntries(FILE_KINDS.map((kind) => [kind, fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: todayIn(ctx.agency.timezone), producedAt: now(), timezone: ctx.agency.timezone })])),
+        };
+    });
+    app.post('/api/exchange/profiles', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_profile.create');
+        const body = z.object({ name: z.string().trim().min(1, 'Give the setup a name.').max(120), payerId: uuid('a plan'), copyFromId: uuid('a setup to copy').nullable().optional() }).parse(request.body);
+        reply.code(201);
+        return { profile: await createProfile(ctx, body) };
+    });
+    app.patch('/api/exchange/profiles/:id', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_profile.edit');
+        const body = z.object({ name: z.string().trim().min(1).max(120).optional(), notes: z.string().max(5000).nullable().optional(), files: z.record(z.string(), z.record(z.string(), z.unknown())).optional() }).parse(request.body);
+        for (const kind of Object.keys(body.files ?? {}))
+            if (!isFileKind(kind))
+                throw badRequest('Unknown kind of file.');
+        return { profile: await updateProfile(ctx, request.params.id, body) };
+    });
+    app.post('/api/exchange/profiles/:id/confirm', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_profile.edit');
+        const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullable().optional() }).parse(request.body);
+        return { profile: await confirmProfile(ctx, request.params.id, body) };
+    });
+    app.post('/api/exchange/profiles/:id/unconfirm', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_profile.edit');
+        return { profile: await unconfirmProfile(ctx, request.params.id) };
+    });
+    /** An empty file in the plan's packaging: handy to send to the plan and ask "is this your layout?". */
+    app.get('/api/exchange/profiles/:id/template/:kind', async (request, reply) => {
+        const ctx = await requireMember(request);
+        const record = await getRecord(ctx, 'exchange_profile', request.params.id);
+        if (!isFileKind(request.params.kind))
+            throw badRequest('Unknown kind of file.');
+        const profile = toProfile(record);
+        const { buffer, contentType } = await writePlanFile(profile, request.params.kind, []);
+        const ext = packagingOf(profile, request.params.kind).format === 'xlsx' ? 'xlsx' : 'csv';
+        return reply.header('Content-Type', contentType).header('Content-Disposition', `attachment; filename="${request.params.kind}_blank_${String(record.name).replace(/[^A-Za-z0-9]+/g, '_')}.${ext}"`).send(buffer);
+    });
+    // ---------- connections ----------
+    app.post('/api/exchange/connections/:id/test', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_connection.edit');
+        return testConnection(ctx, request.params.id);
+    });
+    /** Collects new files from the plan's folder and checks each one. Nothing is applied. */
+    app.post('/api/exchange/connections/:id/pull', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.create');
+        const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file to collect.'), nameContains: z.string().max(60).nullable().optional() }).parse(request.body);
+        const connection = await getRecord(ctx, 'exchange_connection', request.params.id, { system: true });
+        const pulled = await pullFiles(ctx, connection, { nameContains: body.nameContains });
+        const results = [];
+        for (const f of pulled) {
+            // A file that could not be taken in is free for the next run.
+            const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind, payerId: String(connection.payer_id), fileName: f.name, data: f.data, source: 'sftp', remotePath: f.remotePath }).catch(async (error) => { await release(ctx.agency.id, pullKey(connection.id, f.remotePath)); throw error; });
+            results.push({ id: file.id, number: file.number, fileName: f.name, status: file.status, duplicate });
+        }
+        return { found: pulled.length, files: results };
+    });
+    // ---------- receiving ----------
+    app.post('/api/exchange/inbound', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.create');
+        const { data, fileName, fields } = await upload(request);
+        const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file this is.'), payerId: uuid('the plan that sent it'), scope: z.enum(['full', 'additions', 'auto']).optional() }).parse(fields);
+        const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind, payerId: body.payerId, fileName, data, source: 'upload', scope: body.scope === 'full' || body.scope === 'additions' ? body.scope : null });
+        reply.code(duplicate ? 200 : 201);
+        return { ...(await fileView(ctx, file.id)), duplicate };
+    });
+    app.post('/api/exchange/files/:id/apply', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        const body = z.object({ acknowledgeNotConfirmed: z.boolean().optional() }).parse(request.body ?? {});
+        const outcome = await applyInbound(ctx, request.params.id, body);
+        return { ...(await fileView(ctx, request.params.id)), appliedNow: outcome.appliedNow, nothingToDo: outcome.nothingToDo };
+    });
+    /** Staff correct whether a member file lists everyone the plan assigns or only additions. */
+    app.post('/api/exchange/files/:id/scope', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        const body = z.object({ scope: z.enum(['full', 'additions']) }).parse(request.body);
+        await setScope(ctx, request.params.id, body.scope);
+        return fileView(ctx, request.params.id);
+    });
+    /** Rows waiting for a person to say who they are, across every file. */
+    app.get('/api/exchange/review', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        const rows = await query(`select r.id, r.file_id, r.row_index, r."values", r.member_label, r.match_reason, r.candidates, r.problems, f.number as file_number, f.kind, f.file_name, f.status as file_status, f.created_at as received_at, p.name as payer_name
+         from exchange_file_row r join o_exchange_file f on f.id = r.file_id left join o_payer p on p.id = f.payer_id
+        where r.agency_id = $1 and r.match_status = 'review' and f.deleted_at is null order by f.created_at, r.row_index limit 500`, [ctx.agency.id]);
+        const ids = [...new Set(rows.flatMap((r) => r.candidates.map((c) => c.id)))].filter(isUuid);
+        const members = ids.length && ctx.can('member.view')
+            ? await query(`select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as date_of_birth, cin, plan_member_id, phone, street, city, zip, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])
+            : [];
+        const identity = (kind, values) => {
+            const k = kind;
+            const find = (label) => allFiles().find((f) => f.id === k)?.columns.find((c) => c.label.startsWith(label))?.id ?? '';
+            return {
+                cin: values[find('Medi-Cal Member Client Index Number')] ?? '', firstName: values[find('Member First Name')] ?? '', lastName: values[find('Member Last Name')] ?? '', dateOfBirth: values[find('Member Date of Birth')] ?? '',
+                phone: values[find(k === 'MIF' ? 'Member Primary Phone Number' : 'Member Phone Number')] ?? '', street: values[find('Member Residential Address')] ?? '', city: values[find('Member Residential City')] ?? '', zip: values[find('Member Residential Zip Code')] ?? '',
+            };
+        };
+        return { rows: rows.map(({ values, ...r }) => ({ ...r, fromPlan: identity(String(r.kind), values) })), members: Object.fromEntries(members.map((m) => [m.id, m])), canDecide: ctx.can('exchange_file.edit') };
+    });
+    app.post('/api/exchange/rows/:id/resolve', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        const body = z.discriminatedUnion('decision', [
+            z.object({ decision: z.literal('use_existing'), memberId: uuid('the member') }), z.object({ decision: z.literal('create_new') }), z.object({ decision: z.literal('skip'), reason: z.string().max(250).optional() }),
+        ]).parse(request.body);
+        return resolveRow(ctx, request.params.id, body);
+    });
+    // ---------- comparing a return file with billing ----------
+    app.get('/api/exchange/files/:id/billing-compare', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        // The comparison names charges and claims, so it needs sight of billing too.
+        if (!ctx.can('service_line.view') && !ctx.can('claim.view'))
+            throw forbidden('Comparing with billing needs access to charges or claims.');
+        return reconcile(ctx, request.params.id);
+    });
+    // ---------- sending ----------
+    app.post('/api/exchange/outbound', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.create');
+        const body = z.object({ kind: z.string().refine(isOutboundKind, 'Choose which file to prepare.'), payerId: uuid('the plan'), periodStart: isoDate, periodEnd: isoDate, correctsFileId: uuid('the file to correct').nullable().optional() }).parse(request.body);
+        const file = await startOutbound(ctx, body);
+        reply.code(201);
+        return fileView(ctx, file.id);
+    });
+    const step = (path, run) => app.post(`/api/exchange/files/:id/${path}`, async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        await run(ctx, request.params.id, request.body ?? {});
+        return fileView(ctx, request.params.id);
+    });
+    step('refresh', (ctx, id) => refreshOutbound(ctx, id));
+    step('submit', (ctx, id, body) => submitOutbound(ctx, id, z.object({ acknowledgeWarnings: z.boolean().optional() }).parse(body)));
+    step('approve', (ctx, id, body) => decideOutbound(ctx, id, { approve: true, ...z.object({ note: z.string().max(500).optional() }).parse(body) }));
+    step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Say what needs to change.').max(500) }).parse(body) }));
+    step('generate', (ctx, id) => generateOutbound(ctx, id));
+    step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email']), reference: z.string().max(250).nullable().optional() }).parse(body)));
+    step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
+    step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
+    step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being canceled.').max(500) }).parse(body).reason));
+    app.patch('/api/exchange/rows/:id', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        const body = z.object({ reason: z.string().max(500).optional(), excluded: z.boolean() }).parse(request.body);
+        const { file, row } = await editRow(ctx, request.params.id, body);
+        return { row, summary: await outboundSummary(file.id) };
+    });
+    app.post('/api/exchange/rows/:id/protected-contact', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.edit');
+        const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether the plan gets it.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
+        return { row, summary: await outboundSummary(file.id) };
+    });
+    // ---------- the log, one file, its rows, its bytes ----------
+    app.get('/api/exchange/files', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        const q = z.object({ direction: z.enum(['inbound', 'outbound']).optional(), kind: z.string().optional(), payerId: z.string().optional(), status: z.string().optional(), q: z.string().max(100).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
+        const where = ['f.agency_id = $1'];
+        const params = [ctx.agency.id];
+        const add = (sql, value) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+        if (q.direction)
+            add('f.direction = ?', q.direction);
+        if (q.kind)
+            add('f.kind = ?', q.kind);
+        if (q.payerId && isUuid(q.payerId))
+            add('f.payer_id = ?', q.payerId);
+        if (q.status)
+            add('f.status = ?', q.status);
+        if (q.q?.trim())
+            add(`(f.file_name ilike ? or f.number ilike $${params.length + 1} or f.sha256 ilike $${params.length + 1})`, `%${q.q.trim().replace(/[%_\\]/g, '\\$&')}%`);
+        const [count] = await query(`select count(*)::int as n from o_exchange_file f where ${where.join(' and ')}`, params);
+        const rows = await query(`${FILE_SQL} where ${where.join(' and ')} order by f.created_at desc limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`, params);
+        return { files: rows, total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, note: 'An entry removed from a list stays here, marked as removed. Files and their history cannot be erased.' };
+    });
+    app.get('/api/exchange/files/:id', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        return fileView(ctx, request.params.id);
+    });
+    app.get('/api/exchange/files/:id/rows', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        const q = z.object({ show: z.enum(['all', 'errors', 'warnings', 'review', 'new', 'matched', 'invalid', 'changed', 'left_out', 'by_hand', 'failed']).default('all'), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
+        const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
+        const filter = {
+            all: '', errors: `and problems @> '[{"level":"error"}]'`, warnings: `and problems @> '[{"level":"warning"}]'`, review: `and match_status = 'review'`, new: `and match_status = 'new'`, matched: `and match_status = 'matched'`,
+            invalid: `and match_status = 'invalid'`, changed: `and change in ('new','changed')`, left_out: 'and excluded = true', by_hand: `and overrides <> '{}'::jsonb`, failed: `and result->>'action' = 'failed'`,
+        };
+        const [count] = await query(`select count(*)::int as n from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]}`, [file.id, ctx.agency.id]);
+        const rows = await query(`select id, row_index, raw, "values", extras, problems, member_id, member_label, match_status, match_reason, candidates, change, change_cells, overrides, links, excluded, excluded_reason, result - 'hints' - 'notes' as result, applied_at
+         from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]} order by row_index limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`, [file.id, ctx.agency.id]);
+        const columns = isFileKind(file.kind) ? allFiles().find((f) => f.id === file.kind).columns.map((c) => ({ id: c.id, label: c.label, table: c.table, requirement: c.requirement, format: c.format, codes: c.codes })) : [];
+        if (q.page === 1)
+            await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: 'Opened the rows of a plan data file', ip: ctx.ip, userAgent: ctx.userAgent });
+        return { rows, total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, columns };
+    });
+    /** The stored copy, byte for byte. Every download is recorded. */
+    app.get('/api/exchange/files/:id/download', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        if (!ctx.can('data.export') && !ctx.can('exchange_file.edit'))
+            throw forbidden('Downloading a file needs permission to export data or to work on plan data files.');
+        const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
+        if (!file.sha256)
+            throw badRequest('This file has not been made yet, so there is nothing to download.');
+        const data = await readKept(ctx.agency.id, String(file.sha256));
+        await logEvent(ctx, file.id, 'downloaded', `Downloaded ${String(file.file_name)}.`, { sha256: file.sha256 });
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Downloaded plan data file ${String(file.file_name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
+        return reply.header('Content-Type', String(file.content_type ?? 'application/octet-stream')).header('Content-Disposition', `attachment; filename="${String(file.file_name).replace(/[^A-Za-z0-9._-]+/g, '_')}"`).header('X-File-SHA256', String(file.sha256)).send(data);
+    });
+    /** What plans have sent about one member, exactly as received. */
+    app.get('/api/exchange/members/:id/plan-data', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_file.view');
+        const member = await getRecord(ctx, 'member', request.params.id, { audit: true });
+        const rows = await query(`select r.id, r.row_index, r.raw, r.problems, r.change, r.change_cells, r.result - 'hints' - 'notes' as result, f.id as file_id, f.number as file_number, f.kind, f.file_name, f.created_at as received_at, p.name as payer_name
+         from exchange_file_row r join o_exchange_file f on f.id = r.file_id left join o_payer p on p.id = f.payer_id
+        where r.agency_id = $1 and r.member_id = $2 and f.direction = 'inbound' order by f.created_at desc limit 24`, [ctx.agency.id, member.id]);
+        return { rows };
+    });
+    // ---------- other layouts: column maps, dry run, import, export ----------
+    const mappingOf = async (ctx, id) => {
+        const record = await getRecord(ctx, 'exchange_mapping', id);
+        return { record, mapping: { direction: record.direction, object: String(record.object), columns: (record.columns ?? []), options: (record.options ?? {}) } };
+    };
+    /** Reads just the header row of a file, to start a column map from it. */
+    app.post('/api/exchange/jobs/headers', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_mapping.view');
+        const { data, fileName } = await upload(request);
+        const table = await readForMapping(data, fileName);
+        return { headers: table.headers, sample: table.rows.slice(0, 5), rows: table.rows.length, sheet: table.sheet ?? null, sheetNames: table.sheetNames ?? [] };
+    });
+    app.post('/api/exchange/jobs/dry-run', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'exchange_mapping.view');
+        const { data, fileName, fields } = await upload(request);
+        const { mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(fields).mappingId);
+        if (mapping.direction !== 'import')
+            throw badRequest('This column map is for sending records out. Choose one for bringing records in.');
+        const result = await dryRun(ctx, mapping, await readForMapping(data, fileName, mapping.options));
+        return { ...result, rows: result.rows.slice(0, 200) };
+    });
+    app.post('/api/exchange/jobs/import', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'data.import');
+        const { data, fileName, fields } = await upload(request);
+        const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(fields).mappingId);
+        if (mapping.direction !== 'import')
+            throw badRequest('This column map is for sending records out. Choose one for bringing records in.');
+        assertCan(ctx, `${mapping.object}.create`);
+        const kept = await keepFile(ctx.agency.id, data);
+        const [same] = await query(`select id, number from o_exchange_file where agency_id = $1 and sha256 = $2 and mapping_id = $3 and direction = 'inbound' and deleted_at is null limit 1`, [ctx.agency.id, kept.sha256, record.id]);
+        if (same)
+            return { duplicate: true, fileId: same.id, number: same.number, message: `This exact file was already brought in with this column map (${same.number}). Nothing was changed.` };
+        const result = await runImport(ctx, mapping, await readForMapping(data, fileName, mapping.options));
+        const file = await createRecord(ctx, 'exchange_file', {
+            kind: 'CUSTOM', direction: 'inbound', status: 'applied', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: 'upload',
+            row_count: result.created + result.failed + result.skipped, error_count: result.failed + result.skipped, warning_count: 0, counts: { created: result.created, failed: result.failed, skipped: result.skipped, object: mapping.object }, received_by: ctx.user.id, applied_by: ctx.user.id, applied_at: now().toISOString(), version: 1,
+        }, { system: true });
+        await logEvent(ctx, file.id, 'applied', `Brought in ${fileName} with the column map “${String(record.name)}”: ${result.created} created, ${result.skipped} left out with problems, ${result.failed} could not be saved.`, { issues: result.issues.slice(0, 100) });
+        reply.code(201);
+        return { duplicate: false, fileId: file.id, number: file.number, created: result.created, failed: result.failed, skipped: result.skipped, issues: result.issues.slice(0, 200) };
+    });
+    app.post('/api/exchange/jobs/export', async (request, reply) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'data.export');
+        const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(request.body).mappingId);
+        if (mapping.direction !== 'export')
+            throw badRequest('This column map is for bringing records in. Choose one for sending records out.');
+        const out = await runExport(ctx, mapping);
+        const kept = await keepFile(ctx.agency.id, out.buffer);
+        const fileName = `${String(record.name).replace(/[^A-Za-z0-9]+/g, '_')}_${todayIn(ctx.agency.timezone).replaceAll('-', '')}.${out.extension}`;
+        const file = await createRecord(ctx, 'exchange_file', {
+            kind: 'CUSTOM', direction: 'outbound', status: 'generated', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: out.contentType, source: 'download',
+            row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: now().toISOString(), version: 1,
+        }, { system: true });
+        await logEvent(ctx, file.id, 'made', `Made ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: mapping.object, summary: `Exported ${count(out.rows, 'record')} with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
+        reply.code(201);
+        return { fileId: file.id, number: file.number, fileName, rows: out.rows };
+    });
+    /** Saves a column map after checking it names real fields. (Listing and deleting use the ordinary record routes.) */
+    app.post('/api/exchange/mappings', async (request, reply) => {
+        const ctx = await requireMember(request);
+        const body = z.object({
+            id: uuid('a column map').optional(), name: z.string().trim().min(1, 'Give the column map a name.').max(120), direction: z.enum(['import', 'export']), object: z.string().min(1, 'Choose a record type.'), payerId: uuid('a plan').nullable().optional(), notes: z.string().max(2000).nullable().optional(),
+            columns: z.array(z.object({ header: z.string().max(200), field: z.string().max(80), transforms: z.array(z.record(z.string(), z.unknown())).max(12).optional() })).min(1, 'Add at least one column.').max(300),
+            options: z.object({ format: z.enum(['csv', 'xlsx']).optional(), sheet: z.string().max(60).nullable().optional(), delimiter: z.enum([',', '|', '\t', ';']).optional() }).optional(),
+        }).parse(request.body);
+        const { getObject } = await import('../platform/registry.js');
+        const def = getObject(body.object);
+        if (!def)
+            throw badRequest('Choose a record type.');
+        const data = { name: body.name, direction: body.direction, object: body.object, payer_id: body.payerId ?? null, notes: body.notes ?? null, columns: body.columns, options: body.options ?? {} };
+        if (body.id)
+            return { mapping: await updateRecord(ctx, 'exchange_mapping', body.id, data) };
+        reply.code(201);
+        return { mapping: await createRecord(ctx, 'exchange_mapping', data) };
+    });
+}

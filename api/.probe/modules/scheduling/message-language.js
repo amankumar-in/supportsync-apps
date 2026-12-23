@@ -1,0 +1,32 @@
+// Dates, times and the language of messages to members. No imports, so it can be tested on its own.
+export function formatWhen(start, tz, allDay = false, lang = 'en', withZone = false) {
+    const locale = lang === 'es' ? 'es-US' : 'en-US';
+    const date = new Intl.DateTimeFormat(locale, { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(start);
+    const clock = new Intl.DateTimeFormat(locale, { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(start);
+    const time = allDay ? (lang === 'es' ? 'todo el día' : 'all day') : withZone ? `${clock} ${zoneName(start, tz, locale)}` : clock;
+    return { date, time, text: allDay ? date : lang === 'es' ? `${date} a las ${time}` : `${date} at ${time}` };
+}
+/** The language a member's messages go out in: Spanish when they read Spanish, otherwise English (the only two the product ships wording for). */
+export function messageLanguage(written) {
+    const v = (written ?? '').toLowerCase();
+    return v === 'es' || v.startsWith('span') || v.startsWith('espa') ? 'es' : 'en';
+}
+/** The zone as people read it: "PST" for US zones, the long name ("India Standard Time") where the short one is only an offset. */
+export function zoneName(at, tz, locale = 'en-US') {
+    const part = (style) => new Intl.DateTimeFormat(locale, { timeZone: tz, timeZoneName: style }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? tz;
+    const short = part('short');
+    return /^(GMT|UTC)[+-]/.test(short) ? part('long') : short;
+}
+/** Spanish times end in "p.m." and templates put a full stop after {time}; one stop is enough. */
+export const tidyStops = (text) => text.replace(/([ap]\.\s?m\.)\./gi, '$1');
+/** The words a requester gets. Members' texts and emails use the same ones (see notify.ts). */
+export function requestWords(outcome, language, agency, when, link) {
+    if (language === 'es') {
+        return outcome === 'request_accepted' ? { subject: `Su cita con ${agency}`, line: `su cita quedó programada para el ${when.date} a las ${when.time}. Para cambiar o cancelar: ${link}` }
+            : outcome === 'request_proposed' ? { subject: `Un horario para su cita con ${agency}`, line: `podemos ofrecerle una cita el ${when.date} a las ${when.time}. Para aceptar o rechazar: ${link}` }
+                : { subject: `Su solicitud de cita con ${agency}`, line: 'no podemos ofrecerle el horario que pidió. Llámenos para buscar otro.' };
+    }
+    return outcome === 'request_accepted' ? { subject: `Your appointment with ${agency}`, line: `your appointment is booked for ${when.date} at ${when.time}. To change or cancel: ${link}` }
+        : outcome === 'request_proposed' ? { subject: `A time for your appointment with ${agency}`, line: `we can offer you an appointment on ${when.date} at ${when.time}. To accept or decline: ${link}` }
+            : { subject: `Your appointment request with ${agency}`, line: 'we can’t offer the time you asked for. Please call us to find another.' };
+}

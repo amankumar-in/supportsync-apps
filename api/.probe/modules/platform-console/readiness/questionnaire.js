@@ -1,0 +1,253 @@
+// The onboarding questionnaire of one agency: the questions (editable data), the answers with their full history,
+// the secure link an agency contact uses before anyone is invited, and what the answers switch on.
+import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
+import { randomBytes } from 'node:crypto';
+import { query } from '../../../db/client.js';
+import { now } from '../../../lib/clock.js';
+import { badRequest, notFound } from '../../../lib/errors.js';
+import { registerDdl } from '../../../platform/ddl.js';
+import { PLANS, PROGRAMS, planById } from '../registry.js';
+import { loadAgency, patchPlatformInfo, platformInfo } from '../tenant-info.js';
+import { cellRows, getSetting, openCell, recordChange, setFact, setSetting } from './cells.js';
+import { DEFAULT_QUESTIONS, LEGAL_TEMPLATES, PER_PLAN_FACT, QUESTION_TYPES, SECTIONS, templateProblems } from './defaults.js';
+import { answerProblem, cellsFromSelections, deriveCompliance, perPlanEntry, planningFacts, score } from './scorecard.js';
+registerDdl(`create table if not exists pc_questionnaire (
+     agency_id uuid primary key references agency(id) on delete cascade, token text unique, token_created_at timestamptz, token_created_by text,
+     selected_plans text[] not null default '{}', assignments jsonb not null default '{}', updated_at timestamptz not null)`, `create table if not exists pc_answer (
+     id bigserial primary key, agency_id uuid not null references agency(id) on delete cascade, question_id text not null, value jsonb,
+     by_id text, by_name text not null, via text not null, at timestamptz not null)`, `create index if not exists pc_answer_idx on pc_answer (agency_id, question_id, id desc)`, `create table if not exists pc_legal_approval (
+     id bigserial primary key, agency_id uuid not null references agency(id) on delete cascade, template_key text not null, template_version text not null,
+     approved_on date not null, lawyer_name text, reference text, recorded_by text, recorded_by_name text, recorded_at timestamptz not null)`);
+const loadQuestionSetting = () => getSetting('questions', { standard: {}, extra: [] });
+export async function getQuestions() {
+    const setting = await loadQuestionSetting();
+    const all = [...DEFAULT_QUESTIONS.map((q) => ({ ...q, ...(setting.standard[q.id] ?? {}) })), ...setting.extra.map((q) => ({ ...q, standard: false }))];
+    const order = (section) => { const i = SECTIONS.indexOf(section); return i < 0 ? SECTIONS.length : i; };
+    return all.map((q, index) => ({ q, index })).sort((a, b) => order(a.q.section) - order(b.q.section) || a.index - b.index).map((x) => x.q);
+}
+/** Q01 to Q30 keep their ID, type and rules; an Operator may reword the question and the reason it is asked. */
+export async function editStandardQuestion(id, patch, operator) {
+    if (!DEFAULT_QUESTIONS.some((q) => q.id === id))
+        throw notFound('Question');
+    const setting = await loadQuestionSetting();
+    const before = setting.standard[id] ?? null;
+    setting.standard[id] = { ...(setting.standard[id] ?? {}), ...(patch.text?.trim() ? { text: patch.text.trim() } : {}), ...(patch.why?.trim() ? { why: patch.why.trim() } : {}) };
+    await setSetting('questions', setting, operator);
+    await recordChange(operator, { action: 'question.edit', area: 'readiness', target: id, summary: `Wording of onboarding question ${id} changed.`, before, after: setting.standard[id] });
+}
+/** Extra questions (for a market or program) get their own IDs, X01 onward. Q01 to Q30 are never changed by this. */
+export async function saveExtraQuestion(id, input, operator) {
+    if (!QUESTION_TYPES.includes(input.type))
+        throw badRequest('Choose an answer type from the list.');
+    if (!input.text.trim() || !input.section.trim())
+        throw badRequest('A question needs its wording and a section.');
+    const setting = await loadQuestionSetting();
+    const existing = id ? setting.extra.find((q) => q.id === id) : undefined;
+    if (id && !existing)
+        throw notFound('Question');
+    const numbers = setting.extra.map((q) => Number(q.id.slice(1))).filter(Number.isFinite);
+    const question = {
+        id: existing?.id ?? `X${String((numbers.length ? Math.max(...numbers) : 0) + 1).padStart(2, '0')}`, section: input.section.trim(), text: input.text.trim(), why: input.why.trim(),
+        type: existing?.type ?? input.type, required: input.required, blocksGoLive: input.blocksGoLive, standard: false,
+        ...(input.options?.length ? { options: input.options.filter((o) => o.trim()).map((o) => ({ value: o.trim(), label: o.trim() })) } : {}),
+    };
+    setting.extra = existing ? setting.extra.map((q) => (q.id === question.id ? question : q)) : [...setting.extra, question];
+    await setSetting('questions', setting, operator);
+    await recordChange(operator, { action: existing ? 'question.extra.edit' : 'question.extra.add', area: 'readiness', target: question.id, summary: `Extra onboarding question ${question.id} ${existing ? 'changed' : 'added'}: "${question.text}".`, before: existing ?? null, after: question });
+    return question;
+}
+export async function removeExtraQuestion(id, reason, operator) {
+    const setting = await loadQuestionSetting();
+    const existing = setting.extra.find((q) => q.id === id);
+    if (!existing)
+        throw notFound('Question');
+    if (!reason.trim())
+        throw badRequest('Say why the question is being removed.');
+    setting.extra = setting.extra.filter((q) => q.id !== id);
+    await setSetting('questions', setting, operator);
+    await recordChange(operator, { action: 'question.extra.remove', area: 'readiness', target: id, summary: `Extra onboarding question ${id} removed. Answers already given are kept in the history.`, before: existing, reason });
+}
+export const zeroCountSetting = () => getSetting('q18_zero_turns_on', { value: true, confirmed: false, note: 'Research default: any entered value turns it on. Not confirmed by a lawyer or contract.' });
+async function row(agencyId) {
+    const [existing] = await query(`select * from pc_questionnaire where agency_id = $1`, [agencyId]);
+    if (existing)
+        return existing;
+    await loadAgency(agencyId);
+    const [made] = await query(`insert into pc_questionnaire (agency_id, updated_at) values ($1, $2) on conflict (agency_id) do update set updated_at = pc_questionnaire.updated_at returning *`, [agencyId, now()]);
+    return made;
+}
+export async function currentAnswers(agencyId) {
+    const rows = await query(`select distinct on (question_id) question_id, value, by_name, via, at from pc_answer where agency_id = $1 order by question_id, id desc`, [agencyId]);
+    return new Map(rows.map((r) => [r.question_id, { questionId: r.question_id, value: r.value, byName: r.by_name, via: r.via, at: new Date(r.at).toISOString() }]));
+}
+export async function loadQuestionnaire(agencyId) {
+    const [meta, questions, answers, zeroCount] = await Promise.all([row(agencyId), getQuestions(), currentAnswers(agencyId), zeroCountSetting()]);
+    // Answers to a question that was later removed stay in the history but are left out of the score.
+    const known = new Set(questions.map((q) => q.id));
+    const values = Object.fromEntries([...answers.values()].filter((a) => known.has(a.questionId)).map((a) => [a.questionId, a.value]));
+    const q30 = values.Q30;
+    return {
+        agencyId, questions, sections: [...new Set(questions.map((q) => q.section))], selectedPlans: meta.selected_plans, assignments: meta.assignments ?? {},
+        answers: Object.fromEntries([...answers.values()].filter((a) => known.has(a.questionId)).map((a) => [a.questionId, a])),
+        scorecard: score(questions, values, meta.selected_plans), compliance: deriveCompliance(values, { zeroCountTurnsOn: zeroCount.value }), zeroCount,
+        goLiveApprover: typeof q30 === 'string' && q30.trim() ? q30.trim() : null,
+    };
+}
+/** The name the agency gave in Q30: the agency-side go-live approver. */
+export async function goLiveApproverName(agencyId) {
+    const answer = (await currentAnswers(agencyId)).get('Q30')?.value;
+    return typeof answer === 'string' && answer.trim() ? answer.trim() : null;
+}
+/** Saves one answer. The earlier answer is kept. An answer to a question ID that is not in the questionnaire is refused. */
+export async function saveAnswer(agencyId, questionId, value, who) {
+    const questions = await getQuestions();
+    const question = questions.find((q) => q.id === questionId);
+    if (!question)
+        throw badRequest(`"${questionId}" is not a question in the questionnaire.`);
+    if (!who.name.trim())
+        throw badRequest('Give your name so the answer shows who gave it.');
+    const problem = answerProblem(question, value);
+    if (problem)
+        throw badRequest(`${questionId}: ${problem}`);
+    const meta = await row(agencyId);
+    if (question.type === 'per_plan' && value && typeof value === 'object') {
+        const outside = Object.keys(value).filter((id) => !meta.selected_plans.includes(id));
+        if (outside.length)
+            throw badRequest(`${planById(outside[0])?.shortName ?? outside[0]} is not one of the health plans selected for this agency. Select it first.`);
+        for (const planId of Object.keys(value)) {
+            const bad = (perPlanEntry(value, planId)?.programs ?? []).filter((key) => !PROGRAMS.some((p) => p.key === key));
+            if (bad.length)
+                throw badRequest(`"${bad[0]}" is not a program in the program list.`);
+        }
+    }
+    const before = (await currentAnswers(agencyId)).get(questionId);
+    if (before && JSON.stringify(before.value) === JSON.stringify(value ?? null))
+        return;
+    await query(`insert into pc_answer (agency_id, question_id, value, by_id, by_name, via, at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, questionId, JSON.stringify(value ?? null), who.id, who.name.trim(), who.via, now()]);
+    await query(`update pc_questionnaire set updated_at = $2 where agency_id = $1`, [agencyId, now()]);
+    // The audit entry never carries the answer itself: answers can name staff.
+    await recordChange(who.actor, { action: 'questionnaire.answer', area: 'readiness', agencyId, target: questionId, summary: `Onboarding answer ${questionId} ${before ? 'changed' : 'given'} by ${who.name.trim()}${who.via === 'link' ? ' through the secure link' : ''}.`, agencySummary: `Onboarding answer ${questionId} ${before ? 'changed' : 'recorded'}${who.via === 'operator' ? ' by SupportSync' : ` by ${who.name.trim()}`}.` }, who.via === 'agency');
+    await applyAnswers(agencyId, who);
+}
+export async function setSelectedPlans(agencyId, plans, who) {
+    const unknown = plans.filter((id) => !PLANS.some((p) => p.id === id));
+    if (unknown.length)
+        throw badRequest(`"${unknown[0]}" is not a health plan in the plan list (P01 to P24).`);
+    const meta = await row(agencyId);
+    const next = PLANS.map((p) => p.id).filter((id) => plans.includes(id));
+    if (JSON.stringify(next) === JSON.stringify(meta.selected_plans))
+        return;
+    await query(`update pc_questionnaire set selected_plans = $2, updated_at = $3 where agency_id = $1`, [agencyId, next, now()]);
+    const names = next.map((id) => planById(id).shortName).join(', ') || 'none';
+    await recordChange(who.actor, { action: 'questionnaire.plans', area: 'readiness', agencyId, summary: `Health plans selected on the onboarding questionnaire: ${names}.`, before: meta.selected_plans, after: next, agencySummary: `Health plans selected for onboarding: ${names}.` }, who.via === 'agency');
+    await applyAnswers(agencyId, who);
+}
+export async function assignQuestion(agencyId, questionId, assignee, who) {
+    if (!(await getQuestions()).some((q) => q.id === questionId))
+        throw badRequest(`"${questionId}" is not a question in the questionnaire.`);
+    const meta = await row(agencyId);
+    const assignments = { ...(meta.assignments ?? {}) };
+    if (assignee?.name.trim())
+        assignments[questionId] = { name: assignee.name.trim(), email: assignee.email?.trim() || null };
+    else
+        delete assignments[questionId];
+    await query(`update pc_questionnaire set assignments = $2, updated_at = $3 where agency_id = $1`, [agencyId, JSON.stringify(assignments), now()]);
+    await recordChange(who.actor, { action: 'questionnaire.assign', area: 'readiness', agencyId, target: questionId, summary: `Onboarding question ${questionId} ${assignee?.name.trim() ? 'assigned to a colleague' : 'unassigned'} by ${who.name}.` }, who.via === 'agency');
+}
+export async function answerHistory(agencyId, questionId) {
+    const rows = await query(`select id, value, by_name, via, at from pc_answer where agency_id = $1 and question_id = $2 order by id desc`, [agencyId, questionId]);
+    return rows.map((r) => ({ id: r.id, value: r.value, byName: r.by_name, via: r.via, at: new Date(r.at).toISOString() }));
+}
+/**
+ * Recalculates everything the current answers decide: compliance settings (kept with question, answer, person and date),
+ * planning facts (Q22 to Q27, which change no setting), the cells the selections call for (opened at level 0 at once),
+ * and the cell facts fed by Q05 to Q07 (only where a document reference was given).
+ */
+export async function applyAnswers(agencyId, who) {
+    const view = await loadQuestionnaire(agencyId);
+    const values = Object.fromEntries(Object.values(view.answers).map((a) => [a.questionId, a.value]));
+    const agency = await loadAgency(agencyId);
+    const info = platformInfo(agency);
+    const fromAgency = who.via !== 'operator';
+    const compliance = { ...info.compliance };
+    for (const flag of view.compliance) {
+        const answer = view.answers[flag.questionId];
+        const stored = compliance[flag.key];
+        if (!answer && !stored)
+            continue;
+        if (stored && stored.on === flag.on && JSON.stringify(stored.answer ?? null) === JSON.stringify(flag.answer))
+            continue;
+        compliance[flag.key] = { on: flag.on, question: flag.questionId, answer: flag.answer, by: answer?.byName ?? who.name, at: answer?.at ?? now().toISOString(), note: flag.on ? flag.note : 'Off: the current answer does not turn this on.' };
+        if ((stored?.on ?? false) !== flag.on) {
+            const summary = `${flag.label} turned ${flag.on ? 'on' : 'off'} from onboarding answer ${flag.questionId}.${flag.on ? ` ${flag.note}` : ''}`;
+            await recordChange(who.actor, { action: 'compliance.setting', area: 'readiness', agencyId, target: flag.key, summary, before: stored ?? null, after: compliance[flag.key], agencySummary: summary }, fromAgency && who.via === 'agency');
+        }
+    }
+    const facts = { ...info.planningFacts, onboarding: planningFacts(view.questions, values) };
+    if (JSON.stringify(compliance) !== JSON.stringify(info.compliance) || JSON.stringify(facts) !== JSON.stringify(info.planningFacts))
+        await patchPlatformInfo(agencyId, { compliance, planningFacts: facts });
+    const operator = who.via === 'operator' ? who.actor : null;
+    for (const cell of cellsFromSelections(view.selectedPlans, values.Q09))
+        await openCell({ agencyId, planId: cell.planId, program: cell.program, operator });
+    for (const cell of await cellRows(`where c.agency_id = $1`, [agencyId])) {
+        for (const [questionId, factKey] of Object.entries(PER_PLAN_FACT)) {
+            const entry = perPlanEntry(values[questionId], cell.plan_id);
+            const usable = !!entry && !!entry.value.trim() && entry.value.trim().toLowerCase() !== 'unsure' && !!entry.documentRef?.trim() && (entry.programs ?? []).includes(cell.program);
+            const current = cell.facts?.[factKey];
+            if (usable) {
+                // A confirmation an Operator recorded on the cell itself is never overwritten by the questionnaire.
+                if (current?.status === 'confirmed' && current.source !== 'questionnaire')
+                    continue;
+                await setFact(cell.id, factKey, { status: 'confirmed', documentRef: entry.documentRef, note: entry.value.trim(), source: 'questionnaire' }, who.actor ?? { user: { id: 'secure-link', name: `${who.name} (secure link)`, email: '' }, ip: '' }, who.via === 'agency');
+            }
+            else if (current?.status === 'confirmed' && current.source === 'questionnaire') {
+                await setFact(cell.id, factKey, { status: 'unknown', reason: `Onboarding answer ${questionId} no longer gives a value, a document reference and this program for this plan.`, source: 'questionnaire' }, who.actor, who.via === 'agency');
+            }
+        }
+    }
+}
+// ---- the secure link ----
+export async function createLink(agencyId, operator) {
+    await row(agencyId);
+    const token = randomBytes(24).toString('base64url');
+    await query(`update pc_questionnaire set token = $2, token_created_at = $3, token_created_by = $4 where agency_id = $1`, [agencyId, token, now(), operator.user.name]);
+    await recordChange(operator, { action: 'questionnaire.link', area: 'readiness', agencyId, summary: 'A new secure link to the onboarding questionnaire was made. Any earlier link stopped working.', agencySummary: 'SupportSync made a secure link to your onboarding questionnaire.' });
+    return token;
+}
+export async function revokeLink(agencyId, operator) {
+    await query(`update pc_questionnaire set token = null where agency_id = $1`, [agencyId]);
+    await recordChange(operator, { action: 'questionnaire.link.revoke', area: 'readiness', agencyId, summary: 'The secure link to the onboarding questionnaire was turned off.', agencySummary: 'SupportSync turned off the secure link to your onboarding questionnaire.' });
+}
+export async function linkInfo(agencyId) {
+    const meta = await row(agencyId);
+    return { token: meta.token, createdAt: meta.token_created_at ? new Date(meta.token_created_at).toISOString() : null };
+}
+export async function agencyByToken(token) {
+    const [found] = token.length >= 20 ? await query(`select q.agency_id, a.name from pc_questionnaire q join agency a on a.id = q.agency_id where q.token = $1`, [token]) : [];
+    if (!found)
+        throw notFound('This link is not valid any more. Ask SupportSync for a new one. Questionnaire');
+    return { agencyId: found.agency_id, agencyName: found.name };
+}
+export async function legalPack(agencyId) {
+    const rows = await query(`select * from pc_legal_approval where agency_id = $1 order by id desc`, [agencyId]);
+    return LEGAL_TEMPLATES.map((template) => {
+        const approvals = rows.filter((r) => r.template_key === template.key).map((r) => ({ templateKey: r.template_key, templateVersion: r.template_version, approvedOn: r.approved_on, lawyerName: r.lawyer_name, reference: r.reference, recordedByName: r.recorded_by_name, recordedAt: new Date(r.recorded_at).toISOString() }));
+        const problems = templateProblems(template);
+        // Approval counts only for the version of the draft that is current.
+        const approval = approvals.find((a) => a.templateVersion === template.version) ?? null;
+        return { ...template, problems, approval, earlierApprovals: approvals.filter((a) => a !== approval), usableWithMembers: !!approval && problems.length === 0 };
+    });
+}
+export async function recordLegalApproval(agencyId, templateKey, input, actor, fromAgency = false) {
+    const template = LEGAL_TEMPLATES.find((t) => t.key === templateKey);
+    if (!template)
+        throw notFound('Template');
+    if (!input.version.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.approvedOn))
+        throw badRequest('Record the version the lawyer approved and the date of approval.');
+    if (input.approvedOn > dayIn(DEFAULT_ZONE))
+        throw badRequest('The approval date cannot be in the future.');
+    await loadAgency(agencyId);
+    await query(`insert into pc_legal_approval (agency_id, template_key, template_version, approved_on, lawyer_name, reference, recorded_by, recorded_by_name, recorded_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [agencyId, templateKey, input.version.trim(), input.approvedOn, input.lawyerName?.trim() || null, input.reference?.trim() || null, actor?.user.id ?? null, actor?.user.name ?? null, now()]);
+    const summary = `The agency lawyer's approval of "${template.title}" (version ${input.version.trim()}, ${input.approvedOn}) was recorded.`;
+    await recordChange(actor, { action: 'legal.approval', area: 'readiness', agencyId, target: templateKey, summary, after: input, agencySummary: summary }, fromAgency);
+}

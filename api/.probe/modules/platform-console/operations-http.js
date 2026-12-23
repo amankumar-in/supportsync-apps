@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import { requireMember } from '../../lib/context.js';
+import { query } from '../../db/client.js';
+import { badRequest } from '../../lib/errors.js';
+import { defineAction } from '../../platform/actions.js';
+import { csvCell } from '../export/agency-export.js';
+import { assertAgencyScope, consoleAudit, requireOperator } from './access.js';
+import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, workAlert } from './health.js';
+import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident } from './operations.js';
+const keys = (o) => Object.keys(o);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
+const words = (label, n) => z.string().trim().min(3, `${label} is required.`).max(n);
+defineAction({ name: 'list_release_notes', title: 'What’s new', effect: 'read', permission: [], description: 'What changed in the product, for the modules this agency has, newest first.', input: z.object({}), run: async (ctx) => notesFor(ctx.agency, ctx.user.id) });
+export async function operationsRoutes(app) {
+    const all = async (request, key) => { const o = await requireOperator(request, key); if (o.scopeAgencyId)
+        throw badRequest('Your Operator account is limited to one agency.'); return o; };
+    app.get('/api/console/health', async (request) => { await all(request); return overview(); });
+    app.get('/api/console/health/agencies', async (request) => { await all(request); return agencyHealth(null); });
+    app.get('/api/console/agencies/:id/health', async (request) => { const o = await requireOperator(request); assertAgencyScope(o, z.uuid().parse(request.params.id)); return agencyHealth(request.params.id); });
+    app.post('/api/console/health/check', async (request) => { const o = await all(request, 'operations.manage'); await dailyChecks(); await evaluateAlerts(); await consoleAudit(o, { action: 'health.check', area: 'operations', summary: 'Ran the checks by hand.' }); return { ok: true }; });
+    app.post('/api/console/alerts/:id', async (request) => { await workAlert(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ do: z.enum(['acknowledge', 'assign', 'close']), assignee_id: z.string().max(80).nullish() }).parse(request.body)); return { ok: true }; });
+    app.get('/api/console/incidents', async (request) => { await all(request); return { ...(await listIncidents()), agencies: await query(`select id as value, name as label from agency where status <> 'closed' order by name`) }; });
+    app.post('/api/console/incidents', async (request) => ({ id: await openIncident(await all(request, 'operations.manage'), z.object({ title: words('Title', 200), severity: z.number().int().min(1).max(3), component: z.enum(keys(COMPONENTS)), everyone: z.boolean().default(false), agencies: z.array(z.uuid()).max(1000).default([]), public: z.boolean().default(false), text: words('First update', 2000), started_at: z.iso.datetime({ offset: true }).nullish(), alert_id: z.uuid().nullish() }).parse(request.body)) }));
+    app.post('/api/console/incidents/:id/updates', async (request) => ({ told: await updateIncident(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ state: z.enum(keys(STATES)), text: words('Update', 2000), tell: z.boolean().default(false), cause: z.string().max(2000).nullish(), follow_up: z.string().max(2000).nullish() }).parse(request.body)) }));
+    app.post('/api/console/incidents/:id/privacy', async (request) => { const b = z.object({ answer: z.enum(['yes', 'no']), note: words('Explanation', 1000) }).parse(request.body); await answerPrivacy(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), b.answer, b.note); return { ok: true }; });
+    app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes() }; });
+    app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
+    app.get('/api/console/audit/evidence', async (request, reply) => { const o = await requireOperator(request, 'audit.view'); const q = z.object({ from: day, to: day, agency: z.uuid().optional() }).parse(request.query); if (q.from > q.to)
+        throw badRequest('The end date must be after the start date.'); const e = await evidence(q.from, q.to, o.scopeAgencyId ?? q.agency ?? null); await consoleAudit(o, { action: 'audit.evidence', area: 'operators', agencyId: o.scopeAgencyId ?? q.agency ?? null, summary: `Exported the evidence from ${q.from} to ${q.to}.` }); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="console-evidence-${q.from}-${q.to}.csv"`).send(`\uFEFF${[e.head, ...e.rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}`); });
+    // Anybody may read these two.
+    app.get('/api/status', async () => publicStatus());
+    app.post('/api/release-notes/seen', async (request) => { const ctx = await requireMember(request); await markNotesSeen(ctx.agency.id, ctx.user.id); return { ok: true }; });
+    app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test')
+        return; startHealthJobs(app.log); });
+}

@@ -1,0 +1,1048 @@
+// Conversations: one thread of messages with a person across secure messages, texts, email and
+// internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
+// and the path every outgoing message takes through the sending rules.
+import { agreementFacts, agreementsOf } from './agreements.js';
+import { caseIsClosed, SEND_USES } from './uses.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { createHmac } from 'node:crypto';
+import { query, transaction } from '../../db/client.js';
+import { env } from '../../env.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, forbidden, notFound, ifRefused, logFailure } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, getRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
+import { adapterFor, channelStatus } from './adapters.js';
+import { notify, notifyMany } from './notify.js';
+import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, PERSON_OBJECTS, recentCount } from './people.js';
+import { agreementProblem, langOf, TOPICS, topicOf, businessDaysAfter, classifyInbound, composeOutside, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions, renderTemplate, slaState, startConfirmation, stopConfirmation, } from './rules.js';
+import { loadAgency, messagingSettings, userSetting } from './settings.js';
+import { safeContactProblem } from '../programs/groups.js';
+import './tables.js';
+const T = 'o_conversation';
+const preview = (text) => plainMentions(text).replace(/\s+/g, ' ').trim().slice(0, 140);
+// ---------- Who may see which conversation ----------
+/** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
+export function visibleSql(ctx, params) {
+    if (ctx.role.record_access === 'all' && ctx.can('member.view'))
+        return 'true';
+    params.push(ctx.user.id);
+    const me = `$${params.length}`;
+    // A role without members sees partners' conversations and its own, never a member's.
+    if (ctx.role.record_access === 'all')
+        return `(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
+    const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
+    or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
+    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and vq.member_ids ? ${me}))`;
+    if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+        params.push(ctx.membership.team_id);
+        return `(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
+    }
+    return mine;
+}
+export async function threadFor(ctx, id, action = 'view') {
+    if (!ctx.can(`conversation.${action}`))
+        throw forbidden(action === 'view' ? 'Your role cannot open conversations.' : 'Your role cannot change conversations.');
+    const params = [ctx.agency.id, id];
+    const rows = await query(`select t.* from ${T} t where t.agency_id = $1 and t.id = $2 and t.deleted_at is null and ${visibleSql(ctx, params)}`, params);
+    if (!rows[0])
+        throw notFound('Conversation');
+    return rows[0];
+}
+// ---------- First-time content for an agency ----------
+const STARTER_TEMPLATES = [
+    { name: 'Please call us', channel: 'sms', purpose: 'operational', folder: 'follow_up', shortcut: 'call', approved: true, body: 'Hi {{person.preferred_name|there}}, please call us at {{agency.phone}} when you have a moment.', es: 'Hola {{person.preferred_name|}}, por favor llámenos al {{agency.phone}} cuando pueda.' },
+    { name: 'We tried to reach you', channel: 'sms', purpose: 'operational', folder: 'outreach', shortcut: 'tried', approved: true, body: 'Hi {{person.preferred_name|there}}, we tried to reach you today. Call us at {{agency.phone}}.', es: 'Hola {{person.preferred_name|}}, hoy intentamos comunicarnos con usted. Llámenos al {{agency.phone}}.' },
+    { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}' },
+    { name: 'Something to review', channel: 'sms', purpose: 'action_prompt', folder: 'documents', shortcut: 'review', approved: true, body: 'You have 1 item to review {{link.secure}}' },
+    { name: 'Thanks, we got it', channel: 'secure', purpose: 'operational', folder: 'general', shortcut: 'thanks', approved: false, body: 'Thank you, {{person.preferred_name|}}. We received your message and {{me.first_name}} will get back to you.' },
+    { name: 'Partner follow-up', channel: 'email', purpose: 'operational', folder: 'partners', shortcut: 'partner', approved: true, subject: 'Following up from {{agency.name}}', body: 'Hello {{person.first_name|}},\n\nThank you for speaking with us. Please reply to this email or call {{agency.phone}} if we can help with anything.\n\n{{me.name}}\n{{me.title}}' },
+];
+/** Gives a new agency a general team inbox, starter templates and one assignment rule, once. */
+export async function ensureDefaults(agencyId, userId) {
+    const at = now();
+    const queues = await query(`select 1 from o_message_queue where agency_id = $1 limit 1`, [agencyId]);
+    if (!queues.length) {
+        await query(`insert into o_message_queue (agency_id, name, description, member_ids, assignment_method, is_default, active, created_at, updated_at, created_by) values ($1,'General inbox','Messages that are not for one person.', '[]'::jsonb, 'manual', true, true, $2, $2, $3)`, [agencyId, at, userId]);
+    }
+    const templates = await query(`select 1 from o_message_template where agency_id = $1 limit 1`, [agencyId]);
+    if (!templates.length) {
+        for (const t of STARTER_TEMPLATES) {
+            const [row] = await query(`insert into o_message_template (agency_id, name, channel, purpose, language, folder, scope, shortcut, subject, body, approved, active, use_count, created_at, updated_at, created_by, owner_id)
+         values ($1,$2,$3,$4,'english',$5,'team',$6,$7,$8,$9,true,0,$10,$10,$11,$11) returning id`, [agencyId, t.name, t.channel, t.purpose, t.folder, t.shortcut, t.subject ?? null, t.body, t.approved, at, userId]);
+            // Spanish versions are drafts for the agency's own translator to check; they start unapproved.
+            if (t.es && row)
+                await query(`insert into o_message_template (agency_id, name, channel, purpose, language, variant_of_id, folder, scope, body, approved, active, use_count, created_at, updated_at, created_by, owner_id)
+         values ($1,$2,$3,$4,'spanish',$5,$6,'team',$7,false,true,0,$8,$8,$9,$9)`, [agencyId, `${t.name} (Spanish, needs review)`, t.channel, t.purpose, row.id, t.folder, t.es, at, userId]);
+        }
+    }
+    const rules = await query(`select 1 from msg_rule where agency_id = $1 limit 1`, [agencyId]);
+    if (!rules.length) {
+        await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,'Give a member’s messages to their lead care manager',1,true,$2,$3,$4,$5)`, [agencyId, JSON.stringify({ hasMember: true }), JSON.stringify({ assign: 'care_manager' }), userId, at]);
+    }
+}
+// ---------- Listing ----------
+export const VIEWS = ['mine', 'unassigned', 'team', 'all', 'waiting', 'closed', 'snoozed', 'mentions'];
+function viewSql(view, me, nowParam, teamId, params) {
+    const awake = `(t.snoozed_until is null or t.snoozed_until <= ${nowParam})`;
+    switch (view) {
+        case 'mine': return `t.assignee_id = ${me} and t.status <> 'closed' and ${awake}`;
+        case 'unassigned': return `t.assignee_id is null and t.status <> 'closed' and ${awake}`;
+        case 'team': {
+            let team = 'false';
+            if (teamId) {
+                params.push(teamId);
+                team = `t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length})`;
+            }
+            return `t.status <> 'closed' and ${awake} and (${team} or exists (select 1 from o_message_queue q where q.id = t.queue_id and q.member_ids ? ${me}))`;
+        }
+        case 'waiting': return `t.status = 'pending' and ${awake}`;
+        case 'closed': return `t.status = 'closed'`;
+        case 'snoozed': return `t.snoozed_until > ${nowParam} and t.status <> 'closed'`;
+        case 'mentions': return `exists (select 1 from msg_participant mp where mp.thread_id = t.id and mp.user_id = ${me} and mp.mentioned_at is not null)`;
+        default: return 'true';
+    }
+}
+/** Search words such as from:lopez is:unread tag:housing assignee:me channel:sms has:attachment before:2026-12-01 after:2026-11-01. */
+export function parseSearch(q) {
+    const ops = {};
+    const rest = [];
+    for (const token of q.match(/(?:[a-z]+:"[^"]*"|"[^"]*"|\S+)/gi) ?? []) {
+        const m = /^(from|to|is|tag|label|assignee|channel|has|before|after|status|priority|in):(.+)$/i.exec(token);
+        if (m)
+            (ops[m[1].toLowerCase() === 'label' ? 'tag' : m[1].toLowerCase()] ??= []).push(m[2].replace(/^"|"$/g, ''));
+        else
+            rest.push(token.replace(/^"|"$/g, ''));
+    }
+    return { text: rest.join(' ').trim(), ops };
+}
+export async function listThreads(ctx, input) {
+    if (!ctx.can('conversation.view'))
+        throw forbidden('Your role cannot open conversations.');
+    const at = now();
+    const params = [ctx.agency.id, ctx.user.id, at];
+    const p = (value) => { params.push(value); return `$${params.length}`; };
+    // $3 (the current time) is named here so every variant of the query uses all three values.
+    const where = ['t.agency_id = $1', 't.deleted_at is null', 't.merged_into_id is null', '$3::timestamptz is not null', visibleSql(ctx, params)];
+    if (input.view && !input.memberId && !input.linkedId)
+        where.push(viewSql(input.view, '$2', '$3', ctx.membership.team_id, params));
+    const search = parseSearch(input.q ?? '');
+    const people = new Map((await query(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((r) => [r.name.toLowerCase(), r.user_id]));
+    for (const [key, values] of Object.entries(search.ops)) {
+        for (const value of values) {
+            const v = value.toLowerCase();
+            if (key === 'is') {
+                if (v === 'unread')
+                    input.unread = true;
+                else if (v === 'open' || v === 'closed' || v === 'pending')
+                    where.push(`t.status = ${p(v)}`);
+                else if (v === 'unassigned')
+                    where.push('t.assignee_id is null');
+                else if (v === 'snoozed')
+                    where.push('t.snoozed_until > $3');
+                else if (v === 'urgent')
+                    where.push(`t.priority = 'urgent'`);
+            }
+            else if (key === 'status')
+                where.push(`t.status = ${p(v === 'waiting' ? 'pending' : v)}`);
+            else if (key === 'priority')
+                where.push(`t.priority = ${p(v)}`);
+            else if (key === 'tag')
+                where.push(`exists (select 1 from unnest(coalesce(t.tags, '{}')) tg where lower(tg) = ${p(v)})`);
+            else if (key === 'channel' || key === 'in')
+                where.push(`exists (select 1 from msg_message sm where sm.thread_id = t.id and sm.channel = ${p(v === 'text' ? 'sms' : v)})`);
+            else if (key === 'assignee') {
+                const id = v === 'me' ? ctx.user.id : [...people.entries()].find(([name]) => name.includes(v))?.[1] ?? '-';
+                where.push(`t.assignee_id = ${p(id)}`);
+            }
+            else if (key === 'from' || key === 'to')
+                where.push(`exists (select 1 from msg_participant sp where sp.thread_id = t.id and (sp.name ilike ${p(`%${v}%`)} or sp.email ilike ${p(`%${v}%`)} or sp.phone like ${p(`%${v.replace(/\D/g, '') || '~'}%`)}))`);
+            else if (key === 'has' && v.startsWith('attach'))
+                where.push(`exists (select 1 from msg_message sm where sm.thread_id = t.id and jsonb_array_length(sm.attachments) > 0)`);
+            else if ((key === 'before' || key === 'after') && /^\d{4}-\d{2}-\d{2}$/.test(v))
+                where.push(`t.last_message_at ${key === 'before' ? '<' : '>='} ${p(v)}::date`);
+        }
+    }
+    if (search.text) {
+        const like = p(`%${search.text.replace(/[%_\\]/g, '\\$&')}%`);
+        const text = p(search.text);
+        where.push(`(t.subject ilike ${like} or t.linked_name ilike ${like} or t.external_address ilike ${like}
+      or exists (select 1 from msg_participant sp where sp.thread_id = t.id and sp.name ilike ${like})
+      or exists (select 1 from msg_message sm where sm.thread_id = t.id and sm.deleted_at is null and to_tsvector('simple', coalesce(sm.subject, '') || ' ' || sm.body) @@ plainto_tsquery('simple', ${text})))`);
+    }
+    if (input.status)
+        where.push(`t.status = ${p(input.status)}`);
+    if (input.assigneeId !== undefined)
+        where.push(input.assigneeId === null ? 't.assignee_id is null' : `t.assignee_id = ${p(input.assigneeId)}`);
+    if (input.queueId)
+        where.push(`t.queue_id = ${p(input.queueId)}`);
+    if (input.tag)
+        where.push(`${p(input.tag)} = any(coalesce(t.tags, '{}'))`);
+    if (input.priority)
+        where.push(`t.priority = ${p(input.priority)}`);
+    if (input.category)
+        where.push(`t.category = ${p(input.category)}`);
+    if (input.channel)
+        where.push(`t.channel = ${p(input.channel)}`);
+    if (input.memberId)
+        where.push(`(t.member_id = ${p(input.memberId)} or exists (select 1 from msg_thread_link l where l.thread_id = t.id and l.object = 'member' and l.record_id = ${p(input.memberId)}))`);
+    if (input.linkedObject && input.linkedId) {
+        where.push(`((t.linked_object = ${p(input.linkedObject)} and t.linked_id = ${p(input.linkedId)}) or exists (select 1 from msg_thread_link l where l.thread_id = t.id and l.object = ${p(input.linkedObject)} and l.record_id = ${p(input.linkedId)}::uuid)
+      or exists (select 1 from msg_participant lp where lp.thread_id = t.id and lp.ref_object = ${p(input.linkedObject)} and lp.ref_id = ${p(input.linkedId)}::uuid))`);
+    }
+    const unreadExpr = `(greatest(coalesce(t.last_inbound_at, 'epoch'), coalesce(me.mentioned_at, 'epoch')) > coalesce(me.last_read_at, 'epoch') and t.last_inbound_at is not null or (me.mentioned_at is not null and me.mentioned_at > coalesce(me.last_read_at, 'epoch')))`;
+    if (input.unread)
+        where.push(unreadExpr);
+    const page = Math.max(1, input.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, input.pageSize ?? 30));
+    const order = input.sort === 'oldest' ? 't.last_message_at asc nulls last' : input.sort === 'due' ? 't.first_response_due_at asc nulls last, t.last_message_at desc' : input.sort === 'waiting' ? 't.waiting_since asc nulls last, t.last_message_at desc' : 't.last_message_at desc nulls last, t.created_at desc';
+    const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
+    const [rows, total] = await Promise.all([
+        query(`select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind,
+              exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
+         from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id
+         left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
+        where ${where.join(' and ')} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
+        query(`select count(*)::int as count from ${from} where ${where.join(' and ')}`, params),
+    ]);
+    return { threads: rows.map((row) => presentThread(row, at)), total: total[0]?.count ?? 0, page, pageSize };
+}
+export function presentThread(row, at) {
+    const sla = slaState({ waitingSince: row.waiting_since, dueAt: row.first_response_due_at, respondedAt: row.waiting_since ? null : row.first_responded_at, closed: row.status === 'closed' }, at);
+    return { ...row, last_preview: row.sensitive ? null : row.last_preview, snoozed: Boolean(row.snoozed_until && new Date(row.snoozed_until) > at), sla: { state: sla.state, dueAt: sla.dueAt, minutesLeft: sla.minutesLeft } };
+}
+export async function viewCounts(ctx) {
+    const params = [ctx.agency.id, ctx.user.id, now()];
+    const visible = visibleSql(ctx, params);
+    const filters = VIEWS.map((view) => `count(*) filter (where ${viewSql(view, '$2', '$3', ctx.membership.team_id, params)})::int as "${view}"`).join(', ');
+    const [row] = await query(`select ${filters}, count(*) filter (where t.assignee_id = $2 and t.status <> 'closed' and t.last_inbound_at is not null and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))::int as unread
+       from ${T} t where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and ${visible}`, params);
+    return (row ?? {});
+}
+// ---------- Opening one conversation ----------
+export async function participantsOf(threadId) {
+    return query(`select * from msg_participant where thread_id = $1 order by is_primary desc, created_at asc`, [threadId]);
+}
+const CONTENT_CHECKS = new Set(['wording', 'details', 'agency_name', 'length', 'audience']);
+/** For each channel: can a message go to this person right now, and if not, why (in plain words). */
+export async function channelOptions(agency, thread, participant) {
+    const person = participant?.ref_object && participant.ref_id ? await loadPerson(agency.id, participant.ref_object, participant.ref_id) : null;
+    const out = [];
+    for (const channel of ['secure', 'sms', 'email']) {
+        const built = await decide(agency, { person, participant, channel, purpose: 'operational', body: 'Preview', fromApprovedTemplate: true, memberSafetyHoldSensitive: true });
+        const failed = built.decision.checks.filter((c) => !c.passed && !CONTENT_CHECKS.has(c.code));
+        const blocking = failed.filter((c) => c.effect === 'block').map((c) => c.message).concat(built.connectionReason ? [built.connectionReason] : []);
+        const hold = failed.find((c) => c.effect === 'hold');
+        const status = channel === 'secure' ? null : channelStatus(channel);
+        out.push({
+            channel, label: channel === 'secure' ? 'Secure message' : channel === 'sms' ? 'Text message' : 'Email', available: blocking.length === 0, reasons: blocking,
+            note: hold?.message ?? (status && status.mode === 'simulator' ? status.message : null), address: built.address, holdUntil: hold ? built.decision.sendAt : null, simulated: status?.mode === 'simulator',
+        });
+    }
+    out.push({ channel: 'note', label: 'Internal note', available: true, reasons: [], note: 'Only staff see notes.', address: null, holdUntil: null, simulated: false });
+    return { options: out, person: person ? { object: person.object, id: person.id, name: person.name, language: person.language, safetyHold: person.safetyHold, memberId: person.memberId, memberName: person.memberName, kind: person.kind } : null };
+}
+export async function threadDetail(ctx, id) {
+    const thread = await threadFor(ctx, id);
+    const at = now();
+    const [participants, messages, links, presence, queue] = await Promise.all([
+        participantsOf(id),
+        query(`select * from msg_message where thread_id = $1 and deleted_at is null order by created_at asc limit 1000`, [id]),
+        query(`select object, record_id, name from msg_thread_link where thread_id = $1 order by created_at`, [id]),
+        query(`select user_id, user_name, state, at from msg_presence where thread_id = $1 and user_id <> $2 and at > $3`, [id, ctx.user.id, new Date(at.getTime() - 30_000)]),
+        thread.queue_id ? query(`select id, name, first_response_minutes from o_message_queue where id = $1`, [thread.queue_id]) : Promise.resolve([]),
+    ]);
+    const primary = participants.find((p) => p.kind !== 'staff' && p.is_primary) ?? participants.find((p) => p.kind !== 'staff') ?? null;
+    const channels = await channelOptions(ctx.agency, thread, primary);
+    return { thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+}
+export async function markRead(ctx, threadId, read = true) {
+    await threadFor(ctx, threadId);
+    const at = now();
+    const existing = await query(`select id from msg_participant where thread_id = $1 and user_id = $2 limit 1`, [threadId, ctx.user.id]);
+    if (existing[0])
+        await query(`update msg_participant set last_read_at = $2, mentioned_at = case when $3 then null else mentioned_at end where thread_id = $1 and user_id = $4`, [threadId, read ? at : null, false, ctx.user.id]);
+    else
+        await query(`insert into msg_participant (agency_id, thread_id, kind, user_id, name, follower, last_read_at, created_at) values ($1,$2,'staff',$3,$4,false,$5,$6)`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, read ? at : null, at]);
+}
+export async function setPresence(ctx, threadId, state) {
+    if (state === 'left') {
+        await query(`delete from msg_presence where thread_id = $1 and user_id = $2`, [threadId, ctx.user.id]);
+        return;
+    }
+    await query(`insert into msg_presence (agency_id, thread_id, user_id, user_name, state, at) values ($1,$2,$3,$4,$5,$6) on conflict (thread_id, user_id) do update set state = excluded.state, at = excluded.at, user_name = excluded.user_name`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, state, now()]);
+}
+// ---------- Events and counters ----------
+export async function addEvent(agencyId, threadId, text, actor, q = query) {
+    await q(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, created_at) values ($1,$2,'internal','event',$3,$4,$5,$6,'sent',$7)`, [agencyId, threadId, actor?.id ? 'staff' : 'system', actor?.id ?? null, actor?.name ?? 'SupportSync', text, now()]);
+}
+async function touchThread(threadId, m, q = query) {
+    if (m.direction === 'internal') {
+        await q(`update ${T} set updated_at = $2, message_count = coalesce(message_count, 0) + 1 where id = $1`, [threadId, m.at]);
+        return;
+    }
+    await q(`update ${T} set last_message_at = $2, last_preview = $3, channel = $4, message_count = coalesce(message_count, 0) + 1, updated_at = $2 where id = $1`, [threadId, m.at, preview(m.body), m.channel]);
+}
+const personName = async (agencyId, userId) => (userId ? (await query(`select u.name from "user" u join membership m on m.user_id = u.id where m.agency_id = $1 and u.id = $2`, [agencyId, userId]))[0]?.name ?? null : null);
+// ---------- Assignment ----------
+async function pickFromQueue(agencyId, queueId) {
+    const [queue] = await query(`select member_ids, assignment_method, rr_last_user_id, max_open_per_person from o_message_queue where agency_id = $1 and id = $2`, [agencyId, queueId]);
+    const members = Array.isArray(queue?.member_ids) ? queue.member_ids : [];
+    if (!queue || !members.length || !queue.assignment_method || queue.assignment_method === 'manual')
+        return null;
+    const at = now();
+    const load = new Map((await query(`select assignee_id, count(*)::int as open from ${T} where agency_id = $1 and assignee_id = any($2::text[]) and status <> 'closed' and deleted_at is null group by 1`, [agencyId, members])).map((r) => [r.assignee_id, r.open]));
+    const active = new Set((await query(`select user_id from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [agencyId, members])).map((r) => r.user_id));
+    const available = [];
+    for (const id of members) {
+        if (!active.has(id))
+            continue;
+        if (queue.max_open_per_person && (load.get(id) ?? 0) >= Number(queue.max_open_per_person))
+            continue;
+        if (isAway((await userSetting(agencyId, id)).out_of_office, at))
+            continue;
+        available.push(id);
+    }
+    if (!available.length)
+        return null;
+    if (queue.assignment_method === 'least_busy')
+        return [...available].sort((a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0))[0];
+    const last = queue.rr_last_user_id ? members.indexOf(queue.rr_last_user_id) : -1;
+    const next = [...members.slice(last + 1), ...members.slice(0, last + 1)].find((id) => available.includes(id)) ?? available[0];
+    await query(`update o_message_queue set rr_last_user_id = $2 where id = $1`, [queueId, next]);
+    return next;
+}
+/** Applies an assignment, sending work for someone who is away to their cover person or back to the team inbox. */
+export async function assignThread(agencyId, thread, to, actor, why) {
+    let assigneeId = to.assigneeId === undefined ? thread.assignee_id : to.assigneeId;
+    let queueId = to.queueId === undefined ? thread.queue_id : to.queueId;
+    const at = now();
+    let awayNote = null;
+    if (assigneeId && assigneeId !== actor?.id) {
+        const setting = await userSetting(agencyId, assigneeId);
+        if (isAway(setting.out_of_office, at)) {
+            const awayName = await personName(agencyId, assigneeId);
+            const cover = setting.out_of_office.coverUserId ?? null;
+            if (cover && cover !== assigneeId && !isAway((await userSetting(agencyId, cover)).out_of_office, at)) {
+                awayNote = `${awayName ?? 'The assignee'} is away, so this went to their cover person.`;
+                assigneeId = cover;
+            }
+            else {
+                awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`;
+                assigneeId = null;
+                queueId = setting.out_of_office.coverQueueId ?? queueId;
+            }
+        }
+    }
+    if (!assigneeId && queueId && to.assigneeId === undefined)
+        assigneeId = await pickFromQueue(agencyId, queueId);
+    if (assigneeId === thread.assignee_id && queueId === thread.queue_id)
+        return { assigneeId, queueId };
+    await query(`update ${T} set assignee_id = $2, queue_id = $3, owner_id = $2, updated_at = $4 where id = $1`, [thread.id, assigneeId, queueId, at]);
+    const name = await personName(agencyId, assigneeId);
+    const queueName = queueId && queueId !== thread.queue_id ? (await query(`select name from o_message_queue where id = $1`, [queueId]))[0]?.name : null;
+    const text = assigneeId !== thread.assignee_id
+        ? (assigneeId ? `${actor?.name ?? 'A rule'} assigned this to ${assigneeId === actor?.id ? 'themself' : name ?? 'someone'}` : `${actor?.name ?? 'A rule'} removed the assignee`) + (queueName ? ` and moved it to ${queueName}` : '')
+        : `${actor?.name ?? 'A rule'} moved this to ${queueName ?? 'no team inbox'}`;
+    await addEvent(agencyId, thread.id, `${text}.${awayNote ? ` ${awayNote}` : ''}${why ? ` (${why})` : ''}`, actor);
+    if (assigneeId && assigneeId !== thread.assignee_id && assigneeId !== actor?.id) {
+        await notify(agencyId, assigneeId, { event: 'message.assigned', kind: 'message', title: `Conversation assigned to you: ${thread.subject}`, body: actor ? `Assigned by ${actor.name}` : 'Assigned by a rule', link: `/inbox?c=${thread.id}` });
+    }
+    return { assigneeId, queueId };
+}
+export async function assignRules(agencyId) {
+    return query(`select id, name, active, position, "when", "then" from msg_rule where agency_id = $1 order by position, created_at`, [agencyId]);
+}
+/** Runs the agency's rules on a conversation that has no owner yet. */
+export async function autoAssign(agencyId, thread, facts) {
+    const rule = matchAssignRule(await assignRules(agencyId), { channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
+    let assigneeId = null;
+    let queueId = thread.queue_id;
+    if (rule) {
+        const then = rule.then;
+        if (then.assign === 'care_manager')
+            assigneeId = facts.careManagerId ?? null;
+        else if (then.assign === 'user')
+            assigneeId = then.userId ?? null;
+        else if (then.assign === 'queue')
+            queueId = then.queueId ?? queueId;
+        if (then.queueId)
+            queueId = then.queueId;
+        if (then.priority || then.tags?.length)
+            await query(`update ${T} set priority = coalesce($2, priority), tags = (select array(select distinct unnest(coalesce(tags, '{}') || $3::text[]))) where id = $1`, [thread.id, then.priority ?? null, then.tags ?? []]);
+        await query(`update msg_rule set matched_count = matched_count + 1, last_matched_at = $2 where id = $1`, [rule.id, now()]);
+    }
+    if (!queueId) {
+        const byCategory = thread.category ? await query(`select id from o_message_queue where agency_id = $1 and active is not false and deleted_at is null and $2 = any(coalesce(categories, '{}')) limit 1`, [agencyId, thread.category]) : [];
+        queueId = byCategory[0]?.id ?? (await query(`select id from o_message_queue where agency_id = $1 and is_default = true and deleted_at is null limit 1`, [agencyId]))[0]?.id ?? null;
+    }
+    await assignThread(agencyId, thread, { ...(assigneeId ? { assigneeId } : {}), queueId }, null, rule ? `rule: ${rule.name}` : undefined);
+    await refreshDue(agencyId, thread.id);
+}
+/** Sets when the reply is due from the team inbox's target (or the agency's default target). */
+export async function refreshDue(agencyId, threadId) {
+    const [row] = await query(`select t.waiting_since, q.first_response_minutes as target, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
+    if (!row)
+        return;
+    const target = row.target ? Number(row.target) : messagingSettings(row).responseTargetMinutes;
+    await query(`update ${T} set first_response_due_at = $2 where id = $1`, [threadId, firstResponseDue(row.waiting_since, target)]);
+}
+export async function addParticipant(agencyId, threadId, input, options = {}) {
+    const at = now();
+    if (input.userId) {
+        const existing = await query(`select * from msg_participant where thread_id = $1 and user_id = $2 limit 1`, [threadId, input.userId]);
+        if (existing[0]) {
+            await query(`update msg_participant set follower = true where id = $1`, [existing[0].id]);
+            return existing[0];
+        }
+        const name = await personName(agencyId, input.userId);
+        if (!name)
+            throw badRequest('That person is not on your team.');
+        return (await query(`insert into msg_participant (agency_id, thread_id, kind, user_id, name, follower, created_at) values ($1,$2,'staff',$3,$4,true,$5) returning *`, [agencyId, threadId, input.userId, name, at]))[0];
+    }
+    if (input.object && input.id) {
+        if (!PERSON_OBJECTS.includes(input.object))
+            throw badRequest('Choose a member, a helper, a contact or a lead.');
+        const person = await loadPerson(agencyId, input.object, input.id);
+        if (!person)
+            throw notFound('Person');
+        const existing = await query(`select * from msg_participant where thread_id = $1 and ref_object = $2 and ref_id = $3 limit 1`, [threadId, input.object, input.id]);
+        if (existing[0])
+            return existing[0];
+        return (await query(`insert into msg_participant (agency_id, thread_id, kind, ref_object, ref_id, name, phone, email, about_member_id, is_primary, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [agencyId, threadId, kindOf(input.object), input.object, input.id, person.name || 'No name', person.phone, person.email, person.memberId, options.primary === true, at]))[0];
+    }
+    if (input.address) {
+        const sms = !input.address.includes('@');
+        const address = normalizeAddress(sms ? 'sms' : 'email', input.address);
+        if (!address)
+            throw badRequest('Enter a 10-digit phone number or an email address.');
+        return (await query(`insert into msg_participant (agency_id, thread_id, kind, name, phone, email, is_primary, created_at) values ($1,$2,'unknown',$3,$4,$5,$6,$7) returning *`, [agencyId, threadId, input.name?.trim() || address, sms ? address : null, sms ? null : address, options.primary === true, at]))[0];
+    }
+    throw badRequest('Choose who the conversation is with.');
+}
+async function linkName(ctx, object, id) {
+    if (!getObject(object))
+        throw badRequest('That kind of record cannot be linked.');
+    const record = await getRecord(ctx, object, id);
+    return String(record._name ?? record.number ?? 'Record');
+}
+/** Channel choices for a message to someone before any conversation exists (the compose window). */
+export async function composeOptions(ctx, input) {
+    if (!ctx.can('conversation.create'))
+        throw forbidden('Your role cannot start conversations.');
+    if (input.object && input.id) {
+        const person = await loadPerson(ctx.agency.id, input.object, input.id);
+        if (!person)
+            throw notFound('Person');
+        await getRecord(ctx, person.object, person.id);
+        const participant = { ref_object: person.object, ref_id: person.id };
+        return channelOptions(ctx.agency, null, participant);
+    }
+    const address = String(input.address ?? '').trim();
+    if (!address)
+        throw badRequest('Choose who the message is for.');
+    const email = address.includes('@');
+    const participant = { kind: 'external', name: input.name ?? null, phone: email ? null : normalizeAddress('sms', address), email: email ? normalizeAddress('email', address) : null };
+    return channelOptions(ctx.agency, null, participant);
+}
+export async function createThread(ctx, input) {
+    if (!ctx.can('conversation.create'))
+        throw forbidden('Your role cannot start conversations.');
+    const person = input.person?.object && input.person.id ? await loadPerson(ctx.agency.id, input.person.object, input.person.id) : null;
+    if (input.person?.object && !person)
+        throw notFound('Person');
+    // Opening the person's record through the engine applies the usual access rules to it.
+    if (person)
+        await getRecord(ctx, person.object, person.id);
+    const memberId = input.memberId ?? person?.memberId ?? (input.linked?.object === 'member' ? input.linked.id : null);
+    const linked = input.linked ?? (person && person.object !== 'member' ? { object: person.object, id: person.id } : null);
+    const linkedName = linked ? await linkName(ctx, linked.object, linked.id) : null;
+    const subject = input.subject?.trim() || (person ? `Conversation with ${person.name}` : input.person?.address ? `Conversation with ${input.person.address}` : 'New conversation');
+    const record = await createRecord(ctx, 'conversation', {
+        subject: subject.slice(0, 200), status: 'open', priority: input.priority ?? 'normal', category: input.category ?? null, queue_id: input.queueId ?? null,
+        assignee_id: input.assigneeId === undefined ? ctx.user.id : input.assigneeId, member_id: memberId, sensitive: input.sensitive === true, tags: input.tags ?? [], owner_id: input.assigneeId === undefined ? ctx.user.id : input.assigneeId,
+    });
+    await query(`update ${T} set linked_object = $2, linked_id = $3, linked_name = $4, external_address = $5, message_count = 0 where id = $1`, [record.id, linked?.object ?? null, linked?.id ?? null, linkedName, !person && input.person?.address ? normalizeAddress(input.person.address.includes('@') ? 'email' : 'sms', input.person.address) : null]);
+    if (input.person)
+        await addParticipant(ctx.agency.id, record.id, input.person, { primary: true });
+    await addParticipant(ctx.agency.id, record.id, { userId: ctx.user.id });
+    if (linked)
+        await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, [ctx.agency.id, record.id, linked.object, linked.id, linkedName, ctx.user.id, now()]);
+    return threadFor(ctx, record.id);
+}
+// ---------- The sending decision ----------
+export const unsubscribeToken = (agencyId, address) => {
+    const data = Buffer.from(`${agencyId}|${address}`).toString('base64url');
+    return `${data}.${createHmac('sha256', env.BETTER_AUTH_SECRET).update(`unsubscribe:${data}`).digest('base64url').slice(0, 32)}`;
+};
+export const readUnsubscribeToken = (token) => {
+    const [data, sig] = token.split('.');
+    if (!data || !sig || createHmac('sha256', env.BETTER_AUTH_SECRET).update(`unsubscribe:${data}`).digest('base64url').slice(0, 32) !== sig)
+        return null;
+    const [agencyId, ...rest] = Buffer.from(data, 'base64url').toString('utf8').split('|');
+    return agencyId && rest.length ? { agencyId, address: rest.join('|') } : null;
+};
+export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replace(/\/api\/auth$/, '');
+/** The person wrote in this conversation in the last 24 hours, so what staff write back is an answer. */
+const isAnswer = async (agencyId, threadId, at) => (await query(`select 1 from msg_message where agency_id = $1 and thread_id = $2 and direction = 'in' and created_at > $3 and deleted_at is null limit 1`, [agencyId, threadId, new Date(at.getTime() - 86400_000)])).length > 0;
+/** Runs every sending rule for one person and one channel, with the facts as they are right now. */
+export async function decide(agency, input) {
+    const settings = messagingSettings(agency);
+    const at = input.at ?? now();
+    const { person, channel } = input;
+    const outsideChannel = channel === 'sms' || channel === 'email';
+    // During a safety hold the only outside wording is "Please call us"; the channel list shows what that purpose would allow.
+    const purpose = input.memberSafetyHoldSensitive && person?.safetyHold && person.kind === 'member' ? 'sensitive' : input.purpose;
+    const toSafe = channel === 'sms' && purpose === 'sensitive' && person?.kind === 'member';
+    const address = !outsideChannel ? null : toSafe ? normalizeAddress('sms', person.safePhone) : person ? addressOf(person, channel) : normalizeAddress(channel, channel === 'sms' ? input.participant?.phone : input.participant?.email);
+    const state = outsideChannel ? await addressState(agency.id, channel, address, person ? { object: person.object, id: person.id } : null) : { verified: false, optedOut: false, sharedWith: 0 };
+    const counts = channel === 'sms' && !(input.answer ?? (input.use ? 'answers' in SEND_USES[input.use] : false)) ? await recentCount(agency.id, channel, address, at, input.excludeOutboxId) : { day: 0, week: 0 };
+    const use = input.use ? SEND_USES[input.use] : null;
+    const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
+    const outside = outsideChannel ? composeOutside(channel, purpose, input.body, {
+        agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature, lang: langOf(person?.language),
+        unsubscribeUrl: channel === 'email' && address ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null,
+    }) : null;
+    // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
+    const agreement = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper')
+        ? agreementProblem(await agreementFacts(agency.id, person, channel, address), use?.topic ?? input.topic ?? topicOf(purpose), settings.givenTopics, outside.body.length) : null;
+    const decision = evaluateSend({
+        channel, purpose, body: input.body, outsideBody: outside?.body, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
+        urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
+        agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
+        recipient: {
+            kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, noSafePhone: toSafe && !address,
+            timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
+        },
+        member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now())) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    });
+    if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
+        const check = decision.checks.find((c) => c.code === 'permission');
+        check.message = `This ${channel === 'sms' ? 'number' : 'address'} is not matched to a person. Link the conversation to a member, helper or contact first.`;
+        decision.reasons = reasonsOf(decision.checks);
+    }
+    if (input.wordingNote) {
+        const check = decision.checks.find((c) => c.code === 'wording' && !c.passed);
+        if (check) {
+            check.message = input.wordingNote;
+            decision.reasons = reasonsOf(decision.checks);
+        }
+    }
+    const connectionReason = outsideChannel && !adapterFor(channel) ? `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. Ask your administrator to connect it in Setup.` : null;
+    return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith };
+}
+export async function logBlocked(entry) {
+    await query(`insert into msg_block_log (agency_id, channel, to_address, person_object, person_id, member_id, thread_id, message_id, broadcast_id, purpose, outcome, reasons, checks, created_by, created_at, related_object, related_id, template_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, [entry.agencyId, entry.channel, entry.address, entry.person?.object ?? null, entry.person?.id ?? null, entry.person?.memberId ?? null, entry.threadId ?? null, entry.messageId ?? null, entry.broadcastId ?? null, entry.purpose, entry.outcome,
+        JSON.stringify(entry.reasons), JSON.stringify(entry.checks), entry.userId, now(), entry.about?.object ?? null, entry.about?.id ?? null, entry.templateId ?? null]);
+}
+export async function templatesFor(agencyId, userId) {
+    return query(`select id, name, channel, purpose, language, variant_of_id, subject, body, approved, active, scope, owner_id, folder, shortcut from o_message_template
+      where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null) order by name`, [agencyId, userId]);
+}
+/** A template filled in for one person, in their language when a version exists. `more` adds groups of merge fields of the caller, for example {{event.date}}. */
+export async function renderFor(agency, templates, templateId, person, me, more = {}) {
+    const settings = messagingSettings(agency);
+    const { template, usedFallback } = pickVariant(templates, templateId, person?.language, settings.defaultLanguage);
+    if (!template)
+        throw badRequest('That template no longer exists.');
+    const member = person?.kind === 'helper' && person.memberName ? { firstName: person.memberName.split(' ')[0] ?? '', lastName: person.memberName.split(' ').slice(1).join(' '), name: person.memberName } : null;
+    const data = { ...more, ...mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member }) };
+    const body = renderTemplate(template.body, data);
+    const subject = template.subject ? renderTemplate(template.subject, data) : null;
+    return { template, usedFallback, body: body.text, subject: subject?.text ?? null, missing: [...new Set([...body.missing, ...(subject?.missing ?? [])])] };
+}
+// ---------- Sending ----------
+/** Says in plain words which merge fields have no value and where to fill them in. */
+export function missingText(missing) {
+    const labels = missing.map((key) => MERGE_FIELDS.find((f) => f.key === key)?.label.toLowerCase() ?? key);
+    const agency = missing.some((key) => key.startsWith('agency.') || key.startsWith('link.'));
+    const personal = missing.some((key) => !key.startsWith('agency.') && !key.startsWith('link.'));
+    return `This template needs information that is missing: ${labels.join(', ')}. ${[agency ? 'Add it under Setup, Texting and email.' : '', personal ? 'Fill it in on the person’s record or your profile.' : ''].filter(Boolean).join(' ')} Or choose another template.`;
+}
+export async function sendMessage(ctx, threadId, input) {
+    const thread = await threadFor(ctx, threadId, 'edit');
+    if (thread.merged_into_id)
+        throw badRequest('This conversation was merged into another one. Reply there.');
+    const at = now();
+    const participants = await participantsOf(threadId);
+    const participant = input.channel === 'note' ? null : (input.participantId ? participants.find((p) => p.id === input.participantId) : participants.find((p) => p.kind !== 'staff' && p.is_primary) ?? participants.find((p) => p.kind !== 'staff')) ?? null;
+    if (input.channel !== 'note' && !participant)
+        throw badRequest('Add the person this conversation is with before replying.');
+    const person = participant?.ref_object && participant.ref_id ? await loadPerson(ctx.agency.id, participant.ref_object, participant.ref_id) : null;
+    const mine = await userSetting(ctx.agency.id, ctx.user.id);
+    let body = (input.body ?? '').trim();
+    let subject = input.subject?.trim() || null;
+    let fromApprovedTemplate = false;
+    let missing = [];
+    let usedFallbackLanguage = false;
+    let templateId = null;
+    let wordingNote = null;
+    let purpose = input.purpose ?? (thread.sensitive ? 'sensitive' : 'operational');
+    if (input.templateId) {
+        const rendered = await renderFor(ctx.agency, await templatesFor(ctx.agency.id, ctx.user.id), input.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
+        templateId = rendered.template.id;
+        missing = rendered.missing;
+        usedFallbackLanguage = rendered.usedFallback;
+        const settings = messagingSettings(ctx.agency);
+        // Where texts must use approved wording, the template's own words are sent, not an edited copy.
+        const locked = input.channel === 'sms' && !settings.freeTextSms;
+        if (locked || !body)
+            body = rendered.body;
+        if (!subject)
+            subject = rendered.subject;
+        fromApprovedTemplate = rendered.template.approved === true && (locked || body === rendered.body);
+        if (rendered.template.approved !== true)
+            wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customize the product approves it under Message templates.`;
+        else if (!fromApprovedTemplate)
+            wordingNote = 'The template’s wording was changed, so it no longer counts as approved. Send the template as written, or send a secure message.';
+        if (!input.purpose)
+            purpose = rendered.template.purpose;
+        if (missing.length && !input.dryRun && (locked || body === rendered.body))
+            throw badRequest(missingText(missing));
+    }
+    if (thread.sensitive && input.channel !== 'note' && input.channel !== 'secure')
+        purpose = 'sensitive';
+    // ----- Internal note -----
+    if (input.channel === 'note') {
+        if (!body)
+            throw badRequest('The note is empty.');
+        if (input.dryRun)
+            return { outcome: 'preview', message: null, reasons: [], checks: [], outside: null, sendAt: null, simulated: false, missing, usedFallbackLanguage };
+        const mentions = mentionIds(body);
+        const [message] = await query(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, mentions, template_id, created_at, sent_at)
+       values ($1,$2,'internal','note','staff',$3,$4,$5,'sent',$6,$7,$8,$9,$9) returning *`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, body, JSON.stringify(input.attachments ?? []), mentions, templateId, at]);
+        await touchThread(threadId, { direction: 'internal', channel: 'note', body, at });
+        for (const userId of mentions) {
+            if (userId === ctx.user.id)
+                continue;
+            const p = await addParticipant(ctx.agency.id, threadId, { userId }).catch(ifRefused(null));
+            if (!p)
+                continue;
+            await query(`update msg_participant set mentioned_at = $2 where id = $1`, [p.id, at]);
+            await notify(ctx.agency.id, userId, { event: 'message.mention', kind: 'mention', title: `${ctx.user.name} mentioned you: ${thread.subject}`, body: thread.sensitive ? null : preview(body), link: `/inbox?c=${threadId}` });
+        }
+        await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
+        if (input.thenStatus)
+            await updateThread(ctx, threadId, { status: input.thenStatus });
+        return { outcome: 'sent', message: message, reasons: [], checks: [], outside: null, sendAt: null, simulated: false, missing, usedFallbackLanguage };
+    }
+    if (thread.status === 'closed' && !input.dryRun)
+        await query(`update ${T} set status = 'open', closed_at = null where id = $1`, [threadId]);
+    const signature = input.channel === 'email' ? mine.signature : null;
+    const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);
+    const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body, subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer });
+    const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
+    const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason);
+    const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;
+    if (scheduled && (Number.isNaN(scheduled.getTime()) || scheduled.getTime() < at.getTime() - 60_000))
+        throw badRequest('Choose a time in the future.');
+    if (input.dryRun)
+        return { outcome: 'preview', message: null, reasons, checks: built.decision.checks, outside: built.outside, sendAt: built.decision.sendAt, simulated: input.channel !== 'secure' && channelStatus(input.channel).mode === 'simulator', missing, usedFallbackLanguage };
+    const outsideChannel = input.channel === 'sms' || input.channel === 'email';
+    const sendAt = blocked ? null : built.decision.outcome === 'hold' ? built.decision.sendAt : scheduled && scheduled > at ? scheduled : null;
+    const status = blocked ? 'blocked' : outsideChannel ? (sendAt ? 'scheduled' : 'queued') : 'sent';
+    const message = await transaction(async (q) => {
+        const [row] = await q(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, recipient_participant_id, to_address, subject, body, outside_body, status, purpose, urgent_reason, reasons,
+                                attachments, template_id, meta, scheduled_at, sent_at, created_at)
+       values ($1,$2,'out',$3,'staff',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning *`, [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant.id, built.address, built.outside?.subject ?? subject, body, built.outside?.body ?? null, status, purpose,
+            built.decision.urgentOverride ? input.urgentReason : null, JSON.stringify(reasons), JSON.stringify(input.attachments ?? []), templateId,
+            JSON.stringify({ shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage }), sendAt, status === 'sent' ? at : null, at]);
+        if (outsideChannel && !blocked) {
+            const [outbox] = await q(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at)
+         values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$10,$8,$11) returning id`, [ctx.agency.id, input.channel, built.address, built.outside.subject, built.outside.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
+                JSON.stringify({ message_id: row.id, thread_id: threadId, person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
+                    urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}) }), sendAt, at]);
+            await q(`update msg_message set outbox_id = $2 where id = $1`, [row.id, outbox.id]);
+            row.outbox_id = outbox.id;
+        }
+        return row;
+    });
+    if (blocked) {
+        await logBlocked({ agencyId: ctx.agency.id, channel: input.channel, address: built.address, person, threadId, messageId: message.id, purpose, outcome: 'blocked', reasons, checks: built.decision.checks, userId: ctx.user.id });
+        await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
+        return { outcome: 'blocked', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt: null, simulated: false, missing, usedFallbackLanguage };
+    }
+    if (built.decision.outcome === 'hold')
+        await logBlocked({ agencyId: ctx.agency.id, channel: input.channel, address: built.address, person, threadId, messageId: message.id, purpose, outcome: 'held', reasons, checks: built.decision.checks, userId: ctx.user.id });
+    if (built.decision.urgentOverride)
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, recordLabel: thread.subject, summary: 'Sent a message during quiet hours as urgent', reason: input.urgentReason, ip: ctx.ip });
+    if (templateId)
+        await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
+    await touchThread(threadId, { direction: 'out', channel: input.channel, body, at });
+    await query(`update ${T} set status = $2, waiting_since = null, first_responded_at = coalesce(first_responded_at, $3), snoozed_until = null, closed_at = case when $2 = 'closed' then $3 else null end where id = $1`, [threadId, input.thenStatus ?? 'pending', at]);
+    await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
+    await markRead(ctx, threadId);
+    let prompt = null;
+    let noNotice;
+    if (input.channel === 'secure' && input.promptBy) {
+        const by = input.promptBy === 'auto' ? await noticeChannel(ctx.agency, thread, participant, person, message.id, at) : { channel: input.promptBy, reasons: [] };
+        if (!by.channel)
+            noNotice = by.reasons;
+        else
+            prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant.id, thenStatus: input.thenStatus ?? 'pending' });
+    }
+    const simulated = outsideChannel && channelStatus(input.channel).mode === 'simulator';
+    return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, simulated, missing, usedFallbackLanguage, prompt, noNotice };
+}
+/** How to tell the person that a secure message waits: a text if they agreed to texts, else an email. Nothing when they were told in the last day and have not opened the app since. */
+async function noticeChannel(agency, thread, participant, person, messageId, at) {
+    const told = await query(`select 1 from msg_message n where n.thread_id = $1 and n.recipient_participant_id = $2 and n.channel in ('sms', 'email') and n.purpose in ('secure_prompt', 'sensitive') and n.status not in ('blocked', 'failed', 'cancelled') and n.created_at > $4
+        and exists (select 1 from msg_message m where m.thread_id = $1 and m.recipient_participant_id = $2 and m.channel = 'secure' and m.direction = 'out' and m.read_at is null and m.id <> $3 and m.created_at <= n.created_at) limit 1`, [thread.id, participant.id, messageId, new Date(at.getTime() - 86_400_000)]);
+    if (told.length)
+        return { channel: null, reasons: [] };
+    const reasons = [];
+    for (const channel of ['sms', 'email']) {
+        const { decision, connectionReason } = await decide(agency, { person, participant, channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', fromApprovedTemplate: false, at });
+        if (decision.outcome !== 'block' && !connectionReason)
+            return { channel, reasons: [] };
+        reasons.push(...decision.checks.filter((c) => !c.passed && c.effect === 'block').map((c) => c.message), ...(connectionReason ? [connectionReason] : []));
+    }
+    return { channel: null, reasons: [...new Set(reasons)] };
+}
+/** Cancels a message that is still waiting (scheduled, or held for quiet hours). */
+export async function cancelMessage(ctx, messageId) {
+    const [message] = await query(`select * from msg_message where id = $1 and agency_id = $2`, [messageId, ctx.agency.id]);
+    if (!message)
+        throw notFound('Message');
+    await threadFor(ctx, message.thread_id, 'edit');
+    if (!['scheduled', 'queued'].includes(message.status) || !message.outbox_id)
+        throw badRequest('This message has already gone or was stopped.');
+    const changed = await query(`update outbox_message set status = 'cancelled' where id = $1 and status = 'queued' returning id`, [message.outbox_id]);
+    if (!changed.length)
+        throw badRequest('This message has already gone.');
+    await query(`update msg_message set status = 'cancelled' where id = $1`, [messageId]);
+}
+export async function updateThread(ctx, id, patch) {
+    const thread = await threadFor(ctx, id, 'edit');
+    const at = now();
+    const actor = { id: ctx.user.id, name: ctx.user.name };
+    const sets = [];
+    const params = [id];
+    const set = (column, value) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+    if (patch.status && patch.status !== thread.status) {
+        set('status', patch.status);
+        set('closed_at', patch.status === 'closed' ? at : null);
+        if (patch.status === 'closed') {
+            set('waiting_since', null);
+            set('snoozed_until', null);
+        }
+        await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.status === 'closed' ? 'closed this conversation' : patch.status === 'pending' ? 'marked this as waiting on the member' : 'reopened this conversation'}.`, actor);
+    }
+    if (patch.priority && patch.priority !== thread.priority) {
+        set('priority', patch.priority);
+        await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor);
+    }
+    if (patch.subject !== undefined && patch.subject.trim() && patch.subject.trim() !== thread.subject)
+        set('subject', patch.subject.trim().slice(0, 200));
+    if (patch.category !== undefined)
+        set('category', patch.category);
+    if (patch.sensitive !== undefined && patch.sensitive !== Boolean(thread.sensitive)) {
+        set('sensitive', patch.sensitive);
+        await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.sensitive ? 'marked this conversation as sensitive' : 'removed the sensitive mark'}.`, actor);
+    }
+    if (patch.repliesOff !== undefined)
+        set('replies_off', patch.repliesOff);
+    if (patch.tags || patch.addTags || patch.removeTags) {
+        const clean = (list) => (list ?? []).map((t) => t.trim()).filter(Boolean).map((t) => t.slice(0, 40));
+        let tags = patch.tags ? clean(patch.tags) : [...(thread.tags ?? [])];
+        tags = [...new Set([...tags, ...clean(patch.addTags)])].filter((t) => !clean(patch.removeTags).includes(t));
+        set('tags', tags);
+    }
+    if (patch.snoozedUntil !== undefined) {
+        const until = patch.snoozedUntil ? new Date(patch.snoozedUntil) : null;
+        if (until && (Number.isNaN(until.getTime()) || until <= at))
+            throw badRequest('Choose a time in the future.');
+        set('snoozed_until', until);
+        await addEvent(ctx.agency.id, id, until ? `${ctx.user.name} snoozed this until ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(until)}.` : `${ctx.user.name} ended the snooze.`, actor);
+    }
+    if (patch.custom) {
+        params.push(JSON.stringify(patch.custom));
+        sets.push(`custom = coalesce(custom, '{}'::jsonb) || $${params.length}::jsonb`);
+    }
+    if (sets.length) {
+        set('updated_at', at);
+        set('updated_by', ctx.user.id);
+        await query(`update ${T} set ${sets.join(', ')} where id = $1`, params);
+    }
+    if (patch.assigneeId !== undefined || patch.queueId !== undefined) {
+        if (patch.assigneeId) {
+            const ok = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, patch.assigneeId]);
+            if (!ok.length)
+                throw badRequest('Choose someone on your team.');
+        }
+        if (patch.queueId) {
+            const ok = await query(`select 1 from o_message_queue where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, patch.queueId]);
+            if (!ok.length)
+                throw badRequest('Choose a team inbox.');
+        }
+        await assignThread(ctx.agency.id, thread, { ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}), ...(patch.queueId !== undefined ? { queueId: patch.queueId } : {}) }, actor);
+        await refreshDue(ctx.agency.id, id);
+    }
+}
+export async function bulkUpdate(ctx, ids, patch) {
+    let changed = 0;
+    const failed = [];
+    for (const id of ids) {
+        try {
+            const { read, ...rest } = patch;
+            if (Object.keys(rest).length)
+                await updateThread(ctx, id, rest);
+            if (read !== undefined)
+                await markRead(ctx, id, read);
+            changed += 1;
+        }
+        catch (error) {
+            failed.push({ id, message: error instanceof Error ? error.message : 'Could not change this conversation.' });
+        }
+    }
+    return { changed, failed };
+}
+export async function linkThread(ctx, id, object, recordId) {
+    const thread = await threadFor(ctx, id, 'edit');
+    const name = await linkName(ctx, object, recordId);
+    await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (thread_id, object, record_id) do update set name = excluded.name`, [ctx.agency.id, id, object, recordId, name, ctx.user.id, now()]);
+    if (object === 'member' && !thread.member_id)
+        await query(`update ${T} set member_id = $2 where id = $1`, [id, recordId]);
+    if (!thread.linked_id)
+        await query(`update ${T} set linked_object = $2, linked_id = $3, linked_name = $4 where id = $1`, [id, object, recordId, name]);
+    // Linking an unmatched number or address to a person makes them the person the conversation is with.
+    if (PERSON_OBJECTS.includes(object)) {
+        const participants = await participantsOf(id);
+        const unknown = participants.find((p) => p.kind === 'unknown');
+        const hasPerson = participants.some((p) => p.kind !== 'staff' && p.kind !== 'unknown');
+        if (unknown && !hasPerson) {
+            const person = await loadPerson(ctx.agency.id, object, recordId);
+            if (person)
+                await query(`update msg_participant set kind = $2, ref_object = $3, ref_id = $4, name = $5, about_member_id = $6, is_primary = true, phone = coalesce(phone, $7), email = coalesce(email, $8) where id = $1`, [unknown.id, kindOf(object), object, recordId, person.name, person.memberId, person.phone, person.email]);
+            await query(`update ${T} set external_address = null where id = $1`, [id]);
+        }
+        else if (!hasPerson)
+            await addParticipant(ctx.agency.id, id, { object, id: recordId }, { primary: true });
+    }
+    await addEvent(ctx.agency.id, id, `${ctx.user.name} linked this to ${getObject(object)?.label.toLowerCase() ?? 'a record'} ${name}.`, { id: ctx.user.id, name: ctx.user.name });
+}
+export async function unlinkThread(ctx, id, object, recordId) {
+    const thread = await threadFor(ctx, id, 'edit');
+    await query(`delete from msg_thread_link where thread_id = $1 and object = $2 and record_id = $3`, [id, object, recordId]);
+    if (thread.linked_object === object && thread.linked_id === recordId)
+        await query(`update ${T} set linked_object = null, linked_id = null, linked_name = null where id = $1`, [id]);
+    await addEvent(ctx.agency.id, id, `${ctx.user.name} removed a link to a ${getObject(object)?.label.toLowerCase() ?? 'record'}.`, { id: ctx.user.id, name: ctx.user.name });
+}
+/** Moves every message, person and link from the other conversations into the target; the others close and point to it. */
+export async function mergeThreads(ctx, targetId, sourceIds) {
+    const target = await threadFor(ctx, targetId, 'edit');
+    const sources = [];
+    for (const id of [...new Set(sourceIds)].filter((s) => s !== targetId))
+        sources.push(await threadFor(ctx, id, 'edit'));
+    if (!sources.length)
+        throw badRequest('Choose at least one other conversation to merge.');
+    if (sources.some((s) => s.member_id && target.member_id && s.member_id !== target.member_id))
+        throw badRequest('These conversations are about different members, so they cannot be merged.');
+    const at = now();
+    await transaction(async (q) => {
+        for (const source of sources) {
+            await q(`update msg_message set thread_id = $2 where thread_id = $1`, [source.id, targetId]);
+            // A message stays addressed to its reader: their row in the kept conversation takes over.
+            await q(`update msg_message m set recipient_participant_id = k.id from msg_participant p join msg_participant k on k.thread_id = $2 and k.ref_id = p.ref_id and k.ref_object = p.ref_object where p.thread_id = $1 and m.recipient_participant_id = p.id`, [source.id, targetId]);
+            await q(`delete from msg_participant p where p.thread_id = $1 and exists (select 1 from msg_participant k where k.thread_id = $2 and ((k.user_id is not null and k.user_id = p.user_id) or (k.ref_id is not null and k.ref_id = p.ref_id and k.ref_object = p.ref_object)))`, [source.id, targetId]);
+            await q(`update msg_participant set thread_id = $2, is_primary = false where thread_id = $1`, [source.id, targetId]);
+            await q(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) select agency_id, $2, object, record_id, name, created_by, created_at from msg_thread_link where thread_id = $1 on conflict do nothing`, [source.id, targetId]);
+            await q(`update ${T} set merged_into_id = $2, status = 'closed', closed_at = $3, updated_at = $3 where id = $1`, [source.id, targetId, at]);
+            await addEvent(ctx.agency.id, targetId, `${ctx.user.name} merged “${source.subject}” into this conversation.`, { id: ctx.user.id, name: ctx.user.name }, q);
+        }
+        await q(`update ${T} t set message_count = s.n, last_message_at = s.last_at, last_inbound_at = s.last_in, member_id = coalesce(t.member_id, $2), tags = (select array(select distinct unnest(coalesce(t.tags, '{}') || $3::text[]))), updated_at = $4
+         from (select count(*)::int as n, max(created_at) filter (where direction <> 'internal') as last_at, max(created_at) filter (where direction = 'in') as last_in from msg_message where thread_id = $1) s where t.id = $1`, [targetId, sources.find((s) => s.member_id)?.member_id ?? null, sources.flatMap((s) => s.tags ?? []), at]);
+    });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: 'conversation', recordId: targetId, recordLabel: target.subject, summary: `Merged ${sources.length} conversation${sources.length === 1 ? '' : 's'} into this one`, ip: ctx.ip });
+}
+export async function convertToTask(ctx, threadId, input) {
+    const thread = await threadFor(ctx, threadId, 'edit');
+    const message = input.messageId ? (await query(`select * from msg_message where id = $1 and thread_id = $2`, [input.messageId, threadId]))[0] : null;
+    const links = await query(`select object, record_id from msg_thread_link where thread_id = $1`, [threadId]);
+    const linkOf = (object) => links.find((l) => l.object === object)?.record_id ?? (thread.linked_object === object ? thread.linked_id : null);
+    const task = await createRecord(ctx, 'task', {
+        subject: (input.subject?.trim() || `Follow up: ${thread.subject}`).slice(0, 200), type: 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
+        assignee_id: input.assigneeId ?? ctx.user.id, member_id: thread.member_id, lead_id: linkOf('lead'), organization_id: linkOf('organization'), contact_id: linkOf('contact'), referral_id: linkOf('referral'),
+        description: `${message ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
+    });
+    await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, threadId, task.id, String(task.subject), ctx.user.id, now()]);
+    await addEvent(ctx.agency.id, threadId, `${ctx.user.name} created a task: ${String(task.subject)}.`, { id: ctx.user.id, name: ctx.user.name });
+    return task;
+}
+async function queueSystemText(agencyId, to, body, kind) {
+    await query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms',$2,$2,$3,'queued',$4,'{}',$5)`, [agencyId, to, body, kind, now()]);
+}
+/**
+ * STOP, START and HELP apply to the phone number, so to everyone who shares it. Each is recorded with
+ * the people affected. Exactly one confirmation text follows a STOP.
+ */
+export async function applyKeyword(agency, address, kind, keyword, source, by = null) {
+    const settings = messagingSettings(agency);
+    const at = now();
+    const people = await peopleOnAddress(agency.id, 'sms', address);
+    let reply;
+    if (kind === 'stop') {
+        const fresh = await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'sms',$2,$3,$4,$5) on conflict do nothing returning address`, [agency.id, address, at, keyword, source]);
+        reply = stopConfirmation(settings.displayName);
+        // Texts still waiting for this number are stopped now.
+        const cancelled = await query(`update outbox_message set status = 'blocked', error = 'This phone number opted out by replying STOP.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
+        if (cancelled.length)
+            await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out by replying STOP.'])]);
+        if (fresh.length)
+            await queueSystemText(agency.id, address, reply, 'optout_confirmation');
+    }
+    else if (kind === 'start') {
+        await query(`delete from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [agency.id, address]);
+        reply = startConfirmation(settings.displayName);
+        await queueSystemText(agency.id, address, reply, 'optout_confirmation');
+    }
+    else {
+        reply = helpReply(settings.displayName, settings.helpPhone);
+        await queueSystemText(agency.id, address, reply, 'help_reply');
+    }
+    await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, honor_by, applied_at, source, created_by, created_at) values ($1,'sms',$2,$3,$4,$5,$6,$7,$8,$9,$7)`, [agency.id, address, kind, keyword, JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), kind === 'stop' ? dayIn(agency.timezone, businessDaysAfter(at, 10)) : null, at, source, by]);
+    return reply;
+}
+export async function receiveInbound(agencyId, input) {
+    const agency = await loadAgency(agencyId);
+    if (!agency)
+        throw notFound('Agency');
+    const at = now();
+    if (input.providerId) {
+        const seen = await query(`select 1 from msg_message where agency_id = $1 and meta->>'provider_id' = $2 limit 1`, [agencyId, input.providerId]);
+        if (seen.length)
+            return { handled: 'duplicate', threadId: null, messageId: null, reply: null };
+    }
+    let thread = null;
+    let participant = null;
+    let address = null;
+    const body = input.body.trim();
+    if (input.channel === 'secure') {
+        participant = (await query(`select * from msg_participant where id = $1 and agency_id = $2`, [input.participantId, agencyId]))[0] ?? null;
+        if (!participant)
+            throw notFound('Person');
+        thread = (await query(`select * from ${T} where id = $1`, [participant.thread_id]))[0] ?? null;
+    }
+    else {
+        address = normalizeAddress(input.channel, input.from);
+        if (!address)
+            throw badRequest(input.channel === 'sms' ? 'The sender’s phone number is not a 10-digit US number.' : 'The sender’s email address is missing.');
+        if (input.channel === 'sms') {
+            const meaning = classifyInbound(body);
+            if (meaning.kind === 'stop' || meaning.kind === 'start' || meaning.kind === 'help') {
+                const reply = await applyKeyword(agency, address, meaning.kind, meaning.keyword, input.simulated ? 'simulator' : 'reply');
+                const open = await query(`select t.id from ${T} t join msg_participant p on p.thread_id = t.id where t.agency_id = $1 and p.phone = $2 and t.merged_into_id is null and t.deleted_at is null order by t.last_message_at desc nulls last limit 1`, [agencyId, address]);
+                if (open[0] && meaning.kind !== 'help')
+                    await addEvent(agencyId, open[0].id, meaning.kind === 'stop' ? `This phone number replied ${meaning.keyword}. Texts to it are stopped for everyone who uses the number.` : `This phone number replied ${meaning.keyword}. Texts to it are allowed again.`, null);
+                return { handled: meaning.kind, threadId: open[0]?.id ?? null, messageId: null, reply };
+            }
+        }
+        const column = input.channel === 'sms' ? 'p.phone' : 'lower(p.email)';
+        const recent = await query(`select t.*, p.id as p_id from ${T} t join msg_participant p on p.thread_id = t.id and p.kind <> 'staff'
+        where t.agency_id = $1 and ${column} = $2 and t.merged_into_id is null and t.deleted_at is null and (t.status <> 'closed' or t.closed_at > $3) order by t.last_message_at desc nulls last limit 1`, [agencyId, address, new Date(at.getTime() - 14 * 86400_000)]);
+        const people = await peopleOnAddress(agencyId, input.channel, address);
+        if (recent[0]) {
+            thread = recent[0];
+            participant = (await query(`select * from msg_participant where id = $1`, [recent[0].p_id]))[0] ?? null;
+        }
+        else {
+            const one = people.length === 1 ? people[0] : null;
+            const pretty = input.channel === 'sms' ? address.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : address;
+            const subject = input.subject?.trim() || (one ? `${input.channel === 'sms' ? 'Text' : 'Email'} from ${one.name}` : people.length > 1 ? `${input.channel === 'sms' ? 'Text' : 'Email'} from a shared ${input.channel === 'sms' ? 'phone' : 'address'} ${pretty}` : `${input.channel === 'sms' ? 'Text' : 'Email'} from ${pretty}`);
+            const [created] = await query(`insert into ${T} (agency_id, subject, status, priority, member_id, linked_object, linked_id, linked_name, external_address, message_count, tags, created_at, updated_at)
+         values ($1,$2,'open','normal',$3,$4,$5,$6,$7,0,$8,$9,$9) returning *`, [agencyId, subject.slice(0, 200), one?.member_id ?? null, one && one.object !== 'member' ? one.object : null, one && one.object !== 'member' ? one.id : null, one && one.object !== 'member' ? one.name : null, one ? null : address,
+                one ? [] : [people.length > 1 ? 'shared phone' : 'unmatched'], at]);
+            thread = created;
+            participant = one ? await addParticipant(agencyId, thread.id, { object: one.object, id: one.id }, { primary: true }) : await addParticipant(agencyId, thread.id, { address, name: people.length > 1 ? 'Shared phone, sender not identified' : pretty }, { primary: true });
+            if (one)
+                await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [agencyId, thread.id, one.object, one.id, one.name, at]);
+        }
+    }
+    if (!thread || !participant)
+        throw notFound('Conversation');
+    const meaning = input.channel === 'sms' ? classifyInbound(body) : { kind: 'message', keyword: null };
+    const [message] = await query(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_ref_id, author_name, from_address, to_address, subject, body, status, attachments, meta, created_at, sent_at)
+     values ($1,$2,'in',$3,$4,$5,$6,$7,$8,$9,$10,'received',$11,$12,$13,$13) returning id`, [agencyId, thread.id, input.channel, participant.kind, participant.ref_id, participant.name, address, input.to ?? null, input.subject ?? null, body, JSON.stringify(input.attachments ?? []),
+        JSON.stringify({ provider_id: input.providerId ?? null, simulated: input.simulated === true, keyword: meaning.kind === 'confirm' || meaning.kind === 'change' ? meaning.kind : null }), at]);
+    await touchThread(thread.id, { direction: 'in', channel: input.channel, body, at });
+    await query(`update ${T} set status = 'open', closed_at = null, snoozed_until = null, last_inbound_at = $2, waiting_since = coalesce(waiting_since, $2) where id = $1`, [thread.id, at]);
+    // A reply means the person has read what was sent before it.
+    await query(`update msg_participant set last_read_at = $2 where id = $1`, [participant.id, at]);
+    await refreshDue(agencyId, thread.id);
+    const person = participant.ref_object && participant.ref_id ? await loadPerson(agencyId, participant.ref_object, participant.ref_id) : null;
+    if (!thread.assignee_id)
+        await autoAssign(agencyId, thread, { channel: input.channel, body, language: person?.language, careManagerId: person?.careManagerId });
+    else {
+        const away = isAway((await userSetting(agencyId, thread.assignee_id)).out_of_office, at);
+        if (away)
+            await assignThread(agencyId, thread, { assigneeId: thread.assignee_id }, null, 'new reply while away');
+        else
+            await notify(agencyId, thread.assignee_id, { event: 'message.reply', kind: 'message', title: `New ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
+    }
+    const followers = await query(`select user_id from msg_participant where thread_id = $1 and kind = 'staff' and follower = true and user_id is not null and user_id <> coalesce($2, '')`, [thread.id, thread.assignee_id]);
+    await notifyMany(agencyId, followers.map((f) => f.user_id), { event: 'message.reply', kind: 'message', title: `New reply: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
+    // "1" or "2" in answer to an appointment reminder: confirm, or ask staff to change it. Only for a member, and only when
+    // it is clear which appointment is meant; otherwise staff get a task and nothing is changed.
+    let reply = null;
+    if ((meaning.kind === 'confirm' || meaning.kind === 'change') && person?.kind === 'member') {
+        const { memberTextReply } = await import('../scheduling/booking.js');
+        reply = await memberTextReply(agency, person.id, meaning.kind, /spanish|^es/i.test(String(person.language ?? ''))).catch(logFailure('Answer to an appointment reminder')) ?? null;
+        if (reply)
+            await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
+    }
+    return { handled: 'message', threadId: thread.id, messageId: message.id, reply };
+}
+// ---------- A member's communication log ----------
+/** The numbers and the address on file that a person can agree for, each once. */
+async function numbersOf(agencyId, person) {
+    const [m] = person.kind === 'member' ? await query(`select phone_alt from o_member where agency_id = $1 and id = $2`, [agencyId, person.id]) : [];
+    const out = [];
+    for (const [label, value] of [[person.kind === 'member' ? 'Main phone' : 'Phone', person.phone], ['Alternate phone', m?.phone_alt], ['Safe phone', person.safePhone]]) {
+        const address = normalizeAddress('sms', value);
+        if (address && !out.some((x) => x.address === address))
+            out.push({ channel: 'sms', address, label });
+    }
+    const email = addressOf(person, 'email');
+    if (email)
+        out.push({ channel: 'email', address: email, label: 'Email' });
+    return out;
+}
+export async function communicationLog(ctx, object, id) {
+    if (!ctx.can('conversation.view'))
+        throw forbidden('Your role cannot open conversations.');
+    await getRecord(ctx, object, id);
+    const memberOnly = object === 'member';
+    const [blocked, other, consent] = await Promise.all([
+        query(`select b.id, b.channel, b.to_address, b.purpose, b.outcome, b.reasons, b.created_at, b.thread_id, u.name as by_name from msg_block_log b left join "user" u on u.id = b.created_by
+            where b.agency_id = $1 and (${memberOnly ? 'b.member_id = $2 or ' : ''}(b.person_object = $3 and b.person_id = $2)) order by b.created_at desc limit 100`, [ctx.agency.id, id, object]),
+        memberOnly ? query(`select id, channel, coalesce(to_address, "to") as to_address, subject, body, status, error, kind, coalesce(scheduled_at, send_after) as scheduled_at, sent_at, created_at, meta->>'simulated' as simulated
+                          from outbox_message where agency_id = $1 and member_id = $2 and coalesce(kind, '') <> 'conversation' order by created_at desc limit 100`, [ctx.agency.id, id]) : Promise.resolve([]),
+        query(`select c.id, c.channel, c.address, c.action, c.keyword, c.honor_by, c.applied_at, c.source, c.created_at from msg_consent_log c
+            where c.agency_id = $1 and exists (select 1 from jsonb_array_elements(c.people) p where p->>'id' = $2) order by c.created_at desc limit 50`, [ctx.agency.id, id]),
+    ]);
+    const person = PERSON_OBJECTS.includes(object) ? await loadPerson(ctx.agency.id, object, id) : null;
+    const addresses = [];
+    if (person) {
+        for (const channel of ['sms', 'email']) {
+            const address = addressOf(person, channel);
+            const state = await addressState(ctx.agency.id, channel, address, { object, id });
+            addresses.push({ channel, address, permission: channel === 'sms' ? person.okText : person.okEmail, ...state, ...(channel === 'sms' && address && (person.kind === 'member' || person.kind === 'helper') ? { agreement: await agreementFacts(ctx.agency.id, person, 'sms', address) } : {}) });
+        }
+    }
+    return { blocked, other, consent, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
+        numbers: person ? await numbersOf(ctx.agency.id, person) : [], person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind, memberId: person.memberId, unsafeToText: person.unsafeToText === true } : null };
+}
+export async function setVerified(ctx, input) {
+    if (!ctx.can('conversation.edit'))
+        throw forbidden();
+    await getRecord(ctx, input.object, input.id);
+    const person = await loadPerson(ctx.agency.id, input.object, input.id);
+    const address = person ? addressOf(person, input.channel) : null;
+    if (!person || !address)
+        throw badRequest(`Add ${input.channel === 'sms' ? 'a phone number' : 'an email address'} to the record first.`);
+    const at = now();
+    await query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, verified_by, verified_how, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     on conflict (agency_id, channel, address, person_object, person_id) do update set verified_at = excluded.verified_at, verified_by = excluded.verified_by, verified_how = excluded.verified_how`, [ctx.agency.id, input.channel, address, input.object, input.id, input.verified ? at : null, input.verified ? ctx.user.id : null, input.how ?? null, at]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: input.object, recordId: input.id, recordLabel: person.name,
+        summary: input.verified ? `Confirmed the ${input.channel === 'sms' ? 'phone number' : 'email address'} belongs to this person` : `Removed the confirmation of the ${input.channel === 'sms' ? 'phone number' : 'email address'}`, reason: input.how ?? null, ip: ctx.ip });
+}

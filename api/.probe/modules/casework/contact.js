@@ -1,0 +1,175 @@
+// One contact log (flow phase 3: c_plan, c_attempt, c_log). Every attempt to reach a member is an outreach attempt
+// record, whichever screen it is logged from: quick capture, the Activity box on the member, or a text or email that
+// really went out from the Inbox. The record drives the outreach count, the clocks, the workflow and billing, so a
+// call is never written in one place and missing from another.
+import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agency-date.js';
+import { count } from '../../lib/words.js';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { openReview } from '../clinical/common.js';
+import { notify } from '../messaging/notify.js';
+import { onDelivered } from '../messaging/sender.js';
+import { systemCtx } from '../workflow/store.js';
+import { codeFor } from './closing-reasons.js';
+import { rulesFor } from './program-rules.js';
+import { outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
+const REACHED = ['reached', 'reached_helper', 'booked'];
+const day = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
+async function openCase(agencyId, memberId) {
+    const [episode] = await query(`select e.* from o_episode e where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' order by (e.stage in ('referral', 'outreach')) desc, e.created_at desc limit 1`, [agencyId, memberId]);
+    const [referral] = episode?.referral_id ? [] : await query(`select id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('new', 'in_review', 'waiting') and coalesce(direction, 'in') <> 'out' order by received_at desc limit 1`, [agencyId, memberId]);
+    return { episode: episode ?? null, referralId: episode?.referral_id ?? referral?.id ?? null };
+}
+/** Whether "unable to reach" can be proposed for a case (flow c_d3, c_utr), and if not, what is still needed. */
+async function unableToReach(agencyId, episode) {
+    if (!episode || String(episode.stage) !== 'outreach')
+        return { applies: false, eligible: false, needs: [], review: null };
+    const [review] = await query(`select id, status, comment, decided_at from o_review_item where agency_id = $1 and episode_id = $2 and type = 'unable_to_reach' and deleted_at is null order by created_at desc limit 1`, [agencyId, episode.id]);
+    // Only the plan's own minimum is counted; a program without one needs at least one attempt.
+    const needs = outreachNeeds(await outreachRule(query, agencyId, episode, await todayAt(query, agencyId)), await outreachMade(query, agencyId, String(episode.id)));
+    if (episode.engagement_status === 'accepted')
+        needs.push('nothing: the member agreed to take part');
+    return { applies: true, eligible: needs.length === 0 && review?.status !== 'pending', needs, review: review ?? null };
+}
+/** Proposes "unable to reach" to the supervisor, with the attempts as the evidence. Nothing closes until they decide. */
+export async function proposeUnableToReach(ctx, memberId, note) {
+    if (!ctx.can('outreach_attempt.create'))
+        throw forbidden('Your role cannot propose this.');
+    await getRecord(ctx, 'member', memberId);
+    const { episode } = await openCase(ctx.agency.id, memberId);
+    const state = await unableToReach(ctx.agency.id, episode);
+    if (!episode || !state.applies)
+        throw badRequest('“Unable to reach” is proposed for a member in outreach.');
+    if (state.review?.status === 'pending')
+        throw badRequest('A proposal is already waiting for the supervisor.');
+    if (state.needs.length)
+        throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
+    if (!note.trim())
+        throw badRequest('Say what was tried and why more attempts would not help.');
+    const attempts = await query(`select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' order by attempted_at`, [ctx.agency.id, episode.id]);
+    const review = await openReview(ctx, {
+        object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
+        summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
+        checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
+    });
+    return { reviewId: review.id };
+}
+/** What a person needs in front of them before they try to reach a member (c_plan): how and when it is safe to make
+ *  contact, the numbers on file, what has been tried, and when the next attempt is due. */
+export async function contactContext(ctx, memberId) {
+    const member = await getRecord(ctx, 'member', memberId);
+    const { episode, referralId } = await openCase(ctx.agency.id, memberId);
+    const helpers = ctx.can('member_contact.view') ? await query(`select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
+    const attempts = ctx.can('outreach_attempt.view') ? await query(`select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source from o_outreach_attempt
+      where agency_id = $1 and member_id = $2 and deleted_at is null order by attempted_at desc limit 25`, [ctx.agency.id, memberId]) : [];
+    const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
+    const cautions = [];
+    if (member.safety_hold)
+        cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
+    if (member.interpreter_needed)
+        cautions.push('The member needs an interpreter.');
+    if (member.date_of_death)
+        cautions.push('The member is recorded as deceased.');
+    if (member.phone_no_calls && member.phone)
+        cautions.push('Do not call the main phone.');
+    if (member.phone_alt_no_calls && member.phone_alt)
+        cautions.push('Do not call the alternate phone.');
+    return {
+        member: {
+            id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
+            language: member.spoken_language ?? null, best_time: member.best_time ?? null, preferred_contact: member.preferred_contact ?? null,
+            ok_voicemail: member.ok_voicemail ?? null, ok_text: member.ok_text ?? null, ok_email: member.ok_email ?? null, ok_mail: member.ok_mail ?? null,
+            phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: member.phone_alt_ok_voicemail ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
+        },
+        cautions, helpers,
+        episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
+        referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
+    };
+}
+/** Logs one attempt to reach a member on their open case. Returns the attempt and what should happen next. */
+export async function logContact(ctx, memberId, input, options = {}) {
+    if (!options.system && !ctx.can('outreach_attempt.create'))
+        throw forbidden('Your role cannot log contact attempts.');
+    const member = await getRecord(ctx, 'member', memberId, { system: options.system });
+    const at = input.attemptedAt ? new Date(input.attemptedAt) : now();
+    if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 5 * 60_000)
+        throw badRequest('The time of the attempt cannot be in the future.');
+    if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at))
+        throw badRequest('The next attempt cannot be before this one.');
+    if (input.method === 'mass')
+        throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
+    if (input.outcome === 'declined' && !input.comment?.trim())
+        throw badRequest('Write the reason the member gave for declining.');
+    // What the Inbox sent has passed the sending rules already; a person logging by hand is held to the member's answers.
+    if (!options.system && input.method === 'text' && member.ok_text !== true)
+        throw badRequest('The member has not agreed to texting. Record their answer on the member first.');
+    if (!options.system && input.method === 'email' && member.ok_email !== true)
+        throw badRequest('The member has not agreed to email. Record their answer on the member first.');
+    if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system)
+        throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
+    const { episode, referralId } = await openCase(ctx.agency.id, memberId);
+    const attempt = await createRecord(ctx, 'outreach_attempt', {
+        member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
+        duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? null,
+        place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null,
+    }, { system: true });
+    const stage = String(episode?.stage ?? '');
+    const reached = REACHED.includes(input.outcome);
+    const next = [];
+    // The member's answer is recorded with the contact that got it: the case shows Accepted from that day, in the member's words through the comment.
+    if (reached && episode && ['referral', 'outreach'].includes(stage) && input.agreed === 'yes' && episode.engagement_status !== 'accepted') {
+        await updateRecord(ctx, 'episode', String(episode.id), { engagement_status: 'accepted', engagement_status_date: dayIn(ctx.agency.timezone, at) }, { system: true, reason: 'The member agreed to take part (recorded with the contact)' });
+        next.push({ label: 'Record the consent', path: `/o/member/${memberId}?group=documents&tab=chart-consents` });
+    }
+    else if (reached && episode && ['referral', 'outreach'].includes(stage) && episode.engagement_status !== 'accepted')
+        next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
+    if (reached && episode && stage === 'enrolled')
+        next.push({ label: 'Write the note for this contact', path: `/notes/new?member=${memberId}&episode=${String(episode.id)}` });
+    if (input.outcome === 'declined' && episode && ['referral', 'outreach'].includes(stage))
+        next.push({ label: 'Continue closing the case', path: `/closing/${String(episode.id)}` });
+    if (input.outcome === 'wrong_number')
+        next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });
+    if (input.outcome === 'deceased')
+        next.push({ label: 'Record the date of death', path: `/o/member/${memberId}?edit=1` });
+    return { attempt, next, episodeId: episode?.id ?? null };
+}
+let installed = false;
+/** A text or email that really left for one member counts as an attempt to reach them while they are in outreach. */
+export function installContactLog() {
+    if (installed)
+        return;
+    installed = true;
+    // The supervisor's decision on an "unable to reach" proposal (flow c_sup): approval starts the closing with the DHCS
+    // reason; a return goes back to the person who proposed it as a task with what was asked.
+    onRecordEvent(async (event) => {
+        if (event.object !== 'review_item' || event.type !== 'updated' || event.record.type !== 'unable_to_reach' || !event.changes.status || !event.record.episode_id)
+            return;
+        const { ctx, record } = event;
+        const who = String(record.requested_by ?? '');
+        if (record.status === 'approved') {
+            await updateRecord(ctx, 'episode', String(record.episode_id), { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, (await getRecord(ctx, 'episode', String(record.episode_id), { system: true })).program_id)).type, 'unreachable') }, { system: true, reason: 'Unable to reach, approved by the supervisor' });
+            // The closing starts with that decision already on record; the rest of its steps follow on the closing page.
+            await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, means: 'unreachable' });
+            if (who)
+                await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
+        }
+        else if (record.status === 'returned' && who) {
+            await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
+        }
+    });
+    onDelivered(async (event) => {
+        // Nothing is counted for a bulk send (DHCS: a mass text or email is not outreach), a system message, or a message
+        // that did not leave because the channel is not connected.
+        if (!event.memberId || event.broadcast || event.simulated || event.kind !== 'conversation')
+            return;
+        const { episode } = await openCase(event.agencyId, event.memberId);
+        if (!episode || !['referral', 'outreach'].includes(String(episode.stage)))
+            return;
+        if (event.messageId && (await query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId])).length)
+            return;
+        const ctx = await systemCtx(event.agencyId);
+        await logContact(ctx, event.memberId, { method: event.channel === 'sms' ? 'text' : 'email', outcome: 'left_message', contactUsed: event.address, comment: 'Sent from the Inbox.', source: 'message', messageId: event.messageId, staffId: event.userId }, { system: true });
+    });
+}

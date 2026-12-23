@@ -1,0 +1,27 @@
+// The agency's security policy (Admin › Security): password length, session limits and whether two-step
+// verification is required. Limits can only be made stricter than the HIPAA defaults in auth/sessions.ts.
+import { z } from 'zod';
+import { accessHoursSchema } from './access-hours.js';
+import { query } from '../db/client.js';
+export const DEFAULT_POLICY = { minPasswordLength: 12, idleMinutes: 30, maxHours: 12, requireTwoStep: 'off', signingCheck: 'each', signingMinutes: 15, passwordHistory: 4, passwordExpiryDays: null, passwordExpirySince: null, lockoutAttempts: 10, lockoutMinutes: 15, accessHours: null };
+export const policySchema = z.object({
+    minPasswordLength: z.number().int().min(12).max(64), idleMinutes: z.number().int().min(5).max(30), maxHours: z.number().int().min(1).max(12), requireTwoStep: z.enum(['off', 'admins', 'everyone']), signingCheck: z.enum(['each', 'minutes', 'off']), signingMinutes: z.number().int().min(5).max(60),
+    passwordHistory: z.number().int().min(0).max(24), passwordExpiryDays: z.number().int().min(30).max(365).nullable(), passwordExpirySince: z.iso.datetime().nullable(), lockoutAttempts: z.number().int().min(3).max(10), lockoutMinutes: z.number().int().min(15).max(1440), accessHours: accessHoursSchema.nullable(),
+}).partial();
+export function policyOf(agency) {
+    const saved = (agency.settings ?? {}).security ?? {};
+    const parsed = policySchema.safeParse(saved);
+    return { ...DEFAULT_POLICY, ...(parsed.success ? parsed.data : {}) };
+}
+const cache = new Map();
+/** The strictest session limits among the agencies a person belongs to (a session is not tied to one agency). */
+export async function sessionLimitsFor(userId) {
+    const hit = cache.get(userId);
+    if (hit && Date.now() - hit.at < 60_000)
+        return hit.value;
+    const rows = await query(`select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
+    const value = rows.reduce((acc, r) => { const p = policyOf({ settings: r.settings }); return { idleMinutes: Math.min(acc.idleMinutes, p.idleMinutes), maxHours: Math.min(acc.maxHours, p.maxHours) }; }, { idleMinutes: DEFAULT_POLICY.idleMinutes, maxHours: DEFAULT_POLICY.maxHours });
+    cache.set(userId, { at: Date.now(), value });
+    return value;
+}
+export const forgetSessionLimits = () => cache.clear();

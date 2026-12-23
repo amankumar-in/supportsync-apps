@@ -1,0 +1,55 @@
+import { readFile } from 'node:fs/promises';
+import { extractText, getDocumentProxy } from 'unpdf';
+import { z } from 'zod';
+import { dayIn } from '../../lib/agency-date.js';
+import { badRequest } from '../../lib/errors.js';
+import { discard, receive } from '../documents/storage.js';
+import { consoleAudit, requireOperator } from '../platform-console/access.js';
+import { activateSource, allSources, LABELS, markChecked, retireSource, sourcePages, stageSource } from './library.js';
+const day = z.iso.date();
+const text = (max) => z.string().trim().max(max).nullish().transform((v) => v || null);
+const Meta = z.object({ key: z.string().trim().min(2, 'Key is required.').max(60).regex(/^[A-Za-z0-9._-]+$/, 'Use letters, digits, periods and hyphens.'), title: z.string().trim().min(3, 'Title is required.').max(300), issuer: z.string().trim().min(2, 'Issuer is required.').max(120), label: z.enum(Object.keys(LABELS)), number: text(60), edition: z.string().trim().min(1, 'Edition is required.').max(160), language: z.string().trim().max(40).default('English'), plan: text(80), programs: z.array(z.string().max(40)).max(10).default([]), url: z.url('Enter a web address.').nullish(), checked_on: day.nullish(), check_due: day.nullish(), restricted: z.boolean().default(false), notes: text(1000) });
+const id = z.object({ id: z.uuid() });
+export async function guidanceConsoleRoutes(app) {
+    app.get('/api/console/guidance', async (request) => { await requireOperator(request); return { sources: await allSources(), labels: LABELS }; });
+    app.get('/api/console/guidance/:id/pages', async (request) => { await requireOperator(request); const q = z.object({ page: z.coerce.number().int().min(1).default(1) }).parse(request.query); return sourcePages(id.parse(request.params).id, q.page, 3, dayIn(null)); });
+    app.post('/api/console/guidance', async (request, reply) => {
+        const o = await requireOperator(request, 'readiness.manage');
+        const part = await request.file();
+        if (!part)
+            throw badRequest('Choose the document.');
+        const received = await receive(part.file);
+        try {
+            if (received.truncated)
+                throw badRequest('The file is too large.');
+            if (received.head.subarray(0, 5).toString('latin1') !== '%PDF-')
+                throw badRequest('Choose a PDF file.');
+            const field = part.fields.meta?.value;
+            let raw;
+            try {
+                raw = JSON.parse(field ?? '{}');
+            }
+            catch {
+                throw badRequest('The details could not be read.');
+            }
+            const meta = Meta.parse(raw);
+            const pdf = await getDocumentProxy(new Uint8Array(await readFile(received.tmpPath))).catch(() => { throw badRequest('This PDF could not be opened.'); });
+            let pages;
+            try {
+                pages = (await extractText(pdf, { mergePages: false })).text;
+            }
+            finally {
+                await pdf.loadingTask.destroy();
+            }
+            const made = await stageSource(meta, { sha256: received.sha256, pages }, o.user.name);
+            await consoleAudit(o, { action: 'guidance.add', area: 'guidance', summary: `Added ${meta.title}, ${meta.edition}, to the guidance library` });
+            return reply.code(201).send(made);
+        }
+        finally {
+            await discard(received);
+        }
+    });
+    app.post('/api/console/guidance/:id/activate', async (request) => { const o = await requireOperator(request, 'readiness.manage'); const s = await activateSource(id.parse(request.params).id, o.user.name); await consoleAudit(o, { action: 'guidance.activate', area: 'guidance', summary: `Put ${s.title}, ${s.edition}, in use` }); return { source: s }; });
+    app.post('/api/console/guidance/:id/retire', async (request) => { const o = await requireOperator(request, 'readiness.manage'); await retireSource(id.parse(request.params).id); await consoleAudit(o, { action: 'guidance.retire', area: 'guidance', summary: 'Took a document out of the guidance library' }); return { ok: true }; });
+    app.post('/api/console/guidance/:id/checked', async (request) => { const o = await requireOperator(request, 'readiness.manage'); const b = z.object({ checked_on: day, check_due: day.nullish() }).parse(request.body); await markChecked(id.parse(request.params).id, b.checked_on, b.check_due ?? null); await consoleAudit(o, { action: 'guidance.checked', area: 'guidance', summary: `Checked a guidance document against its publisher on ${b.checked_on}` }); return { ok: true }; });
+}

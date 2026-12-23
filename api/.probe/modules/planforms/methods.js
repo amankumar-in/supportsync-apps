@@ -1,0 +1,47 @@
+// How work goes to one health plan: for each kind of work, electronic or by hand, and what is still open by hand. A plan can be
+// electronic for one and by hand for another. Changing a method says how the next item goes; what is open keeps the way it went and is
+// finished there. Each kind of work keeps its own page; this is the one place that shows them together. Precedent: Availity's payer list
+// (which transactions a payer takes electronically). CONS-098, CONS-106.
+import { ALLOWED, choosePayerRoute, chosenRoutes } from '../billing/route-register.js';
+import { getPicklist } from '../../platform/registry.js';
+import { freshLibrary } from './library/store.js';
+import { planOfPayer, sendGate } from '../platform-console/send-gate.js';
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { env } from '../../env.js';
+import { defineAction } from '../../platform/actions.js';
+import { getRecord } from '../../platform/engine.js';
+import { BY_HAND } from './hand.js';
+import { formSetFor } from './maps.js';
+const VIA = { portal: 'Plan’s provider portal', secure_email: 'Secure email', fax: 'Fax', phone: 'Phone', mail: 'Mail', in_person: 'Handed over in person' };
+export async function methodsOf(ctx, payerId) {
+    const p = await getRecord(ctx, 'payer', payerId);
+    const A = ctx.agency.id;
+    await freshLibrary();
+    const set = formSetFor(p, await planOfPayer(ctx.agency, payerId));
+    const s = (k) => (p[k] ? String(p[k]) : '');
+    const [o] = await query(`select (select count(*)::int from o_plan_form where agency_id = $1 and payer_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and (status in ('draft', 'finalized', 'sent') or (status = 'acknowledged' and answer is null))) as forms,
+    (select count(*)::int from o_authorization where agency_id = $1 and payer_id = $2 and deleted_at is null and status in ('submitted', 'pended')) as auths,
+    (select count(distinct x.claim_id)::int from o_claim_submission x join o_claim c on c.id = x.claim_id and c.deleted_at is null where x.agency_id = $1 and x.payer_id = $2 and x.deleted_at is null and x.transport = 'manual' and c.status in ('submitted', 'accepted')) as claims,
+    (select count(*)::int from plan_form_blank where form_set = '${BY_HAND}' and agency_id = $1 and payer_id = $2 and retired_at is null) as blanks,
+    (select count(*)::int from referral_status_entry e join o_referral r on r.id = e.referral_id and r.deleted_at is null where e.agency_id = $1 and r.payer_id = $2 and e.source = 'agency' and e.reported_file_id is null and e.reported_via is null and not exists (select 1 from referral_status_entry x where x.corrects_id = e.id)) as statuses`, [A, payerId]);
+    const manual = s('eligibility_transport') === 'manual';
+    const route = s('claim_route');
+    const live = s('eligibility_transport') && s('eligibility_transport') !== 'default' ? true : env.ELIGIBILITY_TRANSPORT !== 'simulator';
+    const chosen = await chosenRoutes(A, payerId);
+    const kind = (v) => getPicklist('route_type')?.options.find((x) => x.value === v)?.label ?? v;
+    const choices = (t) => ALLOWED[t].map((v) => ({ value: v, label: kind(v) }));
+    // Electronic is only said where the product may really send to this plan today.
+    const gate = async (what) => (await sendGate(ctx.agency, { what, payerId })).go === 'real' ? 'electronic' : 'waiting';
+    return [
+        { key: 'eligibility', label: 'Eligibility', way: manual ? 'by_hand' : live ? 'electronic' : 'waiting', detail: manual ? 'Looked up on the portal and recorded' : null, field: 'eligibility_transport', open: 0, path: '/eligibility' },
+        { key: 'forms', label: 'Plan forms', way: set && !o.blanks ? 'electronic' : set || o.blanks ? 'by_hand' : 'none', detail: [set ? `Completed on the screen${o.blanks ? `, and ${o.blanks} by hand` : ''}` : null, chosen.plan_forms ? `${kind(chosen.plan_forms.type)}${chosen.plan_forms.approved ? '' : '. Route not approved'}` : null].filter(Boolean).join('. ') || null, field: null, transaction: 'plan_forms', value: chosen.plan_forms?.type ?? null, choices: choices('plan_forms'), open: o.forms, path: '/o/plan_form' },
+        { key: 'authorizations', label: 'Authorization requests', way: chosen.authorization ? 'by_hand' : 'none', detail: chosen.authorization ? kind(chosen.authorization.type) : null, field: null, transaction: 'authorization', value: chosen.authorization?.type ?? null, choices: choices('authorization'), open: o.auths, path: '/authorizations' },
+        { key: 'referral_status', label: 'Referral status', way: s('status_route') === 'return_file' ? await gate('plan_files') : s('status_route') ? 'by_hand' : 'none', detail: s('status_route') === 'return_file' ? 'Monthly return file' : VIA[s('status_route')] ?? null, field: 'status_route', open: o.statuses, path: '/referrals?queue=status' },
+        { key: 'claims', label: 'Claims', way: route === 'edi_837p' ? await gate('claims') : route ? 'by_hand' : 'none', detail: { portal: 'Typed into the payer’s portal', paper: 'Paper claim form', invoice: 'Invoice', edi_837p: null }[route] ?? null, field: 'claim_route', open: o.claims, path: '/billing/claims' },
+        { key: 'payments', label: 'Payment advice', way: !chosen.remit_in ? 'none' : !chosen.remit_in.electronic ? 'by_hand' : chosen.remit_in.approved ? 'electronic' : 'waiting', detail: chosen.remit_in ? `${kind(chosen.remit_in.type)}${chosen.remit_in.electronic && !chosen.remit_in.approved ? '. Route not approved' : ''}` : null, field: null, transaction: 'remit_in', value: chosen.remit_in?.type ?? null, choices: choices('remit_in'), open: 0, path: '/billing/remittances' },
+        { key: 'reports', label: 'Required reports', way: 'by_hand', detail: 'Sent by staff and recorded with proof', field: null, open: 0, path: '/reports/required' },
+    ];
+}
+defineAction({ name: 'get_payer_methods', title: 'See how work goes to a payer', effect: 'read', permission: ['payer.view'], description: 'For one health plan: which work is electronic and which is by hand (eligibility, plan forms, authorization requests, claims, payment advice, required reports), and how much is open by hand.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The health plan.') }), run: async (ctx, i) => ({ methods: await methodsOf(ctx, i.payer_id) }) });
+defineAction({ name: 'set_payer_method', title: 'Choose how work goes to a payer', effect: 'change', permission: ['payer_contract.edit'], description: 'Authorization requests, plan forms and payment advice: chooses how they go to one health plan, on its entry in the route register. What is already on the way keeps the way it went.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The health plan.'), transaction: z.enum(['authorization', 'remit_in', 'plan_forms']).describe('authorization: requests to the plan. remit_in: payment advice from it. plan_forms: the plan’s own forms.'), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'direct_edi', 'clearinghouse'], { error: 'Method is required.' }).describe('How it goes. An authorization request has no electronic way.') }), run: async (ctx, i) => { await choosePayerRoute(ctx, i); return { methods: await methodsOf(ctx, i.payer_id) }; } });

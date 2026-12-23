@@ -1,0 +1,212 @@
+// The appointment requests queue: times asked for on a booking page (held on the calendar as "requested") and appointments
+// asked for in the member app. Staff accept, propose another time or decline. The requester is told in neutral words: the
+// outcome, the time and how to reach the agency. The reason for a decline stays with staff.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
+import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
+import { bookingLanguage } from '../../lib/booking-language.js';
+import { cancelEvent, changeStatus, createEvent, updateEvent } from './actions.js';
+import { asInstance, loadEventRow, loadRows, presentAll } from './events.js';
+import { buildIcs } from './ics.js';
+import { formatWhen, messageMember, notifyUsers, toIcsEvent, eventLink } from './notify.js';
+import { requestWords } from './message-language.js';
+import { publicBaseUrl } from './access.js';
+import { queueOutbox } from './tables.js';
+const contactOf = (row) => (row.booking_answers?.contact ?? null);
+/** Tells the requester the outcome: a member by their own contact choices, anyone else by what they typed on the booking page. */
+async function tell(agency, row, outcome) {
+    if (row.member_id)
+        return messageMember(agency, row, row.member_id, outcome, outcome === 'request_declined' ? {} : { notAfter: row.start_at });
+    const contact = contactOf(row);
+    const answers = (row.booking_answers ?? {});
+    const language = bookingLanguage(answers.language) ?? 'en';
+    const channel = contact?.email ? 'email' : contact?.phone && answers.ok_text ? 'sms' : null;
+    if (!channel)
+        return { queued: false, reason: contact?.phone ? 'no_permission' : 'no_contact_details' };
+    const words = requestWords(outcome, language, agency.name, formatWhen(row.start_at, row.time_zone || agency.timezone, false, language), `${publicBaseUrl()}/appointment/${row.confirm_token}`);
+    const sentence = words.line.charAt(0).toUpperCase() + words.line.slice(1);
+    const ics = outcome === 'request_accepted' && channel === 'email' ? buildIcs([toIcsEvent(row, agency.timezone, { title: language === 'es' ? `Cita con ${agency.name}` : `Appointment with ${agency.name}`, minimal: true })], { method: 'PUBLISH', now: now() }) : null;
+    await queueOutbox({
+        agencyId: agency.id, channel, to: channel === 'email' ? contact.email : contact.phone, eventId: row.id, kind: outcome, at: now(), subject: channel === 'email' ? words.subject : null,
+        body: channel === 'sms' ? `${agency.name}: ${words.line}` : `${language === 'es' ? `Hola ${contact.first_name ?? ''}`.trim() + ':' : `Hello ${contact.first_name ?? ''}`.trim() + ','}\n\n${sentence}\n\n${language === 'es' ? 'Gracias.' : 'Thank you.'}`,
+        attachments: ics ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [],
+    });
+    return { queued: true, channel, send_after: null };
+}
+const assertStaff = (ctx) => { if (!ctx.can('calendar_event.edit'))
+    throw forbidden('Your role does not allow you to answer appointment requests.'); };
+/** A request made in the member app. It waits in the queue; nothing is put on the calendar. */
+export async function openRequest(ctx, input) {
+    const saved = await createRecord(ctx, 'appointment_request', { member_id: input.member_id, reason: input.reason, preferred: input.preferred, asked_by: input.asked_by, status: 'open' }, { system: true });
+    // With no care manager yet, the people who take in new members hear about it.
+    const tellIds = input.tell ? [input.tell] : (await query(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator'`, [ctx.agency.id])).map((m) => m.user_id);
+    if (tellIds.length)
+        await notifyUsers(ctx.agency.id, tellIds, { kind: 'booking', title: 'Appointment request from the member website', body: input.preferred ? `Good days or times: ${input.preferred}`.slice(0, 200) : null, link: '/approvals?tab=scheduling&list=booking' });
+    return saved.id;
+}
+export async function listRequests(ctx) {
+    const at = now();
+    const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `t.status = 'requested'` });
+    const shown = (await presentAll(ctx, rows.map((row) => asInstance(row)))).filter((e) => e.can_edit && e.access === 'details');
+    const asked = ctx.can('appointment_request.view') ? await query(`select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, m.first_name || ' ' || m.last_name as member_name, m.phone
+       from o_appointment_request r join o_member m on m.id = r.member_id and m.deleted_at is null where r.agency_id = $1 and r.deleted_at is null and r.status in ('open', 'proposed') order by r.created_at`, [ctx.agency.id]) : [];
+    const seen = await visibleMembers(ctx, asked.map((a) => a.member_id));
+    const out = shown.filter((e) => !e.request_id).map((e) => ({
+        id: String(e.id), source: 'booking_page', event: e, member_id: e.member_id ?? null, name: null, reason: null, preferred: null, answer_note: null,
+        requested_at: e.created_at, proposed: Boolean(e.proposed_at),
+    }));
+    for (const a of asked.filter((x) => seen.has(x.member_id))) {
+        const event = shown.find((e) => e.id === a.event_id) ?? null;
+        out.push({ id: a.id, source: 'member_app', event: event, member_id: a.member_id, name: a.member_name, reason: a.reason, preferred: a.preferred, answer_note: a.answer_note, requested_at: a.created_at.toISOString(), proposed: a.status === 'proposed' });
+    }
+    return { requests: out.sort((a, b) => Number(a.proposed) - Number(b.proposed) || String(a.requested_at).localeCompare(String(b.requested_at))) };
+}
+async function visibleMembers(ctx, ids) {
+    if (!ids.length)
+        return new Set();
+    return visibleIds(ctx, 'member', [...new Set(ids)]);
+}
+async function find(ctx, id) {
+    const [request] = await query(`select * from o_appointment_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
+    if (request) {
+        if (!(await visibleMembers(ctx, [request.member_id])).size)
+            throw notFound('Appointment request');
+        if (!['open', 'proposed'].includes(request.status))
+            throw conflict('This request was already answered.');
+        const event = request.event_id ? await loadEventRow(ctx.agency.id, request.event_id) : null;
+        return { event: event?.status === 'requested' ? event : null, request };
+    }
+    const event = await loadEventRow(ctx.agency.id, id);
+    if (!event)
+        throw notFound('Appointment request');
+    if (event.status !== 'requested')
+        throw conflict('This request was already answered.');
+    const [linked] = event.request_id ? await query(`select * from o_appointment_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, event.request_id]) : [];
+    return { event, request: linked ?? null };
+}
+const close = (ctx, request, patch) => request ? updateRecord(ctx, 'appointment_request', request.id, { answered_by: ctx.user.id, answered_at: now().toISOString(), ...patch }, { system: true }) : Promise.resolve(null);
+const eventOf = async (ctx, id) => (await presentAll(ctx, [asInstance((await loadEventRow(ctx.agency.id, id)))]))[0] ?? null;
+/** Puts a time on the calendar for the request: moves the held one, or books a new one for a member-app request. */
+async function hold(ctx, found, i, status) {
+    const { override_reason, ...time } = i;
+    const options = { override_reason: override_reason ?? null, notify: false };
+    if (found.event) {
+        const length = found.event.end_at.getTime() - found.event.start_at.getTime();
+        if (time.start_at) {
+            const patch = { ...time, end_at: time.end_at ?? new Date(new Date(time.start_at).getTime() + length).toISOString() };
+            await updateEvent(ctx, found.event.id, patch, options);
+        }
+        if (status === 'scheduled')
+            await changeStatus(ctx, found.event.id, 'approve');
+        return found.event.id;
+    }
+    if (!time.start_at)
+        throw fieldError('start_at', 'Start time is required.');
+    const made = await createEvent(ctx, { kind: 'appointment', member_id: found.request.member_id, ...time, status }, { ...options, links: { request_id: found.request.id } });
+    return String(made.event.id);
+}
+export async function acceptRequest(ctx, id, i) {
+    assertStaff(ctx);
+    const found = await find(ctx, id);
+    if (found.event && found.event.start_at <= now() && !i.start_at)
+        throw fieldError('start_at', 'The requested time has passed. Choose another time.');
+    const eventId = await hold(ctx, found, i, 'scheduled');
+    await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: null, proposed_by: null }, { system: true });
+    await close(ctx, found.request, { status: 'booked', event_id: eventId });
+    const told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, eventId)), 'request_accepted');
+    return { event: await eventOf(ctx, eventId), told };
+}
+export async function proposeTime(ctx, id, i) {
+    assertStaff(ctx);
+    if (new Date(i.start_at) <= now())
+        throw fieldError('start_at', 'Choose a time in the future.');
+    const found = await find(ctx, id);
+    const eventId = await hold(ctx, found, i, 'requested');
+    await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: now().toISOString(), proposed_by: ctx.user.id }, { system: true, reason: 'Proposed another time to the requester' });
+    await close(ctx, found.request, { status: 'proposed', event_id: eventId, answer_note: null });
+    const told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, eventId)), 'request_proposed');
+    return { event: await eventOf(ctx, eventId), told };
+}
+export async function declineRequest(ctx, id, i) {
+    assertStaff(ctx);
+    const found = await find(ctx, id);
+    let told;
+    if (found.event) {
+        await cancelEvent(ctx, found.event.id, { reason: 'booking_request_declined', note: i.note ?? null, cancelled_by: 'agency', notify: false });
+        await updateRecord(ctx, 'calendar_event', found.event.id, { decline_reason: i.reason, proposed_at: null, proposed_by: null }, { system: true });
+        told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, found.event.id)), 'request_declined');
+    }
+    else {
+        // Nothing is on the calendar for this request, so the message carries no time.
+        const blank = { id: null, member_id: found.request.member_id, start_at: now(), end_at: now(), all_day: false, confirm_token: null, location_type: null, address: null };
+        told = await tell(ctx.agency, blank, 'request_declined');
+    }
+    await close(ctx, found.request, { status: 'declined', decline_reason: i.reason, answer_note: i.note ?? null });
+    return { declined: true, told };
+}
+/** The requester answers a proposed time, from their link or the member app. A refused time goes back to the queue. */
+export async function answerProposal(ctx, row, accept, via) {
+    if (row.status !== 'requested' || !row.proposed_at)
+        throw conflict('This time can no longer be answered here. Please call us.');
+    if (row.start_at <= now())
+        throw conflict('This time has passed. Please call us.');
+    const at = now().toISOString();
+    const [request] = row.request_id ? await query(`select * from o_appointment_request where agency_id = $1 and id = $2`, [row.agency_id, row.request_id]) : [];
+    if (accept) {
+        await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', show_as: 'busy', confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: via, proposed_at: null, proposed_by: null }, { system: true, reason: 'The requester accepted the proposed time' });
+        if (request)
+            await updateRecord(ctx, 'appointment_request', request.id, { status: 'booked' }, { system: true });
+    }
+    else {
+        await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancelled_by_party: 'member', cancelled_at: at, late_cancel: false, proposed_at: null, proposed_by: null }, { system: true, reason: 'The requester declined the proposed time' });
+        if (request)
+            await updateRecord(ctx, 'appointment_request', request.id, { status: 'open', event_id: null, answer_note: `Declined ${formatWhen(row.start_at, ctx.agency.timezone).text}` }, { system: true });
+    }
+    await notifyUsers(row.agency_id, [row.proposed_by, row.staff_id], { kind: 'booking', title: accept ? 'Proposed time accepted' : 'Proposed time declined', body: `${row.title} · ${formatWhen(row.start_at, ctx.agency.timezone).text}`, link: accept || !request ? eventLink(row, ctx.agency.timezone) : '/approvals?tab=scheduling&list=booking' });
+}
+/** A time booked or taken off the calendar by any other route keeps its request in step. */
+export async function requestFollowsEvent(ctx, event) {
+    if (!event.request_id)
+        return;
+    const status = ['scheduled', 'confirmed', 'checked_in', 'in_session', 'completed'].includes(String(event.status)) ? 'booked' : null;
+    if (status)
+        await query(`update o_appointment_request set status = 'booked', event_id = $3, updated_at = $4 where agency_id = $1 and id = $2 and status in ('open', 'proposed')`, [ctx.agency.id, event.request_id, event.id, now()]);
+}
+// ---------- Named actions ----------
+const id = z.uuid('Request is required.').describe('The request, from list_appointment_requests.');
+const when = z.iso.datetime({ offset: true, error: 'Start time is required.' });
+const time = {
+    end_at: z.iso.datetime({ offset: true }).optional().describe('End. Left out: the length of the appointment type, or of the time asked for.'),
+    staff_id: z.string().max(80).optional().describe('Who sees the person. Left out: the staff member on the request, or the person answering.'),
+    appointment_type_id: z.uuid().optional().describe('The appointment type.'),
+    location_type: z.enum(['site', 'telehealth', 'phone', 'member_home', 'community', 'address']).optional().describe('Where it happens.'), site_id: z.uuid().optional().describe('The site.'),
+    override_reason: z.string().trim().max(500).optional().describe('Why the time is used in spite of a scheduling warning. Asked for only when there is one.'),
+};
+defineAction({
+    name: 'list_appointment_requests', title: 'List appointment requests', effect: 'read', permission: ['calendar_event.view'],
+    description: 'Lists appointment requests from booking pages and the member website that still need an answer, and proposed times the requester has not answered yet.',
+    input: z.object({}), run: (ctx) => listRequests(ctx),
+});
+defineAction({
+    name: 'accept_appointment_request', title: 'Accept appointment request', effect: 'final', permission: ['calendar_event.edit'],
+    description: 'Books the requested appointment and tells the requester. A booking page request already holds a time; a member website request needs start_at.',
+    input: z.object({ id, start_at: when.optional().describe('Start. Required for a member website request.'), ...time }), run: (ctx, { id: requestId, ...i }) => acceptRequest(ctx, requestId, i),
+});
+defineAction({
+    name: 'propose_appointment_time', title: 'Propose another time', effect: 'final', permission: ['calendar_event.edit'],
+    description: 'Holds another time for a request and sends the requester a link to accept or decline it.',
+    input: z.object({ id, start_at: when.describe('The start of the proposed time.'), ...time }), run: (ctx, { id: requestId, ...i }) => proposeTime(ctx, requestId, i),
+});
+defineAction({
+    name: 'decline_appointment_request', title: 'Decline appointment request', effect: 'final', permission: ['calendar_event.edit'],
+    description: 'Declines a request and tells the requester to call for another time. The reason is kept for staff and is never sent.',
+    input: z.object({ id, reason: z.string({ error: 'Reason is required.' }).min(1, 'Reason is required.').max(80).describe('A value from the request decline reason list.'), note: z.string().trim().max(1000).optional().describe('A note for staff.') }),
+    run: async (ctx, { id: requestId, ...i }) => {
+        if (!(await picklistOptions(ctx.agency.id, 'appointment_request_decline')).some((o) => o.value === i.reason))
+            throw fieldError('reason', 'Choose a reason from the list.');
+        return declineRequest(ctx, requestId, i);
+    },
+});

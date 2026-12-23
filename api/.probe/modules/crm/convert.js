@@ -1,0 +1,167 @@
+// Turning a lead into a member with a referral, or into an organization, contact and opportunity (precedent: Salesforce lead conversion).
+// Nothing is typed twice, what the person agreed to goes along, and a person or organization that is already on file is used again.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { assertCan } from '../../lib/context.js';
+import { badRequest, logFailure } from '../../lib/errors.js';
+import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { defineAction } from '../../platform/actions.js';
+import { getObject } from '../../platform/registry.js';
+import { openCoverage } from '../billing/lines.js';
+import { createTask } from '../clinical/common.js';
+import { carryLeadChecks, runCheck } from '../eligibility/service.js';
+import { carryCampaigns } from './campaigns.js';
+import { carryAttempts } from './contact-log.js';
+import { mappedValues } from './field-map.js';
+import { knownPerson, onlyMissing } from './inquiries.js';
+export const convertInput = z.object({
+    mode: z.enum(['member', 'partner']),
+    existingMemberId: z.string().uuid().optional(), programId: z.string().uuid().optional(), payerId: z.string().uuid().optional(), dateOfBirth: z.string().optional(), lastName: z.string().max(255).optional(),
+    /** Possible duplicates the person could not decide on: the new record stays apart and a supervisor looks. */
+    unsureIds: z.array(z.string().uuid()).max(20).optional(),
+    existingOrganizationId: z.string().uuid().optional(), organizationName: z.string().max(255).optional(), createOpportunity: z.boolean().optional(), opportunityName: z.string().max(255).optional(),
+});
+const opt = (value) => (value === null || value === undefined || value === '' ? undefined : value);
+/** Everything that is missing, said at once. */
+const needs = (missing, what = 'this lead can be converted') => { if (missing.length)
+    throw badRequest(`Before ${what}, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`); };
+/** Who sent the person, in the words of the referral. */
+const ORIGIN = { hospital_referral: 'hospital', provider_referral: 'provider', community_partner: 'community_partner', plan_assignment_file: 'plan_assignment_file', outreach_event: 'staff_identified', street_outreach: 'staff_identified' };
+/** The address as the referral may carry it. The member record owns the address: a confidential one, or one behind a safety hold, stays there only. */
+export function referralAddress(member) {
+    if (member.confidential_address === true || member.safety_hold === true)
+        return undefined;
+    return [member.street, member.unit, member.city, member.state, member.zip].filter((v) => typeof v === 'string' && v.trim()).join(', ') || undefined;
+}
+/** The agency's own field pairs. On a record that was already there, only what it does not say yet. */
+async function fillOwn(ctx, target, id, lead) {
+    const own = await mappedValues(ctx, target, lead);
+    if (!Object.keys(own).length)
+        return;
+    const patch = await onlyMissing(await getRecord(ctx, target, id, { system: true }), own);
+    if (Object.keys(patch).length)
+        await updateRecord(ctx, target, id, patch, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+}
+async function toMember(ctx, lead, body) {
+    assertCan(ctx, 'member.create');
+    assertCan(ctx, 'referral.create');
+    const dob = body.dateOfBirth ?? lead.date_of_birth;
+    const lastName = body.lastName?.trim() || lead.last_name;
+    needs([...(!body.programId ? ['the program'] : []), ...(!lead.source ? ['the lead source'] : []), ...(!body.existingMemberId && !lastName ? ['the last name'] : []), ...(!body.existingMemberId && !dob ? ['the date of birth'] : [])]);
+    const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
+        ...(await mappedValues(ctx, 'member', lead)), first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), plan_member_id: opt(lead.plan_member_id), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
+        ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
+    })).id;
+    if (body.existingMemberId)
+        await fillOwn(ctx, 'member', memberId, lead);
+    // What keeps the person safe goes along, also to someone already on file: it is added, never put in place of what is there.
+    const careful = [lead.do_not_contact === true ? 'Asked not to be contacted.' : null, opt(lead.contact_instructions)].filter(Boolean).join(' ');
+    if (careful) {
+        const [on] = await query(`select safety_notes from o_member where id = $1`, [memberId]);
+        if (!on?.safety_notes?.includes(careful))
+            await updateRecord(ctx, 'member', memberId, { safety_notes: [on?.safety_notes, careful].filter(Boolean).join('\n') }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+    }
+    const member = await getRecord(ctx, 'member', memberId);
+    // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
+    const [checked] = await query(`select payer_id from o_eligibility_check where agency_id = $1 and lead_id = $2 and deleted_at is null and status = 'active' and test_check is not true order by run_at desc limit 1`, [ctx.agency.id, lead.id]);
+    body = { ...body, payerId: body.payerId ?? checked?.payer_id };
+    if (body.payerId && getObject('coverage')) {
+        if (!(await openCoverage(ctx, memberId, body.payerId, agencyToday(ctx))))
+            await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, member_number_text: opt(lead.plan_member_id), status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+    }
+    const masked = member._masked ?? [];
+    const wanted = ORIGIN[String(lead.source)];
+    const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
+    const referral = await createRecord(ctx, 'referral', {
+        program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
+        person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_language: opt(member.spoken_language),
+        source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: opt(lead.need), notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
+    });
+    await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
+    await carryLeadChecks(ctx, lead.id, memberId).catch(logFailure('The eligibility checks of a lead could not be carried over'));
+    return { memberId, referralId: referral.id };
+}
+async function toPartner(ctx, lead, body) {
+    assertCan(ctx, 'organization.create');
+    assertCan(ctx, 'contact.create');
+    const name = body.organizationName?.trim() || lead.company;
+    const lastName = body.lastName?.trim() || lead.last_name;
+    needs([...(!body.existingOrganizationId && !name ? ['the organization name'] : []), ...(!lastName ? ['the last name'] : [])]);
+    const organizationId = body.existingOrganizationId ?? (await createRecord(ctx, 'organization', { ...(await mappedValues(ctx, 'organization', lead)), name, phone: opt(lead.phone), email: opt(lead.email), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), relationships: ['prospect'], owner_id: opt(lead.owner_id) })).id;
+    if (body.existingOrganizationId)
+        await fillOwn(ctx, 'organization', organizationId, lead);
+    const person = { first_name: lead.first_name, last_name: lastName, job_title: opt(lead.job_title), phone: lead.phone, email: lead.email };
+    const known = await knownPerson(ctx, 'contact', person, { business: true });
+    const agreed = { sms_ok: lead.sms_ok ?? null, consent_to_contact: lead.consent_to_contact ?? null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, consent_method: lead.consent_method ?? null, consent_on: lead.consent_on ?? null, consent_by: lead.consent_by ?? null, do_not_contact: lead.do_not_contact === true ? true : null, best_time: opt(lead.best_time), contact_instructions: opt(lead.contact_instructions) };
+    let contactId = known;
+    if (known) {
+        // Only what the contact does not say yet. A refusal on file stays.
+        const contact = await getRecord(ctx, 'contact', known, { system: true });
+        const fill = { job_title: lead.job_title, phone: lead.phone, email: lead.email, preferred_contact: lead.preferred_contact, language: lead.language, organization_id: organizationId, ...agreed };
+        const patch = await onlyMissing(contact, fill);
+        if (Object.keys(patch).length)
+            await updateRecord(ctx, 'contact', known, patch, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+        await fillOwn(ctx, 'contact', known, lead);
+    }
+    else
+        contactId = (await createRecord(ctx, 'contact', { ...(await mappedValues(ctx, 'contact', lead)), ...person, phone: opt(lead.phone), email: opt(lead.email), organization_id: organizationId, preferred_contact: opt(lead.preferred_contact), language: opt(lead.language), ...agreed, owner_id: opt(lead.owner_id) })).id;
+    const result = { organizationId, contactId: contactId };
+    if (body.createOpportunity && ctx.can('opportunity.create')) {
+        result.opportunityId = (await createRecord(ctx, 'opportunity', { ...(await mappedValues(ctx, 'opportunity', lead)), name: body.opportunityName?.trim() || `Partnership with ${String(name ?? lead.first_name)}`, organization_id: organizationId, contact_id: contactId, campaign_id: opt(lead.campaign_id), description: opt(lead.need), owner_id: opt(lead.owner_id) })).id;
+    }
+    await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_on: agencyToday(ctx), converted_organization_id: organizationId, converted_opportunity_id: result.opportunityId ?? null }, { system: true });
+    return result;
+}
+/** A possible duplicate nobody could settle at conversion. The task names the new record only; its page shows the candidates to whoever may see them. */
+export async function askSupervisor(ctx, object, id) {
+    const [who] = await query(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'agency_admin') order by (r.key = 'supervisor') desc, m.created_at limit 1`, [ctx.agency.id]);
+    await createTask(ctx, { subject: `Check a possible duplicate ${object}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
+}
+export async function convertLead(ctx, leadId, body) {
+    assertCan(ctx, 'lead.edit');
+    const lead = await getRecord(ctx, 'lead', leadId);
+    if (lead.status === 'converted')
+        throw badRequest('This lead was already converted.');
+    const kind = body.mode === 'member' ? 'member' : 'organization';
+    const existing = body.mode === 'member' ? body.existingMemberId : body.existingOrganizationId;
+    // Looked for before the new record is there. Matches this person may not see are never named to them: a supervisor gets them.
+    const { duplicatesFor } = await import('../../routes/crm.js');
+    const found = existing ? null : await duplicatesFor(ctx, kind, kind === 'member' ? { ...lead, last_name: body.lastName ?? lead.last_name, date_of_birth: body.dateOfBirth ?? lead.date_of_birth } : { name: body.organizationName ?? lead.company, phone: lead.phone, email: lead.email });
+    const result = body.mode === 'member' ? await toMember(ctx, lead, body) : await toPartner(ctx, lead, body);
+    if (found && (found.hidden || body.unsureIds?.length))
+        await askSupervisor(ctx, kind, String(result.memberId ?? result.organizationId));
+    if (result.contactId)
+        await carryCampaigns(ctx, lead.id, result.contactId);
+    const attempts = result.memberId ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId) : [];
+    // The lead's timeline and files travel with it, so nothing said before conversion is lost.
+    const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId };
+    await query(`insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
+     select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change' and not id = any($5::uuid[])`, [ctx.agency.id, lead.id, target.object, target.id, attempts]);
+    await query(`update attachment set object = $3, record_id = $4 where agency_id = $1 and object = 'lead' and record_id = $2`, [ctx.agency.id, lead.id, target.object, target.id]);
+    return result;
+}
+defineAction({
+    name: 'check_lead_eligibility', title: 'Check eligibility of a lead', effect: 'change', permission: ['eligibility.run', 'lead.view'],
+    description: 'Asks the payer whether a prospective member is covered, before they are a member. The answer stays on the lead and becomes the coverage when the lead is converted.',
+    input: z.object({ lead_id: z.uuid().describe('The lead: it needs a name and a date of birth or a Medi-Cal ID'), payer_id: z.uuid().describe('The health plan to ask') }),
+    run: async (ctx, i) => {
+        const lead = await getRecord(ctx, 'lead', i.lead_id);
+        if (lead.type !== 'member' || lead.status === 'converted')
+            throw badRequest('Eligibility is checked for prospective members.');
+        if (!lead.last_name || !(lead.date_of_birth || lead.cin))
+            needs([...(!lead.last_name ? ['the last name'] : []), ...(!(lead.date_of_birth || lead.cin) ? ['the date of birth or Medi-Cal ID'] : [])], 'eligibility can be checked');
+        const { check } = await runCheck(ctx, { memberId: '', leadId: lead.id, payerId: i.payer_id, reason: 'on_demand' });
+        return { id: check.id, status: check.status, headline: check.headline, plan: check.plan_name, coverage_start: check.coverage_start, coverage_end: check.coverage_end, fix: check.reject_fix };
+    },
+});
+/** Someone with limited access added a person or organization that is on file where they cannot see it. They are told nothing; a supervisor looks. */
+export function installHiddenDuplicates() {
+    onRecordEvent(async ({ type, ctx, object, record }) => {
+        if (type !== 'created' || (object !== 'member' && object !== 'organization') || ctx.role.record_access === 'all' || ctx.user.id.startsWith('system'))
+            return;
+        const { duplicatesFor } = await import('../../routes/crm.js');
+        if ((await duplicatesFor(ctx, object, record, record.id)).hidden)
+            await askSupervisor(ctx, object, record.id);
+    });
+}

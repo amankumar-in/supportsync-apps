@@ -1,0 +1,66 @@
+// Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
+// nothing is dropped or retyped here, so start-up can never lose data.
+import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
+import { query } from '../db/client.js';
+import { allObjects } from './registry.js';
+export const tableOf = (def) => `o_${typeof def === 'string' ? def : def.key}`;
+export function sqlType(field) {
+    switch (field.type) {
+        case 'number':
+        case 'currency':
+        case 'percent':
+            return 'numeric';
+        case 'date':
+            return 'date';
+        case 'datetime':
+            return 'timestamptz';
+        case 'time':
+            return 'time';
+        case 'boolean':
+            return 'boolean';
+        case 'multipicklist':
+        case 'tags':
+            return 'text[]';
+        case 'lookup':
+            return 'uuid';
+        case 'json':
+            return 'jsonb';
+        default:
+            return 'text';
+    }
+}
+const extraDdl = [];
+/** Modules that need a table of their own (not a record type) register its "create table if not exists" here. */
+export function registerDdl(...statements) {
+    extraDdl.push(...statements);
+}
+export async function syncObjectTables() {
+    await query(`create extension if not exists pg_trgm`);
+    await query(AGENCY_DAY_SQL);
+    await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
+    // Things done once per agency (or once per agency and day), whichever server gets there first.
+    await query(`create table if not exists startup_step (key text not null, agency_id uuid not null references agency(id) on delete cascade, done_at timestamptz not null default now(), primary key (key, agency_id))`);
+    for (const def of allObjects()) {
+        const table = tableOf(def);
+        await query(`create table if not exists ${table} (
+      id uuid primary key default gen_random_uuid(),
+      agency_id uuid not null references agency(id) on delete cascade,
+      owner_id text,
+      custom jsonb not null default '{}',
+      created_at timestamptz not null default now(),
+      created_by text,
+      updated_at timestamptz not null default now(),
+      updated_by text,
+      deleted_at timestamptz
+    )`);
+        for (const field of def.fields) {
+            await query(`alter table ${table} add column if not exists "${field.key}" ${sqlType(field)}`);
+            if (field.type === 'lookup') {
+                await query(`create index if not exists ${table}_${field.key}_idx on ${table} (agency_id, "${field.key}")`);
+            }
+        }
+        await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
+    }
+    for (const statement of extraDdl)
+        await query(statement);
+}

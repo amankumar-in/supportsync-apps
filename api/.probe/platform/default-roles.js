@@ -1,0 +1,79 @@
+// The standard roles every new agency starts with (from the product scope: 12 roles, of which the
+// member, proxy and SupportSync operator are not staff roles inside an agency). Agencies can change
+// these and add their own in Setup > Roles.
+import { allObjects } from './registry.js';
+import { specialPermissions } from './permissions.js';
+const actionsFor = { none: [], view: ['view'], edit: ['view', 'create', 'edit'], full: ['view', 'create', 'edit', 'delete'] };
+const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edit', scheduling: 'full', documents: 'edit', billing: 'none', compliance: 'edit', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'full', reports: 'view', foster: 'edit' };
+/** Work the law keeps for licensed people. No role has it by being senior: an agency gives it to the staff who hold the license. */
+const LICENSED = ['meds.inject', 'orders.sign'];
+export const roleTemplates = [
+    { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customization. Sees everything.', recordAccess: 'all',
+        groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
+        special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p)) },
+    { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
+        groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
+        special: ['plan_form.attest', 'plan_form.finalize', 'forms.build', 'forms.publish', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage'] },
+    { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
+        groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['plan_form.attest', 'plan_form.finalize', 'forms.assign', 'phi.break_glass', 'scheduling.reschedule', 'scheduling.cancel', 'notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
+    { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
+        groups: { ...clinicalGroups, clinical: 'view', exchange: 'edit' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', outside_record: 'edit', exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' }, special: ['plan_form.attest', 'plan_form.finalize', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others'] },
+    { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
+        groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['plan_form.attest', 'plan_form.finalize', 'forms.assign', 'phi.break_glass', 'scheduling.reschedule', 'scheduling.cancel', 'phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'reports.view', 'compliance.review_withheld'] },
+    { key: 'nurse', name: 'Nurse', description: 'Gives and records medications, checks orders, counts stored medications, collects specimens and enters results.', recordAccess: 'all',
+        groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['plan_form.attest', 'plan_form.finalize', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'phi.sensitive', 'notes.sign', 'notes.amend_signed', 'reports.view', 'meds.give', 'meds.inject', 'meds.manage'] },
+    { key: 'prescriber', name: 'Prescriber', description: 'Signs medication, lab and service orders and reviews results.', recordAccess: 'all',
+        groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'reports.view', 'meds.give', 'meds.inject', 'orders.sign'] },
+    { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
+        groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view', foster: 'none' },
+        objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
+    { key: 'privacy_officer', name: 'Privacy Officer', description: 'Approves sensitive access and helper grants, handles records requests, disclosures and incidents, reviews the audit trail.', recordAccess: 'all',
+        groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view', foster: 'view' },
+        objects: { member_contact: 'full' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
+    { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
+        groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['scheduling.reschedule', 'scheduling.cancel'] },
+    { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
+        groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view'] },
+    { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
+        groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
+        objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build'] },
+];
+/** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
+ *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
+ *  these record types shows a person only their own rows unless they manage staff. */
+export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
+/** Everyone's own time: read only here, since the clock and the time card write it. Supervisors also see their team's, by the same records. */
+const OWN_TIME = ['time_entry.view', 'time_card.view', 'staff_time.view', 'staff_expense.view'];
+const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
+export function permissionsFor(template) {
+    const out = new Set(template.special);
+    for (const object of allObjects()) {
+        let level = template.objects?.[object.key] ?? template.groups[object.group] ?? 'none';
+        if (object.everyoneViews && level === 'none')
+            level = 'view';
+        // Records only some people write are read-only for a role without that permission.
+        if (object.writePermission && !template.special.includes(object.writePermission) && level !== 'none')
+            level = 'view';
+        for (const action of actionsFor[level])
+            out.add(`${object.key}.${action}`);
+        if (template.special.includes('data.import') && actionsFor[level].includes('create'))
+            out.add(`${object.key}.import`);
+    }
+    if (template.key !== 'auditor')
+        for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME])
+            out.add(permission);
+    return [...out];
+}
+const NEW_CRM = ['crm_request', 'crm_gift'];
+/** Access added to standard roles after agencies were created. Each grant is applied once to every agency's
+ *  standard role of that key (custom roles and anything an agency removed later are left alone). */
+export const roleGrants = [
+    { version: 1, role: 'intake_coordinator', permissions: ['exchange_file.view', 'exchange_file.create', 'exchange_file.edit', 'exchange_profile.view', 'exchange_connection.view', 'exchange_mapping.view'], why: 'Intake staff receive and apply the plan’s member files.' },
+    { version: 1, role: 'supervisor', permissions: ['exchange_file.create', 'exchange_file.edit'], why: 'Supervisors approve the monthly return file as the second person.' },
+    { version: 2, role: 'agency_admin', permissions: ['billing.write_off_large'], why: 'The agency admin approves write-offs above the agency’s limit.' },
+    ...STAFF_ROLES.map((role) => ({ version: 3, role, permissions: STAFF_SELF_SERVICE, why: 'Every staff member logs their own hours, asks for time off, and keeps their own emergency contact and credentials.' })),
+    { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
+    { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
+    ...STAFF_ROLES.map((role) => ({ version: 4, role, permissions: OWN_TIME, why: 'Every staff member sees their own time cards, staff time and expenses.' })),
+    ...roleTemplates.map((t) => ({ version: 5, role: t.key, permissions: NEW_CRM.flatMap((o) => actionsFor[t.groups.crm ?? 'none'].map((a) => `${o}.${a}`)), why: 'Requests, gifts, products, quotes, lists and sequences came to the CRM. Each role has them as it has the rest of the CRM.' })).filter((g) => g.permissions.length),
+];

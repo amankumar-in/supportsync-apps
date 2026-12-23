@@ -245,10 +245,11 @@ defineObject({
 });
 
 defineObject({
-  key: 'member_group', label: 'Member group', plural: 'Member groups', group: 'care', icon: 'usergroup-add', hidden: true, everyoneViews: true, nameField: 'name', description: 'Named lists of members', route: '/member-groups',
-  fields: [text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), area('description', 'Description'), pick('kind', 'Type', 'member_group_kind', { required: true, default: 'picked' }), bool('shared', 'Shared with all staff', { default: false }), json('filters', 'Rules'), text('match', 'Match', { maxLength: 3 })],
-  sections: [{ key: 'main', label: 'Member group', columns: 2, fields: ['name', 'kind', 'shared', 'description'] }], listColumns: ['name', 'kind', 'shared'], defaultSort: { field: 'name', dir: 'asc' },
-  ownAccessRule: true, rowFilter: (ctx, p) => `(t.shared or t.created_by = ${p(ctx.user.id)})`,
+  key: 'member_group', label: 'Group', plural: 'Groups', group: 'care', icon: 'usergroup-add', hidden: true, everyoneViews: true, nameField: 'name', description: 'Named lists of members, contacts, leads or organizations', route: '/member-groups',
+  fields: [text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), area('description', 'Description'), pick('of_object', 'Of', 'member_group_of', { required: true, default: 'member' }), pick('kind', 'Type', 'member_group_kind', { required: true, default: 'picked' }), bool('shared', 'Shared with all staff', { default: false }), json('filters', 'Rules'), text('match', 'Match', { maxLength: 3 })],
+  sections: [{ key: 'main', label: 'Group', columns: 2, fields: ['name', 'of_object', 'kind', 'shared', 'description'] }], listColumns: ['name', 'of_object', 'kind', 'shared'], defaultSort: { field: 'name', dir: 'asc' },
+  // A group is there only for whoever may see what it is of.
+  ownAccessRule: true, rowFilter: (ctx, p) => `(t.shared or t.created_by = ${p(ctx.user.id)}) and coalesce(t.of_object, 'member') = any(${p(['member', 'contact', 'lead', 'organization'].filter((o) => ctx.can(`${o}.view`)))}::text[])`,
 });
 
 defineObject({

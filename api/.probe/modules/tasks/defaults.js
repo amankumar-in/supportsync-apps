@@ -1,0 +1,65 @@
+// A task the software makes always has a due date and a person. When the work has no deadline of its own (or one that is
+// not confirmed with the plan), the due date is the agency's own target for that priority, counted in its business days
+// and labeled as such, so it is never mistaken for a rule. A person's own task is left as they wrote it.
+import { query } from '../../db/client.js';
+import { todayAt } from '../../lib/agency-date.js';
+import { count } from '../../lib/words.js';
+export const DEFAULT_DUE_DAYS = { urgent: 1, high: 2, normal: 5, low: 10 };
+export function dueDaysOf(todo) {
+    const own = (todo ?? {}).dueDays ?? {};
+    return Object.fromEntries(Object.entries(DEFAULT_DUE_DAYS).map(([k, v]) => [k, Number.isInteger(own[k]) ? own[k] : v]));
+}
+export async function targetDate(q, agencyId, priority) {
+    const [agency] = await q(`select settings from agency where id = $1`, [agencyId]);
+    const days = dueDaysOf(agency?.settings?.todo)[(['urgent', 'high', 'normal', 'low'].includes(String(priority)) ? priority : 'normal')];
+    const [{ agencySetup }, { addBusinessDays }] = await Promise.all([import('../workflow/store.js'), import('../workflow/calendar.js')]);
+    const today = await todayAt(q, agencyId);
+    return { due_date: days === 0 ? today : addBusinessDays(today, days, (await agencySetup(agencyId)).calendar), due_date_basis: `Agency target: ${count(days, 'business day')}` };
+}
+/** Who a task with nobody on it goes to: the case's care manager or supervisor, the member's care manager, the referral's owner, then the intake coordinator (referrals) or supervisor with the fewest open tasks. */
+export async function personFor(q, agencyId, t) {
+    const [linked] = await q(`select p.user_id from (
+        select 1 as n, e.care_manager_id as user_id from o_episode e where e.agency_id = $1 and e.id = $2::uuid
+        union all select 2, e.supervisor_id from o_episode e where e.agency_id = $1 and e.id = $2::uuid
+        union all select 3, r.owner_id from o_referral r where r.agency_id = $1 and r.id = $4::uuid
+        union all select 4, m.care_manager_id from o_member m where m.agency_id = $1 and m.id = $3::uuid) p
+      join membership s on s.agency_id = $1 and s.user_id = p.user_id and s.status = 'active' order by p.n limit 1`, [agencyId, t.episode_id ?? null, t.member_id ?? null, t.referral_id ?? null]);
+    if (linked)
+        return linked.user_id;
+    const roles = t.referral_id ? ['intake_coordinator', 'supervisor'] : ['supervisor', 'intake_coordinator'];
+    const [free] = await q(`select s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and r.key = any($2::text[])
+      order by array_position($2::text[], r.key), (select count(*) from o_task t where t.agency_id = $1 and t.assignee_id = s.user_id and t.deleted_at is null and t.status in ('open','in_progress','waiting')), s.user_id limit 1`, [agencyId, roles]);
+    return free?.user_id ?? null;
+}
+/** Fills the due date and the person on a task as it is saved. */
+export async function taskDefaults(ctx, next, existing) {
+    const value = (key) => (next[key] !== undefined ? next[key] : existing?.[key]) ?? null;
+    if (next.due_date && String(next.due_date).slice(0, 10) !== String(existing?.due_date ?? '').slice(0, 10) && next.due_date_basis === undefined)
+        next.due_date_basis = null;
+    if (!ctx.system || value('source') === 'person' || ['done', 'cancelled'].includes(String(value('status'))))
+        return;
+    if (!value('due_date'))
+        Object.assign(next, await targetDate(ctx.query, ctx.agencyId, value('priority')));
+    if (!value('assignee_id') && !value('queue_id'))
+        next.assignee_id = await personFor(ctx.query, ctx.agencyId, { episode_id: value('episode_id'), member_id: value('member_id'), referral_id: value('referral_id') });
+}
+/** Open tasks made before this rule: each gets the agency target counted from today, and a person. Spread over a few passes. */
+export async function fillTaskGaps(agencyId) {
+    const rows = await query(`select id, agency_id from o_task where deleted_at is null and status in ('open','in_progress','waiting') and coalesce(source, 'person') <> 'person'
+        and (due_date is null or (assignee_id is null and queue_id is null)) ${agencyId ? 'and agency_id = $1' : ''} order by created_at limit 500`, agencyId ? [agencyId] : []);
+    if (!rows.length)
+        return 0;
+    const [{ systemCtx }, { updateRecord }] = await Promise.all([import('../workflow/store.js'), import('../../platform/engine.js')]);
+    let filled = 0;
+    for (const row of rows) {
+        try {
+            const saved = await updateRecord(await systemCtx(row.agency_id), 'task', row.id, {}, { system: true, reason: 'Due date and assignee filled' });
+            if (saved.due_date && (saved.assignee_id || saved.queue_id))
+                filled += 1;
+        }
+        catch (error) {
+            console.error('Task gaps could not be filled', row.id, error);
+        }
+    }
+    return filled;
+}

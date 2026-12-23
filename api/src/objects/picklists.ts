@@ -92,7 +92,8 @@ list('ecm_population', 'ECM population of focus', [
   c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
 ], true);
 list('registry_sharing', 'Immunization registry sharing', [c('share', 'Shared with other clinicians'), c('lock', 'Locked')], true);
-list('member_group_kind', 'Group type', [c('picked', 'Picked members'), c('rules', 'Rules')], true);
+list('member_group_of', 'Group of', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
+list('member_group_kind', 'Group type', [c('picked', 'Picked by hand'), c('rules', 'Rules')], true);
 list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('referral_type', 'Referral type', [c('community', 'Community referral'), c('plan', 'Identified by the plan')], true);

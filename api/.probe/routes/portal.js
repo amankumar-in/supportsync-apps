@@ -1,0 +1,274 @@
+// The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
+// routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
+// look at what the member or a helper would see (a preview that changes nothing).
+import { limitTries } from '../lib/tries.js';
+import '../modules/portal/settings.js';
+import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
+import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
+import { z } from 'zod';
+import { env } from '../env.js';
+import { sendUpload } from '../modules/messaging/files.js';
+import { now } from '../lib/clock.js';
+import { requireMember } from '../lib/context.js';
+import { query } from '../db/client.js';
+import { badRequest, conflict, forbidden, notFound, ifMissing } from '../lib/errors.js';
+import { discard, receive } from '../modules/documents/storage.js';
+import * as rights from '../modules/compliance/member-app.js';
+import { askRefill, health, newResults } from '../modules/portal/health.js';
+import { myConsents, setElectronic, stopConsent } from '../modules/consents/portal.js';
+import { getProfile, PROFILE_FIELDS, saveProfile } from '../modules/portal/profile.js';
+import * as portal from '../modules/portal/service.js';
+import { UPLOAD_CATEGORIES } from '../modules/portal/access.js';
+import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
+import { receiveCard } from '../modules/cards/receive.js';
+import { decideChange } from '../modules/portal/changes.js';
+import { addPiece, finishUpload, startUpload, UPLOAD_PIECE } from '../modules/portal/uploads.js';
+import { staffQueue } from '../modules/portal/queue.js';
+import * as wired from '../modules/portal/wired.js';
+import { queueOutbox } from '../modules/scheduling/tables.js';
+import { getRecord } from '../platform/engine.js';
+import { safeContactProblem } from '../modules/programs/groups.js';
+import { agencyToday } from '../lib/agency-date.js';
+let overdueTimer = null;
+const uuid = z.string().uuid();
+const id = z.object({ id: uuid });
+const token = z.object({ token: z.string().min(20).max(80) });
+const note = z.object({ note: z.string().max(1000).nullable().optional() });
+/** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
+ *  person may not see it or the agency does not use it. */
+async function home(view) {
+    const quiet = async (work, empty) => work().catch(ifMissing(empty));
+    const [todos, toSign, forms, appointments, unread, fresh, balance] = await Promise.all([
+        quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] }),
+        quiet(() => wired.listToSign(view), []),
+        quiet(() => wired.listForms(view), []),
+        quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] }),
+        quiet(() => portal.unreadMessages(view), 0),
+        quiet(() => newResults(view), 0),
+        // What the member owes, for someone who may see bills (PORT-076). The sum itself comes from memberAccount.
+        view.scopes.includes('billing') ? quiet(async () => { const b = await portalBilling(view); return b.available ? b.balance : 0; }, 0) : 0,
+    ]);
+    const visitsToAnswer = appointments.upcoming.filter((a) => a.can_confirm && a.response === 'no_reply').length;
+    return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, unread, newResults: fresh, balance };
+}
+/** Staff who may see the member may see their app status; changing it needs the right to change the member. */
+async function staff(request, memberId, level) {
+    const ctx = await requireMember(request);
+    await getRecord(ctx, 'member', memberId);
+    if (!ctx.can(`member.${level}`))
+        throw forbidden(level === 'view' ? 'Your role cannot see members.' : 'Your role cannot change a member’s app access.');
+    return ctx;
+}
+export async function portalRoutes(app) {
+    // Once a day: a to-do past its due date with no response becomes one follow-up for staff.
+    app.addHook('onReady', async () => {
+        if (process.env.DISABLE_JOBS === 'true' || overdueTimer)
+            return;
+        const tick = () => { portal.flagOverdueTodos().then((n) => { if (n)
+            app.log.info({ todos: n }, 'Overdue member to-dos flagged'); }).catch((e) => app.log.error({ error: e.message }, 'Overdue to-do check failed')); };
+        overdueTimer = setInterval(tick, 6 * 60 * 60 * 1000);
+        overdueTimer.unref();
+        setTimeout(tick, 60_000).unref();
+    });
+    // ----- Before sign-in: whose website this is -----
+    app.get('/api/portal/face', async (request) => { limitTries(request, 'portal-face', 30); return portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null); });
+    // ----- Setting up: the invitation link -----
+    app.get('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
+    app.post('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token, z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+    app.post('/api/portal/invite/:token/call-me', async (request) => portal.inviteCall(token.parse(request.params).token, request.ip));
+    // ----- The signed-in member or helper -----
+    app.get('/api/portal/me', async (request) => portal.describeMe(request));
+    app.get('/api/portal/home', async (request) => home(await portal.requireView(request)));
+    app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
+    app.get('/api/portal/todos/:id', async (request) => portal.getTodo(await portal.requireView(request), id.parse(request.params).id));
+    app.post('/api/portal/todos/:id/respond', async (request) => portal.respondTodo(await portal.requireView(request), id.parse(request.params).id, z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+    app.post('/api/portal/todos/:id/call-me', async (request) => portal.callMeTodo(await portal.requireView(request), id.parse(request.params).id));
+    // A to-do that asks for a photo or a paper: the file is kept first, then the to-do is answered with it.
+    app.post('/api/portal/todos/:id/upload', async (request) => {
+        const view = await portal.requireView(request);
+        const todo = id.parse(request.params).id;
+        // Before anything is kept: a to-do this person may not answer, or already answered, takes no file.
+        await portal.assertCanRespond(view, todo);
+        if (!request.isMultipart())
+            throw badRequest('Choose a file to send.');
+        const part = await request.file();
+        if (!part)
+            throw badRequest('Choose a file to send.');
+        // What kind of paper it is comes as a field ahead of the file.
+        const category = z.enum(UPLOAD_CATEGORIES).catch('other').parse(part.fields.category?.value);
+        const received = await receive(part.file);
+        try {
+            const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.uploadAbout(view, todo));
+            return await portal.respondTodo(view, todo, { file, category });
+        }
+        finally {
+            await discard(received);
+        }
+    });
+    // The same file in pieces: a dropped connection sends only what is missing.
+    app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: UPLOAD_PIECE + 1024 }, (_request, body, done) => done(null, body));
+    app.post('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id, z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body)));
+    app.put('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
+    app.post('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
+    app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
+    app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
+    app.get('/api/portal/messages/files/:id', async (request, reply) => {
+        const file = await portal.messageFile(await portal.requireView(request), uuid.parse(request.params.id));
+        return sendUpload(reply, file);
+    });
+    app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
+    // Bills and payments (only where the agency has member billing on).
+    app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));
+    app.get('/api/portal/billing/statements/:id', async (request) => portalStatement(await portal.requireView(request), id.parse(request.params).id));
+    app.post('/api/portal/billing/pay', async (request) => portalPay(await portal.requireView(request), z.object({ amount: z.number().positive() }).parse(request.body).amount));
+    // Insurance: what is on file, and a photo of a new card for staff to review.
+    app.get('/api/portal/coverage', async (request) => memberCoverage(await portal.requireView(request)));
+    app.post('/api/portal/coverage/card', async (request) => {
+        const view = await portal.requireView(request);
+        const { front, back, fields } = await receiveCard(request, view.agency.id);
+        return sendCard(view, { front, back }, z.string().trim().max(500).optional().parse(fields.note) || null);
+    });
+    app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
+    app.post('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+    app.post('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+    app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
+    app.get('/api/portal/booking', async (request) => { const view = await portal.requireView(request); return { time_zone: view.agency.timezone, ...(await bookingChoices(view)) }; });
+    app.post('/api/portal/booking/start', async (request) => startBooking(await portal.requireView(request), z.object({ page_id: z.string().uuid(), appointment_type_id: z.string().uuid(), staff_id: z.string().max(80).nullable().optional() }).parse(request.body)));
+    app.put('/api/portal/booking/favorites/:id', async (request) => setFavorite(await portal.requireView(request), z.string().min(1).max(80).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
+    app.post('/api/portal/appointments/:id/again', async (request) => bookAgain(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+    app.put('/api/portal/groups/:id', async (request) => registerForGroup(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
+    app.post('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
+    app.post('/api/portal/prefs/texts', async (request) => wired.signTextAgreement(await portal.requireView(request)));
+    app.post('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+    app.post('/api/portal/appointments/:id/ask', async (request) => {
+        const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
+        return wired.askAboutAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), body.ask, body.note ?? null);
+    });
+    app.get('/api/portal/profile', async (request) => getProfile(await portal.requireView(request)));
+    app.put('/api/portal/profile', async (request) => saveProfile(await portal.requireView(request), z.object({
+        ...Object.fromEntries(PROFILE_FIELDS.map((k) => [k, z.string().max(200).nullable().optional()])),
+        emergency: z.object({ first_name: z.string().max(80), last_name: z.string().max(80), relationship: z.string().max(60).nullable(), phone: z.string().max(30) }).optional(),
+    }).parse(request.body)));
+    // Consents the member gave, taking one back, and electronic documents on or off. Only the member themselves.
+    const language = (value) => (z.object({ language: z.enum(['en', 'es']).default('en') }).parse(value ?? {}).language === 'es' ? 'spanish' : 'english');
+    app.get('/api/portal/consents', async (request) => myConsents(await portal.requireView(request), language(request.query)));
+    app.post('/api/portal/consents/:id/stop', async (request) => {
+        const view = await portal.requireView(request);
+        const { request_id, ...result } = await stopConsent(view, id.parse(request.params).id, language(request.body));
+        // The state's revocation is signed there and then.
+        return { ...result, path: request_id ? (await wired.openRequest(view, request_id)).path : null };
+    });
+    app.post('/api/portal/electronic-documents', async (request) => setElectronic(await portal.requireView(request), z.object({ on: z.boolean() }).parse(request.body).on, language(request.body)));
+    app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
+    app.post('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
+    app.post('/api/portal/sign/:id/call-me', async (request) => wired.callMeAboutSign(await portal.requireView(request), id.parse(request.params).id));
+    app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
+    app.post('/api/portal/forms/:id/call-me', async (request) => wired.callMeAboutForm(await portal.requireView(request), id.parse(request.params).id));
+    app.get('/api/portal/documents', async (request) => wired.listDocuments(await portal.requireView(request)));
+    app.get('/api/portal/documents/:id/download', async (request, reply) => {
+        const file = await wired.downloadDocument(await portal.requireView(request), id.parse(request.params).id);
+        return reply.header('content-type', file.mime).header('cache-control', 'no-store')
+            .header('content-disposition', `attachment; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(file.data);
+    });
+    app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+    app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
+    app.post('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
+    app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
+    app.get('/api/portal/prefs', async (request) => portal.getPrefs(await portal.requireView(request)));
+    app.put('/api/portal/prefs', async (request) => portal.savePrefs(await portal.requireView(request), z.object({
+        calls_voicemail: z.boolean().optional(), texts: z.boolean().optional(), email: z.boolean().optional(), mail: z.boolean().optional(), quiet_start: z.string().max(8).nullable().optional(), quiet_end: z.string().max(8).nullable().optional(),
+        reading_language: z.string().max(40).optional(), spoken_language: z.string().max(40).optional(), lang: z.enum(['en', 'es']).optional(), best_time: z.string().max(200).nullable().optional(),
+        unsafe_to_text: z.boolean().optional(), safe_number: z.string().max(30).nullable().optional(), discreet: z.boolean().optional(), app_language: z.string().max(5).optional(),
+    }).passthrough().parse(request.body)));
+    app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
+    app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request), z.object({ want: z.enum(['inspect', 'copies']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+    app.post('/api/portal/records-requests/:id/second-review', async (request) => rights.askSecondReview(await portal.requireView(request), id.parse(request.params).id));
+    const words = z.string().trim().min(3, 'Tell us what happened.').max(5000);
+    const wanted = z.string().max(2000).nullable().optional();
+    app.get('/api/portal/grievances', async (request) => rights.listGrievances(await portal.requireView(request)));
+    app.post('/api/portal/grievances', async (request) => rights.fileGrievance(await portal.requireView(request), z.object({ topic: z.enum(rights.TOPICS), words, wanted, urgent: z.boolean().optional() }).parse(request.body)));
+    app.post('/api/portal/grievances/:id/appeal', async (request) => rights.appealGrievance(await portal.requireView(request), id.parse(request.params).id, z.object({ words, wanted }).parse(request.body)));
+    app.get('/api/portal/helpers', async (request) => portal.listHelpers(await portal.requireView(request)));
+    app.post('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await portal.requireView(request), id.parse(request.params).id));
+    app.post('/api/portal/helpers/ask', async (request) => portal.askAboutHelpers(await portal.requireView(request), note.parse(request.body ?? {}).note ?? null));
+    app.post('/api/portal/account/close', async (request) => portal.closeOwnAccount(await portal.requireView(request)));
+    // ----- Staff: a member's app access -----
+    const member = (request) => uuid.parse(request.params.id);
+    app.get('/api/members/:id/portal', async (request) => portal.staffOverview(await staff(request, member(request), 'view'), member(request)));
+    app.post('/api/members/:id/portal/invites', async (request, reply) => {
+        const body = z.object({ kind: z.enum(['link', 'assisted']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
+        const ctx = await staff(request, member(request), 'edit');
+        if (body.kind === 'link' && body.send === true) {
+            const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx));
+            if (unsafe)
+                throw conflict(unsafe);
+        }
+        const made = await portal.createInvite(ctx, member(request), body);
+        const url = `${env.WEB_ORIGINS[0] ?? ''}${made.path}`;
+        // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.
+        let emailed = false;
+        if (body.kind === 'link' && body.send === true && body.email) {
+            await queueOutbox({
+                agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
+                body: `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+            });
+            emailed = true;
+        }
+        reply.code(201);
+        return { ...made, url, emailed };
+    });
+    // The invitation, grant or to-do named in the address must be this member's: access was checked for this member only.
+    const ofMember = async (request, table, value) => { const id = uuid.parse(value); if (!(await query(`select 1 from ${table} where id = $1 and member_id = $2`, [id, uuid.parse(request.params.id)])).length)
+        throw notFound(table === 'portal_todo' ? 'To-do' : table === 'portal_grant' ? 'Grant' : 'Invitation'); return id; };
+    app.post('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_invite', request.params.invite)); return { ok: true }; });
+    app.post('/api/members/:id/portal/revoke', async (request) => portal.revokeAccess(await staff(request, member(request), 'edit'), member(request), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
+    const grant = z.object({ contact_id: uuid.optional(), scopes: z.array(z.string().max(40)).max(12).optional(), basis: z.string().max(60).optional(), starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
+    app.post('/api/members/:id/portal/grants', async (request, reply) => { reply.code(201); return portal.saveGrant(await staff(request, member(request), 'edit'), member(request), null, grant.parse(request.body)); });
+    app.put('/api/members/:id/portal/grants/:grant', async (request) => portal.saveGrant(await staff(request, member(request), 'edit'), member(request), await ofMember(request, 'portal_grant', request.params.grant), grant.parse(request.body)));
+    app.post('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_grant', request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
+    app.get('/api/members/portal-queue', async (request) => {
+        const ctx = await requireMember(request);
+        if (!ctx.can('member.view'))
+            throw forbidden('Your role cannot see members.');
+        return staffQueue(ctx, z.object({ member: uuid.optional() }).parse(request.query).member ?? null);
+    });
+    app.post('/api/members/:id/portal/todos', async (request, reply) => {
+        const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
+        reply.code(201);
+        return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
+    });
+    app.post('/api/members/:id/portal/changes/:change/action', async (request) => {
+        const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+        return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
+    });
+    // The file of an upload to-do that could not be filed in Documents, so nobody is ever asked to verify what they cannot see.
+    app.get('/api/members/:id/portal/todos/:todo/file', async (request, reply) => {
+        const file = await portal.staffTodoFile(await staff(request, member(request), 'view'), await ofMember(request, 'portal_todo', request.params.todo));
+        return reply.header('content-type', file.mime).header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(file.data);
+    });
+    app.post('/api/members/:id/portal/todos/:todo/action', async (request) => {
+        const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+        return portal.staffTodoAction(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo), body.action, body.reason ?? null);
+    });
+    app.post('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo), z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+    const thread = z.object({ thread: z.string().min(1).max(80).default('member') });
+    app.get('/api/members/:id/portal/messages', async (request) => portal.staffMessages(await staff(request, member(request), 'view'), member(request), thread.parse(request.query).thread));
+    app.post('/api/members/:id/portal/messages', async (request) => {
+        const body = z.object({ thread: z.string().min(1).max(80).default('member'), body: z.string().min(1).max(4000) }).parse(request.body);
+        return portal.staffSendMessage(await staff(request, member(request), 'edit'), member(request), body.thread, body.body);
+    });
+    // What the member, or one helper, would see right now. Read-only: a preview cannot answer, send or sign.
+    app.get('/api/members/:id/portal/preview', async (request) => {
+        const ctx = await staff(request, member(request), 'view');
+        const grantId = z.object({ grant: uuid.optional() }).parse(request.query).grant ?? null;
+        const view = await portal.previewView(ctx, member(request), grantId);
+        const quiet = async (work, empty) => work().catch(ifMissing(empty));
+        return {
+            as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view)),
+            documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),
+            carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null), health: await quiet(() => health(view), { available: false }),
+            messages: await quiet(() => portal.listMessages(view), null),
+            billing: await quiet(() => portalBilling(view), { available: false }),
+        };
+    });
+}

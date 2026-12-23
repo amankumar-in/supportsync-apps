@@ -1,0 +1,146 @@
+// Video visits: the staff screens, the public join page and the live room connection.
+import * as care from '../modules/visits/care.js';
+import { z } from 'zod';
+import { query } from '../db/client.js';
+import { now } from '../lib/clock.js';
+import { assertCan, requireMember } from '../lib/context.js';
+import { audit } from '../platform/audit.js';
+import { VISIT_DEFAULTS, VISIT_SETTING_NOTES, visitSettings } from '../modules/visits/settings.js';
+import { mediaProvider } from '../modules/visits/media.js';
+import { timingSafeEqual } from 'node:crypto';
+import { env } from '../env.js';
+import { HttpError } from '../lib/errors.js';
+import { attach, startHub } from '../modules/visits/hub.js';
+import * as visits from '../modules/visits/service.js';
+const id = z.object({ id: z.string().uuid() });
+const room = z.object({ room: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) });
+const hits = new Map();
+/** The join page is open to anyone holding a link, so it is rate limited per address. */
+function limit(request, bucket, max, windowMs) {
+    const key = `${bucket}:${request.ip}`;
+    const at = Date.now();
+    const recent = (hits.get(key) ?? []).filter((t) => at - t < windowMs);
+    if (recent.length >= max)
+        throw new HttpError(429, 'too_many_requests', 'Too many tries. Please wait a minute and try again.');
+    recent.push(at);
+    hits.set(key, recent);
+    if (hits.size > 20000)
+        for (const [k, v] of hits)
+            if (!v.some((t) => at - t < windowMs))
+                hits.delete(k);
+}
+export async function visitRoutes(app) {
+    app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS !== 'true')
+        startHub(); });
+    // Staff
+    app.get('/api/visits/queue', async (request) => visits.queue(await requireMember(request)));
+    app.post('/api/visits/for-event', async (request) => visits.openForEvent(await requireMember(request), z.object({ event: z.string().min(36).max(60) }).parse(request.body).event));
+    app.get('/api/visits/history', async (request) => {
+        const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), q: z.string().max(80).optional() }).parse(request.query);
+        return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, q: q.q });
+    });
+    app.post('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
+    app.post('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, z.object({ user_id: z.string().min(1).max(80) }).parse(request.body).user_id));
+    // The sound recording arrives as the raw file the browser made.
+    app.addContentTypeParser(/^audio\/(webm|ogg|mp4)/, { parseAs: 'buffer', bodyLimit: 19 * 1024 * 1024 }, (_request, body, done) => done(null, body));
+    app.get('/api/visits/:id/recordings', async (request) => care.recordings(await requireMember(request), id.parse(request.params).id));
+    app.post('/api/visits/:id/recordings', async (request, reply) => {
+        const q = z.object({ seconds: z.coerce.number().int().min(0).max(6 * 3600).optional(), started: z.string().max(40).optional() }).parse(request.query);
+        reply.code(201);
+        return care.saveRecording(await requireMember(request), id.parse(request.params).id, { audio: request.body, mime: String(request.headers['content-type'] ?? ''), seconds: q.seconds ?? null, startedAt: q.started ?? null });
+    });
+    const rec = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
+    app.get('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = rec.parse(request.params); const r = await care.recordingAudio(await requireMember(request), p.id, p.rid); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
+    app.post('/api/visits/:id/recordings/:rid/transcribe', async (request) => { const p = rec.parse(request.params); return care.transcribe(await requireMember(request), p.id, p.rid); });
+    app.get('/api/visits/:id/live-transcript', async (request) => care.liveTranscript(await requireMember(request), id.parse(request.params).id));
+    app.post('/api/visits/:id/live-transcript/to-note', async (request) => care.liveTranscriptToNote(await requireMember(request), id.parse(request.params).id));
+    app.post('/api/visits/:id/live-transcript/delete', async (request) => care.deleteLiveTranscript(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+    // The agency's own speech service collects its work here (see modules/visits/speech.ts). It proves itself with the shared secret.
+    const speechWorker = (request) => {
+        const token = env.SPEECH_TOKEN;
+        const given = String(request.headers.authorization ?? '');
+        const a = Buffer.from(given);
+        const b = Buffer.from(`Bearer ${token ?? ''}`);
+        if (!token || a.length !== b.length || !timingSafeEqual(a, b))
+            throw new HttpError(401, 'unauthorized', 'Not allowed.');
+    };
+    app.post('/api/speech/worker/next', async (request, reply) => {
+        speechWorker(request);
+        const { nextJob } = await import('../modules/visits/speech.js');
+        // Short waits: a proxy on the way may close a quiet connection after about ten seconds.
+        const job = await nextJob(String(request.query.kinds ?? '').split(',').filter((k) => k === 'live' || k === 'final'), (request.body ?? {}), 8_000, () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { request.raw.socket.once('close', stop); });
+        if (!job)
+            return reply.code(204).send();
+        return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).type('application/octet-stream').send(job.audio);
+    });
+    app.post('/api/speech/worker/result/:id', async (request) => {
+        speechWorker(request);
+        const { finishJob } = await import('../modules/visits/speech.js');
+        return { ok: finishJob(String(request.params.id), (request.body ?? {})) };
+    });
+    app.get('/api/visits/speech-health', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.customize'); return (await import('../modules/visits/speech.js')).speechHealth(); });
+    app.post('/api/visits/:id/recordings/:rid/to-note', async (request) => { const p = rec.parse(request.params); return care.transcriptToNote(await requireMember(request), p.id, p.rid); });
+    app.post('/api/visits/:id/recordings/:rid/delete', async (request) => { const p = rec.parse(request.params); return care.deleteRecording(await requireMember(request), p.id, p.rid, z.object({ reason: z.string().max(300) }).parse(request.body).reason); });
+    app.post('/api/visits/:id/note', async (request) => care.startVisitNote(await requireMember(request), id.parse(request.params).id));
+    app.get('/api/visits/:id', async (request) => visits.visitView(await requireMember(request), id.parse(request.params).id));
+    app.post('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent']));
+    app.post('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
+    app.post('/api/visits/:id/passcode', async (request) => visits.setPasscode(await requireMember(request), id.parse(request.params).id, z.object({ code: z.string().max(12).nullable() }).parse(request.body).code));
+    app.post('/api/visits/:id/guest-links', async (request) => visits.guestLink(await requireMember(request), id.parse(request.params).id, z.object({ role: z.string().min(1).max(60) }).parse(request.body).role));
+    app.post('/api/visits/:id/checks', async (request) => visits.saveChecks(await requireMember(request), id.parse(request.params).id, z.object({
+        identity: z.object({ identifiers: z.array(z.string().max(200)).max(20) }).nullable().optional(),
+        location: z.object({ description: z.string().max(300), state: z.string().max(2), atHome: z.boolean().optional() }).nullable().optional(),
+        callback: z.object({ phone: z.string().max(40), confirmed: z.boolean() }).nullable().optional(),
+        consent: z.object({ note: z.string().max(500) }).nullable().optional(),
+    }).parse(request.body)));
+    app.post('/api/visits/:id/modality', async (request) => visits.setModality(await requireMember(request), id.parse(request.params).id, z.object({ modality: z.enum(['video', 'audio_only']) }).parse(request.body).modality));
+    app.post('/api/visits/:id/fallback', async (request) => visits.logFallback(await requireMember(request), id.parse(request.params).id, z.object({ what: z.enum(['called_callback_number', 'resent_link', 'other']), note: z.string().max(500).nullable().optional() }).parse(request.body)));
+    app.post('/api/visits/:id/outcome', async (request) => visits.setOutcome(await requireMember(request), id.parse(request.params).id, z.object({ outcome: z.enum(Object.keys(visits.OUTCOMES)), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
+    app.post('/api/visits/:id/log/corrections', async (request) => visits.correctLog(await requireMember(request), id.parse(request.params).id, z.object({ entryId: z.number().int(), reason: z.string().min(1).max(500), correction: z.string().min(1).max(1000) }).parse(request.body)));
+    app.post('/api/visits/:id/invite', async (request) => visits.sendInvite(await requireMember(request), id.parse(request.params).id, z.object({ channel: z.enum(['sms', 'email']) }).parse(request.body).channel));
+    // What an agency can change without a code change.
+    app.get('/api/visits/settings', async (request) => {
+        const ctx = await requireMember(request);
+        const provider = mediaProvider();
+        return { settings: visitSettings(ctx.agency), defaults: VISIT_DEFAULTS, notes: VISIT_SETTING_NOTES, canEdit: ctx.can('setup.customize'),
+            media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, carriesMedia: provider.carriesMedia, ...(() => { const c = provider.clientConfig('settings', Date.now()); return { addressDiscovery: c.iceServers.some((s) => s.urls.some((u) => u.startsWith('stun:'))), relay: c.relayConfigured }; })(), agreementOnRecord: Boolean(process.env.VISIT_MEDIA_BAA_REFERENCE?.trim()) } };
+    });
+    app.patch('/api/visits/settings', async (request) => {
+        const ctx = await requireMember(request);
+        assertCan(ctx, 'setup.customize');
+        const two = z.object({ en: z.string().max(4000), es: z.string().max(4000) });
+        const body = z.object({
+            opensMinutesBefore: z.number().int().min(0).max(240), closesHoursAfter: z.number().int().min(0).max(168), joinButtonMinutes: z.number().int().min(0).max(240), lateAfterMinutes: z.number().int().min(1).max(120),
+            rejoinMinutes: z.number().int().min(1).max(120), endWarningMinutes: z.number().int().min(0).max(60), waitingMessage: two, closingMessage: two, identifiers: z.array(z.string().min(1).max(200)).max(20),
+            identifiersRequired: z.number().int().min(0).max(20), quickReplies: z.array(z.string().min(1).max(200)).max(20),
+            features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), recording: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
+            consentText: two, consentApprovedBy: z.string().max(200).nullable(), consentApprovedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+        }).partial().strict().parse(request.body);
+        const current = (ctx.agency.settings.visits ?? {});
+        const next = { ...current, ...body };
+        // Consent wording is shown to members only with a named approval and its date. Changing the wording clears an earlier approval unless a new one comes with it.
+        if (body.consentText && JSON.stringify(body.consentText) !== JSON.stringify(current.consentText ?? VISIT_DEFAULTS.consentText) && body.consentApprovedBy === undefined) {
+            next.consentApprovedBy = null;
+            next.consentApprovedOn = null;
+        }
+        await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
+        await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed video visit settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+        return { settings: visitSettings({ settings: { ...ctx.agency.settings, visits: next } }) };
+    });
+    // The join page: no sign-in. Nothing here names the member or the kind of care.
+    app.get('/api/public/visit/:room', async (request) => { limit(request, 'visit-read', 60, 60_000); return visits.publicInfo(room.parse(request.params).room, z.object({ g: z.string().max(64).optional() }).parse(request.query).g); });
+    app.post('/api/public/visit/:room/join', async (request) => {
+        limit(request, 'visit-join', 12, 60_000);
+        const body = z.object({ name: z.string().min(1).max(80), passcode: z.string().max(12).nullable().optional(), consentAccepted: z.boolean().optional(), askStaff: z.boolean().optional(), language: z.enum(['en', 'es']).nullable().optional(), guest: z.string().max(64).nullable().optional(), resume: z.string().max(80).nullable().optional() }).parse(request.body);
+        return visits.publicJoin(room.parse(request.params).room, body, request.headers['user-agent']);
+    });
+    // The live room. The ticket is the seat: it was issued by one of the calls above to a person already checked.
+    app.get('/api/visits/live', { websocket: true }, (socket, request) => {
+        const ticket = z.string().min(20).max(80).safeParse(request.query.ticket);
+        if (!ticket.success) {
+            socket.close();
+            return;
+        }
+        attach(socket, ticket.data);
+    });
+}

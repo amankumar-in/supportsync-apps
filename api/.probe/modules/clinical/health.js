@@ -1,0 +1,164 @@
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { assertCan } from '../../lib/context.js';
+import { badRequest, HttpError } from '../../lib/errors.js';
+import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { closeTask, createTask, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
+import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
+import './transitions.js';
+import { clocksOf, eventDay, qualifies } from './tcs.js';
+import { ageOn, bmiCategory, consentStatus, toDay, transitionFollowUp } from './rules.js';
+// ----- ICD-10 -----
+/** The diagnosis code set every agency uses (icd10.ts). */
+export async function icd10Status(_ctx) {
+    const codes = await ensureCodes();
+    return { release: RELEASE, codes };
+}
+export async function searchIcd10(ctx, q, limit = 25) {
+    if (q.trim().length < 2)
+        return { results: [] };
+    return { results: await searchCodes(q, todayOf(ctx), Math.min(limit, 100)) };
+}
+/** Looks a code up as of today: whether it exists, may be billed, and if not, why. */
+export async function checkIcd10(ctx, code) {
+    const today = todayOf(ctx);
+    const found = await codeOn(code, today);
+    return { code: code.trim().toUpperCase(), known: Boolean(found), billable: found?.billable === true, description: found?.description ?? null, problem: await codeProblem(code, today) };
+}
+// ----- Chart summary -----
+export async function chartSummary(ctx, memberId) {
+    const member = await getRecord(ctx, 'member', memberId, { audit: true });
+    const today = todayOf(ctx);
+    const settings = settingsOf(ctx);
+    const can = (object) => ctx.can(`${object}.view`);
+    const list = async (object, sort, pageSize = 100, extra = []) => can(object) ? visibleTo(ctx, (await listRecords(ctx, object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...extra], sort: [sort], pageSize })).records) : [];
+    const [diagnoses, medications, allergies, vitals, immunizations, transitions, labs, consents, responses, histories] = await Promise.all([
+        list('diagnosis', { field: 'onset_date', dir: 'desc' }), list('medication', { field: 'name', dir: 'asc' }), list('allergy', { field: 'allergen', dir: 'asc' }),
+        list('vital_sign', { field: 'taken_at', dir: 'desc' }, 10), list('immunization', { field: 'given_on', dir: 'desc' }), list('transition_event', { field: 'admit_date', dir: 'desc' }, 20),
+        list('lab_result', { field: 'collected_on', dir: 'desc' }, 20), list('consent', { field: 'signed_on', dir: 'desc' }), list('form_response', { field: 'administered_on', dir: 'desc' }, 30), list('health_history', { field: 'happened_on', dir: 'desc' }),
+    ]);
+    const dob = toDay(member.date_of_birth);
+    const age = dob ? ageOn(dob, today) : null;
+    const latest = vitals[0] ?? null;
+    const flags = new Map();
+    for (const r of responses)
+        if (r.status !== 'draft' && !r.practice_mode)
+            for (const flag of (r.flags ?? []))
+                if (!flags.has(flag))
+                    flags.set(flag, { flag, from: String(r.form_name), on: r.administered_on });
+    return {
+        member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, age },
+        problems: { active: diagnoses.filter((d) => d.status === 'active'), resolved: diagnoses.filter((d) => d.status !== 'active'), primary: diagnoses.find((d) => d.is_primary && d.status === 'active') ?? null },
+        medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))), stopped: medications.filter((m) => m.status === 'stopped') },
+        allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: allergies.some((a) => a.no_known_allergies && a.status === 'active'), recorded: allergies.length > 0 },
+        vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi, age) } : null, recent: vitals },
+        immunizations, histories,
+        transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
+        labs: labs.filter((l) => !l.replaced_by_id),
+        consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c, today, settings.consentReminderDays) })),
+        screenings: responses.filter((r) => r.status !== 'draft').map((r) => ({ id: r.id, number: r.number, form_key: r.form_key, form_name: r.form_name, administered_on: r.administered_on, total_score: r.total_score, score_band: r.score_band, outcome: r.outcome, practice_mode: r.practice_mode })),
+        flags: [...flags.values()],
+        icd10: await icd10Status(ctx),
+    };
+}
+/** Starts a medication review with the member's current list, one line per medication, each waiting for a decision. */
+export async function startReconciliation(ctx, input) {
+    assertCan(ctx, 'medication_reconciliation.create');
+    const meds = await listRecords(ctx, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: input.memberId }, { field: 'status', op: 'in', value: ['active', 'on_hold'] }], pageSize: 200 });
+    const items = visibleTo(ctx, meds.records).map((m) => ({ medication_id: m.id, name: String(m.name), dose: m.dose, route: m.route, frequency: m.frequency, prescriber: m.prescriber, action: null, note: null }));
+    const record = await createRecord(ctx, 'medication_reconciliation', { member_id: input.memberId, transition_event_id: input.transitionEventId ?? null, items });
+    return { reconciliation: record };
+}
+/** Finishes the review: each decision is applied to the medication list, and anything that needs the prescriber becomes a task. */
+export async function completeReconciliation(ctx, id, input) {
+    assertCan(ctx, 'medication_reconciliation.edit');
+    const rec = await getRecord(ctx, 'medication_reconciliation', id);
+    if (rec.completed_at)
+        throw badRequest('This medication review is already completed.');
+    const undecided = input.items.filter((i) => !['continue', 'change', 'stop', 'new', 'clarify'].includes(String(i.action)));
+    if (undecided.length)
+        throw badRequest(`Choose what happens with each medication (${undecided.map((i) => i.name).slice(0, 5).join(', ')}).`);
+    const today = todayOf(ctx);
+    const memberId = String(rec.member_id);
+    for (const item of input.items) {
+        if (item.action === 'new') {
+            if (!item.name?.trim())
+                throw badRequest('Name the new medication.');
+            const created = await createRecord(ctx, 'medication', { member_id: memberId, name: item.name.trim(), dose: item.new_dose ?? item.dose ?? null, route: item.route ?? null, frequency: item.new_frequency ?? item.frequency ?? null, prescriber: item.prescriber ?? null, start_date: today, source: rec.transition_event_id ? 'discharge_summary' : 'member', last_verified_on: today, notes: item.note ?? null });
+            item.medication_id = created.id;
+        }
+        else if (item.medication_id) {
+            const patch = { last_verified_on: today };
+            if (item.action === 'stop') {
+                patch.status = 'stopped';
+                patch.stop_date = today;
+                patch.stop_reason = item.note ?? 'Stopped at medication review';
+            }
+            if (item.action === 'change') {
+                if (item.new_dose)
+                    patch.dose = item.new_dose;
+                if (item.new_frequency)
+                    patch.frequency = item.new_frequency;
+            }
+            await updateRecord(ctx, 'medication', item.medication_id, patch, { reason: 'Medication review' });
+        }
+    }
+    const clarify = input.items.filter((i) => i.action === 'clarify');
+    if (clarify.length) {
+        await createTask(ctx, { subject: 'Medication review: ask the prescriber about differences found', description: 'Open the medication review for the list of medications to ask about.', member_id: memberId, priority: 'high', type: 'call', source: 'Medication review', source_key: `med_rec:${id}:clarify` });
+    }
+    const signer = signerOf(ctx);
+    const saved = await sysUpdate(ctx, 'medication_reconciliation', id, {
+        items: input.items, sources: input.sources ?? rec.sources ?? [], discrepancies: input.discrepancies ?? rec.discrepancies ?? null, actions: input.actions ?? rec.actions ?? null,
+        prescriber_notified: input.prescriberNotified ?? false, prescriber_notified_on: input.prescriberNotified ? today : null, member_has_list: input.memberHasList ?? false,
+        completed_at: now().toISOString(), completed_by_name: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}`,
+    });
+    if (rec.transition_event_id) {
+        await sysUpdate(ctx, 'transition_event', String(rec.transition_event_id), { medication_reconciliation_id: id });
+        await closeTask(ctx, `transition:${rec.transition_event_id}:med_rec`);
+        // Reviewed by clinical staff, it is also the licensed reconciliation after the discharge. Other staff only record it.
+        const transition = await getRecord(ctx, 'transition_event', String(rec.transition_event_id), { system: true });
+        if (!transition.licensed_med_review_on && eventDay(transition) && (await query(`select staff_classification as c from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]))[0]?.c === 'clinical')
+            await sysUpdate(ctx, 'transition_event', transition.id, { licensed_med_review_on: today, licensed_med_review_by: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}` });
+    }
+    return { reconciliation: saved, needsPrescriber: clarify.length };
+}
+// ----- Transitions -----
+const STAYS = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
+export async function acknowledgeTransition(ctx, id) {
+    assertCan(ctx, 'transition_event.edit');
+    const event = await getRecord(ctx, 'transition_event', id);
+    if (event.acknowledged_at)
+        return { event };
+    return { event: await sysUpdate(ctx, 'transition_event', id, { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id }) };
+}
+export async function transitionWorklist(ctx, options = {}) {
+    assertCan(ctx, 'transition_event.view');
+    const today = todayOf(ctx);
+    const settings = settingsOf(ctx);
+    const params = [ctx.agency.id, options.days ?? 90, today];
+    const mine = options.mine ? `and (t.owner_user_id = $${params.push(ctx.user.id)} or t.backup_user_id = $${params.length})` : '';
+    const rows = await query(`select t.id, t.number, t.type, t.facility, t.admit_date, t.discharge_date, t.follow_up_due, t.follow_up_done_on, t.acknowledged_at, t.readmission, t.owner_user_id, u.name as owner_name,
+            t.medication_reconciliation_id, t.member_id, m.first_name, m.last_name, t.episode_id, coalesce(t.status, 'open') as status, t.care_path, t.screened_on, t.pcp_visit_on, t.visit_due, t.visit_moved_to_id, t.closed_on, t.licensed_med_review_on
+       from o_transition_event t join o_member m on m.id = t.member_id left join "user" u on u.id = t.owner_user_id
+      where t.agency_id = $1 and t.deleted_at is null and (coalesce(t.status, 'open') = 'open' or t.closed_on >= ($3::date - $2::int)) ${mine}
+      order by t.discharge_date desc nulls first, t.admit_date desc limit 500`, params);
+    const events = rows.map((r) => ({ ...r, qualifies: qualifies(r), clocks: r.status === 'closed' ? [] : clocksOf(r, today, settings.transitionFollowUpDays, r.visit_moved_to_id ? 'a later transition' : null), follow_up: transitionFollowUp({ discharge_date: eventDay(r), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
+    const open = events.filter((e) => e.status !== 'closed');
+    const late = (e) => e.clocks.some((c) => c.state === 'late' && c.key !== 'support');
+    return {
+        followUpDays: settings.transitionFollowUpDays, events,
+        counts: { open: open.length, stillAdmitted: open.filter((e) => !eventDay(e)).length, toScreen: open.filter((e) => e.qualifies && !e.screened_on).length, overdue: open.filter(late).length, notAcknowledged: open.filter((e) => !e.acknowledged_at).length },
+    };
+}
+const notConnected = () => new HttpError(501, 'not_connected', 'E-prescribing is not connected. SupportSync does not send prescriptions. The medication list here is a record of what the member takes.');
+export const doseSpotAdapter = {
+    key: 'dosespot', name: 'DoseSpot',
+    status: async () => ({ connected: false, message: 'Not connected. A DoseSpot account, clinic keys and prescriber identity proofing are needed before prescriptions can be sent. Nothing is sent from SupportSync today.' }),
+    launchUrl: async () => { throw notConnected(); },
+    medicationHistory: async () => { throw notConnected(); },
+};
+export async function erxStatus(ctx) {
+    const status = await doseSpotAdapter.status(ctx);
+    return { provider: doseSpotAdapter.name, ...status, capabilities: { sendPrescriptions: false, medicationHistory: false, controlledSubstances: false } };
+}

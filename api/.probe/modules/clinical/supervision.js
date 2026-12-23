@@ -1,0 +1,202 @@
+// Supervision: the review queue (co-signatures and approvals), caseload summaries per care
+// manager, supervision session notes, and the daily upkeep that raises reminders.
+import { remindLateCosigns } from './note-corrections.js';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { assertCan } from '../../lib/context.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
+import { getRecord } from '../../platform/engine.js';
+import { approveCarePlan, returnCarePlan } from './careplans.js';
+import { settingsOf, closeReview, notify, sysUpdate, todayOf } from './common.js';
+import { consentUpkeep } from './consents.js';
+import { reviewResponse } from './forms.js';
+import { cosignNote, returnNote } from './notes.js';
+import { remindPlanReviews } from './plan-work.js';
+import { referralUpkeep } from './referrals.js';
+import { addDays } from './rules.js';
+/** Items waiting for review. Reviewers see their own and unassigned items; "all" shows the whole agency's queue. */
+export async function reviewQueue(ctx, options = {}) {
+    assertCan(ctx, 'review_item.view');
+    const scope = options.scope ?? 'mine';
+    if (scope !== 'sent' && !ctx.can('notes.cosign'))
+        throw forbidden('The review queue is for supervisors. Use “sent” to see what you are waiting on.');
+    const params = [ctx.agency.id, options.status ?? 'pending'];
+    const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or r.reviewer_id is null) and r.requested_by <> $${params.length}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
+    const type = options.type ? `and r.type = $${params.push(options.type)}` : '';
+    const rows = await query(`select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, vu.name as reviewer_name, r.due_date,
+            r.decided_at, r.comment, r.member_id, m.first_name, m.last_name, r.episode_id, r.history
+       from o_review_item r left join o_member m on m.id = r.member_id left join "user" ru on ru.id = r.requested_by left join "user" vu on vu.id = r.reviewer_id
+      where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type}
+      order by r.requested_at asc limit 500`, params);
+    const at = now().getTime();
+    const items = rows.map((r) => ({ ...r, days_waiting: r.status === 'pending' ? Math.floor((at - new Date(r.requested_at).getTime()) / 86_400_000) : null }));
+    const counts = {};
+    for (const r of rows)
+        counts[String(r.type)] = (counts[String(r.type)] ?? 0) + 1;
+    return { scope, items, counts, total: items.length };
+}
+/** One decision endpoint for every kind of review item. An approval never signs a plan form and never ticks an attestation. */
+export async function decideReview(ctx, itemId, decision, comment) {
+    assertCan(ctx, 'notes.cosign');
+    const item = await getRecord(ctx, 'review_item', itemId, { system: true });
+    if (item.status !== 'pending')
+        throw badRequest('This item was already decided.');
+    if (item.requested_by === ctx.user.id)
+        throw forbidden('You cannot review your own work.');
+    if (decision === 'returned' && !(comment ?? '').trim())
+        throw badRequest('Say what needs to change.');
+    const recordId = String(item.record_id);
+    if (item.type === 'cosign')
+        return decision === 'approved' ? cosignNote(ctx, recordId, { comment }) : returnNote(ctx, recordId, comment);
+    if (item.type === 'care_plan')
+        return decision === 'approved' ? approveCarePlan(ctx, recordId, comment) : returnCarePlan(ctx, recordId, comment);
+    if (item.object === 'case_closing') {
+        await (await import('../casework/closing.js')).decideApproval(ctx, recordId, decision, comment);
+        return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
+    }
+    if (item.object === 'authorization') {
+        await (await import('../casework/authorization.js')).decidePacketReview(ctx, recordId, decision, comment);
+        return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
+    }
+    if (item.object === 'plan_form') {
+        await (await import('../planforms/forms.js')).decideReview(ctx, recordId, decision, comment);
+        return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
+    }
+    if (item.object === 'form_response' && item.type !== 'screening_override')
+        return reviewResponse(ctx, recordId, decision, comment);
+    await closeReview(ctx, String(item.object), recordId, String(item.type), decision, comment);
+    return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
+}
+/** Moves an item to another reviewer, for example when a staff member's supervisor changes. */
+export async function reassignReview(ctx, itemId, reviewerId) {
+    assertCan(ctx, 'notes.cosign');
+    const item = await getRecord(ctx, 'review_item', itemId, { system: true });
+    if (item.status !== 'pending')
+        throw badRequest('This item was already decided.');
+    if (reviewerId === item.requested_by)
+        throw badRequest('The person who sent it cannot review it.');
+    const person = await query(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
+    if (!person[0]?.permissions.includes('notes.cosign'))
+        throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
+    const history = [...(item.history ?? []), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, action: 'reassigned', to: reviewerId }];
+    const saved = await sysUpdate(ctx, 'review_item', itemId, { reviewer_id: reviewerId, history, owner_id: reviewerId });
+    if (item.object === 'note' && item.type === 'cosign')
+        await sysUpdate(ctx, 'note', String(item.record_id), { cosigner_id: reviewerId });
+    if (item.object === 'care_plan')
+        await sysUpdate(ctx, 'care_plan', String(item.record_id), { reviewer_id: reviewerId });
+    await notify(ctx, reviewerId, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+    return { item: saved };
+}
+/**
+ * Caseload per care manager: cases by stage, what is overdue, and when each member was last contacted.
+ * Counts only: no clinical narrative. Staff see their own; supervisors see everyone's.
+ */
+export async function caseloadSummary(ctx, options = {}) {
+    assertCan(ctx, 'episode.view');
+    const supervisor = ctx.can('notes.cosign');
+    const userId = supervisor ? options.userId : ctx.user.id;
+    const today = todayOf(ctx);
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const horizon = addDays(today, 30);
+    const p = [ctx.agency.id];
+    const one = userId ? `and e.care_manager_id = $${p.push(userId)}` : '';
+    const cases = await query(`with last_contact as (
+        select n.episode_id, max(n.service_date) as last_contact_on from o_note n
+         where n.agency_id = $1 and n.deleted_at is null and coalesce(n.encounter_status, 'completed') = 'completed' and n.episode_id is not null group by n.episode_id)
+     select e.id as episode_id, e.number, e.stage, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
+            e.next_contact_due, lc.last_contact_on, e.benefit_end
+       from o_episode e join o_member m on m.id = e.member_id left join "user" u on u.id = e.care_manager_id left join last_contact lc on lc.episode_id = e.id
+      where e.agency_id = $1 and e.deleted_at is null and e.stage <> 'closed' ${one}`, p);
+    const perUser = async (sql) => new Map((await query(sql, [ctx.agency.id, today])).map((r) => [r.user_id, r.count]));
+    const [overdueTasks, drafts, overdueNotes, pendingCosign, staleReferrals, transitionsDue] = await Promise.all([
+        perUser(`select assignee_id as user_id, count(*)::int as count from o_task where agency_id = $1 and deleted_at is null and status not in ('done','cancelled') and due_date < $2::date and assignee_id is not null group by assignee_id`),
+        perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and $2::date is not null group by author_id`),
+        query(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and sign_due_at < $2 group by author_id`, [ctx.agency.id, now()]).then((r) => new Map(r.map((x) => [x.user_id, x.count]))),
+        perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'pending_cosign' and $2::date is not null group by author_id`),
+        perUser(`select follow_up_owner_id as user_id, count(*)::int as count from o_referral_out where agency_id = $1 and deleted_at is null and loop_status <> 'loop_closed' and outcome is null and follow_up_date < $2::date and follow_up_owner_id is not null group by follow_up_owner_id`),
+        perUser(`select owner_user_id as user_id, count(*)::int as count from o_transition_event where agency_id = $1 and deleted_at is null and coalesce(status, 'open') = 'open' and discharge_date is not null and follow_up_done_on is null and follow_up_due < $2::date and owner_user_id is not null group by owner_user_id`),
+    ]);
+    const consentRows = await query(`select distinct member_id from o_consent where agency_id = $1 and deleted_at is null and signed_on is not null and expires_on between $2::date and $3::date and revocation_effective_on is null and superseded_on is null`, [ctx.agency.id, today, horizon]);
+    const expiring = new Set(consentRows.map((r) => r.member_id));
+    const managers = new Map();
+    for (const row of cases) {
+        const key = String(row.care_manager_id ?? 'unassigned');
+        const entry = managers.get(key) ?? { care_manager_id: row.care_manager_id ?? null, care_manager_name: row.care_manager_name ?? 'Not assigned', total: 0, stages: {}, assessments_overdue: 0, care_plans_overdue: 0, no_contact_this_month: 0, contact_overdue: 0, no_due_date: 0, consents_expiring: 0, authorizations_ending: 0, cases: [] };
+        entry.total = Number(entry.total) + 1;
+        entry.stages[String(row.stage)] = (entry.stages[String(row.stage)] ?? 0) + 1;
+        if (row.assessment_due && !row.assessment_done && String(row.assessment_due) < today)
+            entry.assessments_overdue = Number(entry.assessments_overdue) + 1;
+        if (row.care_plan_due && !row.care_plan_done && String(row.care_plan_due) < today)
+            entry.care_plans_overdue = Number(entry.care_plans_overdue) + 1;
+        if (row.stage === 'enrolled' && ((!row.assessment_due && !row.assessment_done) || (!row.care_plan_due && !row.care_plan_done)))
+            entry.no_due_date = Number(entry.no_due_date) + 1;
+        const noContact = row.stage === 'enrolled' && (!row.last_contact_on || String(row.last_contact_on) < monthStart);
+        if (noContact)
+            entry.no_contact_this_month = Number(entry.no_contact_this_month) + 1;
+        if (row.next_contact_due && String(row.next_contact_due) < today)
+            entry.contact_overdue = Number(entry.contact_overdue) + 1;
+        if (expiring.has(String(row.member_id)))
+            entry.consents_expiring = Number(entry.consents_expiring) + 1;
+        if (row.benefit_end && String(row.benefit_end) >= today && String(row.benefit_end) <= horizon)
+            entry.authorizations_ending = Number(entry.authorizations_ending) + 1;
+        if (options.detail || userId)
+            entry.cases.push({ ...row, no_contact_this_month: noContact, days_since_contact: row.last_contact_on ? Math.round((Date.parse(today) - Date.parse(String(row.last_contact_on))) / 86_400_000) : null, consent_expiring: expiring.has(String(row.member_id)) });
+        managers.set(key, entry);
+    }
+    const summary = [...managers.values()].map((m) => {
+        const id = String(m.care_manager_id ?? '');
+        return { ...m, overdue_tasks: overdueTasks.get(id) ?? 0, unsigned_notes: drafts.get(id) ?? 0, unsigned_notes_overdue: overdueNotes.get(id) ?? 0, notes_waiting_cosign: pendingCosign.get(id) ?? 0, referrals_follow_up_overdue: staleReferrals.get(id) ?? 0, transitions_follow_up_overdue: transitionsDue.get(id) ?? 0 };
+    }).sort((a, b) => String(a.care_manager_name).localeCompare(String(b.care_manager_name)));
+    return { today, scope: userId ? 'one' : 'all', managers: summary };
+}
+// ----- Supervision sessions -----
+export async function signSupervision(ctx, id) {
+    const session = await getRecord(ctx, 'supervision_session', id);
+    if (session.supervisor_id !== ctx.user.id)
+        throw forbidden('Only the supervisor signs the supervision note.');
+    if (session.signed_at)
+        throw badRequest('This supervision note is already signed.');
+    if (!String(session.notes ?? '').trim())
+        throw badRequest('Write the notes before signing.');
+    const saved = await sysUpdate(ctx, 'supervision_session', id, { signed_at: now().toISOString(), signer_name: `${ctx.user.name}${ctx.membership.credentials ? `, ${ctx.membership.credentials}` : ''}` });
+    await notify(ctx, session.supervisee_id, 'A supervision note is ready for you to read', 'Open it to acknowledge it.', '/supervision');
+    return { session: saved };
+}
+export async function acknowledgeSupervision(ctx, id) {
+    // The staff member may not have list access to supervision notes; they can still open and acknowledge their own.
+    const session = await getRecord(ctx, 'supervision_session', id, { system: true });
+    if (session.supervisee_id !== ctx.user.id)
+        throw forbidden('Only the staff member the session was with can acknowledge it.');
+    if (!session.signed_at)
+        throw badRequest('The supervisor has not signed this note yet.');
+    if (session.acknowledged_at)
+        return { session };
+    return { session: await sysUpdate(ctx, 'supervision_session', id, { acknowledged_at: now().toISOString(), acknowledged_name: ctx.user.name }) };
+}
+/** Supervision received by a staff member: sessions and total hours, for licensure and trainee tracking. */
+export async function supervisionLog(ctx, superviseeId, from, to) {
+    if (superviseeId !== ctx.user.id && !ctx.can('notes.cosign'))
+        throw forbidden();
+    const rows = await query(`select s.id, s.number, s.session_date, s.duration_minutes, s.format, s.topics, s.supervisor_id, u.name as supervisor_name, s.signed_at, s.acknowledged_at, s.counts_toward_hours
+       from o_supervision_session s left join "user" u on u.id = s.supervisor_id
+      where s.agency_id = $1 and s.deleted_at is null and s.supervisee_id = $2 and ($3::date is null or s.session_date >= $3::date) and ($4::date is null or s.session_date <= $4::date)
+      order by s.session_date desc`, [ctx.agency.id, superviseeId, from ?? null, to ?? null]);
+    const minutes = rows.filter((r) => r.signed_at && r.counts_toward_hours).reduce((sum, r) => sum + Number(r.duration_minutes ?? 0), 0);
+    return { superviseeId, sessions: rows, signedSessions: rows.filter((r) => r.signed_at).length, hoursCounted: Math.round((minutes / 60) * 100) / 100 };
+}
+// ----- Daily upkeep -----
+const lastRun = new Map();
+/**
+ * Reminders that depend on the calendar (consents ending, referrals with nothing back). Runs at most once a day per
+ * agency, the first time someone opens a work list, and can be run by hand. A scheduler can call the same function.
+ */
+export async function dailyUpkeep(ctx, force = false) {
+    const today = todayOf(ctx);
+    if (!force && lastRun.get(ctx.agency.id) === today)
+        return { ran: false, today };
+    lastRun.set(ctx.agency.id, today);
+    const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]);
+    const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays);
+    const planReviews = await remindPlanReviews(ctx);
+    return { ran: true, today, consents, referrals, cosigns, planReviews };
+}
