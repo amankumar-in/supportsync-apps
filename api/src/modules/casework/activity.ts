@@ -4,7 +4,9 @@
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { now } from '../../lib/clock.js';
 import { getPicklist } from '../../platform/registry.js';
+import { usDays } from '../../lib/words.js';
 
 export interface RelatedEntry { id: string; type: 'related'; subject: string | null; body: string | null; pinned: false; occurred_at: Date; user_id: string | null; user_name: string | null; created_at: Date; updated_at: Date; meta: Record<string, unknown> }
 type Found = { id: string; at: Date | null; by: string | null };
@@ -26,7 +28,7 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   const args = (): unknown[] => (object === 'member' ? [agency, memberId] : [agency, memberId, id, since]);
   const out: RelatedEntry[] = [];
   const push = (kind: string, verb: string, row: Found, text: string, link: string | null, extra: Record<string, unknown> = {}) => {
-    if (!row.at) return;
+    if (!row.at) return; text = usDays(text);
     out.push({ id: `${kind}:${row.id}:${verb}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: row.at, user_id: null, user_name: row.by, created_at: row.at, updated_at: row.at, meta: { related: true, kind, verb, text, link, ...extra } });
   };
   const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error instanceof Error ? error.message : error); return [] as T[]; }) : []);
@@ -100,5 +102,13 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     const minutes = r.started_at && r.ended_at ? Math.round((new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 60_000) : null;
     push('video_visit', 'held a video visit', r, `${r.modality === 'audio_only' ? 'Audio-only visit' : 'Video visit'}: ${String(r.outcome).replace(/_/g, ' ')}${minutes ? `, ${minutes} min` : ''}`, `/visits/${r.id}`);
   }
-  return out;
+  return fromPriorSystem(agency, out);
 }
+/** What an agency brought from the system it used before is said to come from there, on the day it happened, and not to be the work of today. */
+async function fromPriorSystem(agency: string, list: RelatedEntry[]): Promise<RelatedEntry[]> {
+  const ids = [...new Set(list.map((e) => e.id.split(':')[1]!))]; if (!ids.length) return list; const rows = await query<{ record_id: string; source_system: string; values: Record<string, unknown> }>(`select m.record_id, p.source_system, m.saved->'in' as values from mig_record m join mig_project p on p.id = m.project_id where m.agency_id = $1 and m.record_id::text = any($2)`, [agency, ids]); const by = new Map(rows.map((r) => [r.record_id, r])); const files = new Set((await query<{ record_id: string }>(`select r.record_id::text as record_id from import_row r join import_batch b on b.id = r.batch_id where b.agency_id = $1 and r.record_id::text = any($2) and r.state = 'created'`, [agency, ids])).map((r) => r.record_id));
+  return list.map((e) => { const r = by.get(e.id.split(':')[1]!); if (!BROUGHT.has(String(e.meta.verb))) return e; if (!r) return files.has(e.id.split(':')[1]!) ? { ...e, meta: { ...e.meta, verb: 'imported from a file' } } : e; const when = ['start_at', 'decision_on', 'requested_on', 'service_date', 'start_date', 'enrolled_on', 'received_on'].map((k) => r.values?.[k]).find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined; const at = when && new Date(when) <= now() ? new Date(when) : e.occurred_at; return { ...e, user_name: r.source_system, occurred_at: at, created_at: at, updated_at: at, meta: { ...e.meta, verb: 'imported from the prior system' } }; });
+}
+/** Lines that say a record was made. Later work on an imported record keeps its own line. */
+const BROUGHT = new Set(['booked a visit', 'started an authorization', 'recorded a consent', 'recorded that consent was declined', 'added a task', 'received a referral', 'filed a document', 'A document was filed', 'added a charge', 'A charge was made']);
+

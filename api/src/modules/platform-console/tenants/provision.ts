@@ -1,6 +1,7 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
@@ -209,7 +210,7 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
   for (const agency of rows) {
     const info = platformInfo(agency);
     if (info.trialEndsOn! < today) {
-      await patchPlatformInfo(agency.id, { suspendedReason: `The ${info.kind} ended on ${info.trialEndsOn}.` });
+      await patchPlatformInfo(agency.id, { suspendedReason: `The ${info.kind} ended on ${usDay(info.trialEndsOn!)}.` });
       await query(`update agency set status = 'suspended', updated_at = $2 where id = $1`, [agency.id, at]);
       await consoleAudit(null, { action: 'tenant.ended', area: 'tenants', agencyId: agency.id, summary: `Access to "${agency.name}" was paused because its end date passed.`, agencySummary: 'Access was paused because the end date passed.' });
       paused++;
