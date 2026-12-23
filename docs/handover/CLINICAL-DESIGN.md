@@ -15,7 +15,7 @@ health-exchange, clinical, help and names pass (503). Scheduling, visits, rx, pl
 1. **Join the supervision page** of branch `area/eligibility-billing` (3ac0767b, 7f7ea7f5). `/supervision` stays the one page.
 2. **Review queue and Documentation due** (`web/src/modules/clinical/supervision`), still in the old look. Nothing of this was started. Open rows: CLIN-259, 260, 262, 263, 264, 266, 267, 268, 270, 272, 273.
    - `review_item.checklist` is stored and never shown (CLIN-260). Differences since the last review are missing (260, 263).
-   - `settings.reviewers` names a reviewer by type and program, but no screen for it was found, and a role cannot be named (262).
+   - A reviewer by type and program is set in the care plan settings (`careplan/PlanSettings.tsx`); a role cannot be named (262).
    - Keep the rule of that branch: only the supervisor of record or a recorded substitute of that day may co-sign or approve.
    - "Authorizations ending" in `clinical/supervision.ts` reads the episode's benefit end. It should count authorizations.
 3. **Consents as shown in the case** (`clinical/consents`), still in the old look. Signing and the consent register belong to `modules/consents`.
