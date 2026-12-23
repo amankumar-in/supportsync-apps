@@ -188,3 +188,5 @@
 .pt-notice { white-space: pre-line; }
 /* Printing a document prints the document, not the website around it. */
 @media print { .pt-app header, .pt-bottom, .pt-foot, .pt-back-link, .pt-main .ant-btn, .pt-main .pt-no-print { display: none !important; } }
+/* "Forgot your password?" inside the dialog that asks who you are. */
+a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12); }

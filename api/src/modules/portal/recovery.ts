@@ -30,12 +30,12 @@ export async function needsProof(userId: string): Promise<boolean> {
 /** Who an unexpired reset link belongs to. */
 export const userOfToken = async (token: string) => (await query<{ value: string }>(`select value from verification where identifier = $1 and expires_at > now()`, [`reset-password:${token}`]))[0]?.value ?? null;
 
-async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff' | 'step', by: string | null, method: string | null): Promise<string> {
+export async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff' | 'step', by: string | null, method: string | null): Promise<string> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'); const at = now();
   // Only the newest code of its kind works: one for a new password, or one for asking again.
   await query(`update portal_recovery set used_at = $2 where user_id = $1 and used_at is null and channel = any($3::text[])`, [userId, at, channel === 'step' ? ['step'] : ['text', 'staff']]);
   await query(`insert into portal_recovery (user_id, agency_id, code_hash, channel, created_by, identity_method, created_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [userId, agencyId, hash(code), channel, by, method, at, new Date(at.getTime() + (channel === 'text' ? TEXT_MINUTES : STAFF_MINUTES) * 60_000)]);
+    [userId, agencyId, hash(code), channel, by, method, at, new Date(at.getTime() + (channel === 'staff' ? STAFF_MINUTES : TEXT_MINUTES) * 60_000)]);
   return code;
 }
 

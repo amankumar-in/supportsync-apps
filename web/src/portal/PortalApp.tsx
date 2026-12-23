@@ -166,7 +166,7 @@ export function PortalApp() {
           <Route path="forgot-password" element={<ForgotPage />} />
           <Route path="cant-sign-in" element={<CantSignInPage />} />
           <Route path="new-password" element={<NewPasswordPage />} />
-          <Route path="connect/:id" element={<ConnectAppPage />} />
+          <Route path="connect/:id" element={<><ProveGate /><ConnectAppPage /></>} />
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>

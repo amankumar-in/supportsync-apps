@@ -82,7 +82,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const view = await portal.requireView(request); const body = (request.body ?? {}) as Record<string, unknown>; const m = view.member;
     const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
     const changed = fields.some((f) => body[f] !== undefined && (f === 'email' ? String(body[f] ?? '').trim().toLowerCase() !== String(m.email ?? '').toLowerCase() : digits(body[f]) !== digits(f === 'phone' ? m.phone : m.safe_phone)));
-    if (changed) await requireProof(request, view);
+    if (changed) await requireProof(request, view, { strong: true });
     return view;
   };
   // Once a day: a to-do past its due date with no response becomes one follow-up for staff.
@@ -134,10 +134,10 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,
     z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body)));
   app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
-  app.get('/api/portal/releases', async (request) => myReleases(await sure(request)));
+  app.get('/api/portal/releases', async (request) => myReleases(await portal.requireView(request)));
   app.post('/api/portal/releases', async (request) => {
     const body = z.object({ recipient: z.string().trim().min(1, 'Say who.').max(200), contact: z.string().trim().min(1, 'Say how to reach them.').max(300), what: z.string().trim().min(1, 'Say what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
-    return askRelease(await portal.requireView(request), body);
+    return askRelease(await sure(request), body);
   });
   app.post<{ Params: { id: string; release: string } }>('/api/members/:id/portal/releases/:release/form', async (request) =>
     sendReleaseForm(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.release)));
