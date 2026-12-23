@@ -1,5 +1,7 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
+import { useAiButtons } from '../ai/WriteWithAi';
+import { AiWords, type Ask } from './AiWords';
 import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
@@ -54,6 +56,9 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [urgentReason, setUrgentReason] = useState('');
   const [promptBy, setPromptBy] = useState<'auto' | 'sms' | 'email' | null>('auto');
   const [doc, setDoc] = useState<JSONContent | null>(null);
+  const aiOn = useAiButtons(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
+  // A member who reads Spanish gets the reply in Spanish; anyone else in English.
+  const otherLanguage = detail.person?.language === 'spanish' ? 'spanish' : 'english';
   const [signatureName, setSignatureName] = useState<string | null>(null);
   const mySignatures = useQuery({ queryKey: ['messaging', 'me'], staleTime: 60_000, queryFn: () => api<{ signatures: Array<{ name: string }> }>('/api/messaging/me') }).data?.signatures ?? [];
   const [cc, setCc] = useState<Copy[]>([]); const [bcc, setBcc] = useState<Copy[]>([]); const [copies, setCopies] = useState(false);
@@ -196,7 +201,10 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
           ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
-          : <>{!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
+          : <>{aiOn && !lockedToTemplate && !detail.thread.sensitive && (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim() !== '' && (
+            <Button type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</Button>)}
+          <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} onUse={(t) => write(t)} />
+          {!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
             <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
             {channel === 'email'
               ? <EmailEditor ref={editor} label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />

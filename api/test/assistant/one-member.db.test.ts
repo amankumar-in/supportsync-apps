@@ -67,6 +67,11 @@ describe.skipIf(!url)('one member only', () => {
     sent = []; expect((await write(b, { place: 'message', record_id: a.thread })).s).toBe(400); expect(sent).toHaveLength(0);
   });
 
+  it('summarizes and translates from the one conversation', async () => {
+    await act('summarize_conversation', { thread_id: a.thread }); apart('summary', a);
+    sent = []; await act('translate_in_conversation', { thread_id: a.thread, text: 'The ride is booked.', language: 'spanish' }); expect(JSON.stringify(sent)).not.toContain(b.mark);
+  });
+
   it('proposes next steps and care plan goals from the one member', async () => {
     await act('suggest_next_steps', { record_id: a.draft, field: 'plan', label: 'Plan', around: { Narrative: 'Refill is ready.' }, goals: [{ goal_id: b.goal }] }); apart('next steps', a);
     sent = []; await act('propose_care_plan', { episode_id: a.episode, from: 'ai' }); apart('care plan with AI', a);

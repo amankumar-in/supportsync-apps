@@ -1,5 +1,7 @@
 // One conversation: who it is with, every message in order (texts, email, secure messages, notes and
 // what staff did), and the reply box.
+import { useAiButtons } from '../ai/WriteWithAi';
+import { AiWords, type Ask } from './AiWords';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { withRestricted } from '../../lib/restricted';
 import {
@@ -124,6 +126,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const { data: detail, isLoading, error, refetch } = useThread(id);
   const composer = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const aiOn = useAiButtons(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
   const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'calltask' | 'todo' | 'details' | 'tags' | 'simulate' | 'time' | 'spam'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | 'referral' | 'episode' | null>(null);
   const [passOn, setPassOn] = useState<Message | null>(null); const [moving, setMoving] = useState<Message | null>(null); const [whole, setWhole] = useState(false);
   const [taskMessage, setTaskMessage] = useState<string | null>(null);
@@ -176,6 +179,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   if (error || !detail) return <div className="msg-conversation"><Result status="warning" title={/not found|cannot|access/i.test(errorText(error, '')) ? 'You no longer have access to this record' : 'Could not open the conversation'} subTitle={errorText(error, 'It may have been removed.')} extra={onBack ? <Button onClick={onBack}>Back</Button> : undefined} /></div>;
 
   const t = detail.thread; const lastEmail = detail.messages.findLast((m) => m.channel === 'email' && m.direction === 'in')?.id;
+  const lastIn = detail.messages.findLast((m) => m.direction === 'in' && m.body.trim())?.body;
   const replying = others.filter((o) => o.state === 'replying');
   const viewing = others.filter((o) => o.state === 'viewing');
   const move = async (m: Message, to: string | null) => { try { await act('reschedule_message', { message_id: m.id, send_at: to }); message.success(to ? 'Send time changed' : 'On its way'); await changed(); } catch (e) { message.error(errorText(e)); } };
@@ -200,7 +204,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
-    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> }, { key: 'window', label: 'Open in a new window' },
+    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> }, { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
@@ -221,6 +225,8 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     if (key === 'details' || key === 'link' || key === 'merge' || key === 'simulate') setDialog(key);
     else if (key === 'spam') { setBlockToo(true); setDialog('spam'); }
     else if (key === 'notspam') void patch({ spam: false }, 'Moved to the inbox'); else if (key === 'trash') void patch({ trash: true }, 'Moved to trash'); else if (key === 'restore') void patch({ trash: false }, 'Moved to the inbox');
+    else if (key === 'summary') setAiAsk({ title: 'Summary', name: 'summarize_conversation', input: { thread_id: id } });
+    else if (key === 'translate') setAiAsk({ title: 'Their last message in English', name: 'translate_in_conversation', input: { thread_id: id, text: lastIn!.slice(0, 8000), language: 'english' } });
     else if (key === 'window') window.open(`/inbox?c=${id}&solo=1`, '_blank', 'popup,width=720,height=820');
     else if (key === 'print') { setWhole(true); void act('record_conversation_print', { thread_id: id }).then(() => setTimeout(() => window.print(), 60)).catch((e: unknown) => message.error(errorText(e))); }
     else if (key === 'task' || key === 'calltask') { setTaskMessage(null); setDialog(key); }
@@ -288,6 +294,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           </ol>
         )}
       </div>
+      <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} />
       <Composer key={id} ref={composer} detail={detail} boot={boot} onSent={() => void changed()} onTyping={setTyping} canSend={canEdit} />
 
       <SnoozeDialog open={dialog === 'time'} title="Send at" ok="Save" onClose={() => setDialog(null)} onPick={(iso) => (moving ? move(moving, iso) : undefined)} />
