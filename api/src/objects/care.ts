@@ -442,6 +442,8 @@ defineObject({
         if (!merged.member_id) throw badRequest('The referral cannot be accepted until it is linked to a member. Use “Accept and open the case” on the referral, which creates or finds the member.');
       }
       if (status === 'declined' && !(next.decline_reason ?? existing?.decline_reason)) throw badRequest('Say why the referral is declined.');
+      // The date of the decision has this one writer.
+      if (['converted', 'declined', 'duplicate'].includes(String(status)) && status !== existing?.status && !next.decided_at && !existing?.decided_at) next.decided_at = at.toISOString();
       const received = new Date(String(next.received_at ?? existing?.received_at ?? at.toISOString()));
       if (next.decided_at && new Date(String(next.decided_at)).getTime() < received.getTime()) next.decided_at = received.toISOString();
     },

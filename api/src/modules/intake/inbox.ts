@@ -3,6 +3,7 @@
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
+import { splitAddress } from '../../lib/address.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -20,7 +21,7 @@ import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 export { missingElements };
 
-export type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
+export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
 const OPEN = ['new', 'in_review', 'waiting'];
 
 export interface IntakeSettings { notOpenedHours: number | null }
@@ -93,6 +94,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   });
   const me = ctx.user.id;
   const inView: Record<View, (r: (typeof rows)[number]) => boolean> = {
+    open: (r) => OPEN.includes(String(r.status)),
     new: (r) => OPEN.includes(String(r.status)) && !r.owner_id,
     mine: (r) => OPEN.includes(String(r.status)) && r.owner_id === me,
     backup: (r) => OPEN.includes(String(r.status)) && r.backup_owner_id === me,
@@ -228,8 +230,8 @@ export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
 export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): Promise<void> {
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
-  const [street, city, zip] = String(r.person_address ?? '').split(',').map((x) => x.trim());
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', street], ['city', city], ['zip', /^\d{5}/.test(zip ?? '') ? zip!.slice(0, 5) : null]];
+  const at = splitAddress(r.person_address);
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.

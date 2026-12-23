@@ -17,7 +17,7 @@ export async function intakeRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Querystring: { view?: string; q?: string; programId?: string } }>('/api/intake/referrals', async (request) => {
-    const q = z.object({ view: z.enum(['new', 'mine', 'backup', 'waiting', 'duplicates', 'late', 'decided', 'all']).optional(), q: z.string().max(200).optional(), programId: uuid.optional() }).parse(request.query);
+    const q = z.object({ view: z.enum(['open', 'new', 'mine', 'backup', 'waiting', 'duplicates', 'late', 'decided', 'all']).optional(), q: z.string().max(200).optional(), programId: uuid.optional() }).parse(request.query);
     return intake.inbox(await requireMember(request), q);
   });
   app.get<{ Params: { id: string } }>('/api/intake/referrals/:id', async (request) => intake.detail(await requireMember(request), id.parse(request.params).id));
