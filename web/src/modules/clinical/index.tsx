@@ -77,7 +77,7 @@ registerModule({
     { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
     { key: 'clinical-referrals-out', label: 'Outgoing referrals', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
     { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
-    { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
+    { key: 'clinical-supervision', label: 'Supervision', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
     { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'forms.build', order: 6 },
     { key: 'setup-screening', label: 'Screening and assessment', path: '/setup/screening', group: 'setup', permission: 'setup.customize', order: 6 },

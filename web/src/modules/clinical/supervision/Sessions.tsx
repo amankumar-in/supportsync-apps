@@ -1,6 +1,7 @@
 // Supervision session notes: write, sign (supervisor), acknowledge (staff member), and each person's log with hours counted.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
+import { Section, Status } from '../../../ui/Page';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -20,9 +21,9 @@ interface CaseDiscussed { member_id?: string | null; member_name?: string | null
 interface ActionItem { what?: string; who?: string | null; due?: string | null; done?: boolean }
 interface LogView { superviseeId: string; sessions: Array<{ id: string; number: string; session_date: string; duration_minutes: number | null; format: string | null; topics: string[] | null; supervisor_name: string | null; signed_at: string | null; acknowledged_at: string | null; counts_toward_hours: boolean | null }>; signedSessions: number; hoursCounted: number }
 
-const NOT_A_BOARD_FORM = 'Agency supervision record. It does not replace a licensing board form.';
+const TOGETHER = ['triadic', 'group', 'case_conference'];
 
-function SessionDrawer({ session, creating, onClose }: { session: RecordRow | null; creating: boolean; onClose: () => void }) {
+function SessionDrawer({ session, creating, supervises, onClose }: { session: RecordRow | null; creating: boolean; supervises: string[]; onClose: () => void }) {
   const { meta, can, personName } = useMeta();
   const { message, modal } = App.useApp();
   const refresh = useRefreshClinical();
@@ -33,6 +34,8 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
   const signed = Boolean(session?.signed_at);
   const mine = !session || session.supervisor_id === meta.user.id || session.created_by === meta.user.id;
   const canEdit = !signed && mine && can(session ? 'supervision_session.edit' : 'supervision_session.create');
+  const format = Form.useWatch('format', form) as string | undefined; const together = !session && TOGETHER.includes(format ?? '');
+  const counts = Form.useWatch('counts_toward_hours', form) as boolean | undefined;
   const memberLabels: Record<string, string> = Object.fromEntries(((session?.cases_discussed ?? []) as CaseDiscussed[]).filter((c) => c.member_id).map((c) => [c.member_id!, c.member_name ?? 'Member']));
 
   useEffect(() => {
@@ -44,14 +47,16 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
     form.resetFields();
     form.setFieldsValue(session
       ? { ...session, start_time: session.start_time ? String(session.start_time).slice(0, 5) : undefined, topics: session.topics ?? [], cases_discussed: session.cases_discussed ?? [], action_items: session.action_items ?? [] }
-      : { supervisor_id: meta.user.id, session_date: agencyToday(), format: 'individual', duration_minutes: 60, counts_toward_hours: false, topics: [], cases_discussed: [], action_items: [] });
+      : { supervisor_id: meta.user.id, session_date: agencyToday(), format: 'individual', duration_minutes: 60, counts_toward_hours: true, supervisee_id: supervises.length === 1 ? supervises[0] : undefined, topics: [], cases_discussed: [], action_items: [] });
   }, [open, editing, session, form, meta.user.id]);
 
   const save = async (): Promise<RecordRow | null> => {
     let values: Record<string, unknown>;
     try { values = await form.validateFields(); } catch { return null; }
+    // A session with several supervisees is one record for each of them, so each reads and acknowledges their own.
+    const { supervisees, ...one } = values as { supervisees?: string[] };
     const body = {
-      ...values,
+      ...one,
       cases_discussed: ((values.cases_discussed ?? []) as CaseDiscussed[]).filter((c) => c && (c.member_id || c.discussed || c.decided)),
       action_items: ((values.action_items ?? []) as ActionItem[]).filter((a) => a && a.what),
     };
@@ -59,8 +64,8 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
     try {
       const saved = session
         ? await api<RecordRow>(`/api/o/supervision_session/${session.id}`, { method: 'PATCH', json: body })
-        : await api<RecordRow>('/api/o/supervision_session', { json: body });
-      message.success('Supervision note saved');
+        : await (async () => { let last: RecordRow | null = null; for (const id of together && supervisees ? supervisees : [(values as { supervisee_id?: string }).supervisee_id]) last = await api<RecordRow>('/api/o/supervision_session', { json: { ...body, supervisee_id: id } }); return last!; })();
+      message.success(together && (supervisees?.length ?? 0) > 1 ? `${supervisees!.length} sessions saved` : 'Session saved');
       refresh();
       return saved;
     } catch (e) { message.error(errorText(e, 'Could not save the supervision note.')); return null; }
@@ -102,7 +107,6 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
         </div>
       }
     >
-      <Alert type="info" showIcon className="ss-gap-bottom" title={NOT_A_BOARD_FORM} />
       {session && !editing ? (
         <div className="cl-stack">
           <Facts columns={3} items={[
@@ -133,18 +137,20 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
           )}
           {session.training_needs ? <section><Typography.Title level={5} className="cls-sub">Training needs</Typography.Title><p className="cl-pre">{String(session.training_needs)}</p></section> : null}
           <Facts columns={2} items={[
-            { label: 'Supervisor signature', value: signed ? `${String(session.signer_name ?? '')} · ${formatDateTime(session.signed_at)}` : <Tag color="gold" variant="outlined">Not signed</Tag> },
-            { label: 'Supervisee acknowledgment', value: session.acknowledged_at ? `${String(session.acknowledged_name ?? '')} · ${formatDateTime(session.acknowledged_at)}` : <Tag variant="outlined">{signed ? 'Pending' : 'Not signed'}</Tag> },
+            { label: 'Supervisor signature', value: signed ? `${String(session.signer_name ?? '')} · ${formatDateTime(session.signed_at)}` : <Status tone="warn">Not signed</Status> },
+            { label: 'Supervisee acknowledgment', value: session.acknowledged_at ? `${String(session.acknowledged_name ?? '')} · ${formatDateTime(session.acknowledged_at)}` : <Status tone="none">{signed ? 'Pending' : 'Not signed'}</Status> },
           ]} />
         </div>
       ) : (
         <Form form={form} layout="vertical" requiredMark="optional" disabled={saving}>
           <div className="cls-form-grid">
             <Form.Item name="supervisor_id" label="Supervisor" rules={[{ required: true, message: 'Supervisor is required.' }]}><UserInput /></Form.Item>
-            <Form.Item name="supervisee_id" label="Supervisee" rules={[{ required: true, message: 'Supervisee is required.' }]}><UserInput /></Form.Item>
+            {together
+              ? <Form.Item name="supervisees" label="Supervisees" rules={[{ required: true, message: 'Supervisees are required.' }]}><Select mode="multiple" optionFilterProp="label" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+              : <Form.Item name="supervisee_id" label="Supervisee" rules={[{ required: true, message: 'Supervisee is required.' }]}><UserInput /></Form.Item>}
             <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
             <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
-            <Form.Item name="duration_minutes" label="Duration (minutes)"><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
+            <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={counts ? [{ required: true, message: 'Duration is required.' }] : []}><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
             <Form.Item name="format" label="Format"><PicklistInput picklist="supervision_format" /></Form.Item>
             <Form.Item name="other_attendees" label="Other attendees" className="cls-form-wide"><Input maxLength={300} /></Form.Item>
             <Form.Item name="topics" label="Topics" className="cls-form-wide"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} /></Form.Item>
@@ -212,8 +218,8 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
     { title: 'Format', dataIndex: 'format', render: (v: string | null) => <PickTag list="supervision_format" value={v} /> },
     { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
     { title: 'Counts toward hours', dataIndex: 'counts_toward_hours', render: (v: boolean | null) => (v ? 'Yes' : 'No') },
-    { title: 'Signed', dataIndex: 'signed_at', render: (v: string | null) => (v ? formatDate(v) : <Tag color="gold" variant="outlined">Not signed</Tag>) },
-    { title: 'Acknowledged', dataIndex: 'acknowledged_at', render: (v: string | null, s) => (v ? formatDate(v) : s.signed_at && userId === meta.user.id ? <Button size="small" type="primary" onClick={() => void acknowledge(s.id)}>Acknowledge</Button> : <span className="ss-empty">—</span>) },
+    { title: 'Signed', dataIndex: 'signed_at', render: (v: string | null) => (v ? formatDate(v) : <Status tone="warn">Not signed</Status>) },
+    { title: 'Acknowledged', dataIndex: 'acknowledged_at', render: (v: string | null, s) => (v ? formatDate(v) : s.signed_at && userId === meta.user.id ? <Button size="small" onClick={() => void acknowledge(s.id)}>Acknowledge</Button> : <span className="ss-empty">—</span>) },
   ];
   return (
     <div className="cl-stack">
@@ -223,8 +229,8 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
-            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'hours counted', value: data.hoursCounted }]} />
-            <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
+            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />
+            <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} cards={['Date', 'Supervisor']} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
           </>
         )}
       </Loadable>
@@ -232,7 +238,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
   );
 }
 
-export function Sessions() {
+export function Sessions({ supervises }: { supervises: string[] }) {
   const { can, meta, personName } = useMeta();
   const canList = can('supervision_session.view');
   const supervisor = can('notes.cosign');
@@ -247,8 +253,7 @@ export function Sessions() {
     // Staff see the supervision they received.
     return (
       <div className="cl-stack">
-        <Alert type="info" showIcon title={NOT_A_BOARD_FORM} />
-        <Card size="small" title="My supervision" className="cl-card"><PersonLog userId={meta.user.id} /></Card>
+        <PersonLog userId={meta.user.id} />
       </div>
     );
   }
@@ -259,27 +264,26 @@ export function Sessions() {
     { title: 'Supervisee', dataIndex: 'supervisee_id', render: (v: string) => personName(v) },
     { title: 'Format', dataIndex: 'format', render: (v: string) => <PickTag list="supervision_format" value={v} /> },
     { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
-    { title: 'Status', key: 'status', render: (_, r) => (r.acknowledged_at ? <Tag color="green" variant="outlined">Acknowledged</Tag> : r.signed_at ? <Tag color="blue" variant="outlined">Signed</Tag> : <Tag color="gold" variant="outlined">Draft</Tag>) },
+    { title: 'Status', key: 'status', render: (_, r) => (r.acknowledged_at ? <Status tone="good">Acknowledged</Status> : r.signed_at ? <Status tone="info">Signed</Status> : <Status tone="warn">Draft</Status>) },
   ];
   return (
     <div className="cl-stack">
-      <Alert type="info" showIcon title={NOT_A_BOARD_FORM} />
       <div className="cl-toolbar">
         <div className="cls-person"><UserInput value={person ?? undefined} onChange={(v) => { setPerson((v as string) ?? null); setPage(1); }} /></div>
         <span className="ss-toolbar-spacer" />
         {can('supervision_session.create') && supervisor && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New session</Button>}
       </div>
-      {person && (supervisor || person === meta.user.id) && <Card size="small" title={`Supervision log: ${personName(person)}`} className="cl-card"><PersonLog userId={person} onOpen={setOpenId} /></Card>}
+      {person && (supervisor || person === meta.user.id) && <Section title={`Log of ${personName(person)}`}><PersonLog userId={person} onOpen={setOpenId} /></Section>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
         <div className="cl-table">
-          <DataTable<RecordRow> opens={{ run: (r) => setOpenId(r.id) }}
+          <DataTable<RecordRow> opens={{ run: (r) => setOpenId(r.id) }} cards={['Date', 'Supervisee']}
             rowKey="id" size="middle" loading={list.isLoading} columns={columns} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
             pagination={(list.data?.total ?? 0) > 25 ? { current: page, pageSize: 25, total: list.data?.total, onChange: setPage, showSizeChanger: false } : false}
             locale={{ emptyText: <Blank>No supervision sessions</Blank> }}
           />
         </div>
       )}
-      <SessionDrawer session={open} creating={creating} onClose={() => { setOpenId(null); setCreating(false); }} />
+      <SessionDrawer session={open} creating={creating} supervises={supervises} onClose={() => { setOpenId(null); setCreating(false); }} />
     </div>
   );
 }

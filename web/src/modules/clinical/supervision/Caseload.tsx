@@ -64,6 +64,8 @@ export function Caseload() {
   const stages = useMemo(() => [...new Set(managers.flatMap((m) => Object.keys(m.stages)))], [managers]);
   const sum = (key: CountKey) => managers.reduce((n, m) => n + Number(m[key] ?? 0), 0);
   const today = query.data?.today ?? '';
+  // A column where everybody has nothing says nothing.
+  const shownCases = CASE_METRICS.filter((m) => sum(m.key) > 0); const shownWork = WORK_METRICS.filter((m) => sum(m.key) > 0);
 
   const number = (m: Manager, value: number, metric: CaseMetric | null, bad?: boolean) => {
     if (!value) return <span className="ss-empty ss-num">0</span>;
@@ -75,8 +77,8 @@ export function Caseload() {
     { title: 'Open cases', dataIndex: 'total', align: 'right', sorter: (a, b) => a.total - b.total, defaultSortOrder: 'descend', render: (v: number, m) => number(m, v, 'total') },
     { title: 'Backup', dataIndex: 'backup', align: 'right', render: (v: number, m) => (m.care_manager_id ? v || '' : '') },
     ...stages.map((stage) => ({ title: stageLabel(stage), key: `stage-${stage}`, align: 'right' as const, sorter: (a: Manager, b: Manager) => (a.stages[stage] ?? 0) - (b.stages[stage] ?? 0), render: (_: unknown, m: Manager) => number(m, m.stages[stage] ?? 0, `stage:${stage}`) })),
-    ...CASE_METRICS.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
-    ...WORK_METRICS.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
+    ...shownCases.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
+    ...shownWork.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
   ];
 
   const drillManager = drill ? managers.find((m) => m.care_manager_id === drill.managerId) : undefined;
@@ -99,22 +101,22 @@ export function Caseload() {
         <div className="cl-stack">
           <StatLine items={[
             { label: 'open cases', value: sum('total') },
-            { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
-            { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
-            { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
-            { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
-            { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
+            sum('assessments_overdue') > 0 && { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
+            sum('care_plans_overdue') > 0 && { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
+            sum('no_contact_this_month') > 0 && { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
+            sum('unsigned_notes_overdue') > 0 && { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
+            sum('notes_waiting_cosign') > 0 && { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
           ]} />
           <div className="cl-table">
             <DataTable<Manager> opens={{ run: (m) => setDrill({ managerId: m.care_manager_id, metric: 'total' }) }}
-              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} scroll={{ x: 'max-content' }} showSorterTooltip={false}
+              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} cards={['Open cases', 'Backup']} scroll={{ x: 'max-content' }} showSorterTooltip={false}
               summary={managers.length > 1 ? () => (
                 <DataTable.Summary.Row className="cls-total-row">
                   <DataTable.Summary.Cell index={0}>All care managers</DataTable.Summary.Cell>
                   <DataTable.Summary.Cell index={1} align="right"><span className="ss-num">{sum('total')}</span></DataTable.Summary.Cell>
                   <DataTable.Summary.Cell index={2} align="right"><span className="ss-num">{sum('backup')}</span></DataTable.Summary.Cell>
                   {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={3 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
-                  {[...CASE_METRICS, ...WORK_METRICS].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={3 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
+                  {[...shownCases, ...shownWork].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={3 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
                 </DataTable.Summary.Row>
               ) : undefined}
             />

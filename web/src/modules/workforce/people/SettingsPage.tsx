@@ -8,13 +8,14 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, errorText } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { Choose } from '../../../ui/Choose';
 import { DataTable } from '../../../platform/DataTable';
 import { Status } from '../../../ui/Page';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
   reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
-  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; timeOffNeedsApproval: boolean;
+  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; timeOffNeedsApproval: boolean;
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
 interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean }
@@ -84,6 +85,11 @@ function Body({ data }: { data: Data }) {
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}
         {row('Minimum supervision hours per week', number('Minimum supervision hours per week', 'minSupervisionHoursPerWeek', s.minSupervisionHoursPerWeek, { min: 0, max: 40, step: 0.25, nullable: true }), 'supervisionHours', s.minSupervisionHoursPerWeek != null || s.maxWorkHoursPerWeek != null)}
         {row('Maximum work hours per week', number('Maximum work hours per week', 'maxWorkHoursPerWeek', s.maxWorkHoursPerWeek, { min: 0, max: 100, step: 0.5, nullable: true }))}
+        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={options('wf_supervisee_type').filter((o) => o.value !== 'not_a_trainee')} cards={[]} scroll={{ x: 'max-content' }} columns={[
+          { title: 'Supervisee type', dataIndex: 'label' },
+          ...(['min', 'max'] as const).map((k) => ({ title: k === 'min' ? 'Minimum supervision hours' : 'Maximum work hours', key: k, render: (_: unknown, o: { value: string; label: string }) => { const r = s.supervisionRules[o.value] ?? { min: null, max: null }; return <NumberSetting value={r[k]} disabled={!canEdit} label={`${o.label}, ${k === 'min' ? 'minimum supervision hours' : 'maximum work hours'}`} min={0} max={k === 'min' ? 40 : 100} step={0.25} nullable onCommit={(v) => patch({ supervisionRules: { ...s.supervisionRules, [o.value]: { ...r, [k]: v } } })} />; } })),
+        ]} />
+        {row('Licensing setting', <Choose label="Licensing setting" disabled={!canEdit} value={s.supervisionSetting ?? 'unknown'} options={[{ value: 'unknown', label: 'Unknown' }, { value: 'exempt', label: 'Exempt' }, { value: 'non_exempt', label: 'Non-exempt' }]} onChange={(v) => void patch({ supervisionSetting: v === 'unknown' ? null : v })} />)}
         {row('Time off needs approval', <Switch aria-label="Time off needs approval" disabled={!canEdit} checked={s.timeOffNeedsApproval} onChange={(v) => void patch({ timeOffNeedsApproval: v })} />)}
       </Card>
       <Modal open={Boolean(confirming)} title={`Confirm: ${confirming ? confirmable[confirming] : ''}`} okText="Confirm" confirmLoading={busy} onCancel={() => setConfirming(null)} destroyOnHidden
