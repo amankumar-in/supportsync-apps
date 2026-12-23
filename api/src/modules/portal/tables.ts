@@ -93,7 +93,12 @@ registerDdl(
      kind text not null, ref_id uuid not null, shared_by text not null, shared_by_name text not null, shared_at timestamptz not null, viewed_at timestamptz,
      unique (agency_id, member_id, kind, ref_id))`,
   // Everything done in the member app: who did it, for which member, as a member or as a helper, and each refusal with its reason.
-  `create table if not exists portal_step_up (session_id text primary key, proven_at timestamptz, challenge text)`,
+  // What a sign-in has shown since it began (step-up.ts). It ends with the sign-in.
+  `create table if not exists portal_step_up (session_id text primary key references session(id) on delete cascade, proven_at timestamptz, method text, challenge text)`,
+  `alter table portal_step_up add column if not exists method text`,
+  `do $$ begin if not exists (select 1 from pg_constraint where conrelid = 'portal_step_up'::regclass and contype = 'f') then
+     delete from portal_step_up p where not exists (select 1 from session s where s.id = p.session_id);
+     alter table portal_step_up add constraint portal_step_up_session_id_fkey foreign key (session_id) references session(id) on delete cascade; end if; end $$`,
   `create table if not exists portal_recovery (
      id uuid primary key default gen_random_uuid(), user_id text not null, agency_id uuid not null references agency(id) on delete cascade,
      code_hash text not null, channel text not null, created_by text, identity_method text, created_at timestamptz not null,

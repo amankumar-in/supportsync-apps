@@ -985,7 +985,7 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
   const [blocked, other, consent] = await Promise.all([
     query(`select b.id, b.channel, b.to_address, b.purpose, b.outcome, b.reasons, b.created_at, b.thread_id, u.name as by_name from msg_block_log b left join "user" u on u.id = b.created_by
             where b.agency_id = $1 and (${memberOnly ? 'b.member_id = $2 or ' : ''}(b.person_object = $3 and b.person_id = $2)) order by b.created_at desc limit 100`, [ctx.agency.id, id, object]),
-    memberOnly ? query(`select id, channel, coalesce(to_address, "to") as to_address, subject, body, status, error, kind, coalesce(scheduled_at, send_after) as scheduled_at, sent_at, created_at, meta->>'simulated' as simulated
+    memberOnly ? query(`select id, channel, coalesce(to_address, "to") as to_address, subject, case when meta->>'secret' = 'true' then 'Sign-in code (not shown)' else body end as body, status, error, kind, coalesce(scheduled_at, send_after) as scheduled_at, sent_at, created_at, meta->>'simulated' as simulated
                           from outbox_message where agency_id = $1 and member_id = $2 and coalesce(kind, '') <> 'conversation' order by created_at desc limit 100`, [ctx.agency.id, id]) : Promise.resolve([]),
     query(`select c.id, c.channel, c.address, c.action, c.keyword, c.honor_by, c.applied_at, c.source, c.created_at from msg_consent_log c
             where c.agency_id = $1 and exists (select 1 from jsonb_array_elements(c.people) p where p->>'id' = $2) order by c.created_at desc limit 50`, [ctx.agency.id, id]),

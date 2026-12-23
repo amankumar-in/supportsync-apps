@@ -40,7 +40,7 @@ export async function passkeyBefore(ctx: unknown): Promise<void> {
   if (['/passkey/generate-register-options', '/passkey/verify-registration', '/passkey/delete-passkey'].includes(c.path)) {
     const found = await getSessionFromCtx(c).catch(() => null);
     const { recentlyProven } = await import('../modules/portal/step-up.js');
-    if (found && !(await recentlyProven(found.session.id, c.path === '/passkey/delete-passkey' ? found.session.createdAt : null))) throw new APIError('FORBIDDEN', { code: 'prove_again', message: 'Confirm it is you.' });
+    if (found && !(await recentlyProven(found.session.id, c.path === '/passkey/delete-passkey' ? found.session.createdAt : null, true))) throw new APIError('FORBIDDEN', { code: 'prove_again_strong', message: 'Confirm it is you.' });
   }
   if (!['/passkey/generate-register-options', '/passkey/verify-registration'].includes(c.path)) return;
   const session = await getSessionFromCtx(c).catch(() => null);

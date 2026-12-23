@@ -1,7 +1,11 @@
 // Asking again who is there, only before what could hurt if a shared or forgotten phone is in the wrong hands (PORT-028, 036, 041, 149):
-// signing, saving or sending records out, changing a phone, email, password or passkey, giving a helper access and closing the account.
+// signing, saving or sending records out, changing a phone, email or passkey and closing the account. (A password change asks for the
+// current password by itself. Staff give a helper access; members only ask for it.)
 // Never for reading, messages or appointments. Precedent: the re-authentication MyChart and banking apps ask before such a step.
 // The proof is a passkey (one touch), the password, or a code texted to the number on file; signing in counts.
+// Changing how a person is reached, or how they sign in, is `strong`: a texted code does not count, because whoever holds the
+// unlocked phone gets the text. Every account is made with a password; a forgotten one is replaced through account recovery
+// (recovery.ts), which needs the emailed link and a second proof.
 import { generateAuthenticationOptions, verifyAuthenticationResponse, type AuthenticationResponseJSON, type AuthenticatorTransportFuture } from '@simplewebauthn/server';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
@@ -22,21 +26,22 @@ async function sessionOf(request: FastifyRequest) {
   return found;
 }
 
-/** `createdAt` null: signing in does not count, the person must have shown it again. */
-export async function recentlyProven(sessionId: string, createdAt: Date | string | null): Promise<boolean> {
-  const [row] = await query<{ proven_at: Date }>(`select proven_at from portal_step_up where session_id = $1`, [sessionId]);
-  const last = Math.max(createdAt ? fromServerClock(createdAt).getTime() : 0, row?.proven_at ? new Date(row.proven_at).getTime() : 0);
+/** `createdAt` null: signing in does not count, the person must have shown it again. `strong`: a texted code does not count. */
+export async function recentlyProven(sessionId: string, createdAt: Date | string | null, strong = false): Promise<boolean> {
+  const [row] = await query<{ proven_at: Date | null; method: string | null }>(`select proven_at, method from portal_step_up where session_id = $1`, [sessionId]);
+  const shown = row?.proven_at && !(strong && row.method === 'text') ? new Date(row.proven_at).getTime() : 0;
+  const last = Math.max(createdAt ? fromServerClock(createdAt).getTime() : 0, shown);
   return now().getTime() - last <= env.STEP_UP_MINUTES * 60_000;
 }
 
-/** Refuses with `prove_again` when the last proof in this sign-in is older than the limit. The page asks and sends the request again. */
-export async function requireProof(request: FastifyRequest, view: View): Promise<void> {
+/** Refuses with `prove_again` (or `prove_again_strong`) when the last proof in this sign-in is older than the limit. The page asks and sends the request again. */
+export async function requireProof(request: FastifyRequest, view: View, { strong = false } = {}): Promise<void> {
   if (view.preview) return;
   const { session } = await sessionOf(request);
-  if (!(await recentlyProven(session.id, session.createdAt))) throw new HttpError(403, 'prove_again', view.lang === 'es' ? 'Confirme que es usted.' : 'Confirm it is you.');
+  if (!(await recentlyProven(session.id, session.createdAt, strong))) throw new HttpError(403, strong ? 'prove_again_strong' : 'prove_again', view.lang === 'es' ? 'Confirme que es usted.' : 'Confirm it is you.');
 }
 
-const proven = (sessionId: string) => query(`insert into portal_step_up (session_id, proven_at) values ($1, $2) on conflict (session_id) do update set proven_at = $2, challenge = null`, [sessionId, now()]);
+const proven = (sessionId: string, method: 'passkey' | 'password' | 'text') => query(`insert into portal_step_up (session_id, proven_at, method) values ($1, $2, $3) on conflict (session_id) do update set proven_at = $2, method = $3, challenge = null`, [sessionId, now(), method]);
 const passkeysOf = (userId: string) => query<{ id: string; credential_id: string; public_key: string; counter: number; transports: string | null }>(`select id, credential_id, public_key, counter, transports from passkey where user_id = $1`, [userId]);
 const transportsOf = (t: string | null) => (t ? t.split(',') as AuthenticatorTransportFuture[] : undefined);
 const site = () => new URL(env.WEB_ORIGINS[0]!).hostname;
@@ -87,6 +92,6 @@ export async function prove(request: FastifyRequest, input: { passkey?: unknown;
     }
   }
   if (!ok) throw refused();
-  await proven(session.id);
+  await proven(session.id, input.password ? 'password' : input.code ? 'text' : 'passkey');
   return { ok: true };
 }

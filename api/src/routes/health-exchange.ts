@@ -79,7 +79,7 @@ export async function healthExchangeRoutes(app: FastifyInstance) {
   const sure = async (request: Parameters<typeof requireView>[0]) => { const view = await requireView(request); await requireProof(request, view); return view; };
   app.get('/api/connect/:id', async (request) => { const { grant, app: a } = await smart.openGrant(id(request)); const [agency] = await query<{ id: string; name: string; slug: string }>(`select id, name, slug from agency where id = $1`, [grant.agency_id]); return { kind: a.kind, app: a.name, agency }; });
   app.get('/api/connect/:id/member', async (request) => member.memberConsentPage(await requireView(request), id(request)));
-  app.post('/api/connect/:id/member', async (request) => member.answerMember(await sure(request), id(request), z.object({ allow: z.boolean(), resources: z.array(z.string()).default([]) }).parse(request.body)));
+  app.post('/api/connect/:id/member', async (request) => member.answerMember(await ((request.body as { allow?: boolean } | null)?.allow === false ? requireView(request) : sure(request)), id(request), z.object({ allow: z.boolean(), resources: z.array(z.string()).default([]) }).parse(request.body)));
   const staffGrant = async (request: Parameters<typeof requireMember>[0]) => { const ctx = await requireMember(request); const { grant, app: a } = await smart.openGrant(id(request)); if (a.kind !== 'staff' || grant.agency_id !== ctx.agency.id || (grant.launch_user_id && grant.launch_user_id !== ctx.user.id)) throw notFound('Sign-in request'); return { ctx, grant, a }; };
   app.get('/api/connect/:id/staff', async (request) => { const { ctx, grant, a } = await staffGrant(request); const m = grant.launch_member_id ? await getRecord(ctx, 'member', grant.launch_member_id) : null; return { app: a.name, agency: ctx.agency.name, person: ctx.user.name, resources: smart.resourcesIn(grant.asked), keeps_access: /\boffline_access\b/.test(grant.asked), needs_member: /\blaunch\/patient\b|\bpatient\//.test(grant.asked) && !m, member: m ? { id: m.id, name: `${m.first_name} ${m.last_name}` } : null }; });
   app.post('/api/connect/:id/staff', async (request) => {
@@ -91,7 +91,7 @@ export async function healthExchangeRoutes(app: FastifyInstance) {
   app.get('/api/portal/health/sharing', async (request) => member.sharing(await requireView(request)));
   app.get('/api/portal/health/download', async (request, reply) => { const view = await sure(request); return file(reply, await member.downloadOwn(view, format.parse((request.query as { format?: string }).format), fhirBase(view.agency.slug))); });
   app.post('/api/portal/health/apps/:id/disconnect', async (request) => member.disconnectApp(await requireView(request), id(request)));
-  app.post('/api/portal/health/codes', async (request) => member.makeCode(await requireView(request), z.object({ shared_with: words(200) }).parse(request.body).shared_with));
+  app.post('/api/portal/health/codes', async (request) => member.makeCode(await sure(request), z.object({ shared_with: words(200) }).parse(request.body).shared_with));
   app.post('/api/portal/health/codes/:id/cancel', async (request) => member.cancelCode(await requireView(request), id(request)));
 
   // ----- Opening a shared code: no sign-in. The view token goes in a header, never in the address. -----
