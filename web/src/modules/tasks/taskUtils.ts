@@ -69,6 +69,10 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'med_refill' && memberId) return `/o/member/${memberId}?tab=chart-health`;
   if (kind === 'med_count' && step === 'witness') return '/medications?tab=confirm';
   if (kind === 'med_count') return '/medications?tab=counts';
+  if (kind === 'injection' && memberId) return `/o/member/${memberId}?tab=chart-health`;
+  if (kind === 'prescription') return `/prescriptions/${id}`;
+  if (kind === 'rx_request') return '/prescriptions?tab=requests';
+  if (kind === 'rx_incident') return '/prescriptions/reports?tab=incidents';
   if (kind === 'time_entry') return '/workforce/time';
   if (kind === 'time_request') return '/workforce/time?tab=team';
   if (kind === 'time_cards') return `/workforce/time?tab=team&period=${id}`;

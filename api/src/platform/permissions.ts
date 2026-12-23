@@ -52,6 +52,9 @@ export const specialPermissions = [
   { key: 'meds.inject', group: 'Medications and orders', label: 'Give injections (licensed staff)' },
   { key: 'meds.manage', group: 'Medications and orders', label: 'Correct doses, resolve counts and manage order lists' },
   { key: 'orders.sign', group: 'Medications and orders', label: 'Sign orders and review results (licensed prescriber)' },
+  { key: 'rx.prepare', group: 'Medications and orders', label: 'Prepare prescriptions for a prescriber and keep pharmacies' },
+  { key: 'rx.prescribe', group: 'Medications and orders', label: 'Approve and send prescriptions (licensed prescriber)' },
+  { key: 'rx.manage', group: 'Medications and orders', label: 'Set up controlled substance prescribers, agency order sets, and see prescribing reports' },
   { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
   { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
 ] as const;

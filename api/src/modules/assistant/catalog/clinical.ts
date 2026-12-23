@@ -77,7 +77,6 @@ route('POST /api/clinical/transitions/:id/case/steps/:step', 'take_transition_st
 route('GET /api/clinical/pregnancies/worklist', 'list_pregnancies', 'List pregnancies', 'read', 'Lists pregnancy support records with their deadlines.');
 route('GET /api/clinical/pregnancies/:id/case', 'get_pregnancy', 'Open a pregnancy record', 'read', 'Returns one pregnancy support record with its intensity, deadlines, contact log, birthing supports, what is still open, and the steps that can be taken now with what each one asks. id: the pregnancy.');
 route('POST /api/clinical/pregnancies/:id/case/steps/:step', 'take_pregnancy_step', 'Take a step on a pregnancy record', 'final', 'Takes one of the steps that get_pregnancy lists, such as screen, start, contact, end or close. id: the pregnancy; step: the key of the step. Never answer a screening question the user has not answered.', { input: { type: 'object', additionalProperties: true, description: 'The answers the step asks for, by key.' } });
-route('GET /api/clinical/erx/status', 'get_eprescribing_status', 'Check e-prescribing connection', 'read', 'Says whether e-prescribing is connected.');
 
 route('POST /api/clinical/consents/ascmi-form', 'get_sharing_consent_form_choice', 'Choose the sharing consent form', 'read', 'Says which ASCMI consent form version fits the answers. Saves nothing.', { fields: { managed_care: 'member is in managed care', bh_services: 'receives behavioral health services', ji_prerelease: 'justice-involved pre-release' } });
 route('GET /api/clinical/members/:id/consents', 'get_member_consents', 'Get a member\'s consents', 'read', 'Returns the member\'s consents and what may be shared. id: the member.');
@@ -105,4 +104,3 @@ route('GET /api/clinical/supervision-log/:userId', 'get_supervision_log', 'Get a
 
 skip('the person signs on the screen', 'POST /api/clinical/responses/:id/sign', 'POST /api/clinical/notes/:id/sign', 'POST /api/clinical/notes/:id/cosign', 'POST /api/clinical/group-sessions/:id/sign-notes', 'POST /api/clinical/care-plans/:id/member-signature', 'POST /api/clinical/supervision-sessions/:id/sign', 'POST /api/clinical/supervision-sessions/:id/acknowledge');
 skip('makes a signing link', 'POST /api/clinical/responses/:id/member-link');
-skip('e-prescribing is not connected', 'POST /api/clinical/erx/prescriptions');

@@ -1,5 +1,5 @@
 // Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
-// consents and disclosures, referrals out, supervision and the e-prescribing status page.
+// consents and disclosures, referrals out, supervision. Prescribing is in modules/rx.
 import { lazy, type ComponentType } from 'react';
 import { Link, Navigate } from 'react-router';
 import { Button } from 'antd';
@@ -63,7 +63,7 @@ registerModule({
     { path: '/clinical/hospital-follow-ups/:id', element: page(() => import('./health/CarePage'), 'TransitionPage') },
     { path: '/clinical/pregnancies/:id', element: page(() => import('./health/CarePage'), 'PregnancyPage') },
     { path: '/clinical/pregnancies', element: () => <Navigate to="/clinical/hospital-follow-ups?tab=pregnancies" replace /> },
-    { path: '/clinical/e-prescribing', element: page(() => import('./erx/ErxStatusPage'), 'ErxStatusPage') },
+    { path: '/clinical/e-prescribing', element: () => <Navigate to="/prescriptions" replace /> },
   ],
   nav: [
     { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
@@ -73,7 +73,6 @@ registerModule({
     { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
     { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
-    { key: 'clinical-erx', label: 'E-prescribing', path: '/clinical/e-prescribing', group: 'clinical', permission: 'medication.view', order: 60 },
     { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'setup.customize', order: 6 },
   ],
 });

@@ -1,0 +1,17 @@
+/* Prescribing: the queue, one prescription, and the prescription form. */
+.rx-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.rx-find { width: var(--ss-card); }
+.rx-date { width: calc(var(--ss-col) * 4); }
+.rx-plain { list-style: none; margin: 0; padding: 0; }
+.rx-plain li + li { margin-top: 4px; }
+.rx-late { color: var(--ant-color-error-text); }
+.rx-sig { margin: 0 0 16px; }
+.rxd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.rxd-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.rxd-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.rxd-foot > :last-child { margin-inline-start: auto; }
+@media (max-width: 600px) {
+  .rxd-two { grid-template-columns: minmax(0, 1fr); }
+  .rxd-step { grid-template-columns: minmax(0, 1fr) auto; }
+  .rx-find { width: 100%; }
+}
