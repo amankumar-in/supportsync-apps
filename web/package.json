@@ -26,6 +26,7 @@
     "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
     "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "@phosphor-icons/react": "^2.1.10",
+    "@simplewebauthn/browser": "^13.3.0",
     "@tanstack/react-query": "^5.108.9",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-blockquote": "3.35.3",

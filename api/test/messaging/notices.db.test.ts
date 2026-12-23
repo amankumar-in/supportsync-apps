@@ -40,7 +40,7 @@ describe.skipIf(!url)('who gets a notice', () => {
       if (rule.answers) { expect((await ask()).sent, use).toBe(true); expect(await tasks(m.id), use).toEqual([]); continue; }
       expect(await ask({ ask: true }), use).toMatchObject({ sent: false, reasons: [expect.stringMatching(/staff-assisted/)] }); expect(await tasks(m.id), use).toEqual([]);
       expect((await ask()).sent, use).toBe(false); await ask(); const made = await tasks(m.id); expect(made, use).toHaveLength(1); expect(made[0]).toMatchObject({ subject: `Tell the member: ${rule.tell}`, assignee_id: manager, due_date: '2026-12-23' }); expect(await waiting(m.id), use).toEqual([]);
-      expect(made[0].description).toContain(m.phone); expect(made[0].description).toMatch(/between 8:00 PM and 9:00 AM[\s\S]*Voicemail: Do not leave one[\s\S]*Spoken language: Spanish/);
+      expect(made[0].description).toContain(m.phone); expect(made[0].description).toMatch(/Spoken language: Spanish[\s\S]*between 8:00 PM and 9:00 AM[\s\S]*Voicemail: Do not leave one/);
       // Done stays done: the same step asked again makes no second one.
       await db.query(`update o_task set status = 'done' where id = $1`, [made[0].id]); await ask(); expect(await tasks(m.id), use).toHaveLength(1);
     }

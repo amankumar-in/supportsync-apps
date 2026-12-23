@@ -1,6 +1,7 @@
 // The member website talks only to /api/portal. It never sends an agency header: the server works out whose app this is
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
+import { activityHeader } from '../lib/activity';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -10,19 +11,29 @@ export class PortalError extends Error {
 /** The language the screen is set to. Every request says so, and the server answers in it. */
 let screenLanguage: 'en' | 'es' = 'en';
 export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
-const standing = () => ({ 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
 
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
+/** The "confirm it is you" dialog (prove.tsx) while the website is open. A step refused until then is sent again after it. */
+let prover: (() => Promise<boolean>) | null = null;
+export const setProver = (ask: () => Promise<boolean>) => { prover = ask; return () => { prover = null; }; };
+async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
+  const response = await send();
+  if (response.status !== 403 || !prover) return response;
+  const body = await response.clone().json().catch(() => null);
+  return body?.code === 'prove_again' && await prover() ? send() : response;
+}
+
 export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
       headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
-    });
+    }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
@@ -30,7 +41,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
 }
 
 export async function portalDownload(path: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
+  const response = await sendingAgain(() => fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() }));
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   const header = response.headers.get('content-disposition') ?? '';
   const name = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
@@ -68,23 +79,23 @@ export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean; /** The signer asked to sign on paper. */ paper?: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
-export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean; earlier?: 'can' | 'waiting' | null }
+export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean; earlier?: 'can' | 'waiting' | null; prepare?: boolean }
 export interface Home { todos: Todo[]; waiting: Todo[]; sent: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; visitsToAnswer: number; unread: number; newResults: number; balance: number }
 export interface Message { id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; unread: boolean; files: Array<{ id: string; name: string }> }
 export interface Doc { id: string; name: string; signed: boolean; date: string; size: number; is_new: boolean; only_you: boolean }
-export interface CarePlan { available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
+export interface CarePlan { available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ id: string; told: boolean; what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
 export interface CareTeam { office: { name: string; phone: string | null } | null; people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> }
 export interface Choice { value: string; label: string }
 export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; translated: boolean }
 export interface MyConsents { consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
 export interface Profile { checking: string[]; declined: string | null; name: string; date_of_birth: string | null; preferred_name: string | null; pronouns: string | null; phone: string | null; email: string | null; street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null; mailing_street: string | null; mailing_unit: string | null; mailing_city: string | null; mailing_state: string | null; mailing_zip: string | null; emergency: { first_name: string; last_name: string; relationship: string | null; phone: string | null } | null; choices: { pronouns: Choice[]; relationships: Choice[] } }
-export interface Prefs { calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
+export interface Prefs { discreet: boolean; calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
 export interface RecordsRequest { id: string; number: string; kind: string; stage: string; requested_on: string; due_on: string | null; done_on: string | null; in_documents: boolean; some_withheld: boolean; second_review: 'can_ask' | 'asked' | 'decided' | null }
 export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean }
 export interface HealthMed { id: string; name: string; dose: string | null; how_often: string | null; how_taken: string | null; route: string | null; as_needed: boolean; why: string | null; prescriber: string | null; pharmacy: string | null; on_hold: boolean; refill_asked_at: string | null }
 export interface HealthResult { id: string; test: string; value: string; unit: string | null; range: string | null; flag: string; corrected: boolean; day: string | null; comment: string | null; is_new: boolean }
-export interface Health { available: boolean; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }
+export interface Health { available: boolean; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; conditions?: Array<{ id: string; name: string }> | null; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }
 
 /** A file sent with a bar that shows how far it is. The browser's own fetch cannot say that, so this uses XMLHttpRequest. */
 export function papiUpload<T>(path: string, form: FormData, onProgress: (percent: number) => void): Promise<T> {

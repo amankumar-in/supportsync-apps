@@ -17,8 +17,8 @@ export async function callFacts(agencyId: string, memberId: string): Promise<str
   const spoken = m.spoken_language ? (await picklistOptions(agencyId, 'language')).find((o) => o.value === m.spoken_language)?.label ?? 'Not recorded' : 'Not recorded'; const number = m.safe_phone || m.phone; const unsafe = await safeContactProblem(agencyId, memberId, dayIn(m.timezone, now()), number);
   const clock = (t: string) => { const [h, min] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(min).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   return [m.safety_hold ? 'Safety hold: check first how it is safe to reach the member.' : null, unsafe,
-    `Phone: ${m.confidential_phone ? 'Confidential, see the member’s record' : number ?? 'Not on file'}${!m.safe_phone && m.phone_no_calls ? ' (marked “Do not call”)' : ''}`, `Hours: ${m.quiet_start && m.quiet_end ? `Do not call between ${clock(m.quiet_start)} and ${clock(m.quiet_end)}` : 'No quiet hours set'}${m.best_time ? `. Best time: ${m.best_time}` : ''}`,
-    `Voicemail: ${m.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`, `Spoken language: ${spoken}${m.interpreter_needed ? ', interpreter needed' : ''}`].filter(Boolean).join('\n');
+    `Phone: ${m.confidential_phone ? 'Confidential, see the member’s record' : number ?? 'Not on file'}${!m.safe_phone && m.phone_no_calls ? ' (marked “Do not call”)' : ''}`, `Spoken language: ${spoken}${m.interpreter_needed ? ', interpreter needed' : ''}`, `Hours: ${m.quiet_start && m.quiet_end ? `Do not call between ${clock(m.quiet_start)} and ${clock(m.quiet_end)}` : 'No quiet hours set'}${m.best_time ? `. Best time: ${m.best_time}` : ''}`,
+    `Voicemail: ${m.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`].filter(Boolean).join('\n');
 }
 
 const NO_CALL = ['deceased', 'case_open', 'safety_hold', 'safe_contact', 'own_choice'];

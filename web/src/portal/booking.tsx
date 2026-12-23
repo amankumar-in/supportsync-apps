@@ -1,5 +1,5 @@
 // A member books a visit: what for, with whom, and a time. The times are the booking page's own. Precedent: MyChart scheduling.
-import { CheckCircleFilled, StarFilled, StarOutlined } from '@ant-design/icons';
+import { CheckCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Tag } from 'antd';
 import { useState } from 'react';
@@ -56,7 +56,6 @@ export function BookPage() {
       void client.invalidateQueries({ predicate: (x) => x.queryKey[0] !== 'portal-slots' && x.queryKey[0] !== 'portal-book-again' });
     } catch (e) { setProblem(e instanceof ApiError ? e.message : t.problem); setSlot(null); void client.invalidateQueries({ queryKey: ['portal-slots'] }); } finally { setBusy(false); }
   };
-  const favorite = async (s: Page['staff'][number]) => { try { await papi(`/api/portal/booking/favorites/${encodeURIComponent(s.id)}`, { method: 'PUT', json: { on: !s.favorite } }); const fresh = (await q.refetch()).data; const page = fresh?.pages.find((p) => p.page_id === what?.page.page_id); if (page && what) setWhat({ ...what, page }); } catch (e) { void message.error(say(e, t)); } };
   const join = async (g: Group, on: boolean) => { setBusy(true); try { const r = await papi<{ waitlisted: boolean }>(`/api/portal/groups/${encodeURIComponent(g.id)}`, { method: 'PUT', json: { on } }); void message.success(on ? (r.waitlisted ? t.groupWaiting : t.groupJoined) : t.groupLeft); void client.invalidateQueries(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   const back = (go: () => void, label: string = t.backStep) => <BackLink label={label} onClick={go} />;
 
@@ -86,7 +85,7 @@ export function BookPage() {
           <ul className="pt-list pt-book">
             <li><Button size="large" block loading={busy} onClick={() => void open(null)}>{t.bookAnyone}</Button></li>
             {what.page.staff.map((s) => (
-              <li key={s.id}><Button size="large" block disabled={busy} onClick={() => void open(s.id)}>{s.name}</Button><Button size="large" type="text" icon={s.favorite ? <StarFilled /> : <StarOutlined />} aria-pressed={s.favorite} aria-label={`${t.favorite}: ${s.name}`} onClick={() => void favorite(s)} /></li>
+              <li key={s.id}><Button size="large" block disabled={busy} onClick={() => void open(s.id)}>{s.name}</Button></li>
             ))}
           </ul>
         </Card>

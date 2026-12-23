@@ -1,15 +1,16 @@
 // The email with the link for a new password, for staff and for members and their helpers. The link works once and for 30 minutes (auth.ts); only the newest one works.
 // The page answers the same whether or not the address is known, and this file never says otherwise: an address without an account gets nothing.
 import { query } from '../db/client.js';
+import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { memberPath } from '../modules/portal/links.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 
 interface Person { id: string; name: string; email: string }
-interface Agency { id: string; name: string; slug: string; phone: string | null; lang?: string }
+interface Agency { id: string; name: string; slug: string; phone: string | null; lang?: string; timezone?: string }
 
 /** The agencies where this person signs in to the member website, the one named in the address first. */
-const memberAgency = async (userId: string, slug: string | null): Promise<Agency | null> => (await query<Agency>(`select a.id, a.name, a.slug, a.phone, p.lang from portal_account p join agency a on a.id = p.agency_id
+const memberAgency = async (userId: string, slug: string | null): Promise<Agency | null> => (await query<Agency>(`select a.id, a.name, a.slug, a.phone, a.timezone, p.lang from portal_account p join agency a on a.id = p.agency_id
   where p.user_id = $1 and p.status = 'active' and a.status <> 'closed' order by (a.slug = $2) desc nulls last, p.last_seen_at desc nulls last limit 1`, [userId, slug]))[0] ?? null;
 const staffAgency = async (userId: string): Promise<Agency | null> => (await query<Agency>(`select a.id, a.name, a.slug, a.phone from membership m join agency a on a.id = m.agency_id where m.user_id = $1 order by m.status = 'active' desc, m.created_at limit 1`, [userId]))[0] ?? null;
 
@@ -24,9 +25,17 @@ export async function sendResetEmail(user: Person, url: string, token: string): 
   const link = new URL(url); const back = new URL(link.searchParams.get('callbackURL') || '/', publicBaseUrl()); const asked = back.pathname.startsWith('/my/');
   const staff = await staffAgency(user.id); const member = asked || !staff ? await memberAgency(user.id, back.searchParams.get('agency')) : null; const agency = member ?? staff; if (!agency) return;
   link.searchParams.set('callbackURL', member ? `${back.origin}${memberPath(agency, '/new-password')}` : `${back.origin}/reset-password`);
+  // Safe contact: nothing goes to an address the member was found not safe to reach at. The page answers the same, and the agency is the way in.
+  const own = member ? (await query<{ member_id: string | null; discreet: boolean }>(
+    `select pa.member_id, coalesce((to_jsonb(m)->>'discreet_notices')::boolean, p.discreet, false) as discreet from portal_account pa left join o_member m on m.id = pa.member_id left join portal_prefs p on p.account_id = pa.id
+      where pa.user_id = $1 and pa.agency_id = $2`, [user.id, member.id]))[0] : undefined;
+  if (own?.member_id && await (await import('../modules/programs/safe-contact.js')).safeContactProblem(agency.id, own.member_id, dayIn(member!.timezone!), user.email)) return;
   const es = member?.lang === 'es'; const call = agency.phone ? (es ? ` o llámenos al ${agency.phone}` : ` or call us at ${agency.phone}`) : '';
   // To a member the email says nothing about care, and does not use their name: other people may read the mailbox.
-  const [subject, body] = member
+  // With discreet notifications on, the email is the neutral notice and the link, nothing about who it is from.
+  const [subject, body] = own?.discreet
+    ? [es ? 'Notificación nueva' : 'New notification', [String(link)]]
+    : member
     ? es ? [`Su contraseña de ${agency.name}`, ['Hola:', '', `Alguien pidió una contraseña nueva para su cuenta de ${agency.name}. Si fue usted, abra este enlace en los próximos 30 minutos y elija una:`, '', String(link), '', `Si no fue usted, no haga nada${call}. Su contraseña sigue igual.`, '', agency.name]]
       : [`Your password for ${agency.name}`, ['Hello,', '', `Someone asked for a new password for your ${agency.name} account. If it was you, open this link within 30 minutes and choose one:`, '', String(link), '', `If it was not you, do nothing${call}. Your password stays the same.`, '', agency.name]]
     : ['Reset your SupportSync password', [`Hello ${user.name},`, '', `Someone asked to reset the password for your ${agency.name} sign-in. If it was you, open this link within 30 minutes to choose a new password:`, '', String(link), '', 'If it was not you, ignore this email: your password stays the same.']];

@@ -39,8 +39,9 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
             meta = meta || $7::jsonb, body = coalesce($8, body), subject = coalesce($9, subject), next_attempt_at = null where id = $1`,
     [row.id, status, fields.error ?? null, fields.providerId ?? null, good, at, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null, fields.subject ?? null]);
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
-  if (row.kind === 'password_reset' && good) {
-    await query(`update outbox_message set body = $2 where id = $1`, [row.id, 'Password reset link (removed from the record after sending).']);
+  // The same for a sign-in code, whether it went or not.
+  if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
+    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
@@ -98,8 +99,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const agency = await loadAgency(row.agency_id);
     const person = agency ? await loadPerson(row.agency_id, row.meta.person_object, row.meta.person_id) : null;
     if (!agency || !person) return finish(row, 'blocked', { error: 'The person this message was for no longer has a record.' });
-    const built = await decide(agency, {
-      person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
+    const secret = row.meta.secret === true; const built = await decide(agency, {
+      person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: secret ? row.body : String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
       excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null, ...(typeof row.meta.notice === 'string' ? { notice: row.meta.notice as NoticeEvent } : {}) } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const, notice: true as const } : {}),
     });
@@ -115,7 +116,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       return;
     }
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
-    if (built.outside) { body = built.outside.body; subject = built.outside.subject; html = built.outside.html ?? null; } discreet = built.discreet;
+    // A code is not in the staff copy, so the words that were queued are the words that go, unless the member asked for notices that say nothing.
+    if (built.outside && (!secret || built.discreet)) { body = built.outside.body; subject = built.outside.subject; html = built.outside.html ?? null; } discreet = built.discreet;
     // A copy whose permission ended while the message waited is left out; the others still get it, and the conversation says so.
     const all = [...copies.cc, ...copies.bcc];
     if (all.length) {

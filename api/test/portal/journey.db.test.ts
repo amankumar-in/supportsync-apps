@@ -417,9 +417,19 @@ describe.skipIf(!url)('member app journey', () => {
     const [row] = await db.query<{ status: string; checked_in_at: Date | null }>(`select status, checked_in_at from o_calendar_event where id = $1`, [soon]);
     expect(row!.status).toBe('checked_in'); expect(row!.checked_in_at).toBeTruthy();
     // Staff are told someone arrived, with no name in the notification.
-    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'A member has arrived for an appointment' order by created_at desc limit 1`);
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
+    const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
+    expect(await ready()).toBe(false);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect(await ready()).toBe(true);
+    // Soonest first, and staff are named by what they are to the member, never by a job title or role.
+    const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.map((a) => a.start)).toEqual(listed.map((a) => a.start).sort());
+    for (const a of listed) expect([null, 'care manager', 'backup care manager', 'care team']).toContain(a.with_role);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
@@ -799,7 +809,85 @@ describe.skipIf(!url)('member app journey', () => {
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where member_id = $1 and source_key = $2`, [memberId, `med_refill:${med.id}:answer`]);
     expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
     expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
+    // Conditions show only where the agency releases them, and never a social need code.
+    expect(seen.conditions).toEqual([]);
+    await make('diagnosis', { kind: 'problem', description: 'ZZTEST asthma', status: 'active' }); await make('diagnosis', { kind: 'social_need', description: 'ZZTEST housing need', status: 'active' });
+    expect((await call('GET', '/api/portal/health', member)).json().conditions.map((c: { name: string }) => c.name)).toEqual(['ZZTEST asthma']);
+    // A correction to the record needs what is wrong, and goes on the same register as other records requests.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST: my address in the note is wrong.' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]))[0]!.n).toBe(1);
+    // A step the member says is done is told to staff once; the plan itself is not changed.
+    const [episode] = await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null limit 1`, [memberId]);
+    const plan = await make('care_plan', { status: 'draft', episode_id: episode?.id ?? (await make('episode', { program_id: (await db.query<{ id: string }>(`select id from o_program where agency_id = $1 limit 1`, [a!.agency_id]))[0]!.id })).id });
+    const goal = await make('care_plan_goal', { care_plan_id: plan.id, goal: 'ZZTEST sleep better', domain: 'mental_health' });
+    const step = await make('care_plan_intervention', { care_plan_id: plan.id, goal_id: goal.id, description: 'ZZTEST walk after dinner', responsible_type: 'member' });
+    await db.query(`update o_care_plan set status = 'active', summary_shared_at = now() where id = $1`, [plan.id]);
+    for (let n = 0; n < 2; n += 1) expect((await call('POST', `/api/portal/care-plan/steps/${step.id}/done`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
+    expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
+  });
+
+  it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
+    const list = (await call('GET', '/api/portal/security', member)).json();
+    expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
+    expect((await call('POST', '/api/portal/service/stop', member, {})).statusCode).toBe(200);
+    const [task] = await db.query<{ n: number }>(`select count(*)::int as n from o_task where source_key = $1 and deleted_at is null`, [`stop_service:${memberId}`]);
+    expect(task!.n).toBe(1);
+  });
+
+  it('offers passkeys to members and helpers only, never to staff', async () => {
+    // Even just after signing in, adding a way in asks for the password first.
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    const options = (await call('GET', '/api/auth/passkey/generate-register-options', member)).json();
+    expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
+    expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
+    expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
+    // A new one is recorded and the member is told, by the messaging rules.
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    await (await import('../../src/modules/portal/security.js')).passkeyChanged(account!.user_id, 'added');
+    const [event] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where account_id = $1 and action = 'passkey_added'`, [account!.id]);
+    expect(event!.n).toBe(1);
+  });
+
+  it('lets staff give a one-time code only after checking who the person is', async () => {
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);
+    const given = (await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: 'photo_id' })).json();
+    expect(given.code).toMatch(/^\d{6}$/);
+    expect((await (await import('../../src/modules/portal/recovery.js')).checkCode(account!.user_id, given.code))?.channel).toBe('staff');
+  });
+
+  it('asks again before signing or sending once the proof is old, and takes the password', async () => {
+      // As if the sign-in and the last proof were more than half an hour ago.
+      const [account] = await db.query<{ user_id: string }>(`select user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+      await db.query(`delete from portal_step_up where session_id in (select id from session where user_id = $1)`, [account!.user_id]);
+      await db.query(`update session set created_at = created_at - interval '31 minutes' where user_id = $1`, [account!.user_id]);
+      // Reading is never asked for; a new phone number is.
+      expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again');
+      expect((await call('POST', '/api/portal/prove', member, { password: 'not-the-password-1' })).statusCode).toBe(400);
+      expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).statusCode).toBe(200);
+  });
+
+  it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;
+    const [before] = await db.query<{ settings: unknown }>(`select settings from agency where id = $1`, [a!.agency_id]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{billing}', coalesce(settings->'billing', '{}') || '{"memberBilling": {"on": true}}') where id = $1`, [a!.agency_id]);
+    const [covered] = await db.query<{ n: number }>(`select count(*)::int as n from o_coverage c join o_payer p on p.id = c.payer_id where c.member_id = $1 and c.deleted_at is null and p.type in ('medi_cal_mcp', 'medi_cal_ffs')`, [memberId]);
+    if (!covered!.n) {
+      expect(await bills()).toBe(true);
+      const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(a!.agency_id);
+      const payer = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Medi-Cal plan', type: 'medi_cal_mcp' }, { system: true });
+      await engine.createRecord(ctx, 'coverage', { member_id: memberId, payer_id: payer.id, status: 'active' }, { system: true });
+    }
+    expect(await bills()).toBe(false);
+    await db.query(`update agency set settings = $2 where id = $1`, [a!.agency_id, JSON.stringify(before!.settings ?? {})]);
   });
 
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {
