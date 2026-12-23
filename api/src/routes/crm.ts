@@ -87,6 +87,10 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
       else if (row.sim > 0.8) add([row], 'Same or very similar name', nameOnlyScore);
     }
   }
+  // A name the person had before counts too: the same date of birth with that name in the other record's former names.
+  if (objectKey === 'member' && values.last_name && values.date_of_birth) {
+    add(await query(`${base} and t.date_of_birth = $2::date and strpos(lower(coalesce(t.former_names, '')), lower($3)) > 0 limit 10`, [ctx.agency.id, String(values.date_of_birth).slice(0, 10), String(values.last_name)]), 'Former name and same date of birth', 70);
+  }
   return [...found.values()].filter((c) => c.score >= 40).sort((a, b) => b.score - a.score).slice(0, 10);
 }
 

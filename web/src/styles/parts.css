@@ -121,3 +121,22 @@
   .pg-stages :is(.is-here, .is-end) span { display: block; position: absolute; inset: auto auto 0 0; }
 }
 .pg-stage-more { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+
+/* What is in the way, said once per page */
+.pg-notice { margin: 0 0 var(--ss-24); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-info-bg); }
+.pg-notice.is-warn { background: var(--ss-warn-bg); }
+.pg-notice.is-bad { background: var(--ss-bad-bg); }
+.pg-notice ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
+.pg-notice li { display: flex; align-items: flex-start; gap: var(--ss-12); }
+.pg-notice li > .ss-icon { flex: none; margin-top: 3px; color: var(--ss-info); }
+.pg-notice li.is-warn > .ss-icon { color: var(--ss-warn); }
+.pg-notice li.is-bad > .ss-icon { color: var(--ss-bad); }
+.pg-notice li > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pg-notice b { display: block; font-weight: 600; color: var(--ss-ink); }
+.pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
+.pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
+.pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
+@media (max-width: 600px) { .pg-notice li { flex-wrap: wrap; } .pg-notice-do { width: 100%; padding-inline-start: 28px; } }
+/* One of a few */
+.pg-choose.is-noted { display: grid; gap: var(--ss-8); }
+.pg-choose.is-noted .ant-radio-label > span { display: block; color: var(--ant-color-text-secondary); }
