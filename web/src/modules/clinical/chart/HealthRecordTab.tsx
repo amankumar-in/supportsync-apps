@@ -114,9 +114,9 @@ function AddProblem({ memberId, onClose, onSaved }: { memberId: string; onClose:
           <Form.Item name="description" label="Description" rules={[{ required: true, message: 'Description is required.' }]} className="cl-grow"><Input maxLength={300} /></Form.Item>
         </Space.Compact>
         <Space wrap>
-          <Form.Item name="kind" label="Type"><Select className="cl-filter" options={(picklist('diagnosis_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item name="kind" required label="Type"><Select className="cl-filter" options={(picklist('diagnosis_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item name="onset_date" label="Onset date"><DateInput /></Form.Item>
-          <Form.Item name="source" label="Source"><Select className="cl-filter" options={(picklist('med_source')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item name="source" required label="Source"><Select className="cl-filter" options={(picklist('med_source')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         </Space>
         <Form.Item name="is_primary" valuePropName="checked"><Checkbox>Primary diagnosis</Checkbox></Form.Item>
         <Form.Item name="sensitive" valuePropName="checked" extra="Visible only to staff with access to restricted records, such as 42 CFR Part 2."><Checkbox>Restricted</Checkbox></Form.Item>

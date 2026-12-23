@@ -8,6 +8,7 @@ import { badRequest } from '../../lib/errors.js';
 import { picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { fold, pens } from '../meds/record.js';
+import { amountText } from '../meds/rules.js';
 
 const us = (d: unknown) => { const x = d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : ''; return x ? `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)}` : ''; };
 const line = (parts: unknown[]) => parts.filter(Boolean).join(', ');

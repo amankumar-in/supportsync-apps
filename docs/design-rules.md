@@ -62,7 +62,7 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - "Cancel" leaves without a change. Where the thing itself is canceled (an appointment, a prescription), the way out is "Keep appointment", not a second "Cancel". "Close" is for something that was only read.
 - While it works the button shows it and cannot be pressed twice. When it fails, the panel stays open, the words stay, and the reason stands at the field or over the buttons.
 - Red only for what destroys something.
-- What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label.
+- What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label. So every field the server refuses when empty carries a `required` rule (or `required` on a `Form.Item` without a name), or it wrongly says "(optional)". Leave out `requiredMark={false}` where needed and optional fields stand together. A labelled on/off switch always has a value: `required`.
 - Where only a few fields may change, the panel shows only those and names the record above them. Not a form of locked fields.
 
 ## 7. When to confirm

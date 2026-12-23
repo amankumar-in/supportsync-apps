@@ -26,8 +26,8 @@ export function ImmunizationDrawer({ member, record, onClose, onSaved }: { membe
   const here = status === 'given';
   return (
     <Drawer open title={record ? 'Immunization' : 'Add immunization'} onClose={onClose} size={620} className="ss-form-drawer" destroyOnHidden footer={<div className="ir-foot">{record && can('immunization.delete') ? <Button danger type="text" onClick={remove}>Delete</Button> : <span />}<span><Button onClick={onClose}>Cancel</Button> {!readOnly && <Button type="primary" loading={busy} onClick={() => void save()}>{record ? 'Save' : 'Add immunization'}</Button>}</span></div>}>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={initial} disabled={readOnly}>
-        <Form.Item name="status" label="Status"><Segmented block options={[{ value: 'given', label: 'Given here' }, { value: 'reported', label: 'Given elsewhere' }, { value: 'declined', label: 'Declined' }, { value: 'due', label: 'Due' }]} /></Form.Item>
+      <Form form={form} layout="vertical" initialValues={initial} disabled={readOnly}>
+        <Form.Item name="status" required label="Status"><Segmented block options={[{ value: 'given', label: 'Given here' }, { value: 'reported', label: 'Given elsewhere' }, { value: 'declined', label: 'Declined' }, { value: 'due', label: 'Due' }]} /></Form.Item>
         <div className="ir-two"><Form.Item name="vaccine" label="Vaccine" rules={need('Vaccine')}><AutoComplete showSearch={{ onSearch: setQ }} options={(vaccines.data?.vaccines ?? []).map((x) => ({ value: x.name, label: <span>{x.name} <Typography.Text type="secondary">{x.cvx}</Typography.Text></span>, cvx: x.cvx }))} onSelect={(_, o) => form.setFieldsValue({ cvx_code: (o as unknown as { cvx: string }).cvx })} /></Form.Item><Form.Item name="cvx_code" label="CVX code" rules={[{ pattern: /^\d{2,3}$/, message: 'A CVX code has two or three digits.' }]}><Input maxLength={3} /></Form.Item></div>
         {status !== 'due' && <div className="ir-two"><Form.Item name="given_on" label={status === 'declined' ? 'Date declined' : 'Date given'} rules={here ? need('Date given') : []}><DateInput /></Form.Item><Form.Item name="dose_number" label="Dose number"><Input maxLength={10} /></Form.Item></div>}
         {here && <>
@@ -38,7 +38,7 @@ export function ImmunizationDrawer({ member, record, onClose, onSaved }: { membe
           <div className="ir-two"><Form.Item name="route" label="Route"><Select allowClear options={opts('vaccine_route')} /></Form.Item><Form.Item name="body_site" label="Body site"><Select allowClear options={opts('vaccine_body_site')} /></Form.Item></div>
           <div className="ir-two"><Form.Item name="eligibility" label="Vaccine eligibility"><Select allowClear options={opts('vaccine_eligibility')} /></Form.Item><Form.Item name="vis_given_on" label="Information statement given"><DateInput /></Form.Item></div>
         </>}
-        {status === 'reported' && <div className="ir-two"><Form.Item name="administered_by" label="Given by"><Input maxLength={160} /></Form.Item><Form.Item name="source" label="Source of information"><Select options={opts('med_source')} /></Form.Item></div>}
+        {status === 'reported' && <div className="ir-two"><Form.Item name="administered_by" label="Given by"><Input maxLength={160} /></Form.Item><Form.Item name="source" required label="Source of information"><Select options={opts('med_source')} /></Form.Item></div>}
         {status === 'declined' && <div className="ir-two"><Form.Item name="declined_by" label="Declined by" rules={need('Declined by')}><Select options={opts('vaccine_declined_by')} /></Form.Item><Form.Item name="decline_reason" label="Reason"><Input maxLength={200} /></Form.Item></div>}
         <div className="ir-two"><Form.Item name="next_due" label="Next dose due"><DateInput /></Form.Item></div>
         <Form.Item name="notes" label="Comments"><Input.TextArea rows={2} maxLength={2000} /></Form.Item>

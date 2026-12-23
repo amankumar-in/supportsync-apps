@@ -337,9 +337,9 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
   return (
     <Modal open centered width={480} title={mode === 'no_show' ? 'Mark no-show' : event.member_id ? 'Cancel appointment' : 'Cancel entry'} okText={mode === 'no_show' ? 'Mark no-show' : what === 'delete' ? 'Delete' : 'Cancel appointment'} okButtonProps={{ danger: true, loading: busy }} cancelText="Keep" onOk={() => void submit()} onCancel={state.resolve} destroyOnHidden>
       <Typography.Paragraph type="secondary">{event.title}</Typography.Paragraph>
-      <Form form={form} layout="vertical" initialValues={{ what: 'cancel', scope: 'this', notify: false }} requiredMark={false}>
+      <Form form={form} layout="vertical" initialValues={{ what: 'cancel', scope: 'this', notify: false }}>
         {mode === 'cancel' && (
-          <Form.Item name="what" label="Action">
+          <Form.Item name="what" required label="Action">
             <Radio.Group className="cal-scope">
               <Radio value="cancel">Cancel (kept on the record as canceled)</Radio>
               <Radio value="delete">Delete (entered by mistake)</Radio>
@@ -352,7 +352,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
         )}
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {mode === 'cancel' && repeating && (
-          <Form.Item name="scope" label="Appointments">
+          <Form.Item name="scope" required label="Appointments">
             <Radio.Group className="cal-scope"><Radio value="this">This appointment</Radio><Radio value="following">This and following appointments</Radio><Radio value="all">All appointments</Radio></Radio.Group>
           </Form.Item>
         )}

@@ -43,8 +43,8 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
         <Form.Item name="episodeId" label="Episode">
           <Select allowClear placeholder="No episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
         </Form.Item>
-        {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
-        <Form.Item name="fillSource" label="Completed by">
+        {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" required label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
+        <Form.Item name="fillSource" required label="Completed by">
           <Radio.Group className="cl-stack-radio">
             <Radio value="staff">Staff</Radio>
             <Radio value="staff_assisted">Staff with member</Radio>
