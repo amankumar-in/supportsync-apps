@@ -323,6 +323,35 @@ function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object)
   );
 }
 
+/** Once, at set-up, before the home screen: the contact choices staff recorded, to confirm or change (PORT-021). */
+export function ContactCheck({ onDone }: { onDone: () => void }) {
+  const { t } = usePortal(); const { message } = App.useApp(); const [busy, setBusy] = useState(false);
+  const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs') });
+  const save = (patch: Partial<Prefs>) => papi<Prefs>('/api/portal/prefs', { method: 'PUT', json: patch }).then(() => prefs.refetch()).catch((e: unknown) => void message.error(say(e, t)));
+  const go = async () => { setBusy(true); try { await papi('/api/portal/contact-confirmed', { json: {} }); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
+  const p = prefs.data;
+  if (prefs.isLoading) return <Loading />;
+  if (!p) return <Trouble error={prefs.error} retry={() => void prefs.refetch()} />;
+  return (
+    <>
+      <h1 className="pt-hello">{t.checkContact}</h1>
+      <Card><ContactSwitches p={p} save={save} />
+        <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void go()}>{t.choicesRight}</Button></div></Card>
+    </>
+  );
+}
+
+function ContactSwitches({ p, save }: { p: Prefs; save: (patch: Partial<Prefs>) => Promise<unknown> }) {
+  const { t } = usePortal();
+  return (
+    <ul className="pt-switches">
+      {([['calls_voicemail', t.voicemail], ['texts', t.texts], ['email', t.emails], ['mail', t.mail]] as const).map(([key, label]) => (
+        <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
+      ))}
+    </ul>
+  );
+}
+
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
   const { message, modal } = App.useApp();
@@ -340,11 +369,7 @@ export function SettingsPage({ me }: { me: Me }) {
       </Card>
       {self && (prefs.isLoading ? <Loading /> : p && (
         <Card title={t.contactChoices}>
-          <ul className="pt-switches">
-            {([['calls_voicemail', t.voicemail], ['texts', t.texts], ['email', t.emails], ['mail', t.mail]] as const).map(([key, label]) => (
-              <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
-            ))}
-          </ul>
+          <ContactSwitches p={p} save={save} />
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
           <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />

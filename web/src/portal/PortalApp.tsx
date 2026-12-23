@@ -26,7 +26,7 @@ import { HealthPage } from './health';
 import { BookPage } from './booking';
 import { DocumentPage, DocumentsPage, PrivacyPage, ReleasePage, SendFilePage } from './documents';
 import { MessagesPage } from './messages';
-import { AppointmentsPage, BillsPage, CarePlanPage, SettingsPage } from './pages';
+import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
 import { CantSignInPage, ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
@@ -149,6 +149,7 @@ function SignedIn() {
   }
   const data = me.data!;
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.confirm_contact) return <Branded color={data.agency?.color}><Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell></Branded>;
   if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
     <Branded color={data.agency?.color}>

@@ -43,6 +43,7 @@ const token = invite.path.split('/').pop().split('?')[0];
 const them = await person();
 await them.call('POST', `/api/portal/invite/${token}`, { password, date_of_birth: member.date_of_birth, accept_terms: true, code: invite.code });
 await them.call('POST', '/api/auth/sign-in/email', { email, password });
+await them.call('POST', '/api/portal/contact-confirmed', {});
 
 const due = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const todo = (body) => staff.call('POST', `/api/members/${id}/portal/todos`, body);

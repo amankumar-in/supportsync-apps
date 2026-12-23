@@ -88,6 +88,10 @@ describe.skipIf(!url)('member app journey', () => {
 
   it('shows the member their own app and keeps staff sign-ins and the staff API apart', async () => {
     const me = (await call('GET', '/api/portal/me', member)).json();
+    // Right after set-up the contact choices are shown to be confirmed, once.
+    expect(me.confirm_contact).toBe(true);
+    expect((await call('POST', '/api/portal/contact-confirmed', member, {})).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/me', member)).json().confirm_contact).toBe(false);
     expect(me).toMatchObject({ signed_in: true, nothing: false, kind: 'member', agency: { name: 'ZZTEST Portal Agency' }, acting: { member_id: memberId, self: true } });
     // A staff sign-in has no member app account; a member's sign-in opens nothing in the staff API.
     expect((await call('GET', '/api/portal/me', staff)).statusCode).toBe(403);

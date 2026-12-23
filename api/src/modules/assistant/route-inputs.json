@@ -1101,6 +1101,7 @@
 {"method":"GET","path":"/api/portal/care-team"},
 {"method":"GET","path":"/api/portal/consents"},
 {"method":"POST","path":"/api/portal/consents/:id/stop"},
+{"method":"POST","path":"/api/portal/contact-confirmed"},
 {"method":"GET","path":"/api/portal/coverage"},
 {"method":"POST","path":"/api/portal/coverage/card"},
 {"method":"GET","path":"/api/portal/documents"},

@@ -166,7 +166,7 @@ export interface GrantRow extends GrantFacts { revoked_by_name: string | null; r
 
 export interface AccountRow {
   id: string; agency_id: string; user_id: string; kind: 'member' | 'helper'; member_id: string | null; contact_name: string | null; status: string; lang: string;
-  enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; terms_version: string | null; terms_accepted_at: Date | null;
+  enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; terms_version: string | null; terms_accepted_at: Date | null; contact_confirmed_at?: Date | null;
   last_seen_at: Date | null; closed_at: Date | null; closed_reason: string | null; created_at: Date;
 }
 
@@ -284,6 +284,14 @@ export async function acceptTerms(view: View) {
   return { ok: true };
 }
 
+export async function confirmContact(view: View) {
+  noPreview(view);
+  if (!view.self) throw neutral();
+  await query(`update portal_account set contact_confirmed_at = $2 where id = $1`, [view.account!.id, now()]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'contact_choices_confirmed', detail: {} });
+  return { ok: true };
+}
+
 /** A helper with an account but nobody to help right now still gets a calm screen, not an error page. */
 export async function describeMe(request: FastifyRequest) {
   let view: View;
@@ -306,6 +314,7 @@ export async function describeMe(request: FastifyRequest) {
     terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
     welcome_text: (view.lang === 'es' ? view.settings.welcome_text_es : view.settings.welcome_text) || null,
+    confirm_contact: view.self && !account.contact_confirmed_at,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: await (await import('../billing/portal-billing.js')).memberSeesBills(view),
