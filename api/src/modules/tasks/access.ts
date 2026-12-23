@@ -23,9 +23,11 @@ export async function closedLink(agencyId: string, userId: string, task: Record<
 export const mayHear = async (agencyId: string, userId: string, task: Record<string, unknown>): Promise<boolean> => (await closedLink(agencyId, userId, task)) === null;
 
 /** Refuses a person on a task about a record they cannot open. `field` is the person field being filled. */
-export async function refuseOutsider(agencyId: string, userId: string, task: Record<string, unknown>, field: 'assignee_id' | 'backup_assignee_id'): Promise<void> {
+export async function refuseOutsider(agencyId: string, userId: string, task: Record<string, unknown>, field: 'assignee_id' | 'backup_assignee_id', actorId: string): Promise<void> {
   const closed = await closedLink(agencyId, userId, task);
   if (!closed) return;
+  // About themselves, the person is told the caseload rule, on the field they filled.
+  if (userId === actorId && closed.noun === 'member') throw fieldError(closed.field, 'Member: this member is outside your caseload.');
   const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
   throw fieldError(field, `${person?.name ?? 'This person'} cannot open this ${closed.noun}, so the task cannot be given to them.`);
 }

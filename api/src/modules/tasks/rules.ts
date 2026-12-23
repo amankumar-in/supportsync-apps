@@ -37,6 +37,6 @@ export async function checkTaskLinks(ctx: HookContext, next: Record<string, unkn
   const relinked = LINK_FIELDS.some(changed);
   for (const field of ['assignee_id', 'backup_assignee_id'] as const) {
     const person = value(field);
-    if (typeof person === 'string' && person && (!existing || relinked || changed(field))) await refuseOutsider(ctx.agencyId, person, links, field);
+    if (typeof person === 'string' && person && (!existing || relinked || changed(field))) await refuseOutsider(ctx.agencyId, person, links, field, ctx.userId);
   }
 }
