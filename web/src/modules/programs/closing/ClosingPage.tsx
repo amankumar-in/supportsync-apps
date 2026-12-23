@@ -104,12 +104,13 @@ export function ClosingPage() {
                 : steps.review_status === 'returned' && steps.status === 'in_progress' ? <Facts items={[['Status', <Status key="s" tone="warn">Returned</Status>], ['By', steps.reviewed_by_name], ['What has to change', steps.review_comment]]} />
                 : none(steps.review_status === 'pending' ? 'Waiting for the reviewer.' : 'A second person approves the closure.')}
             </Block>
+            {d.form.notNeeded && <Section title={`Discontinuation request to ${d.form.plan ?? 'the plan'}`}>{none(`Not needed. ${d.form.notNeeded}`)}</Section>}
             {d.form.required && (
               <>
                 <Block part="request" title={`Discontinuation request to ${d.form.plan ?? 'the plan'}`} extra={d.notice.short && sent(d) && edit('short', Boolean(steps.short_notice_reason), 'Give reason')}>
                   <Facts items={[
                     ['Form', d.form.form ? <><Link to={`/plan-forms/${d.form.form.id}`}>{d.form.form.number}</Link> <Status tone={sent(d) ? 'good' : 'none'}>{option('plan_form_status', d.form.form.status)?.label ?? d.form.form.status}</Status></> : 'Not started'],
-                    d.notice.state !== 'no_end_date' && ['Notice', d.notice.state === 'waiting' ? `Send by ${formatDate(d.notice.send_by)}, ${days(d.notice.days)} before services end` : d.notice.state === 'late' ? <Status key="n" tone="bad">{`${days(d.notice.days)} before the end is no longer possible`}</Status> : <>{`Sent ${formatDate(d.form.sentOn)}, ${days(Math.max(0, d.notice.lead ?? 0))} before services end`}{d.notice.state === 'sent_short' && <small className="pr-sub">{`The plan asks for ${days(d.notice.days)}`}</small>}</>],
+                    d.notice.state !== 'no_end_date' && ['Notice', d.notice.state === 'waiting' ? `Send by ${formatDate(d.notice.send_by)}, ${days(d.notice.days)} before services end` : d.notice.state === 'late' ? <Status key="n" tone="bad">{`${days(d.notice.days)} before the end is no longer possible`}</Status> : <>{`Sent ${formatDate(d.form.sentOn)}, ${(d.notice.lead ?? 0) < 0 ? `${days(-d.notice.lead!)} after services ended` : `${days(d.notice.lead ?? 0)} before services end`}`}{d.notice.state === 'sent_short' && <small className="pr-sub">{`The plan asks for ${days(d.notice.days)}`}</small>}</>],
                     steps.short_notice_reason && ['Why it was short', steps.short_notice_reason],
                   ]} />
                 </Block>

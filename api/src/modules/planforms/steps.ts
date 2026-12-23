@@ -68,12 +68,16 @@ export async function afterAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' |
 }
 
 const formId = z.uuid('Form is required.').describe('The plan form.');
+/** The plan's answer to a form that was sent. The closing of a case records it here too, so that staff enter it once. */
+export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; note?: string | null }): Promise<void> {
+  const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged') throw conflict('Record the plan’s receipt first. An answer needs a form the plan has.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
+  await save(ctx, i.form_id, { answer: i.answer, answered_on: i.on, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
+}
 defineAction({
   name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.finalize'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
   input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
   run: async (ctx, i) => {
-    const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged') throw conflict('Record the plan’s receipt first. An answer needs a form the plan has.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
-    await save(ctx, i.form_id, { answer: i.answer, answered_on: i.on, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note }); return view(ctx, i.form_id);
+    await answerForm(ctx, i); return view(ctx, i.form_id);
   },
 });
 defineAction({

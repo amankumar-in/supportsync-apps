@@ -12,7 +12,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
@@ -97,7 +97,9 @@ async function episodeOf(ctx: Ctx, episodeId: string): Promise<RecordRow> {
 async function openWork(ctx: Ctx, episode: RecordRow) {
   const tasks = await query<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; assignee: string | null; status: string }>(
     `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.assignee_id, u.name as assignee, t.status from o_task t left join "user" u on u.id = t.assignee_id
-      where t.agency_id = $1 and t.deleted_at is null and t.episode_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id]);
+      where t.agency_id = $1 and t.deleted_at is null and t.episode_id = $2 and t.status not in ('done', 'cancelled')
+        and not exists (select 1 from o_plan_form f where f.agency_id = t.agency_id and f.episode_id = t.episode_id and f.form_kind = 'discontinuation' and (t.source_key like 'plan_form:' || f.id || ':%' or t.source_key like 'form_hold:' || f.id || ':%')) -- the closing asks for these steps itself
+      order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id]);
   const referrals = await query<{ id: string; number: string; service: string | null; organization: string | null; loop_status: string | null }>(
     `select r.id, r.number, r.service, coalesce(o.name, r.organization_name) as organization, r.loop_status from o_referral_out r left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and coalesce(r.loop_status, 'pending') <> 'loop_closed' order by r.created_at`, [ctx.agency.id, episode.member_id]);
@@ -112,11 +114,13 @@ async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
     [ctx.agency.id, episode.id]);
   const [payer] = episode.payer_id ? await query<{ form_set: string | null; name: string }>(`select form_set, name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, episode.payer_id]) : [];
   const { options } = await import('../planforms/forms.js');
-  const offered = (await options({ ...ctx, can: () => true } as Ctx, { episodeId: String(episode.id), kind: 'discontinuation' })).forms.length > 0; // a rule of the case, whoever looks at it
+  const offered = (await options({ ...ctx, can: () => true } as Ctx, { episodeId: String(episode.id), kind: 'discontinuation' })).forms; // a rule of the case, whoever looks at it
   const form = forms[0] ?? null;
+  // A form that the plan does not take for this case (none of its services was ever authorized) cannot be asked for: the case could never close.
+  const usable = Boolean(form) || offered.some((f) => !f.refusal);
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
   const sentOn = form?.sent_at ? dayIn(tz, new Date(form.sent_at)) : null;
-  return { required: offered && payer?.form_set !== 'none', plan: payer?.name ?? null, form, sentOn, path: `/plan-forms/for?episode=${String(episode.id)}&kind=discontinuation`, _row: row };
+  return { required: offered.length > 0 && usable && payer?.form_set !== 'none', notNeeded: offered.length > 0 && !usable && payer?.form_set !== 'none' ? offered[0]!.refusal : null, plan: payer?.name ?? null, form, sentOn, path: `/plan-forms/for?episode=${String(episode.id)}&kind=discontinuation`, _row: row };
 }
 
 /** The notice the plan's form asks for: the request at least ten days before services end, to the extent possible. */
@@ -169,7 +173,7 @@ function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form:
   if (row.review_status !== 'approved') then('approval', 'a second person approves the closure');
   if (form.required && !(form.form && ['sent', 'acknowledged'].includes(form.form.status))) then('request', `the plan’s discontinuation request is sent to ${form.plan ?? 'the plan'}`);
   if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) then('request', `say why the request went with less than ${count(n.days, 'day')}’ notice`);
-  if (form.required && !row.plan_response && !(row.no_response_reason ?? '').trim()) then('response', 'record the plan’s response, or why the case closes without it');
+  if (form.required && row.plan_response !== 'accepted' && !(row.no_response_reason ?? '').trim()) then('response', row.plan_response === 'asked_for_more' ? 'send the plan what it asked for, and record its next response' : row.plan_response === 'not_accepted' ? 'the plan did not accept the request: send it again and record the response, or say why the case closes without it' : 'record the plan’s response, or why the case closes without it');
   const texts = (before: 'approval' | 'close') => todo.filter((t) => t.before === before).map((t) => t.text); return { forApproval: texts('approval'), forClose: texts('close'), todo };
 }
 
@@ -375,8 +379,25 @@ export async function recordPlanResponse(ctx: Ctx, id: string, input: { response
   if (input.on > todayOf(ctx)) throw badRequest('The date of the plan’s response cannot be in the future.');
   if (input.source.trim().length < 3) throw badRequest('Say where the response came from: the portal, a letter, a call with a named person.');
   await mirror(ctx, row, { closure_plan_response_on: input.on }, 'The plan’s response to the discontinuation request recorded');
-  return set(ctx, id, { plan_response: input.response, plan_response_on: input.on, plan_response_source: input.source.trim(), plan_response_note: input.note?.trim() || null, plan_response_by: ctx.user.id, plan_response_by_name: ctx.user.name, no_response_reason: null });
+  const saved = await set(ctx, id, { plan_response: input.response, plan_response_on: input.on, plan_response_source: input.source.trim(), plan_response_note: input.note?.trim() || null, plan_response_by: ctx.user.id, plan_response_by_name: ctx.user.name, no_response_reason: null });
+  await answerOnForm(ctx, row, input); return saved;
 }
+/** The plan's response is entered once: it is also the receipt of the form that was sent, and its answer. */
+async function answerOnForm(ctx: Ctx, row: ClosingRow, input: { response: string; on: string; source: string; note?: string | null }): Promise<void> {
+  const [f] = await query<{ id: string; status: string; answer: string | null }>(`select id, status, answer from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status in ('sent', 'acknowledged') order by created_at desc limit 1`, [ctx.agency.id, row.episode_id]); if (!f || f.answer) return;
+  // Whoever may close the case may record what the plan said about it.
+  const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = input.source.trim().slice(0, 200);
+  if (f.status === 'sent') await (await import('../planforms/forms.js')).acknowledge(acting, f.id, { reference });
+  if (input.response === 'asked_for_more') return; const { answerForm } = await import('../planforms/steps.js');
+  await answerForm(acting, { form_id: f.id, answer: input.response === 'accepted' ? 'accepted' : 'rejected', on: input.on, reference, note: input.response === 'accepted' ? null : input.note?.trim() || 'Not accepted' });
+}
+/** And the other way: an answer recorded on the form stands on the closing. */
+onRecordEvent(async ({ type, ctx, object, record, changes }) => {
+  if (object !== 'plan_form' || type !== 'updated' || !changes.answer || record.form_kind !== 'discontinuation' || !record.episode_id) return;
+  const [row] = await query<ClosingRow>(`select ${COLUMNS} from case_closing where agency_id = $1 and episode_id = $2 and status in ('in_progress', 'awaiting_approval', 'approved') order by created_at desc limit 1`, [ctx.agency.id, record.episode_id]);
+  const response = record.answer === 'accepted' ? 'accepted' : 'not_accepted'; if (!row || row.plan_response === response) return; const on = String(record.answered_on instanceof Date ? record.answered_on.toISOString() : record.answered_on).slice(0, 10);
+  await mirror(ctx, row, { closure_plan_response_on: on }, 'The plan’s response to the discontinuation request recorded'); await set(ctx, row.id, { plan_response: response, plan_response_on: on, plan_response_source: String(record.answer_reference ?? '') || `Recorded on ${String(record.number)}`, plan_response_note: record.answer_note ?? null, plan_response_by: ctx.user.id, plan_response_by_name: ctx.user.name, no_response_reason: null });
+});
 
 export async function closeWithoutResponse(ctx: Ctx, id: string, reason: string): Promise<ClosingRow> {
   need(ctx, 'edit');
@@ -403,6 +424,9 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   const missing = [...g.forApproval, ...g.forClose];
   if (missing.length) throw badRequest(`Not ready to close. Still to do: ${missing.join('; ')}.`);
   if (row.end_date! > today) throw badRequest(`Services are set to end on ${row.end_date}. The case closes on or after that day.`);
+  // What was still asked about the plan's form ends with the case.
+  const rest = await query<{ id: string }>(`select t.id from o_task t join o_plan_form f on f.agency_id = t.agency_id and f.episode_id = t.episode_id and f.form_kind = 'discontinuation' and (t.source_key like 'plan_form:' || f.id || ':%' or t.source_key like 'form_hold:' || f.id || ':%') where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled')`, [ctx.agency.id, row.episode_id]);
+  for (const t of rest) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The case was closed' }, { system: true, reason: 'The case was closed' });
   const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', engagement_status: 'loop_closed', engagement_status_date: row.end_date, discontinuation_recommended_on: form.sentOn ?? (row.decided_at ? dayIn(ctx.agency.timezone, new Date(row.decided_at)) : null), ...(row.dhcs_reason?.startsWith('cs') ? { cs_discontinue_code: row.dhcs_reason.slice(2) } : {}), closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${reasonByCode(row.dhcs_reason)?.label ?? ''}` });
   if (work.loopOpen && work.referral) {
     const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
