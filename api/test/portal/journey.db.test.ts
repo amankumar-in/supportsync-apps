@@ -902,7 +902,8 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
     expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
     // A referral shows once it was sent, with where it stands in plain words.
-    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' });
+    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' }); expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([]);
+    await db.query(`update o_referral_out set status = 'sent', sent_on = '2026-12-20' where id = $1`, [referral.id]);
     expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([expect.objectContaining({ id: referral.id, service: 'food_assistance', organization: 'ZZTEST Food Bank', status: 'sent' })]);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });

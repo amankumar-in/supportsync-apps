@@ -1001,11 +1001,13 @@ async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<stri
 }
 
 /** What is added inside a tagged case, conversation or record gets its tags by itself. */
-async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<string[]> {
-  if (!object.fieldMap.has('sensitive_tags')) return [];
-  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && !object.base.noTagsFrom?.includes(f.key) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
-  const sql = new Sql(); const parts = from.map((f) => `select sensitive_tags as t from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
-  return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
+async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<{ linked: string[]; /** This person opened every one of these records by itself. */ opened: boolean }> {
+  const none = { linked: [], opened: false };
+  if (!object.fieldMap.has('sensitive_tags')) return none;
+  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && !object.base.noTagsFrom?.includes(f.key) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return none;
+  const sql = new Sql(); const parts = from.map((f) => `select id::text as id, sensitive_tags as tags from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
+  const rows = (await openTags('inherit', () => query<{ id: string; tags: string[] | null }>(parts.join(' union all '), sql.params))).filter((r) => r.tags?.length);
+  return { linked: [...new Set(rows.flatMap((r) => r.tags!))].sort(), opened: rows.length > 0 && rows.every((r) => r.tags!.every((t) => openedFor(r.id).includes(t))) };
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
@@ -1013,14 +1015,15 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     const [now] = id && isUuid(id) && input.type === undefined ? await query<RecordRow>(`select * from ${tableOf(whole.base)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]) : [];
     if (whole.base.aboutMemberOnly({ ...now, ...input }) && await isTagged(ctx, 'episode', String(input.episode_id), true)) input = { ...input, episode_id: null };
   }
-  const linked = await inheritedTags(ctx, whole, input);
+  const { linked, opened } = await inheritedTags(ctx, whole, input);
   // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
   const own = whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
   // A record that this person opened, and may therefore change. Moved to a program with a tag, or linked to a tagged record, it gets that tag on top of what it has.
   const [had] = id && whole.fieldMap.has('sensitive_tags') && isUuid(id) && openedTags() ? await query<{ tags: string[] }>(`select sensitive_tags as tags from ${tableOf(whole.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id]) : [];
   const all = own ? [...new Set([...linked, own])] : linked; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
-  // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
-  const run = () => (tags.length && (options.system || !linked.length) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));
+  // A person must have opened the tagged case themself; only the product's own work gets in by the named way. A record without a member (a request of a lead) has nothing
+  // else the database could know it by, so there it is enough that the person opened everything it links to.
+  const run = () => ((options.system && linked.length) || (tags.length && (!linked.length || (opened && !whole.fieldMap.has('member_id')))) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));
   // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
   const saved = await (!scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run());
   if (!id && linked.length && saved.id && whole.fields.some((f) => f.type === 'lookup' && f.ref && isUuid(input[f.key]) && linked.every((t) => openedFor(String(input[f.key])).includes(t)))) openAlso(saved.id);

@@ -45,6 +45,17 @@ export interface Inquiry {
   business?: boolean;
 }
 
+/** The same person among the open leads about this program with a tag. Their words are sealed in the database, so they are compared here and not in SQL. */
+async function knownClosed(ctx: Ctx, facts: Record<string, unknown>): Promise<string | null> {
+  const plain = (v: unknown) => String(v ?? '').trim().toLowerCase(); const name = plain(`${plain(facts.first_name)} ${plain(facts.last_name)}`); if (!name) return null;
+  const rows = await query<Record<string, unknown> & { id: string }>(`select * from o_lead where agency_id = $1 and program_id = $2 and sensitive_tags is not null and coalesce(result, '') not in ('won', 'lost') and deleted_at is null order by created_at desc limit 5000`, [ctx.agency.id, facts.program_id]);
+  for (const r of rows) {
+    if (plain(`${plain(r.first_name)} ${plain(r.last_name)}`) !== name) continue;
+    if ((!blank(facts.email) && plain(r.email) === plain(facts.email)) || (!blank(facts.phone) && await samePhone(r.phone, facts.phone)) || (!blank(facts.date_of_birth) && plain(r.date_of_birth).slice(0, 10) === plain(facts.date_of_birth).slice(0, 10))) return r.id;
+  }
+  return null;
+}
+
 /** Finds the lead this person already has, or makes one, and puts what they sent on its timeline. */
 export async function takeInquiry(ctx: Ctx, input: Inquiry): Promise<{ leadId: string; isNew: boolean }> {
   const facts = Object.fromEntries(Object.entries(input.facts).filter(([, v]) => !blank(v)));
@@ -53,7 +64,7 @@ export async function takeInquiry(ctx: Ctx, input: Inquiry): Promise<{ leadId: s
   const run = () => write(ctx, input, facts, tag); return tag ? openTags('arrival', run) : run();
 }
 async function write(ctx: Ctx, input: Inquiry, facts: Record<string, unknown>, tag: string | null): Promise<{ leadId: string; isNew: boolean }> {
-  let known = input.leadId !== undefined ? input.leadId : await knownPerson(ctx, 'lead', facts, { business: input.business });
+  let known = input.leadId !== undefined ? input.leadId : tag ? await knownClosed(ctx, facts) : await knownPerson(ctx, 'lead', facts, { business: input.business });
   if (known && tag && !(await query(`select 1 from o_lead where agency_id = $1 and id = $2 and program_id = $3 and sensitive_tags is not null`, [ctx.agency.id, known, facts.program_id])).length) known = null;
   let leadId = known;
   if (known) {
