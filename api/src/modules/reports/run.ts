@@ -14,14 +14,14 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, type ResolvedObject } from '../../platform/engine.js';
+import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
 import { bucketEnd, bucketLabel, bucketSql, fiscalStartMonth, GRAINS, namedRange, todayIn, type Grain } from './period.js';
-import { isSmall, suppressGrid } from './suppress.js';
+import { isSmall, protect, type Reason, type SumLine } from './suppress.js';
 import type {
-  BucketSpec, ColumnSpec, DashboardDimension, DashboardFilters, DetailColumn, DetailRow, FieldRef, GridCell, GridColumn, GridRow, GroupMeta, GroupSpec, MeasureMeta, MeasureSpec, ReportDefinition, ReportFilter, ReportResult, ValueFormat,
+  BucketSpec, RelatedSpec, ColumnSpec, DashboardDimension, DashboardFilters, DetailColumn, DetailRow, FieldRef, GridCell, GridColumn, GridRow, GroupMeta, GroupSpec, MeasureMeta, MeasureSpec, ReportDefinition, ReportFilter, ReportResult, ValueFormat,
 } from './types.js';
 
 type Kind = 'text' | 'number' | 'date' | 'datetime' | 'boolean' | 'array' | 'record' | 'person' | 'choice' | 'time' | 'json' | 'bucket';
@@ -48,8 +48,10 @@ export interface RunOptions {
   dashboard?: DashboardFilters | null;
   /** Detail rows to return: a page, or false for none. */
   details?: { page?: number; pageSize?: number } | false;
-  /** Hide small numbers below this threshold (reports for outside sharing). */
+  /** Leave out numbers derived from fewer people than this (suppress.ts), for readers who may not see the people. */
   suppress?: number | null;
+  /** Leave out zeros too, when the Privacy Officer asked for it. */
+  hideZeros?: boolean;
   fiscalStart?: number;
   /** Keep only the records behind one cell: the group values of its row and column. */
   drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null;
@@ -120,6 +122,8 @@ async function groupsIn(ctx: Ctx, filters: ReportFilter[]): Promise<Map<string, 
 class Builder {
   params: unknown[] = [];
   joins: string[] = [];
+  /** The name of the report's own table in the SQL. A total of related records is a query inside the query, with a name of its own. */
+  readonly alias: string;
   private aliases = new Map<string, string>();
   private calcCache = new Map<string, Val>();
   private calcStack: string[] = [];
@@ -127,7 +131,9 @@ class Builder {
   readonly nowIso: string;
   readonly fiscalStart: number;
 
-  constructor(readonly ctx: Ctx, readonly objects: Map<string, ResolvedObject>, readonly root: ResolvedObject, readonly def: ReportDefinition, readonly options: RunOptions) {
+  constructor(readonly ctx: Ctx, readonly objects: Map<string, ResolvedObject>, readonly root: ResolvedObject, readonly def: ReportDefinition, readonly options: RunOptions, inside?: { params: unknown[]; alias: string }) {
+    this.alias = inside?.alias ?? 't';
+    if (inside) this.params = inside.params;
     const at = now();
     this.today = todayIn(ctx.agency.timezone, at);
     this.nowIso = at.toISOString();
@@ -165,7 +171,7 @@ class Builder {
     const existing = this.aliases.get(path);
     if (existing) return existing;
     if (!this.options.system && !this.ctx.can(`${target.key}.view`)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
-    const alias = `j${this.aliases.size + 1}`;
+    const alias = `${this.alias === 't' ? '' : this.alias}j${this.aliases.size + 1}`;
     this.aliases.set(path, alias);
     const on = [`${alias}.id = ${columnExpr(field, from)}`, `${alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${alias}.deleted_at is null`];
     const access = this.accessSql(alias, target.base);
@@ -185,7 +191,7 @@ class Builder {
     const parts = path.split('.');
     if (parts.length > 3) throw badRequest('A report can follow links two levels deep at most.');
     let object = this.root;
-    let alias = 't';
+    let alias = this.alias;
     const labels: string[] = [];
     for (let i = 0; i < parts.length; i += 1) {
       const key = parts[i]!;
@@ -239,7 +245,7 @@ class Builder {
         now: this.nowIso,
         resolve: (name) => {
           const other = this.def.calcs.find((c) => c.id === name || c.id === name.replace(/^calc:/, ''));
-          const val = other ? this.calc(other.id) : this.path(name);
+          const val = other ? this.calc(other.id) : name.startsWith('rel:') ? this.relatedValue(name.slice(4)) : this.path(name);
           return { sql: val.sql, type: this.valueType(val) };
         },
       });
@@ -284,11 +290,49 @@ class Builder {
     };
   }
 
-  /** Any way a report names a value: a field path, a calculated column or a set of ranges. */
+  private relatedCount = 0;
+  private relatedSpec(id: string): RelatedSpec {
+    const spec = this.def.related?.find((r) => r.id === id);
+    if (!spec) throw badRequest('This report uses a related record count that no longer exists.');
+    return spec;
+  }
+
+  /** The query over the related records of one row: "notes of this episode in the last 30 days". Same access rules as everywhere. */
+  private relatedQuery(spec: RelatedSpec, field?: FieldRef): { from: string; value: Val | null } {
+    const target = this.objects.get(spec.object);
+    if (!target) throw badRequest(`"${spec.label}" reads records that are not available.`);
+    if (!this.options.system && !this.ctx.can(`${target.key}.view`)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
+    if (this.alias !== 't') throw badRequest('Related records cannot be nested.');
+    this.relatedCount += 1;
+    const child = new Builder(this.ctx, this.objects, target, { ...this.def, object: spec.object, filters: spec.filters ?? [], match: spec.match, logic: undefined, calcs: [], buckets: [], related: [] }, { ...this.options, extraFilters: undefined, dashboard: null, drill: null }, { params: this.params, alias: `r${this.relatedCount}` });
+    const link = child.path(spec.via); const own = spec.from && spec.from !== 'id' ? this.path(spec.from) : null;
+    if (link.kind !== 'record' || (own ? own.kind !== 'record' || own.ref !== link.ref : link.ref !== this.root.key)) throw badRequest(`"${spec.label}" is not linked to ${this.root.plural.toLowerCase()} by that field.`);
+    const value = field ? child.path(field) : null;
+    const where = child.where([`${link.sql} = ${own ? own.sql : 't.id'}`]);
+    return { value, from: `from ${tableOf(target.base)} ${child.alias} ${child.joins.join(' ')} where ${where}` };
+  }
+
+  /** A count, total or first and last value over related records, as one value of the row. */
+  private relatedValue(id: string): Val {
+    const spec = this.relatedSpec(id);
+    if (spec.fn === 'count') return { sql: `(select count(*) ${this.relatedQuery(spec).from})::numeric`, kind: 'number', label: spec.label, format: 'number', decimals: 0 };
+    if (!spec.field) throw badRequest(`Choose the field of "${spec.label}".`);
+    const { from, value } = this.relatedQuery(spec, spec.field); const of = value!;
+    if (spec.fn === 'count_distinct') return { sql: `(select count(distinct (${of.sql})::text) ${from})::numeric`, kind: 'number', label: spec.label, format: 'number', decimals: 0 };
+    if (spec.fn === 'min' || spec.fn === 'max') {
+      if (!['number', 'date', 'datetime'].includes(of.kind)) throw badRequest(`"${of.label}" is not a number or a date.`);
+      return { sql: `(select ${spec.fn}(${of.sql}) ${from})`, kind: of.kind, label: spec.label, format: of.format };
+    }
+    if (of.kind !== 'number') throw badRequest(`"${of.label}" is not a number.`);
+    return { sql: `(select ${spec.fn}(${of.sql}) ${from})`, kind: 'number', label: spec.label, format: of.format ?? 'number', decimals: spec.fn === 'avg' ? 1 : undefined };
+  }
+
+  /** Any way a report names a value: a field path, a calculated column, a set of ranges or a value of related records. */
   ref(ref: FieldRef, allowMasked = false): Val {
     if (typeof ref !== 'string' || !ref) throw badRequest('Choose a field.');
     if (ref.startsWith('calc:')) return this.calc(ref.slice(5));
     if (ref.startsWith('bucket:')) return this.bucket(ref.slice(7));
+    if (ref.startsWith('rel:')) return this.relatedValue(ref.slice(4));
     return this.path(ref, allowMasked);
   }
 
@@ -301,12 +345,16 @@ class Builder {
     const path = filter.field.split('.').slice(0, -1); let object = this.root.base.key;
     for (const key of path) object = this.objects.get(object)?.fieldMap.get(key)?.ref ?? '';
     const to = object === 'member' ? path.join('.') : [...path, 'member_id'].join('.');
-    const col = to ? this.ref(to).sql : 't."id"'; const ids = [filter.value].flat().flatMap((id) => this.options.groups?.get(String(id)) ?? []);
+    const col = to ? this.ref(to).sql : `${this.alias}."id"`; const ids = [filter.value].flat().flatMap((id) => this.options.groups?.get(String(id)) ?? []);
     return filter.op === 'not_in' ? `(${col} is null or not (${col} = any(${this.p(ids)}::uuid[])))` : `${col} = any(${this.p(ids)}::uuid[])`;
   }
 
   filter(filter: ReportFilter): string {
     if (filter.field.split('.').at(-1) === GROUP_FIELD) return this.groupFilter(filter);
+    if (filter.op === 'with' || filter.op === 'without') {
+      if (!filter.field.startsWith('rel:')) throw badRequest('Choose related records for this filter.');
+      return `${filter.op === 'with' ? '' : 'not '}exists (select 1 ${this.relatedQuery(this.relatedSpec(filter.field.slice(4))).from})`;
+    }
     const val = this.ref(filter.field);
     const col = val.sql;
     const isArray = val.kind === 'array';
@@ -391,8 +439,8 @@ class Builder {
   }
 
   where(extra: string[] = []): string {
-    const where = [`t.agency_id = ${this.p(this.ctx.agency.id)}`, 't.deleted_at is null'];
-    const access = this.accessSql('t', this.root.base);
+    const where = [`${this.alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${this.alias}.deleted_at is null`];
+    const access = this.accessSql(this.alias, this.root.base);
     if (access) where.push(access);
     const own = this.filters(this.def.filters ?? [], this.def.match, this.def.logic);
     if (own) where.push(own);
@@ -631,7 +679,8 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     }
     const anyUnnest = groups.some((g) => g.unnest);
     const measures = (def.measures?.length ? def.measures : [{ id: 'count', fn: 'count' as const }]).slice(0, 12);
-    const select: string[] = ['t.id as _id', ...groups.map((g, i) => `${g.expr} as g${i}`)];
+    const people = threshold ? personOf(builder) : null;
+    const select: string[] = ['t.id as _id', ...(people ? [`${people} as _p`] : []), ...groups.map((g, i) => `${g.expr} as g${i}`)];
     const aggregates: string[] = [];
     const formulas = new Map<string, Node>();
     measures.forEach((measure, i) => {
@@ -660,7 +709,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
         if (val.kind === 'array' || val.kind === 'json') throw badRequest(`"${val.label}" cannot be totalled.`);
         const numeric = val.kind === 'number' || val.kind === 'boolean';
         const input = val.kind === 'boolean' ? `(case when ${val.sql} then 1 else 0 end)` : val.sql;
-        select.push(`${measure.fn === 'count_distinct' ? `(${input})::text` : input} as v${i}`);
+        select.push(`${measure.fn === 'count_distinct' ? `(${input})::text` : val.kind === 'datetime' && measure.fn !== 'count' ? builder.dateSql(val) : input} as v${i}`);
         switch (measure.fn) {
           case 'count': sql = `count(v${i})${tail}::float`; break;
           case 'count_distinct': sql = `count(distinct v${i})${tail}::float`; break;
@@ -670,19 +719,20 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
             break;
           case 'min': case 'max':
             sql = numeric ? `${measure.fn}(v${i})${tail}::float` : `${measure.fn}(v${i})${tail}::text`;
-            if (!numeric) format = 'text';
+            if (!numeric) format = val.kind === 'date' || val.kind === 'datetime' ? 'date' : 'text';
             break;
           default:
             if (!numeric) throw badRequest(`"${val.label}" is not a number, so it cannot be ${measure.fn === 'sum' ? 'added up' : 'averaged'}.`);
             sql = `${measure.fn}(v${i})${tail}::float`;
         }
         if (measure.fn !== 'count' && measure.fn !== 'count_distinct') {
-          format = measure.format ?? val.format ?? format;
+          format = format === 'date' ? 'date' : measure.format ?? val.format ?? format;
           decimals = measure.decimals ?? val.decimals ?? (format === 'currency' ? 2 : measure.fn === 'avg' || measure.fn === 'median' ? 1 : 0);
         }
       }
       result.measures.push({ id: measure.id, label: measureLabel(measure, val, root), format, decimals });
       aggregates.push(`${sql} as m${i}`);
+      if (people && filterSql) aggregates.push(`count(distinct _p)${tail}::int as p${i}`);
     });
 
     const where = builder.where([...(extra ? [extra] : []), ...drillParts]);
@@ -696,13 +746,13 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
         sets.push(`(${cols.join(', ')})`);
       }
       const names = groups.map((_, i) => `g${i}`);
-      const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...aggregates].join(', ')}
+      const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...(people ? ['count(distinct _p)::int as _pn'] : []), ...aggregates].join(', ')}
         from (select ${select.join(', ')} from ${tableOf(root.base)} t ${builder.joins.join(' ')} where ${where}) b
         ${groups.length ? `group by grouping sets (${sets.join(', ')})` : ''} limit ${MAX_GROUP_ROWS + 1}`;
       const raw = await (groups.length ? runGrouped(sql, builder.params) : run<Record<string, unknown>>(sql, builder.params));
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
-      await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
-      if (threshold) applySuppression(result, threshold, R, C);
+      const behind = await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
+      if (threshold) applySuppression(result, threshold, behind, measures, formulas, options.hideZeros === true);
     }
 
     // ----- Detail rows -----
@@ -777,9 +827,9 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
 async function assemble(
   ctx: Ctx, result: ReportResult, def: ReportDefinition, groups: BuiltGroup[], raw: Array<Record<string, unknown>>, measures: MeasureSpec[],
   formulas: Map<string, Node>, picklists: Map<string, PicklistOption[]>, R: number, C: number,
-): Promise<void> {
+): Promise<People> {
   const N = groups.length;
-  interface Cell { rk: Array<string | null>; ck: Array<string | null>; rl: number; cl: number; n: number; v: Array<number | string | null> }
+  interface Cell { rk: Array<string | null>; ck: Array<string | null>; rl: number; cl: number; n: number; v: Array<number | string | null>; p: number; ps: Array<number | null> }
   const cells = new Map<string, Cell>();
   const cellKey = (rk: Array<string | null>, ck: Array<string | null>) => `${rk.length}|${keyOf(rk)}|${ck.length}|${keyOf(ck)}`;
   for (const row of raw) {
@@ -792,7 +842,7 @@ async function assemble(
     const rk = Array.from({ length: rl }, (_, i) => (row[`g${i}`] === null || row[`g${i}`] === undefined ? null : String(row[`g${i}`])));
     const ck = Array.from({ length: cl }, (_, i) => (row[`g${R + i}`] === null || row[`g${R + i}`] === undefined ? null : String(row[`g${R + i}`])));
     const v = measures.map((_, i) => { const value = row[`m${i}`]; return value === null || value === undefined ? null : typeof value === 'number' ? value : String(value); });
-    cells.set(cellKey(rk, ck), { rk, ck, rl, cl, n: Number(row._n ?? 0), v });
+    cells.set(cellKey(rk, ck), { rk, ck, rl, cl, n: Number(row._n ?? 0), v, p: Number(row._pn ?? row._n ?? 0), ps: measures.map((_, i) => (row[`p${i}`] === undefined ? null : Number(row[`p${i}`]))) });
   }
 
   // Summary formulas and "percent of" views are worked out per cell from the other measures.
@@ -837,8 +887,9 @@ async function assemble(
     if (group.val.kind === 'person') {
       for (const u of await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...values]])) map.set(u.id, u.name);
     } else if (group.val.kind === 'record' && group.val.ref) {
-      const ref = (await loadObjects(ctx.agency.id)).get(group.val.ref);
-      if (ref) for (const r of await query<{ id: string; name: string | null }>(`select r.id, ${nameExpr(ref.base, 'r')} as name from ${tableOf(ref.base)} r where r.agency_id = $1 and r.id = any($2::uuid[])`, [ctx.agency.id, [...values].filter(isUuid)])) map.set(r.id, r.name ?? 'Untitled');
+      // Counted, but named only for who may open it.
+      const seen = await visibleNames(ctx, group.val.ref, [...values].filter(isUuid)); let closed = 0;
+      for (const value of values) map.set(value, seen.has(value) ? seen.get(value) || 'Untitled' : `No access${(closed += 1) > 1 ? ` (${closed})` : ''}`);
     } else if (group.val.picklist) {
       for (const option of picklists.get(group.val.picklist) ?? []) map.set(option.value, option.label);
     } else if (group.meta.kind === 'date') {
@@ -949,42 +1000,68 @@ async function assemble(
   result.columns = columns;
   result.rows = rows;
   result.recordCount = grand?.n ?? 0;
+  return { of: (rowKeys, colKeys) => { const cell = cells.get(cellKey(rowKeys, colKeys)); return cell ? { all: cell.p, each: cell.ps } : null; }, cut: result.groupCount > rows.filter((row) => row.level === 1).length };
 }
 
-/** Hides small cells (and one more beside each, so totals do not give them away). */
-function applySuppression(result: ReportResult, threshold: number, R: number, C: number): void {
-  const leafColumns = result.columns.filter((c) => (C === 0 ? true : !c.total));
-  const hide = (cell: GridCell | undefined) => { if (cell) { cell.v = cell.v.map(() => null); cell.n = null; cell.s = true; } };
-  for (let level = 1; level <= R; level += 1) {
-    const families = new Map<string, GridRow[]>();
-    for (const row of result.rows) {
-      if (row.total || row.level !== level) continue;
-      const parent = keyOf(row.keys.slice(0, -1));
-      if (!families.has(parent)) families.set(parent, []);
-      families.get(parent)!.push(row);
-    }
-    for (const family of families.values()) {
-      const counts = family.map((row) => leafColumns.map((column) => row.cells[column.id]?.n ?? null));
-      const mask = suppressGrid(counts, threshold);
-      family.forEach((row, r) => leafColumns.forEach((column, c) => { if (mask[r]![c]) hide(row.cells[column.id]); }));
-    }
+/** The people behind a cell: all of its records, and the records each measure with filters of its own counts. */
+interface People { of: (rowKeys: Array<string | null>, colKeys: Array<string | null>) => { all: number; each: Array<number | null> } | null; cut: boolean }
+
+/** Whom a record is about: its member, else its staff member, else the record itself. Small numbers are counted in people, not in records. */
+function personOf(builder: Builder): string {
+  const { root, objects } = builder; const own = `t.id::text`;
+  if (root.key === 'member') return own;
+  const link = (object: ResolvedObject | undefined) => (object?.fieldMap.get('member_id')?.ref === 'member' ? 'member_id' : null);
+  const direct = link(root); const via = ['episode_id', 'claim_id', 'service_line_id', 'referral_id'].filter((k) => root.fieldMap.get(k)?.type === 'lookup' && link(objects.get(root.fieldMap.get(k)!.ref!)));
+  const paths = [...(direct ? [direct] : []), ...(direct ? [] : via.slice(0, 1).map((k) => `${k}.member_id`))];
+  if (paths.length) return `coalesce(${paths.map((p) => `(${builder.path(p).sql})::text`).join(', ')}, ${own})`;
+  return root.fieldMap.get('user_id')?.type === 'user' ? `coalesce(${builder.path('user_id').sql}, ${own})` : own;
+}
+
+/** Leaves out what could point to a person (suppress.ts has the rule). Works on the finished table, as its last step. */
+function applySuppression(result: ReportResult, threshold: number, behind: People, measures: MeasureSpec[], formulas: Map<string, Node>, hideZeros: boolean): void {
+  const at = (row: GridRow, column: GridColumn) => `${row.id}|${column.id}`;
+  // The sums a reader can do: each group with the groups under it, in both directions, up to the totals.
+  const lines: SumLine[] = [];
+  const under = <T extends { keys: Array<string | null> }>(all: T[], parent: T) => all.filter((x) => x.keys.length === parent.keys.length + 1 && parent.keys.every((k, i) => k === x.keys[i]));
+  const rowKids = new Map(result.rows.map((row) => [row.id, under(result.rows, row)])); const colKids = new Map(result.columns.map((column) => [column.id, under(result.columns, column)]));
+  for (const column of result.columns) for (const row of result.rows) {
+    const kids = rowKids.get(row.id)!; if (kids.length) lines.push({ parent: at(row, column), children: kids.map((k) => at(k, column)), open: row.total && behind.cut });
+    const across = colKids.get(column.id)!; if (across.length) lines.push({ parent: at(row, column), children: across.map((k) => at(row, k)) });
   }
-  // Subtotal and total cells are hidden when they are small themselves.
-  for (const row of result.rows) {
-    for (const column of result.columns) {
-      const cell = row.cells[column.id];
-      if (cell && !cell.s && isSmall(cell.n, threshold)) hide(cell);
-    }
+  const all = new Map<string, number>(); const each = measures.map(() => new Map<string, number>()); const cells = new Map<string, GridCell>();
+  for (const row of result.rows) for (const column of result.columns) {
+    const cell = row.cells[column.id]; const p = cell && behind.of(row.keys, column.keys); if (!cell || !p) continue; const id = at(row, column); cells.set(id, cell);
+    all.set(id, p.all); p.each.forEach((n, i) => { if (n !== null) each[i]!.set(id, n); });
   }
-  // The total row follows the same "one more" rule across its columns.
-  if (C > 0) {
-    const total = result.rows.find((r) => r.total);
-    if (total) {
-      const mask = suppressGrid([leafColumns.map((column) => total.cells[column.id]?.n ?? null)], threshold);
-      leafColumns.forEach((column, c) => { if (mask[0]![c]) hide(total.cells[column.id]); });
-    }
+  const zero = (counts: Map<string, number>) => new Set(hideZeros ? [...counts].filter(([, n]) => n === 0).map(([id]) => id) : []);
+  const whole = protect(all, lines, threshold, zero(all));
+  // A measure with filters is a number of its own, and what it leaves out is one too: 39 accepted of 40 says that one was not.
+  const single = each.map((counts) => (counts.size ? protect(counts, lines, threshold, new Set([...zero(counts), ...[...counts].filter(([id, n]) => isSmall((all.get(id) ?? 0) - n, threshold)).map(([id]) => id)])) : new Map<string, Reason>()));
+  const index = new Map(measures.map((m, i) => [m.id, i])); const total = result.rows.find((r) => r.total)!; let hiddenCells = 0; let of = 0; const log: SuppressionEntry[] = [];
+  const out = new Map<string, Set<number>>();
+  for (const id of cells.keys()) {
+    const gone = new Set<number>(whole.has(id) ? measures.map((_, i) => i) : single.flatMap((h, i) => (h.has(id) ? [i] : [])));
+    // What is worked out from a number that is not shown is not shown.
+    measures.forEach((m, i) => { const tree = formulas.get(m.id); if (tree && [...formulaRefs(tree)].some((name) => gone.has(index.get(name)!))) gone.add(i); });
+    out.set(id, gone);
   }
+  for (const row of result.rows) for (const column of result.columns) {
+    const id = at(row, column); const cell = cells.get(id); if (!cell) continue; const gone = out.get(id)!;
+    measures.forEach((m, i) => { if (!m.show || m.show === 'value') return; const base = m.show === 'pct_total' ? `${total.id}|total` : m.show === 'pct_row' ? `${row.id}|total` : `${total.id}|${column.id}`; if (out.get(base)?.has(i)) gone.add(i); });
+    of += measures.length; hiddenCells += gone.size; if (!gone.size) continue;
+    for (const i of gone) log.push({ row: row.labels, column: column.labels, measure: result.measures[i]!.label, reason: whole.get(id) ?? single[i]!.get(id) ?? 'derived' });
+    if (gone.size === measures.length) { cell.v = cell.v.map(() => null); cell.n = null; cell.s = true; } else { cell.v = cell.v.map((v, i) => (gone.has(i) ? null : v)); cell.n = null; cell.h = [...gone].sort((a, b) => a - b); }
+  }
+  // A first or last date is one person's date: it is shown as its month.
+  result.measures.forEach((m, i) => { if (m.format === 'date') for (const cell of cells.values()) if (typeof cell.v[i] === 'string') cell.v[i] = String(cell.v[i]).slice(0, 7); });
+  result.hidden = { cells: hiddenCells, of }; suppressionLogs.set(result, log);
+  if (result.recordCount !== null && cells.get(`${total.id}|total`)?.s) result.recordCount = null;
   result.details = null;
 }
+
+export interface SuppressionEntry { row: string[]; column: string[]; measure: string; reason: Reason }
+/** Which numbers were left out and why. For the agency's own log only: it never leaves with the result. */
+const suppressionLogs = new WeakMap<ReportResult, SuppressionEntry[]>();
+export const suppressionLogOf = (result: ReportResult): SuppressionEntry[] => suppressionLogs.get(result) ?? [];
 
 export { type BucketSpec };
