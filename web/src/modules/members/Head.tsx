@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { Icon } from '../../ui/Icon';
@@ -43,6 +44,13 @@ function About({ member }: { member: RecordRow }) {
       {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
     </span>
   );
+}
+
+/** Date of birth, allergies and a safety hold, for a screen that is about a member but is not the record: a conversation, a visit. */
+export function MemberFacts({ id }: { id: string }) {
+  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; if (!member) return null;
+  const a = chart?.allergies;
+  return <span className="pg-who">{member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}</span> : null}{a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}</span>;
 }
 
 function Buttons({ member }: { member: RecordRow }) {

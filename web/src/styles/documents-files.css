@@ -4,7 +4,7 @@
 .dx-place { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--ant-border-radius); background: transparent; color: var(--ant-color-text); font: inherit; text-align: left; cursor: pointer; }
 .dx-place:hover { background: var(--ant-color-fill-tertiary); }
 .dx-place.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
-.dx-rail-head { margin: 14px 10px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.dx-rail-head { margin: 14px 10px 4px; font-size: 12px; font-weight: 600; }
 .dx-rail-empty { padding: 0 10px; font-size: 13px; }
 .dx-tree.ant-tree { background: transparent; }
 .dx-tree-node { display: inline-flex; align-items: center; gap: 6px; }

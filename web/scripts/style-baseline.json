@@ -105,8 +105,7 @@
  "src/styles/documents-files.css": {
   "size": 14,
   "color": 29,
-  "width": 7,
-  "capitals": 1
+  "width": 7
  },
  "src/styles/documents-sign.css": {
   "size": 17,
@@ -166,8 +165,7 @@
  },
  "src/styles/messaging.css": {
   "size": 32,
-  "width": 20,
-  "capitals": 1
+  "width": 19
  },
  "src/styles/nav.css": {
   "width": 2
