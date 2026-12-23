@@ -57,4 +57,5 @@ input.pf-input { white-space: nowrap; }
   .pf-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pf-row > label { grid-column: 1 / -1; }
   .pf-todo button, .pf-row > .ant-checkbox-wrapper { min-height: 44px; }
+  .pf-row > .ant-checkbox-wrapper { align-items: center; }
 }
