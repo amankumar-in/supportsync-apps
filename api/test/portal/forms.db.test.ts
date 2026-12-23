@@ -21,7 +21,7 @@ describe.skipIf(!url)('forms on the member website', () => {
   };
   const asked = async (formId: string, more: Record<string, unknown> = {}) => { const r = await call(staff, 'POST', '/api/clinical/responses', { formId, memberId, fillSource: 'member', ...more }); expect(r.s, JSON.stringify(r.b)).toBe(201); return r.b.response.id as string; };
   const invite = async (email: string, extra: Record<string, unknown>, body: Record<string, unknown>) => {
-    const made = await call(staff, 'POST', `/api/members/${memberId}/portal/invites`, { kind: 'link', email, send: false, ...extra }); expect(made.s, JSON.stringify(made.b)).toBe(201);
+    const made = await call(staff, 'POST', `/api/members/${memberId}/portal/invites`, { kind: 'link', identity_method: 'known_to_staff', email, send: false, ...extra }); expect(made.s, JSON.stringify(made.b)).toBe(201);
     const token = (made.b.path as string).split('/').pop()!.split('?')[0]!;
     expect((await call({}, 'POST', `/api/portal/invite/${token}`, { password: PASS, accept_terms: true, code: made.b.code, ...body })).s).toBe(200);
     return signIn(email);

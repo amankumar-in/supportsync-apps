@@ -10,7 +10,7 @@ import { changeRoster } from '../scheduling/actions.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
 import { memberPage, type PageRow } from '../scheduling/booking.js';
 import { systemCtxFor } from '../workflow/store.js';
-import { assertAllowed, logEvent, noPreview, type View } from './service.js';
+import { assertAllowed, logEvent, noPreview, type View, portalSettings } from './service.js';
 import { appointmentFor } from './wired.js';
 
 registerDdl(`create table if not exists portal_favorite_staff (agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, staff_id text not null, created_at timestamptz not null, primary key (agency_id, member_id, staff_id))`);
@@ -23,6 +23,7 @@ interface Choice { page_id: string; slug: string; title: string; description: st
 /** What this member may book, and their favorite staff first. Helpers book for the member only when they were given appointments. */
 export async function bookingChoices(view: View): Promise<{ on: boolean; pages: Choice[]; groups: Awaited<ReturnType<typeof openGroups>> }> {
   await allowed(view);
+  if (portalSettings(view.agency).hidden.includes('booking')) return { on: false, pages: [], groups: [] };
   const favorites = new Set((await query<{ staff_id: string }>(`select staff_id from portal_favorite_staff where agency_id = $1 and member_id = $2`, [view.agency.id, view.member.id])).map((f) => f.staff_id));
   const pages: Choice[] = [];
   for (const raw of await pagesFor(view)) {
@@ -41,6 +42,7 @@ export async function bookingChoices(view: View): Promise<{ on: boolean; pages: 
 /** Opens a page for this member: a link that works once, within the hour. */
 export async function startBooking(view: View, input: { page_id: string; appointment_type_id: string; staff_id?: string | null }) {
   noPreview(view); await allowed(view);
+  if (portalSettings(view.agency).hidden.includes('booking')) throw notFound('Booking page');
   const page = (await pagesFor(view)).map(memberPage).find((p) => p.id === input.page_id);
   if (!page || !page.appointment_type_ids?.includes(input.appointment_type_id)) throw notFound('Booking page');
   if (input.staff_id && !page.staff_ids?.includes(input.staff_id)) throw conflict('This person cannot be booked here. Choose another.');

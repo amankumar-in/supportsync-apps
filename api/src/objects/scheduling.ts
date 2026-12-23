@@ -128,6 +128,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), text('color', 'Color'), area('description', 'Description', { }),
+    area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('service_code', 'Default procedure code', { format: 'hcpcs' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
@@ -142,7 +143,7 @@ defineObject({
     bool('follow_up_on_no_show', 'Follow-up task on no-show', { default: true }), pick('member_messages', 'Booking, change and cancellation messages', 'appointment_type_messages', { default: 'agency' }), pick('status', 'Status', 'active_status', { default: 'active' }), num('position', 'Order'),
   ],
   sections: [
-    { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description'] },
+    { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description', 'member_prep', 'member_prep_es'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
     { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
@@ -255,6 +256,8 @@ defineObject({
     pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), pick('cancelled_by_party', 'Canceled by', 'appointment_cancelled_party', { readOnly: true }), user('cancelled_by', 'Cancellation recorded by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
     pick('no_show_reason', 'No-show reason', 'appointment_no_show_reason'),
     ref('rescheduled_from_id', 'Rescheduled from', 'calendar_event', { readOnly: true }), ref('rescheduled_to_id', 'Rescheduled to', 'calendar_event', { readOnly: true }), pick('reschedule_reason', 'Reschedule reason', 'appointment_reschedule_reason'), pick('rescheduled_by', 'Rescheduled by', 'appointment_rescheduled_by'),
+    user('safety_user_id', 'Safety check-in by', { readOnly: true }), datetime('safety_started_at', 'Safety check-in started', { readOnly: true }), datetime('safety_expected_end', 'Expected to check out', { readOnly: true }),
+    datetime('safety_ended_at', 'Checked out safely', { readOnly: true }), user('safety_contact_id', 'Also alerted', { readOnly: true }), datetime('safety_alerted_at', 'Safety alert sent', { readOnly: true }),
     datetime('checked_in_at', 'Check-in time', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }),
     // The room board: where the member is right now, who put them there, and when they were taken off the board.
     ref('placed_location_id', 'Member location', 'schedule_resource', { readOnly: true }), datetime('placed_at', 'Placed at', { readOnly: true }), user('placed_by', 'Placed by', { readOnly: true }), datetime('board_cleared_at', 'Removed from board', { readOnly: true }), datetime('started_at', 'Start time', { readOnly: true }), datetime('completed_at', 'Completion date', { readOnly: true }),

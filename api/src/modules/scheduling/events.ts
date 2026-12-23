@@ -5,6 +5,7 @@ import { now } from '../../lib/clock.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { visibleNames } from '../../platform/engine.js';
 import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
@@ -405,12 +406,14 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const others = await busyFor(agencyId, tz, { staffIds, resourceIds, memberIds }, from, to, { excludeIds: first.id ? [first.id] : [], excludeSeriesId: first.seriesId ?? null });
   // A conflict message names the other entry only to the people on it. Anyone else learns that the time is taken, not what by:
   // an entry read in from an outside calendar is "Busy (outside calendar)", a private one "Busy", a member's appointment "Appointment".
+  // Only somebody who may open the member learns whose appointment it is.
+  const open = await visibleNames(ctx, 'member', [...new Set([...memberIds, ...others.flatMap((o) => o.member_ids)])]);
   for (const other of others) {
     const g = other.guard;
     if (!g || g.owners.includes(ctx.user.id)) continue;
     if (g.outside) other.title = 'Busy (outside calendar)';
     else if (g.private) other.title = 'Busy';
-    else if (g.hasMember && !ctx.can('member.view')) other.title = 'Appointment';
+    else if ((g.hasMember || other.member_ids.length) && !(other.member_ids.length && other.member_ids.every((id) => open.has(id)))) other.title = 'Appointment';
   }
   const working = await workingFor(agencyId, staffIds, from, to, tz);
   const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
@@ -418,7 +421,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const names: Record<string, string> = {};
   for (const [id, name] of (await loadLabels(agencyId, [], staffIds)).users) names[id] = name;
   if (resourceIds.length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, resourceIds])) names[r.id] = r.name;
-  if (memberIds.length && ctx.can('member.view')) for (const m of await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, memberIds])) names[m.id] = m.name;
+  for (const id of memberIds) if (open.has(id)) names[id] = open.get(id)!;
 
   const typeId = first.appointment_type_id ?? null;
   const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null }>(

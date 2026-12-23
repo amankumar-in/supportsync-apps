@@ -1,11 +1,11 @@
-// My tasks, team queues and To Do setup (docs/requirements/tasks-rebuild-precedents.md).
+// My tasks, team queues and Task settings (docs/requirements/tasks-rebuild-precedents.md).
 //
 // My tasks follows Asana's My Tasks: only the signed-in person's tasks, in four built-in sections (Recently
 // assigned, Today, Upcoming, Later) plus sections the person adds. A new assignment lands in Recently assigned.
 // Tasks move up by date: to Upcoming 7 days before the due (or start) date and to Today 1 day before; a task with
 // no date stays where it was put. Custom sections are the person's own and are never rearranged by date.
 //
-// Team queues follow Salesforce queues: the queue holds a task until a member takes it. To Do setup follows the
+// Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
 import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
@@ -192,7 +192,7 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
   return { taken, skipped };
 }
 
-// ---------- To Do setup ----------
+// ---------- Task settings ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
 export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** How many days before its end a consent or an authorization shows on My Work. */ consentDays?: number; authDays?: number; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }

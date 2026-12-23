@@ -65,6 +65,13 @@ describe('simulator and status', () => {
   });
 });
 
+describe('outside production', () => {
+  it('never reaches a real phone, also with the provider’s keys present (COMM-211)', () => {
+    const adapter = adapters.adapterFor('sms');
+    expect(process.env.NODE_ENV).not.toBe('production'); expect(adapter?.live).not.toBe(true);
+  });
+});
+
 describe('browser push', () => {
   it('signs a VAPID header a push service can verify', async () => {
     const { generateKeyPairSync, createPublicKey, verify } = await import('node:crypto');

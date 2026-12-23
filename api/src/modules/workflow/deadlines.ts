@@ -15,6 +15,8 @@ export interface EffectiveClock {
   confirmed: boolean;
   roll: 'none' | 'next_business_day' | 'previous_business_day';
   leadTimes: number[];
+  edition?: string;
+  warnDays?: number;
   party: 'agency' | 'plan' | 'state';
 }
 
@@ -25,7 +27,7 @@ export function resolveClock(rule: DeadlineRule, clocks: ClockDef[], scope?: Sco
   if (key) {
     const clock = clocks.find((c) => c.key === key);
     if (!clock) return null;
-    return { clockKey: clock.key, name: clock.name, amount: clock.amount, unit: clock.unit, direction: clock.direction, anchor: clock.anchor, label: clock.label, text: clock.text, confirmed: clock.confirmed, roll: clock.roll ?? 'none', leadTimes: clock.leadTimes ?? [], party: clock.party ?? 'agency' };
+    return { clockKey: clock.key, name: clock.name, amount: clock.amount, unit: clock.unit, direction: clock.direction, anchor: clock.anchor, label: clock.label, text: clock.text, confirmed: clock.confirmed, roll: clock.roll ?? 'none', leadTimes: clock.leadTimes ?? [], edition: clock.edition, warnDays: clock.warnDays, party: clock.party ?? 'agency' };
   }
   if (rule.amount === undefined || !rule.unit) return null;
   const label = rule.label ?? 'AGENCY';

@@ -15,6 +15,7 @@ import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
+import { ConferenceDialog } from './ConferenceDialog';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { CaseWork } from '../programs/case/CaseWork';
 import { CareGaps } from '../quality/CareGaps';
@@ -47,9 +48,11 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
   );
 }
 
+const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
+  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
+  const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
   const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
@@ -105,7 +108,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         </Section>
       )}
       <CaseWork episodeId={ep.id} />
-      <Section title="Recent contacts">
+      <Section title="Recent contacts" extra={can('note.create') && can('task.create') && ep.stage !== 'closed' && <Button type="link" size="small" onClick={() => setConferring(true)}>Record case conference</Button>}>
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {
             const how = c.method ? label(c.kind === 'note' ? 'contact_method' : 'outreach_method', c.method) : '';
@@ -113,6 +116,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           })}</ul>
         )}
       </Section>
+      {conferring && <ConferenceDialog episodeId={ep.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       <CareGaps memberId={String(member.id)} />
       <Folds>
         {(!can('authorization.view') || (!service && !outreach)) && (
@@ -121,6 +125,17 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           {outreach && <p><Link to={`/o/authorization/${outreach.id}`}>Outreach</Link> <Status tone={authTone(outreach.status)}>{label('auth_status', outreach.status)}</Status> Until {formatDate(outreach.end_date)}{outreach.plan_reference ? `, ${outreach.plan_reference}` : ''}</p>}
           {!service && !outreach && <p>No authorization on file.</p>}
         </Fold>
+        )}
+        {(ep.key_dates?.length ?? 0) > 0 && (
+          <Fold title="Key dates" summary={`${ep.key_dates!.at(-1)!.label} ${formatDate(ep.key_dates!.at(-1)!.on)}`}>
+            <Facts items={ep.key_dates!.map((d) => [d.label, formatDate(d.on)])} />
+          </Fold>
+        )}
+        {(ep.documents?.length ?? 0) > 0 && (
+          <Fold title="Documents needed" summary={ep.documents!.every((x) => x.state === 'present' || x.state === 'declined') ? 'All answered' : `${ep.documents!.filter((x) => x.state === 'missing' || x.state === 'expired').length} missing or expired`}>
+            {ep.documents!.map((x) => <p key={x.key}>{x.label} <Status tone={x.state === 'present' ? 'good' : x.state === 'declined' ? 'none' : 'warn'}>{DOC_STATE[x.state]}</Status>{x.on ? ` ${formatDate(x.on)}` : ''}</p>)}
+            <Link to={`/o/member/${member.id}?tab=documents`}>Open documents</Link>
+          </Fold>
         )}
         <Fold title="Consent" summary={`${ascmi ? `ASCMI ${label('consent_status', ascmi.status).toLowerCase()}` : 'No ASCMI consent on file'}, ${d.consent.releases} ${d.consent.releases === 1 ? 'release' : 'releases'} of information`}>
           {ascmi && <p>ASCMI <Status tone={['active', 'expiring'].includes(ascmi.status) ? 'good' : ascmi.status === 'declined' ? 'warn' : 'none'}>{label('consent_status', ascmi.status)}</Status>{ascmi.signed_on ? ` Signed ${formatDate(ascmi.signed_on)}` : ''}{ascmi.expires_on ? `, expires ${formatDate(ascmi.expires_on)}` : ''}</p>}

@@ -61,6 +61,8 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           Boolean(step.ownerNote) && ['Why this person', step.ownerNote],
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],
+          !ended && Boolean(step.deadline?.sourceWords) && ['Deadline rests on', `${step.deadline!.sourceWords}${step.deadline!.edition ? `, ${step.deadline!.edition}` : ''}`],
+          !ended && !step.deadline && !step.dueDate && !step.routine && !step.informational && ['Deadline', 'Not yet researched'],
           !ended && Boolean(step.target?.basis) && !step.dueDate && ['Why this date', step.target!.basis],
           !ended && Boolean(step.deadline?.overridden) && ['Date', 'Changed by a supervisor. The deadline itself is unchanged.'],
           !ended && Boolean(step.deadline?.weekendsOnly) && ['Holidays', 'Not skipped, because the agency has no holiday list yet.'],

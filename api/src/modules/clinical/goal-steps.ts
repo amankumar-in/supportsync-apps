@@ -49,7 +49,7 @@ async function written(ctx: Ctx, memberId: string, goal: { text: string; domain:
 defineAction({
   name: 'propose_goal_steps', title: 'Propose steps for a goal', effect: 'read', permission: ['care_plan.create', 'care_plan.edit'], description: 'Proposes objectives and actions that fit a care plan goal as it is worded now: from the goal library, or written by AI. Use it after a goal is reworded. Nothing is saved.',
   input: z.object({ episode_id: z.uuid().describe('The case.'), text: z.string().trim().min(3).max(600).describe('The goal as it is worded now.'), domain: z.string().max(60).describe('Area of need.'), problem: z.string().max(2000).nullish().describe('The need behind it.'), measurable: z.string().max(1000).nullish().describe('How it is measured.'), from: z.enum(['library', 'ai']).default('library').describe('Where the steps come from.') }),
-  run: async (ctx, i) => { const episode = await getRecord(ctx, 'episode', i.episode_id); return { proposals: i.from === 'ai' ? [await written(ctx, String(episode.member_id), i)] : await libraryFor(ctx, i) }; },
+  run: async (ctx, i) => { const episode = await getRecord(ctx, 'episode', i.episode_id); return { proposals: i.from === 'ai' ? [await (await import('../ai/generate.js')).closedToAi(() => written(ctx, String(episode.member_id), i))] : await libraryFor(ctx, i) }; },
 });
 
 defineAction({

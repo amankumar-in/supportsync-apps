@@ -21,14 +21,16 @@ export const isOpen = (step: Pick<StepView, 'status'>) => ['available', 'in_prog
 export const sourceWords = (labels: SourceLabel[]) => labels.filter((l) => l !== 'TV').map((l) => SOURCE_LABELS[l]?.text).filter(Boolean).join(', ') || 'Not known';
 export const daysBetween = (today: string, date: string) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 
-type Dated = Pick<StepView, 'dueDate' | 'target' | 'deadline' | 'daysLeft' | 'overdue'>;
+type Dated = Pick<StepView, 'dueDate' | 'target' | 'deadline' | 'daysLeft' | 'overdue'> & Partial<Pick<StepView, 'dueAt'>>;
 /** The date of a step. A deadline nobody has confirmed is never shown as a due date. */
 export function Due({ step }: { step: Dated }) {
   const { deadline } = step;
   if (deadline && (deadline.display === 'not_confirmed' || !deadline.confirmed)) return <span className="wf-due">{deadline.date && <>Suggested {formatDate(deadline.date)} </>}<Status tone="warn">Not confirmed</Status></span>;
   const date = step.dueDate ?? step.target?.date; if (!date) return <span className="wfb-quiet">None</span>;
   const left = step.dueDate ? step.daysLeft : step.target!.daysLeft; const late = step.dueDate ? step.overdue : step.target!.overdue;
-  return <span className="wf-due">{formatDate(date)} {late ? <Status tone="bad">{left && left < 0 ? `${count(-left, 'day')} overdue` : 'Overdue'}</Status> : left === 0 ? <Status tone="warn">Today</Status> : left === 1 ? <Status tone="warn">Tomorrow</Status> : null}</span>;
+  // Another organization's deadline is named as theirs, and passing it is not this person running late.
+  const theirs = step.dueDate && deadline?.party && deadline.party !== 'agency' ? (deadline.party === 'plan' ? 'Plan’s deadline' : 'State’s deadline') : null;
+  return <span className="wf-due">{step.dueDate && step.dueAt ? formatDateTime(step.dueAt) : formatDate(date)} {theirs ? <Status tone={left !== null && left !== undefined && left < 0 ? 'warn' : 'none'}>{left !== null && left !== undefined && left < 0 ? `${theirs} passed` : theirs}</Status> : late ? <Status tone="bad">{left && left < 0 ? `${count(-left, 'day')} overdue` : 'Overdue'}</Status> : left === 0 ? <Status tone="warn">Today</Status> : deadline?.state === 'at_risk' ? <Status tone="warn">At risk</Status> : left === 1 ? <Status tone="warn">Tomorrow</Status> : null}</span>;
 }
 
 const EVENTS: Record<string, string> = {

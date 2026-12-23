@@ -548,7 +548,8 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=')));
     const masked: string[] = [];
     for (const field of object.fields) {
-      if (field.custom) record[field.key] = (field.sql ? row[computedKey(field)] : custom[field.key]) ?? null;
+      if (field.sql) record[field.key] = row[computedKey(field)] ?? null;
+      else if (field.custom) record[field.key] = custom[field.key] ?? null;
       if ((field.sensitive || field.seenWith) && record[field.key] != null && !(system && field.seenWith) && !seesField(ctx, field, alone)) {
         record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);

@@ -32,7 +32,7 @@ function NewDialog({ of: { mode, source, file }, onClose }: { of: NewWorkflow; o
       initial={{ name: mode === 'copy' ? `Copy of ${source?.name}` : file?.name ?? '', subjectObject: source?.subject_object ?? file?.subjectObject ?? 'episode', description: source?.description ?? file?.description ?? '', autoStart: mode === 'blank', keepConfirmed: false }}
       run={async (v) => {
         let body: WorkflowBody | null = file?.body ?? null;
-        if (mode === 'copy' && source) { const from = await api<Detail>(`/api/workflow/definitions/${source.id}`); const steps = from.draft?.body ?? from.published?.body; if (!steps) throw new Error('This workflow has no steps to copy.'); body = v.keepConfirmed ? steps : unconfirmCopy(steps); }
+        if (mode === 'copy' && source) { const from = await api<Detail>(`/api/workflow/definitions/${source.id}`); const steps = from.draft?.body ?? from.published?.body; if (!steps) throw new Error('This workflow has no steps to copy.'); body = v.keepConfirmed && (v.payerId || null) === (source.payer_id ?? null) ? steps : unconfirmCopy(steps); }
         const made = await api<{ definition: DefinitionRow }>('/api/workflow/definitions', { json: { name: v.name, description: v.description || null, subjectObject: v.subjectObject, programId: v.programId || null, payerId: v.payerId || null, autoStart: Boolean(v.autoStart) } });
         // The workflow exists by now: a refused copy is said on its page, where it can be tried again with Import.
         if (body) try { await api(`/api/workflow/definitions/${made.definition.id}/draft`, { method: 'PUT', json: { body, notes: mode === 'copy' ? `Copied from “${source?.name}”.` : 'Imported from a file.' } }); } catch (e) { message.error(`The steps could not be copied. ${errorText(e)}`, 8); }
@@ -44,7 +44,7 @@ function NewDialog({ of: { mode, source, file }, onClose }: { of: NewWorkflow; o
       <Scope />
       <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>
       <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start by itself for each new record, once it is in use</Checkbox></Form.Item>
-      {mode === 'copy' && <Form.Item name="keepConfirmed" valuePropName="checked" className="wfb-tick" extra="Leave this off for another health plan. Its deadlines are then confirmed one by one."><Checkbox>Keep deadlines confirmed</Checkbox></Form.Item>}
+      {mode === 'copy' && <Form.Item name="keepConfirmed" valuePropName="checked" className="wfb-tick" extra="For the same health plan only. Another plan’s deadlines are confirmed one by one."><Checkbox>Keep deadlines confirmed</Checkbox></Form.Item>}
     </Ask>
   );
 }

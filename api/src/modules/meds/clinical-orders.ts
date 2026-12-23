@@ -164,7 +164,7 @@ export async function reviewResults(ctx: Ctx, id: string, input: ReviewInput): P
 }
 
 /** The member hears that something is ready, never which test or what it showed (PORT-174); the sending rules decide whether and how. */
-const tellResultReady = (ctx: Ctx, memberId: string, orderId: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `result:${orderId}` })
+const tellResultReady = (ctx: Ctx, memberId: string, orderId: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `result:${orderId}`, page: { item: '/health', section: '/health' } })
   .catch(logFailure('Result notice'));
 
 /** The next order of a standing order. The provider's signature on the standing order covers it. */

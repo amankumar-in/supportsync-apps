@@ -260,9 +260,9 @@ export interface InviteFacts { expires_at: string | Date; used_at: string | Date
 export const MAX_INVITE_ATTEMPTS = 5;
 
 /** An invitation works once, before it ends, and locks after too many wrong answers. Every failure looks the same to the person. */
-export function inviteUsable(invite: InviteFacts | null | undefined, at: Date): boolean {
+export function inviteUsable(invite: InviteFacts | null | undefined, at: Date, tries: number = MAX_INVITE_ATTEMPTS): boolean {
   if (!invite || invite.used_at || invite.revoked_at) return false;
-  if (invite.attempts >= MAX_INVITE_ATTEMPTS) return false;
+  if (invite.attempts >= tries) return false;
   return new Date(invite.expires_at).getTime() > at.getTime();
 }
 

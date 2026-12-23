@@ -52,7 +52,7 @@ describe.skipIf(!url)('member app journey', () => {
     const before = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
     expect(before).toMatchObject({ member: { old_enough: true }, account: null });
     expect((await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'assisted' })).json().message).toMatch(/how you checked this person’s identity/);
-    const made = await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', email: memberEmail, send: true });
+    const made = await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', email: memberEmail, send: true });
     expect(made.statusCode).toBe(201);
     expect(made.json()).toMatchObject({ kind: 'link', emailed: true });
     start = made.json().path as string; setupCode = made.json().code as string; expect(setupCode).toMatch(/^\d{6}$/);
@@ -436,6 +436,10 @@ describe.skipIf(!url)('member app journey', () => {
     const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // The front desk confirms the details for a member without a phone: the same check-in, marked as done by staff (PORT-243).
+    expect((await call('POST', `/api/calendar/events/${later}/status`, staff, { action: 'check_in', contact_confirmed: true })).statusCode).toBe(200);
+    const [staffDone] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where action = 'visit_checkin' and actor_kind = 'staff' and detail->>'visit' = $1`, [later]);
+    expect(staffDone!.n).toBe(2);
     // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
     const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
     expect(await ready()).toBe(false);
@@ -802,7 +806,7 @@ describe.skipIf(!url)('member app journey', () => {
     await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId: org!.agency_id, roleId: org!.role_id, name: 'Sasha Second', email: `sasha@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
     const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string; code: string };
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string; code: string };
     const token = invite.path.split('/').pop()!.split('?')[0]!;
     const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     expect(accepted.statusCode, accepted.body).toBe(200);
@@ -853,7 +857,7 @@ describe.skipIf(!url)('member app journey', () => {
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Hal', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `hal@${slug}.test` })).json().id as string;
     await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['documents', 'todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' });
     await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string; code: string };
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string; code: string };
     const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     const hal = { cookie: [accepted.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
     expect((await call('GET', '/api/portal/releases', hal)).statusCode).toBeGreaterThanOrEqual(400);
@@ -979,6 +983,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect(event!.n).toBe(1);
   });
 
+  it('makes no sign-in from an in-person link opened where staff are signed in', async () => {
+    const person = await call('POST', '/api/o/member', staff, { first_name: 'ZZTEST', last_name: 'Device', date_of_birth: '1980-02-02' });
+    const made = await call('POST', `/api/members/${person.json().id}/portal/invites`, staff, { kind: 'assisted', identity_method: 'photo_id' });
+    const token = (made.json().path as string).split('/start/')[1]!.split('?')[0]!;
+    const onStaffDevice = await call('POST', `/api/portal/invite/${token}`, staff, { email: `device@${slug}.test`, password: 'a long enough passphrase 1', accept_terms: true });
+    expect(onStaffDevice.json().message).toMatch(/member’s own phone or computer/);
+  });
+
   it('lets staff give a one-time code only after checking who the person is', async () => {
     const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
     expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);
@@ -1049,8 +1061,35 @@ describe.skipIf(!url)('member app journey', () => {
     const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);
     const me = (await call('GET', '/api/portal/me', member)).json(); expect(me.acting.scopes).toEqual(['appointments', 'todos', 'documents', 'care_plan', 'billing', 'coverage', 'notes']); expect(me.refills).toBe(false); for (const u of ['/api/portal/health', '/api/portal/messages']) expect((await call('GET', u, member)).statusCode).toBe(403); for (const u of ['/api/portal/appointments', '/api/portal/records-requests', '/api/portal/grievances', '/api/portal/home']) expect((await call('GET', u, member)).statusCode).toBe(200);
-    expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); expect((await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text).toBe('Dos días hábiles.');
+    expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); const inSpanish = async () => (await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text;
+    // The agency’s Spanish waits for a second person: the writer cannot approve it, somebody else can (PORT-233).
+    expect(await inSpanish()).toBe('Two business days.'); expect((await call('POST', '/api/actions/approve_member_spanish', staff, {})).statusCode).toBe(409);
+    await db.query(`update agency set settings = jsonb_set(settings, '{portal,spanish_written_by,id}', '"a-second-person"') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect((await call('POST', '/api/actions/approve_member_spanish', staff, {})).statusCode).toBe(200); expect(await inSpanish()).toBe('Dos días hábiles.');
     const [med] = (await call('GET', '/api/portal/health', member)).json().medications as Array<{ id: string }>; expect((await call('POST', `/api/portal/health/medications/${med!.id}/refill`, member, {})).statusCode).toBe(400); expect((await call('POST', '/api/actions/save_portal_settings', member, {})).statusCode).toBe(403);
+  });
+
+  it('asks for one follow-up when an invitation runs out unused, and sends nothing again', async () => {
+    const [agency] = await db.query<any>(`select a.* from agency a join o_member m on m.agency_id = a.id where m.id = $1`, [memberId]);
+    await db.query(`insert into portal_invite (agency_id, member_id, contact_id, kind, email, token_hash, expires_at, created_by, created_by_name, created_at) values ($1, $2, gen_random_uuid(), 'link', 'zz@example.test', 'zz-unused-' || gen_random_uuid(), $3, 'zz', 'ZZTEST', $3)`, [agency.id, memberId, new Date(Date.now() - 3_600_000)]);
+    const { followUpUnusedInvites } = await import('../../src/modules/portal/service.js');
+    const sentBefore = (await db.query<any>(`select count(*)::int as n from outbox_message where agency_id = $1`, [agency.id]))[0].n;
+    await followUpUnusedInvites(agency.id); await followUpUnusedInvites(agency.id);
+    const [made] = await db.query<any>(`select count(*)::int as n, count(distinct source_key)::int as keys from o_task where agency_id = $1 and source_key like 'invite_unused:%'`, [agency.id]);
+    expect(made.n).toBeGreaterThan(0); expect(made.n).toBe(made.keys);
+    expect((await db.query<any>(`select count(*)::int as n from outbox_message where agency_id = $1`, [agency.id]))[0].n).toBe(sentBefore);
+  });
+
+  it('turns booking online off for members, and refuses a spoken consent the plan has not accepted', async () => {
+    const save = (hidden: string[]) => call('POST', '/api/actions/save_portal_settings', staff, { hidden, refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://weather.gov', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: '2027-01' });
+    expect((await save(['booking'])).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/booking', member)).json()).toMatchObject({ on: false, pages: [] });
+    expect((await save([])).statusCode).toBe(200);
+    const { verbalAccepted } = await import('../../src/modules/consents/verbal.js');
+    const [agency] = await db.query<any>(`select a.id from agency a join o_member m on m.agency_id = a.id where m.id = $1`, [memberId]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', '{"kind": "production", "baaReference": "ZZTEST"}') where id = $1`, [agency.id]);
+    expect(await verbalAccepted({ agency }, memberId)).toMatchObject({ ok: false, why: expect.stringMatching(/verbal consent/) });
+    await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agency.id]);
   });
 
   it('ends access when staff take it back', async () => {

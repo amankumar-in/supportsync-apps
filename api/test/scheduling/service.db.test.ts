@@ -397,7 +397,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
     // Tries to book; returns the authorization warnings (none means it would save).
     const check = async (event: Record<string, unknown>) => {
-      const error = await actions.createEvent(admin, { ...base, ...event }).then((r) => { void actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
+      const error = await actions.createEvent(admin, { ...base, ...event }).then(async (r) => { await actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
       return ((error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization');
     };
     expect(await check({ start_at: at(15, 8), end_at: at(15, 9) })).toHaveLength(0);
@@ -855,16 +855,16 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(await booking.memberTextReply(ana.agency, '+18055550177', 'change')).toBeNull();
     await db.query(`update outbox_message set status = 'delivered', sent_at = $2 where agency_id = $1 and member_id = $3 and kind = 'member_reminder'`, [ana.agency.id, new Date('2027-06-01T17:05:00Z'), lena.id]);
     // Reply 2: nothing changes on the calendar; exactly one task for staff, however many times it is sent.
-    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'change')).toMatchObject({ text: 'Your care team will contact you to change it.', memberId: lena.id });
+    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'change')).toMatchObject({ text: 'Your care team will contact you to change it. Reply STOP to opt out.', memberId: lena.id });
     await booking.memberTextReply(ana.agency, '+18055550177', 'change');
     expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [ana.agency.id, `sms_change:${id}`])).toHaveLength(1);
     expect((await row()).status).toBe('scheduled');
     // Reply 1: confirmed, and said so in the member's language.
     await db.query(`update o_member set written_language = 'es' where id = $1`, [lena.id]);
-    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'confirm')).toMatchObject({ text: 'Gracias. Su cita está confirmada.' });
+    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'confirm')).toMatchObject({ text: 'Gracias. Su cita está confirmada. Responda STOP para no recibir más mensajes.' });
     await db.query(`update o_member set written_language = null where id = $1`, [lena.id]);
     expect(await row()).toMatchObject({ status: 'confirmed', confirmed_via: 'sms' });
-    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'confirm')).toMatchObject({ text: 'Thank you. Your appointment is already confirmed.' });
+    expect(await booking.memberTextReply(ana.agency, '+18055550177', 'confirm')).toMatchObject({ text: 'Thank you. Your appointment is already confirmed. Reply STOP to opt out.' });
     // A member who was not reminded of anything: no guess is made.
     expect(await booking.memberTextReply(ana.agency, '+18055550999', 'confirm')).toBeNull();
     setNow('2027-02-25T18:00:00Z');
