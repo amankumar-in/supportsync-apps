@@ -434,7 +434,7 @@ defineObject({
         if (!(next.service_key ?? existing?.service_key) && list.length === 1) next.service_key = list[0]!.key;
         if (p?.type === 'cs') next.cs_status = ({ referral: 'pending', outreach: 'outreach', enrolled: 'delivering', closing: 'delivering', closed: 'discontinued' } as Record<string, string>)[String(next.stage ?? existing?.stage ?? 'referral')] ?? 'pending';
       }
-      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
+      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (!ctx.system && next.service_key !== existing?.service_key && String(next.service_key).startsWith('dv_')) throw badRequest('This service is recorded on the county referral only.'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
       // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {

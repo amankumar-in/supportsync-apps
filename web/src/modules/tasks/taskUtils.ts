@@ -57,7 +57,7 @@ export function sourceLabel(source: string | null | undefined): string | null {
 /** Where a compliance or foster care task is worked. The task names the item by its number. */
 const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
   foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_plan: '/o/foster_plan', foster_absence: '/o/foster_absence', foster_requirement: '/foster-care/requirement',
-  med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders' };
+  med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', county: '/county-referrals' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;

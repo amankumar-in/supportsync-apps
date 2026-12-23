@@ -15,7 +15,8 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
-import { unsafeAddress } from '../programs/reach.js';
+import { logFailure } from '../../lib/errors.js';
+import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
@@ -67,7 +68,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
   // The same for contact details whose safety check ran out while the message waited, for example for the end of quiet hours. The answer to STOP or HELP still goes.
   // A code or password email that the person asked for this minute also goes. Mail to staff names no member.
-  if ((row.member_id || row.meta.staff !== true) && !['optout_confirmation', 'help_reply', 'password_reset', 'booking_code'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) return finish(row, 'blocked', { error: unsafe }); }
+  if ((row.member_id || row.meta.staff !== true) && !['optout_confirmation', 'help_reply', 'password_reset', 'booking_code'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) { await askSafeContactFor(row.agency_id, unsafe.member_id).catch(logFailure('Safety check task')); return finish(row, 'blocked', { error: unsafe.problem }); } }
   // An off switch holds what is waiting; it goes out when the switch is turned back. Emails that let people sign in, and the answer to STOP or HELP, always go.
   const urgent = row.meta.staff === true || ['optout_confirmation', 'help_reply', 'password_reset', 'invitation', 'staff_invitation', 'portal_invite', 'safety'].includes(row.kind ?? '');
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);

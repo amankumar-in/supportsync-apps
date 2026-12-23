@@ -17,6 +17,9 @@ describe.skipIf(!url)('groups under a county referral', () => {
   const add = (event: any, member: any, as = ctx) => actions.changeRoster(as, event.id, { add: [member.id] });
   const outbox = () => db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where agency_id = $1 order by created_at`, [ctx.agency.id]);
 
+  /** The participant answers for every contact detail on file; `not` names the ones that are not safe. */
+  const check = async (referral: string, not: string[] = []) => { const v = await act('show_safe_contact', { id: referral }); return act('confirm_safe_contact', { id: referral, contacts: v.details.map((d: any) => ({ key: d.key, safe: !not.some((x) => d.value.includes(x)) })) }); };
+
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await (await import('../../src/app.js')).buildApp()).close(); engine = await import('../../src/platform/engine.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables();
@@ -59,11 +62,11 @@ describe.skipIf(!url)('groups under a county referral', () => {
     const { messageMember } = await import('../../src/modules/scheduling/notify.js'); expect(await messageMember(ctx.agency, row, survivor.id, 'reminder')).toEqual({ queued: false, reason: 'safe_contact' });
     const { askSafeContact } = await import('../../src/modules/programs/groups.js'); await askSafeContact(ctx, survivor.id, ctx.user.id); await askSafeContact(ctx, survivor.id, ctx.user.id);
     const asks = () => db.query<{ status: string; subject: string }>(`select status, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, `county:${survivorRef.id}:safe_contact`]); expect(await asks()).toMatchObject([{ status: 'open' }]);
-    await act('confirm_safe_contact', { id: survivorRef.id, safe: true }); expect((await asks())[0]!.status).toBe('done');
+    await check(survivorRef.id); expect((await asks())[0]!.status).toBe('done');
     await actions.updateEvent(ctx, group.id, { class_topic: 'ZZTEST Safety planning' }, { check_conflicts: false }); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(1);
     const sent = (await outbox()).at(-1)!; expect(sent.body).toContain('your appointment'); expect(`${sent.subject} ${sent.body}`).not.toMatch(/circle|Safety|Hidden|class /i);
     const token = /class\/([\w-]+)/.exec(sent.body)![1]!; const page = await classes.publicClassInvite(token); expect(page).toMatchObject({ title: 'Appointment', topic: null, where: null, neutral: true });
-    await db.query(`update o_county_authorization set safe_contact_on = $2 where id = $1`, [survivorRef.id, addDays(today, -31)]); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(0);
+    await db.query(`update safe_contact_check set on_date = $2 where referral_id = $1`, [survivorRef.id, addDays(today, -31)]); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(0);
   });
 
   it('no other way of writing goes around the check: a staff message, a helper, or a message that waited', async () => {
@@ -71,15 +74,15 @@ describe.skipIf(!url)('groups under a county referral', () => {
     const ask = (to: any) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to, channel: 'email', use: 'workflow_notice', words, subject: 'Please call us', ask: true }) as Promise<any>; const codes = async (to: any) => ((await ask(to)).checks ?? []).filter((c: any) => !c.passed).map((c: any) => c.code);
     expect(await codes({ memberId: p.id })).not.toContain('safe_contact'); const ref = await referred(p, 'dv_survivor'); expect(await codes({ memberId: p.id })).toContain('safe_contact');
     const helper = await make('member_contact', { member_id: p.id, first_name: 'ZZTEST', last_name: 'Helper', email: 'zztest.h@example.test', may_receive_messages: true }, false); expect(await codes({ helperId: helper.id })).toContain('safe_contact');
-    await act('confirm_safe_contact', { id: ref.id, safe: true }); expect(await codes({ memberId: p.id })).not.toContain('safe_contact'); expect(await codes({ helperId: helper.id })).not.toContain('safe_contact');
+    await check(ref.id); expect(await codes({ memberId: p.id })).not.toContain('safe_contact'); expect(await codes({ helperId: helper.id })).not.toContain('safe_contact');
     // The check runs out while two messages wait: the one to the member stays here, the one about the member to somebody else goes.
     const mine = await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: '(805) 555-0177', body: 'ZZTEST reminder', memberId: p.id, kind: 'member_reminder', at: new Date() } as any); await make('organization', { name: 'ZZTEST Partner', email: 'ZZTEST.Partner@example.test' }, false); const theirs = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: 'zztest.partner@example.test', subject: 'ZZTEST', body: 'ZZTEST', memberId: p.id, kind: 'interpreter_request', at: new Date() } as any);
-    await db.query(`update o_county_authorization set safe_contact_on = $2 where id = $1`, [ref.id, addDays(today, -31)]); await deliverDue(200);
+    await db.query(`update safe_contact_check set on_date = $2 where referral_id = $1`, [ref.id, addDays(today, -31)]); await deliverDue(200);
     const rows = await db.query<{ id: string; status: string; error: string | null }>(`select id, status, error from outbox_message where id = any($1::uuid[])`, [[mine, theirs]]); expect(rows.find((r) => r.id === mine)).toMatchObject({ status: 'blocked', error: 'Contact details need a safety check first.' }); expect(rows.find((r) => r.id === theirs)!.error ?? '').not.toContain('safety check');
   });
 
   it('knows every place where a number or email of the person can stand, and stops what goes to one nobody can place', async () => {
-    const { unsafeAddress, isOwn, ownPlaces, PROFESSIONAL } = await import('../../src/modules/programs/reach.js'); const p = await person({ phone: '8055550181', phone_alt: '8055550182', email: 'zztest.own@example.test' }); const ref = await referred(p, 'dv_survivor'); const agency = ctx.agency.id; const stops = (a: string, m: string | null = p.id) => unsafeAddress(agency, m, a);
+    const { isOwn, ownPlaces, PROFESSIONAL } = await import('../../src/modules/programs/reach.js'); const { unsafeAddress } = await import('../../src/modules/programs/safe-contact.js'); const p = await person({ phone: '8055550181', phone_alt: '8055550182', email: 'zztest.own@example.test' }); const ref = await referred(p, 'dv_survivor'); const agency = ctx.agency.id; const stops = async (a: string, m: string | null = p.id) => (await unsafeAddress(agency, m, a))?.problem ?? null;
     const contact = await make('member_contact', { member_id: p.id, first_name: 'ZZTEST', last_name: 'Aunt', phone: '8055550183', email: 'zztest.aunt@example.test' }, false);
     await make('member_address', { member_id: p.id, line1: 'ZZTEST 1', phone: '8055550184' }, false); await make('coverage', { member_id: p.id, subscriber_phone: '8055550185' }, false); await make('referral', { member_id: p.id, person_phone: '8055550186', referrer_phone: '8055550187' }, false); await make('consent', { member_id: p.id, contact_phone: '8055550188' }, false);
     await make('records_request', { member_id: p.id, requester_email: 'zztest.asks@example.test' }, false); await make('lead', { converted_member_id: p.id, phone: '8055550189' }, false); await make('care_team_member', { member_id: p.id, name: 'ZZTEST Neighbor', phone: '8055550190' }, false);
@@ -92,11 +95,30 @@ describe.skipIf(!url)('groups under a county referral', () => {
     const places = ownPlaces(); for (const [o, fields] of Object.entries(PROFESSIONAL)) for (const f of fields) expect(places.some((x) => x.table === `o_${o}` && x.column === f), `${o}.${f}`).toBe(true); for (const t of ['o_member', 'o_member_contact', 'o_member_address', 'o_coverage', 'o_consent', 'o_records_request', 'o_lead']) expect(places.some((x) => x.table === t && !x.professional), t).toBe(true);
     // An invitation or visit link that staff sent is checked again too, and once the check is made everything goes.
     const { queueOutbox } = await import('../../src/modules/scheduling/tables.js'); const { deliverDue } = await import('../../src/modules/messaging/sender.js'); const link = await queueOutbox({ agencyId: agency, channel: 'sms', to: '8055550184', body: 'ZZTEST link', memberId: p.id, kind: 'visit_invite', at: new Date(), meta: { staff: true } } as any); await deliverDue(200); expect((await db.query<any>(`select status, error from outbox_message where id = $1`, [link]))[0]).toMatchObject({ status: 'blocked', error: 'Contact details need a safety check first.' });
-    await act('confirm_safe_contact', { id: ref.id, safe: true }); for (const a of own) expect(await stops(a), a).toBeNull();
+    await check(ref.id); for (const a of own) expect(await stops(a), a).toBeNull();
+  });
+
+  it('a detail that is added or changed after the check makes it out of date at once, and somebody is asked to check it', async () => {
+    const p = await person({ phone: '8055550171', email: 'zztest.turn@example.test', street: 'ZZTEST 5 Elm', city: 'Lompoc' }); const ref = await referred(p, 'dv_survivor'); const { safeContactProblem, unsafeAddress } = await import('../../src/modules/programs/safe-contact.js'); const agency = ctx.agency.id;
+    const tasks = () => db.query<any>(`select status, assignee_id, description from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at`, [agency, `county:${ref.id}:safe_contact`]); const why = async () => (await act('show_safe_contact', { id: ref.id })).why;
+    // The check is asked for as soon as the referral is verified, and every detail needs an answer.
+    expect(await why()).toBe('never'); expect(await tasks()).toMatchObject([{ status: 'open', assignee_id: ctx.user.id }]); const seen = await act('show_safe_contact', { id: ref.id }); expect(seen.details.map((d: any) => [d.kind, d.value, d.places])).toEqual([['phone', '+18055550171', ['Main phone']], ['email', 'zztest.turn@example.test', ['Email']], ['address', 'ZZTEST 5 Elm, Lompoc', ['Address']]]);
+    await expect(act('confirm_safe_contact', { id: ref.id, contacts: [{ key: seen.details[0].key, safe: true }] })).rejects.toThrow(/Not answered yet: zztest.turn@example.test; ZZTEST 5 Elm/);
+    await check(ref.id, ['zztest.turn@example.test']); expect(await why()).toBeNull(); expect((await tasks())[0].status).toBe('done');
+    // One number is safe, the email is not.
+    expect(await safeContactProblem(agency, p.id, today, '(805) 555-0171')).toBeNull(); expect(await safeContactProblem(agency, p.id, today, 'zztest.turn@example.test')).toContain('must not be used'); expect((await unsafeAddress(agency, null, 'zztest.turn@example.test'))?.problem).toContain('must not be used');
+    for (const change of [{ phone_alt: '8055550172' }, { email: 'zztest.new@example.test' }, { mailing_street: 'ZZTEST PO Box 9' }]) {
+      await engine.updateRecord(ctx, 'member', p.id, change); expect(await why(), JSON.stringify(change)).toBe('changed'); expect(await safeContactProblem(agency, p.id, today, '8055550171')).toContain('safety check');
+      await expect.poll(async () => (await tasks()).filter((t) => t.status === 'open').length).toBe(1); expect((await tasks()).at(-1).description).toContain('added or changed after the last check'); await check(ref.id); expect(await why()).toBeNull();
+    }
+    // The same number typed another way, or a name that changes, asks for nothing. A helper's number does.
+    await engine.updateRecord(ctx, 'member', p.id, { phone: '(805) 555-0171', preferred_name: 'ZZ' }); expect(await why()).toBeNull(); await make('member_contact', { member_id: p.id, first_name: 'ZZTEST', last_name: 'Aunt', phone: '8055550173' }, false); expect(await why()).toBe('changed'); await check(ref.id, ['8055550173']);
+    // Closing the referral ends the checks, but what the person called unsafe stays unsafe.
+    await db.query(`update o_county_authorization set status = 'closed' where id = $1`, [ref.id]); expect(await safeContactProblem(agency, p.id, today, '8055550171')).toBeNull(); expect(await safeContactProblem(agency, p.id, today, '8055550173')).toContain('must not be used'); expect((await unsafeAddress(agency, p.id, '8055550173'))?.problem).toContain('must not be used');
   });
 
   it('attendance can still be marked after the referral has closed, and a date of a series keeps its people', async () => {
-    await act('confirm_safe_contact', { id: survivorRef.id, safe: true }); const series = await session(7, { group_service: 'dv_survivor', rrule: 'FREQ=WEEKLY;COUNT=4', roster: [{ member_id: survivor.id }] });
+    await check(survivorRef.id); const series = await session(7, { group_service: 'dv_survivor', rrule: 'FREQ=WEEKLY;COUNT=4', roster: [{ member_id: survivor.id }] });
     await db.query(`update o_county_authorization set status = 'closed' where id = $1`, [survivorRef.id]); const { searchKey } = { searchKey: `${addDays(today, 14).replaceAll('-', '')}` };
     const keys = await db.query<{ start_at: Date }>(`select start_at from o_calendar_event where id = $1`, [series.id]); const { localKey, toLocal } = await import('../../src/modules/scheduling/tz.js'); const at = new Date(keys[0]!.start_at.getTime() + 7 * 86_400_000); const key = localKey(toLocal(at, 'America/Los_Angeles')); expect(key.slice(0, 8)).toBe(searchKey);
     const marked = await actions.changeRoster(ctx, series.id, { occurrence: key, attendance: [{ member_id: survivor.id, attendance: 'attended' }] }); expect((marked.event as any).roster[0].attendance).toBe('attended');

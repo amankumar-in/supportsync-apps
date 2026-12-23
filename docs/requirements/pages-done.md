@@ -5,3 +5,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 
 | Page | Finished | Opened (web, phone) | Notes |
 | --- | --- | --- | --- |
+| `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |

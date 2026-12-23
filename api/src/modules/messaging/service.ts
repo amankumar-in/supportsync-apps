@@ -20,7 +20,7 @@ import { langOf, type MergeData,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
-import { safeContactProblem } from '../programs/groups.js';
+import { askSafeContactFor, safeContactProblem } from '../programs/safe-contact.js';
 import './tables.js';
 
 const T = 'o_conversation';
@@ -514,7 +514,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified, optedOut: state.optedOut,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false,
     },
-    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now())) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
@@ -534,6 +534,8 @@ export async function logBlocked(entry: { agencyId: string; channel: string; add
     `insert into msg_block_log (agency_id, channel, to_address, person_object, person_id, member_id, thread_id, message_id, broadcast_id, purpose, outcome, reasons, checks, created_by, created_at, related_object, related_id, template_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [entry.agencyId, entry.channel, entry.address, entry.person?.object ?? null, entry.person?.id ?? null, entry.person?.memberId ?? null, entry.threadId ?? null, entry.messageId ?? null, entry.broadcastId ?? null, entry.purpose, entry.outcome,
       JSON.stringify(entry.reasons), JSON.stringify(entry.checks), entry.userId, now(), entry.about?.object ?? null, entry.about?.id ?? null, entry.templateId ?? null]);
+  // Stopped for the safety check: somebody is asked to make it.
+  if (entry.person?.memberId && (entry.checks as Array<{ code?: string; passed?: boolean }>).some((c) => c.code === 'safe_contact' && !c.passed)) await askSafeContactFor(entry.agencyId, entry.person.memberId).catch(logFailure('Safety check task'));
 }
 
 // ---------- Templates ----------

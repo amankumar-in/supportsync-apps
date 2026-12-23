@@ -160,6 +160,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
     const channel: 'sms' | 'email' | null = preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : canText ? 'sms' : canEmail ? 'email' : null;
     if (!channel) { out.push(none(member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
+    const notThis = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx), channel === 'sms' ? member.phone : member.email); if (notThis) { out.push(none(notThis)); continue; }
     const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
     const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
     if (dv) {
