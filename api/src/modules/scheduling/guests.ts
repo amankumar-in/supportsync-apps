@@ -53,7 +53,7 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {
       const to = channel === 'sms' ? (row.booking_answers?.ok_text === true ? who.phone : null) : who.email;
       if (!to) return;
-      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), ...(channel === 'email' ? { subject } : {}), body: channel === 'sms' ? tidyStops(short) : lines.map(tidyStops).join('\n') });
+      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), language: es ? 'es' : 'en', ...(channel === 'email' ? { subject } : {}), body: channel === 'sms' ? tidyStops(short) : lines.map(tidyStops).join('\n') });
       queued++;
     };
     if (row.start_at > at) {

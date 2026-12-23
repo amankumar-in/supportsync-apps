@@ -35,7 +35,7 @@ async function tell(agency: AgencyRow, row: EventRow, outcome: RequestOutcome): 
   const sentence = words.line.charAt(0).toUpperCase() + words.line.slice(1);
   const ics = outcome === 'request_accepted' && channel === 'email' ? buildIcs([toIcsEvent(row, agency.timezone, { title: language === 'es' ? `Cita con ${agency.name}` : `Appointment with ${agency.name}`, minimal: true })], { method: 'PUBLISH', now: now() }) : null;
   await queueOutbox({
-    agencyId: agency.id, channel, to: channel === 'email' ? contact!.email! : contact!.phone!, eventId: row.id, kind: outcome, at: now(), subject: channel === 'email' ? words.subject : null,
+    agencyId: agency.id, channel, to: channel === 'email' ? contact!.email! : contact!.phone!, eventId: row.id, kind: outcome, at: now(), language, subject: channel === 'email' ? words.subject : null,
     body: channel === 'sms' ? `${agency.name}: ${words.line}` : `${language === 'es' ? `Hola ${contact!.first_name ?? ''}`.trim() + ':' : `Hello ${contact!.first_name ?? ''}`.trim() + ','}\n\n${sentence}\n\n${language === 'es' ? 'Gracias.' : 'Thank you.'}`,
     attachments: ics ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [],
   });

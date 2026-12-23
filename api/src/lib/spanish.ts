@@ -11,6 +11,7 @@ const ES: Record<string, string> = {
   'Sent. Your care team will check it.': 'Enviado. Su equipo de cuidado lo revisará.',
   'Write a message first.': 'Primero escriba un mensaje.',
   'Please talk to your care team about this.': 'Hable con su equipo de cuidado sobre esto.',
+  'This link is for the member’s own phone or computer. Scan the code with it.': 'Este enlace es para el teléfono o la computadora del miembro. Escanee el código con ese aparato.',
   'Please tick the box to agree before you continue.': 'Marque la casilla para aceptar antes de continuar.',
   'The code or the date of birth does not match. Check them and try again.': 'El código o la fecha de nacimiento no coincide. Revíselos e intente de nuevo.',
   'That code does not match. Check it and try again.': 'Ese código no coincide. Revíselo e intente de nuevo.',

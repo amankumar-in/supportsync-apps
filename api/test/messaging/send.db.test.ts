@@ -45,6 +45,20 @@ describe.skipIf(!url)('sendToPerson', () => {
     const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 2 cosas por revisar \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
     const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe('Notificación nueva'); expect(mail.body).toMatch(/^Tiene 1 cosa por revisar\.\n\nInicie sesión para ver: \S+[\s\S]*Para no recibir más correos, abra/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed words');
   });
+  it('warns the number that is being replaced, and the warning still goes after the record has changed', async () => {
+    const changes = await import('../../src/modules/portal/changes.js'); const m = await person();
+    expect(await changes.warnOldContact(agencyId, m.id)).toBe(true);
+    const [queued] = await db.query<{ id: string; to_address: string }>(`select id, to_address from outbox_message where member_id = $1 and kind = 'security_notice'`, [m.id]); expect(queued!.to_address).toBe(m.phone);
+    await db.query(`update o_member set phone = '+18055558124' where id = $1`, [m.id]); await sender.deliverDue(50);
+    expect(await row(queued!.id)).toMatchObject({ status: 'delivered', to_address: m.phone });
+  });
+  it('texts an invitation to the member website only with an agreement on record, holding the name, the link and how to stop (PORT-014)', async () => {
+    const link = 'https://example.test/my/start/abc123'; const invite = { use: 'portal_invite' as const, words: { en: link, es: link } };
+    const m = await person(); await ledger.endAgreements(agencyId, { object: 'member', id: m.id }, { channel: 'sms', why: 'ZZTEST', by: null });
+    expect(await why(m.id, invite)).toMatch(/agreement/);
+    await agree(m.id, m.phone, ['todos']); const sent = await row(((await ask(m.id, invite)) as any).messageId);
+    expect(sent.body).toBe(`ZZTEST Send Agency: ${link}. Reply STOP to opt out.`);
+  });
   it('sends the same key once, waits for quiet hours, and gives up when it would come too late', async () => {
     const m = await person(); const a = await ask(m.id, { key: 'plan-1' }); expect(await ask(m.id, { key: 'plan-1' })).toMatchObject({ sent: true, again: true, messageId: (a as any).messageId }); const late = await person(); clock.setClockOffset(new Date('2026-12-24T06:00:00Z').getTime() - Date.now()); const held = await ask(late.id); expect(held).toMatchObject({ sent: true, waits: expect.stringMatching(/quiet hours/) }); expect((held as any).at.toISOString()).toBe('2026-12-24T17:00:00.000Z');
     expect(await why((await person()).id, { notAfter: new Date('2026-12-24T10:00:00Z') })).toMatch(/after the time it is for/); expect(await ask((await person()).id, { notBefore: new Date('2026-12-24T18:00:00Z') })).toMatchObject({ sent: true, waits: null, at: new Date('2026-12-24T18:00:00Z') });

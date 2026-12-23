@@ -23,7 +23,7 @@ describe.skipIf(!url)('one person at two organizations', () => {
       const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agency.id);
       const memberId = (await engine.createRecord(sys, 'member', { first_name: 'ZZTEST', last_name: 'Twoplaces', date_of_birth: '1980-01-31', email, phone: '805-555-0161', status: 'active' }, { system: true })).id;
       orgs.push({ name, staff, memberId });
-      const made = await call(staff, 'POST', `/api/members/${memberId}/portal/invites`, { kind: 'link', email, send: false }); expect(made.s, JSON.stringify(made.b)).toBe(201);
+      const made = await call(staff, 'POST', `/api/members/${memberId}/portal/invites`, { kind: 'link', identity_method: 'known_to_staff', email, send: false }); expect(made.s, JSON.stringify(made.b)).toBe(201);
       const token = (made.b.path as string).split('/').pop()!.split('?')[0]!;
       // The second organization's invitation is taken up by the same person, with the password they already have.
       const accepted = await call(i ? await signIn(email) : {}, 'POST', `/api/portal/invite/${token}`, { password: PASS, accept_terms: true, date_of_birth: '1980-01-31', code: made.b.code }); expect(accepted.s, JSON.stringify(accepted.b)).toBe(200);

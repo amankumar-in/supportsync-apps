@@ -13,6 +13,8 @@ export const SEND_USES = {
   security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', discreet: 'site', event: null, tell: 'a change to how they sign in', afterClose: true, answers: true },
   sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', discreet: 'code', event: null, tell: 'a sign-in code', afterClose: true, answers: true, secret: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', discreet: 'site', event: 'message', tell: 'a new secure message', afterClose: false },
+  /** The invitation to the member website by text (PORT-014): the agency's name, the single-use link and how to stop, nothing else. */
+  portal_invite: { label: 'Website invitation', purpose: 'operational', topic: 'todos', discreet: 'link', event: null, tell: 'an invitation to the member website', afterClose: false, secret: true },
   member_notice: { label: 'Something to review', purpose: 'action_prompt', topic: 'todos', discreet: 'site', event: 'todo', tell: 'something to review', afterClose: false, neutral: true },
   workflow_notice: { label: 'Notice from a workflow', purpose: 'operational', topic: 'notices', discreet: 'call', event: null, tell: 'a notice from the agency', afterClose: false },
   after_hours: { label: 'After-hours reply', purpose: 'operational', topic: 'conversation', discreet: 'none', event: null, tell: 'a reply', afterClose: true, answers: true },

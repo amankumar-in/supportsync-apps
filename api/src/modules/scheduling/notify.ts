@@ -2,6 +2,7 @@
 // messages (the outbox) for members and outside guests. Nothing is delivered here; another
 // module sends what is queued. Member messages respect each member's contact permissions and
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
+import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
@@ -180,7 +181,9 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const lang = messageLanguage(member.written_language);
   const when = formatWhen(start, tz, row.all_day === true, lang);
   const to = channel === 'sms' ? phone! : member.email!;
-  if (mostSensitive(member)) {
+  // A visit of a case tagged sensitive, substance use or minor consent is told the same way (PORT-183). The answer is only used to choose the words.
+  const taggedCase = row.episode_id ? (await openTags('case privacy', () => query(`select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agency.id, row.episode_id]))).length > 0 : false;
+  if (mostSensitive(member) || taggedCase) {
     // An offer or a "taken" notice makes no sense without its time: staff call instead.
     if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };
     return { ok: true, channel, to, language: lang, send_after: sendAfter, call_us: true, ...callUsWords(agency.name, lang, channel) };
@@ -206,7 +209,10 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   // Without a written agreement a text stays under 160 characters: the shortest words then, which also stand in for a longer template of the agency.
   const brief = channel === 'sms' && (long(body.text, chosen.lang) || (video && !body.text.includes(join!) && long(`${body.text} ${video}`, chosen.lang))) && await needsShortText(agency.id, memberId, to);
   if (brief && long(body.text, chosen.lang)) body = fill(row.rrule ? shortWords(purpose, lang, details).replace(` ${REPLY[lang]}`, '') : shortWords(purpose, lang, details));
-  // The member's own link into a video visit stands in every message that tells its time.
+  // The member's own link into a video visit stands in every message that tells its time. Where one short text cannot hold both the
+  // usual words and the link, the link goes: without it the member cannot get into the visit.
+  const linked = brief && video && long(`${body.text} ${video}`, chosen.lang) ? `${sender}: ${lang === 'es' ? 'visita por video' : 'video visit'}${details ? ` ${when.date}, ${when.time}` : ''}: ${join}` : null;
+  if (linked && !long(linked, chosen.lang)) body = { ...body, text: linked };
   const withVideo = !video || body.text.includes(join!) || (brief && long(`${body.text} ${video}`, chosen.lang)) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
   const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: sender, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
   const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };
