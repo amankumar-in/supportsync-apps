@@ -41,3 +41,6 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-next small.is-late { color: var(--ant-color-error); }
 .crm-pair { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 32px; gap: var(--ss-8); align-items: center; }
 @media (max-width: 600px) { .crm-pair { grid-template-columns: minmax(0, 1fr) 44px; } .crm-pair > .ant-select { grid-column: 1; } .crm-pair > .ss-icon { display: none; } }
+.crm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin-block: var(--ss-16); }
+.crm-step { display: inline-flex; align-items: center; gap: var(--ss-8); }
+.crm-step b { min-width: 7rem; text-align: center; }
