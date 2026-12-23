@@ -10,21 +10,29 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
-import { useClinical, type FormRow } from '../api';
-import { Loadable, MemberLink, NoDueDate } from '../shared';
+import { useSize } from '../../../ui/size';
+import { languagesOf, useClinical, type FormRow } from '../api';
+import { LoadError, Loadable, MemberLink, NoDueDate } from '../shared';
 import { AssignDrawer } from './Assign';
 import { StartFormModal } from './StartForm';
 import '../../../styles/clinical.css';
+import '../../../styles/assessment.css';
 
-interface DueItem { episode_id: string; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue: boolean; why?: string; authorization_id?: string | null; form_id?: string; response_id?: string | null }
+interface DueItem { episode_id: string; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue: boolean; why?: string; authorization_id?: string | null; form_id?: string; response_id?: string | null; care_manager_id?: string | null }
+/** A reassessment or a care plan review that is owed, with where its date comes from. */
+interface Owed { kind: 'reassessment' | 'plan_review'; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string; owner_id?: string | null }
+/** One line of the due list, whichever of the two it came from. */
+interface DueRow { key: string; memberId: string; member: string; what: string; due: string | null; overdue: boolean; owner: string | null; source?: string; undated?: DueItem; to?: string; start?: { formId?: string; memberId: string; memberName: string; episodeId: string } }
 interface Asked { id: string; number: string; name: string; member_id: string; member: string; due_date: string | null; sent_how: string }
 const memberName = (r: DueItem) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 const KIND: Record<string, string> = { initial: 'First assessment', reassessment: 'Reassessment', in_progress: 'Assessment in progress', time_point: 'Time point' };
+/** Why a form cannot be started yet, or null. */
+const blocked = (f: FormRow) => (f.wording_pending ? 'Wording not loaded' : f.license_confirm_needed && !f.license_confirmed_at ? 'License not confirmed' : null);
 type Scheduled = FormRow & { rules?: { schedule?: { points?: Array<{ label: string }> } } };
 
 export function FormsPage() {
   const navigate = useNavigate();
-  const { can, option } = useMeta();
+  const { can, option, meta, personName } = useMeta(); const phone = useSize() === 'phone'; const categoryOf = (f: FormRow) => option('form_category', f.category)?.label ?? f.category;
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'due';
   const [mine, setMine] = useState(true);
@@ -32,11 +40,17 @@ export function FormsPage() {
   const [assigning, setAssigning] = useState(false);
   const [start, setStart] = useState<{ formId?: string; memberId?: string; memberName?: string; episodeId?: string } | null>(null);
   const due = useClinical<{ today: string; items: DueItem[] }>(['assessments-due', mine], `/assessments/due?withinDays=30${mine ? '&mine=true' : ''}`);
+  const owed = useClinical<{ items: Owed[] }>(['assessment-compliance'], '/assessment-compliance');
+  const owedRows: DueRow[] = [
+    ...(due.data?.items ?? []).map((r): DueRow => ({ key: `${r.episode_id}-${r.kind}-${r.due_date}-${r.form_id ?? r.response_id ?? ''}`, memberId: r.member_id, member: memberName(r), what: r.kind === 'time_point' ? r.why ?? 'Time point' : KIND[r.kind] ?? r.kind, due: r.due_date, overdue: r.overdue, owner: r.care_manager_id ?? null, undated: r.due_date ? undefined : r,
+      ...(r.response_id && r.kind === 'in_progress' ? { to: `/forms/responses/${r.response_id}` } : { start: { formId: r.form_id, memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id } }) })),
+    ...(owed.data?.items ?? []).filter((r) => !mine || r.owner_id === meta.user.id).map((r): DueRow => ({ key: `${r.kind}-${r.id}`, memberId: r.member_id, member: r.member, what: r.kind === 'plan_review' ? `Plan review: ${r.title}` : `Reassessment: ${r.title}`, due: r.due, overdue: r.overdue, owner: r.owner_id ?? null, source: r.source, to: r.kind === 'plan_review' ? `/care-plans/${r.id}` : `/forms/responses/${r.id}` })),
+  ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   const asked = useQuery({ queryKey: ['clinical', 'assignments', 'all'], queryFn: () => api<{ assignments: Asked[] }>('/api/forms/assignments'), enabled: can('form_assignment.view') });
   const forms = useClinical<{ forms: Scheduled[] }>(['forms', 'startable'], '/forms?status=published');
   const library = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && (!q || f.name.toLowerCase().includes(q.toLowerCase())));
   const scheduled = library.filter((f) => f.rules?.schedule?.points?.length);
-  const startable = (f: FormRow) => !f.wording_pending && !(f.license_confirm_needed && !f.license_confirmed_at) && can('form_response.create');
+  const startable = (f: FormRow) => !blocked(f) && can('form_response.create');
   return (
     <Page>
       <Head title="Assessments" tab="Assessments" actions={<>
@@ -47,7 +61,7 @@ export function FormsPage() {
         {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart({})}>Start form</Button>}
       </>} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'due' ? {} : { tab: key }, { replace: true })} items={[
-        { key: 'due', label: `Due (${due.data?.items.length ?? 0})` },
+        { key: 'due', label: `Due (${owedRows.length})` },
         ...(can('form_assignment.view') ? [{ key: 'assigned', label: `Assigned (${asked.data?.assignments.length ?? 0})` }] : []),
         ...(scheduled.length ? [{ key: 'points', label: 'Time points' }] : []),
         { key: 'forms', label: 'Forms' },
@@ -55,16 +69,17 @@ export function FormsPage() {
       {tab === 'due' && (
         <>
           <div className="clb-filters"><Segmented aria-label="Whose members" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
-          <Loadable query={due}>
-            {(d) => (
-              <DataTable<DueItem> opens={{ run: (r) => (r.response_id && r.kind === 'in_progress' ? navigate(`/forms/responses/${r.response_id}`) : setStart({ formId: r.form_id, memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id })) }} rowKey={(r) => `${r.episode_id}-${r.kind}-${r.due_date}-${r.form_id ?? r.response_id ?? ''}`} dataSource={d.items} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}
-                columns={[
-                  { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={memberName(r)} /> },
-                  { title: 'Assessment', key: 'k', render: (_, r) => (r.kind === 'time_point' ? r.why : KIND[r.kind] ?? r.kind) },
-                  { title: 'Due', key: 'd', render: (_, r) => (r.due_date ? <>{formatDate(r.due_date)} {r.overdue && <Status tone="bad">Overdue</Status>}</> : <NoDueDate item={r} />), sorter: (a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''), defaultSortOrder: 'ascend' },
-                ]} />
-            )}
-          </Loadable>
+          {due.error ?? owed.error ? <LoadError error={due.error ?? owed.error} onRetry={() => { void due.refetch(); void owed.refetch(); }} /> : (
+            <DataTable<DueRow> rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}
+              opens={{ to: (r) => r.to, run: (r) => (r.to ? void navigate(r.to) : r.start && setStart(r.start)), when: (r) => Boolean(r.to) || can('form_response.create') }}
+              columns={[
+                { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.memberId} name={r.member} /> },
+                { title: 'Assessment', key: 'k', render: (_, r) => r.what },
+                { title: 'Due', key: 'd', render: (_, r) => (r.due ? <div>{formatDate(r.due)} {r.overdue && <Status tone="bad">Overdue</Status>}{r.source && <div><small>{r.source}</small></div>}</div> : <Status tone="warn">No due date</Status>) },
+                { title: 'Why no due date', key: 'y', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} bare /> : '') },
+                { title: 'Owner', key: 'o', render: (_, r) => (r.owner ? personName(r.owner) : 'Unassigned') },
+              ]} />
+          )}
         </>
       )}
       {tab === 'assigned' && (
@@ -86,12 +101,10 @@ export function FormsPage() {
           <div className="clb-filters"><Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} /></div>
           <Loadable query={forms}>
             {() => (
-              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms/responses?form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Category']}
+              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms/responses?form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
                 columns={[
-                  { title: 'Form', key: 'name', render: (_, f) => <b>{f.name}</b> },
-                  { title: 'Category', key: 'cat', render: (_, f) => option('form_category', f.category)?.label ?? f.category },
-                  { title: 'Languages', key: 'lang', render: (_, f) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
-                  { title: '', key: 'ready', render: (_, f) => (f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at) ? <Status tone="warn">License not confirmed</Status> : null) },
+                  { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
+                  ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
                   { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }]} /> },
                 ]} />
             )}
@@ -113,7 +126,7 @@ function Grid({ form }: { form: FormRow }) {
       <h2>{form.name}</h2>
       <Loadable query={q}>
         {(d) => (
-          <DataTable<GridRow> opens={{ to: (r) => `/o/member/${r.memberId}?tab=chart-assessments` }} rowKey="episodeId" dataSource={d.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }}
+          <DataTable<GridRow> opens={{ to: (r) => `/o/member/${r.memberId}?tab=chart-assessments` }} rowKey="episodeId" dataSource={d.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }} cards={d.points.map((p) => p.label)}
             columns={[
               { title: 'Member', key: 'm', render: (_, r) => <b>{r.member}</b> },
               ...d.points.map((p, i) => ({ title: p.label, key: p.label, render: (_: unknown, r: GridRow) => { const x = r.points[i]!; const tag = <Status tone={POINT[x.state]?.[0] ?? 'none'}>{POINT[x.state]?.[1]} · {formatDate(x.due)}</Status>; return x.responseId ? <a href={`/forms/responses/${x.responseId}`}>{tag}</a> : tag; } })),

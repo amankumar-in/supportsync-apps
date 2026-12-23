@@ -93,13 +93,13 @@ function ExportDialog({ calendar, mayDetail, onClose }: { calendar: CalendarInfo
   return (
     <Modal open title={`Export ${calendar.name}`} okText="Export" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void run()} width={480} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form layout="vertical" requiredMark={false}>
+      <Form layout="vertical">
         <div className="calf-form-row">
           <Form.Item label="First day" htmlFor="ex-from" className="calf-grow"><DayPicker id="ex-from" ariaLabel="First day" className="ss-full" allowClear placeholder="All" value={from} onChange={setFrom} /></Form.Item>
           <Form.Item label="Last day" htmlFor="ex-to" className="calf-grow"><DayPicker id="ex-to" ariaLabel="Last day" className="ss-full" allowClear placeholder="All" value={to} min={from ?? undefined} onChange={setTo} /></Form.Item>
         </div>
         {mayDetail && <Form.Item extra="Without this, entries show only “Appointment” or “Busy” and the time."><Checkbox checked={details} onChange={(e) => setDetails(e.target.checked)}>Include titles, notes and places</Checkbox></Form.Item>}
-        {details && <Form.Item label="Reason" htmlFor="ex-why"><Input id="ex-why" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></Form.Item>}
+        {details && <Form.Item required={details} label="Reason" htmlFor="ex-why"><Input id="ex-why" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></Form.Item>}
       </Form>
     </Modal>
   );

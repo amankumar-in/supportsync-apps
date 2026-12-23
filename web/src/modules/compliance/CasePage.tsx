@@ -1,11 +1,10 @@
-// One page for a grievance, incident report, privacy incident or records request: what happened, what is due, and the
-// next step as the one primary button. Precedent: the case file in RLDatix and Symplr (facts on the left, dates and
-// history on the right) and MRO's release-of-information worklist for the records list.
-import { DownOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+// One page for a grievance, incident report, privacy incident or records request: where it stands, who must hear by when, what is known, and the
+// next step as the one solid button. Precedent: the case file in RLDatix and Symplr (work on the left, deadlines, people and history on the right)
+// and MRO's release-of-information worklist for the records list.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Typography } from 'antd';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { App, Button, Skeleton, Tabs } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,65 +14,75 @@ import { DataTable } from '../../platform/DataTable';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { RecordForm } from '../../platform/RecordForm';
 import { RecordHistory } from '../../platform/RecordPage';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status, type Situation } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
+import { MemberFacts } from '../members/Head';
 import { AffectedMembers } from './AffectedMembers';
+import { Due, FactSection, hasValue, StatusOf } from './CaseFacts';
+import { EvidenceList, noticeName, PrivacyFacts, type StepButton } from './PrivacyCase';
 import { RequestItems } from './RequestItems';
 import { StepDialog, type Dialog } from './StepDialog';
 import { PATHS, type CaseDetail, type OpenStep, type Register, type StepLine } from './types';
-import { Back } from '../../ui/Page';
+import '../../styles/compliance.css';
 
 const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request' };
-const STAGE: Record<string, string> = { privacy_incident: 'stage' };
+/** Each deadline, and the field that shows it was met. */
 const DATES: Record<string, Array<[string, string]>> = {
   grievance: [['ack_due', 'acknowledged_on'], ['resolution_due', 'notified_on']],
   incident_report: [['outside_due', 'outside_reported_at']],
-  privacy_incident: [['triage_due', 'triaged_at'], ['notice_due', ''], ['review_due', 'reviewed_on']],
+  privacy_incident: [['triage_due', 'triaged_at'], ['review_due', 'reviewed_on']],
   records_request: [['due_on', 'completed_on'], ['outer_due_on', 'completed_on']],
 };
-/** The parts written by steps, in the order the work happens. A part with nothing in it is not shown. */
+/** The parts written by steps, the latest work first. A part with nothing in it is not shown. */
 const PARTS: Record<string, Array<{ label: string; fields: string[] }>> = {
   grievance: [
-    { label: 'Acknowledgment', fields: ['acknowledged_on', 'ack_method', 'ack_by'] }, { label: 'Review', fields: ['findings'] },
-    { label: 'Resolution', fields: ['outcome', 'resolved_on', 'resolved_by', 'resolution', 'notified_on', 'notified_method'] }, { label: 'Health plan', fields: ['payer_id', 'plan_filed_on', 'plan_method', 'plan_reference'] },
+    { label: 'Resolution', fields: ['outcome', 'resolved_on', 'resolved_by', 'notified_on', 'notified_method', 'resolution'] }, { label: 'Review', fields: ['findings'] },
+    { label: 'Health plan', fields: ['payer_id', 'plan_filed_on', 'plan_method', 'plan_reference'] }, { label: 'Acknowledgment', fields: ['acknowledged_on', 'ack_method', 'ack_by'] },
   ],
   incident_report: [
-    { label: 'Supervisor review', fields: ['supervisor_note', 'supervisor_id', 'supervisor_at'] }, { label: 'Outside report', fields: ['mandated_report', 'outside_report', 'outside_agency', 'outside_due_basis', 'outside_reported_at', 'outside_reference'] },
-    { label: 'Compliance review', fields: ['compliance_note', 'assigned_to', 'closed_on'] },
-  ],
-  privacy_incident: [
-    { label: 'Triage', fields: ['severity', 'triaged_at', 'part2'] }, { label: 'Containment', fields: ['containment', 'contained_on'] },
-    { label: 'Risk assessment', fields: ['risk_information', 'risk_information_level', 'risk_recipient', 'risk_recipient_level', 'risk_acquired', 'risk_acquired_level', 'risk_mitigation', 'risk_mitigation_level'] },
-    { label: 'Breach decision', fields: ['decision', 'decided_by', 'decided_at', 'decision_reason'] }, { label: 'Law enforcement delay', fields: ['delay_until', 'delay_basis'] },
-    { label: 'Post-incident review', fields: ['root_cause', 'lessons', 'reviewed_on'] },
+    { label: 'Compliance review', fields: ['closed_on', 'compliance_note'] }, { label: 'Outside report', fields: ['mandated_report', 'outside_report', 'outside_agency', 'outside_due_basis', 'outside_reported_at', 'outside_reference'] },
+    { label: 'Supervisor review', fields: ['supervisor_id', 'supervisor_at', 'supervisor_note'] },
   ],
   records_request: [
-    { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] },
-    { label: 'Amendment', fields: ['amendment_decision', 'amendment_reason', 'disagreement'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note', 'denial_reason'] },
-    { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] },
+    { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note', 'denial_reason'] },
+    { label: 'Amendment', fields: ['amendment_decision', 'amendment_reason', 'disagreement'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] },
   ],
 };
+/** Steps with a place of their own on the page, which stay out of the menu. */
+const PLACED = new Set(['outside', 'containment', 'sessions', 'integration', 'evidence', 'delay_end']);
+
+/** The stages this item goes through. One that ended another way, such as a withdrawn request, shows its status only. */
+function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value: string; label: string }>, value: string) {
+  let out = all;
+  if (object === 'privacy_incident') {
+    if (r.false_alarm === true || r.category === 'attempt_no_access') return null;
+    const safe = r.phi_involved === 'no'; out = all.filter((o) => !(safe && ['assessment', 'notices'].includes(o.value)) && !(o.value === 'notices' && r.decision && r.decision !== 'breach'));
+  }
+  if (object === 'incident_report') { out = all.filter((o) => o.value !== 'returned'); if (value === 'returned') value = 'draft'; }
+  if (object === 'records_request') { if (['denied', 'withdrawn'].includes(value)) return null; out = all.filter((o) => !['denied', 'withdrawn'].includes(o.value)); }
+  const at = out.findIndex((o) => o.value === value); if (at < 0) return null;
+  return { items: out.map((o) => ({ key: o.value, label: o.label })), at: at === out.length - 1 ? out.length : at };
+}
 
 export function CasePage() {
-  const { slug, id } = useParams();
-  const object = SLUG[slug ?? ''];
+  const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
-  const { object: getObject, option } = useMeta();
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const { object: getObject, option, picklist } = useMeta();
+  const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });
-  const def = object ? getObject(object) : undefined; const d = q.data; const r = d?.record;
-  const number = r?.number ? String(r.number) : '';
+  const def = object ? getObject(object) : undefined; const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
   useEffect(() => { if (def) setPageTitle([def.label, number].filter(Boolean).join(' ')); }, [def, number]);
 
-  if (!object || !def) return <Result status="404" title="Page not found" extra={<Link to="/compliance"><Button type="primary">Back to compliance</Button></Link>} />;
-  if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def.label} not found`} extra={<Link to="/compliance"><Button type="primary">Back to compliance</Button></Link>} />;
+  if (object && def && q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!object || !def || !d || !r) {
+    const failed = q.error && !(q.error instanceof ApiError && [400, 403, 404].includes(q.error.status));
+    return <Page><Head title={def?.label ?? 'Compliance'} back={{ to: '/compliance', label: 'Compliance' }} />{failed ? <Nothing title="This page could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : <Nothing title={`${def?.label ?? 'Page'} not found`} action={<Link to="/compliance"><Button>Compliance</Button></Link>}>It may have been removed, or your role cannot open it.</Nothing>}</Page>;
+  }
 
   const reload = () => client.invalidateQueries({ queryKey: ['compliance'] });
-  const run = (step: OpenStep): Dialog => ({
-    ...step,
+  const start = (step: OpenStep, label = step.label, initial: Record<string, unknown> = {}) => setDialog({
+    ...step, label, record: { object, id: r.id }, asks: step.asks.map((a) => (a.key in initial ? { ...a, initial: initial[a.key] } : a)),
     run: async (values) => {
       const done = await api<{ go: string | null; detail: CaseDetail | null }>(`/api/compliance/case/${object}/${id}/${step.key}`, { json: values });
       if (done.detail) client.setQueryData(key, done.detail);
@@ -81,95 +90,97 @@ export function CasePage() {
       if (done.go) navigate(done.go); else if (!done.detail) navigate('/compliance');
     },
   });
-  const start = (step: OpenStep) => setDialog(run(step));
-  const main = d.steps.find((s) => s.primary && !s.danger); const others = d.steps.filter((s) => s !== main);
-  const field = (k: string): FieldDef | undefined => def.fields.find((f) => f.key === k);
-  const filled = (k: string) => { const v = r[k]; return !(v === null || v === undefined || v === '' || v === false || v === 'undecided' || (Array.isArray(v) && !v.length)); };
-  const stageKey = STAGE[object] ?? 'status'; const stage = option(field(stageKey)?.picklist, r[stageKey]);
-  const closed = Boolean(stage?.closed);
+  const next = d.steps.find((s) => s.primary && !s.danger); const privacy = object === 'privacy_incident';
+  // Of the notices still to send, the one due first is the next step; the review waits in the menu.
+  const waiting = privacy && r.decision === 'breach' && (d.affected ?? []).some((a) => !a.sent_on);
+  const firstOut = privacy && d.steps.some((s) => s.key === 'outside') ? (d.outside ?? []).filter((n) => !n.sent_on && n.required && n.due).sort((a, b) => a.due!.localeCompare(b.due!))[0] : undefined;
+  const outFirst = firstOut && (!waiting || !r.notice_due || firstOut.due! <= String(r.notice_due).slice(0, 10)) && ['notices', 'review'].includes(String(r.stage)) || (firstOut && firstOut.due! < agencyToday()) ? firstOut : undefined;
+  const unsent = waiting && !outFirst; const main = unsent || outFirst ? undefined : next;
+  const step: StepButton = (k, label, initial) => { const s = d.steps.find((x) => x.key === k); return s && s !== main ? <Button size="small" onClick={() => start(s, label, initial)}>{label ?? s.label}</Button> : null; };
+  const others = d.steps.filter((s) => s !== main && !(privacy && PLACED.has(s.key)));
+  const field = (k: string): FieldDef | undefined => def.fields.find((f) => f.key === k); const filled = (k: string) => hasValue(r, k);
+  const stageKey = privacy ? 'stage' : 'status'; const list = field(stageKey)?.picklist ?? ''; const closed = Boolean(option(list, r[stageKey])?.closed);
+  const stages = stagesOf(object, r, picklist(list)?.options ?? [], String(r[stageKey]));
   const editable = object === 'incident_report' ? ['draft', 'returned'].includes(String(r.status)) : !closed;
-  const show = (fields: string[]) => <Descriptions size="small" layout="vertical" colon={false} column={{ xs: 1, sm: 2 }} items={fields.map(field).filter((f): f is FieldDef => Boolean(f)).map((f) => ({ key: f.key, label: f.label, span: f.type === 'textarea' ? 'filled' as const : 1, children: <FieldValue field={f} record={r} /> }))} />;
-  const today = agencyToday();
-  const dates = (DATES[object] ?? []).filter(([due]) => filled(due)).map(([due, done]) => { const at = String(r[due]).slice(0, 10); return { f: field(due)!, overdue: !closed && !(done && filled(done)) && at < today }; });
-  const person = field(object === 'corrective_action' ? 'assignee_id' : 'assigned_to');
-  const lines = [...((r.steps as StepLine[] | null) ?? [])].reverse();
-  const addenda = (r.addenda as Array<{ at: string; by_name: string; text: string }> | null) ?? [];
+  const today = agencyToday(); const now = new Date().toISOString();
+  const dates = (DATES[object] ?? []).filter(([due]) => filled(due)).map(([due, met]) => ({ f: field(due)!, on: String(r[due]), met: closed || filled(met) })).filter((x, _i, all) => !(x.f.key === 'outer_due_on' && all[0]?.on === x.on));
+  const late = dates.filter((x) => !x.met && (x.f.type === 'datetime' ? x.on < now : x.on.slice(0, 10) < today));
+  const person = field('assigned_to'); const lines = [...((r.steps as StepLine[] | null) ?? [])].reverse(); const addenda = (r.addenda as Array<{ at: string; by_name: string; text: string }> | null) ?? [];
   const link = { grievance: 'grievance_id', incident_report: 'incident_report_id', privacy_incident: 'privacy_incident_id' }[object as string];
+  const memberId = r.member_id ? String(r.member_id) : null; const setTab = (k: string) => setParams(k === 'details' ? {} : { tab: k }, { replace: true });
 
-  const facts = (
-    <>
-      {def.sections.map((s) => <section key={s.key} className="cp-part"><Typography.Title level={5}>{s.label}</Typography.Title>{show(s.fields.filter((k) => filled(k) || field(k)?.required))}</section>)}
-      {(PARTS[object] ?? []).filter((p) => p.fields.some(filled)).map((p) => <section key={p.label} className="cp-part"><Typography.Title level={5}>{p.label}</Typography.Title>{show(p.fields.filter(filled))}</section>)}
-      {addenda.length > 0 && <section className="cp-part"><Typography.Title level={5}>Addenda</Typography.Title>{addenda.map((a) => <div key={a.at} className="cp-addendum"><Typography.Text type="secondary">{a.by_name}, {formatDateTime(a.at)}</Typography.Text><div className="ss-longtext">{a.text}</div></div>)}</section>}
-    </>
-  );
-  const actions = (
-    <>
-      {d.manages && !closed && <div className="cp-bar"><Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>New corrective action</Button></div>}
-      <DataTable rowKey="id" size="small" pagination={false} dataSource={d.linked.actions} opens={{ to: (a) => recordPath('corrective_action', a.id) }} locale={{ emptyText: 'No corrective actions' }} scroll={{ x: 'max-content' }} columns={[
+  // What is in the way, said once: late notices by name, everything else by its deadline.
+  const overdue = privacy && !closed ? (d.outside ?? []).filter((n) => !n.sent_on && n.required && n.due && (n.at ? n.at < now : n.due < today)) : [];
+  const membersLate = privacy && r.decision === 'breach' && !closed && Boolean(r.notice_due) && String(r.notice_due).slice(0, 10) < today && (d.affected ?? []).some((a) => !a.sent_on); const pausedUntil = d.clocks?.find((c) => c.paused_until)?.paused_until;
+  const situations: Array<Situation | false | null | undefined> = [
+    privacy && r.ongoing === true && !closed && { tone: 'bad', title: 'Information is still exposed', why: 'Record what stopped it as soon as it is contained.' },
+    membersLate && { tone: 'bad', title: 'Member notices are late', why: `They were due ${formatDate(r.notice_due)}.` },
+    ...overdue.map((n): Situation => ({ tone: 'bad', title: `Notice to ${noticeName(n, option('privacy_notice_to', n.to)?.label)} is late`, why: `It was due ${n.at ? formatDateTime(n.at) : formatDate(n.due)}.` })),
+    ...late.map((x): Situation => ({ tone: 'bad', title: `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
+    d.problem ? { tone: 'warn', title: d.problem } : null,
+    r.status === 'returned' && r.return_reason ? { tone: 'warn', title: 'Returned for changes', why: String(r.return_reason) } : null,
+    pausedUntil ? { tone: 'info', title: `Notices are paused until ${formatDate(pausedUntil)}`, why: 'Law enforcement asked for a delay.' } : null,
+  ];
+
+  const actions: ReactNode = (
+    <Section title="Corrective actions" count={d.linked.actions.length} extra={d.manages && !closed && <Button size="small" onClick={() => setAdding(true)}>Add corrective action</Button>}>
+      {d.linked.actions.length === 0 ? <p className="cp-quiet">No corrective actions</p> : <DataTable rowKey="id" pagination={false} dataSource={d.linked.actions} opens={{ to: (a) => recordPath('corrective_action', a.id) }} cards={['Due date', 'Status']} columns={[
         { title: 'Corrective action', dataIndex: 'action', render: (v: string) => <strong>{v}</strong> }, { title: 'Assigned to', dataIndex: 'assignee' },
-        { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, a) => <>{formatDate(v)} {v && v < today && a.status === 'open' && <Tag color="red">Overdue</Tag>}</> },
-        { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('corrective_status', v); return <Tag color={o?.color === 'default' ? undefined : o?.color}>{o?.label ?? v}</Tag>; } },
-      ]} />
+        { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, a) => <Due on={v} done={a.status !== 'open'} /> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusOf list="corrective_status" value={v} /> },
+      ]} />}
+    </Section>
+  );
+  const of = { def, record: r };
+  const details = (
+    <>
+      {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
+        {def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
+        {(PARTS[object] ?? []).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
+      </>}
+      {addenda.length > 0 && <Section title="Addenda" count={addenda.length}>{addenda.map((a) => <div key={a.at} className="cp-text"><h3>{a.by_name}, {formatDateTime(a.at)}</h3><p>{a.text}</p></div>)}</Section>}
+      {object === 'grievance' && d.linked.appeals.length > 0 && <Section title="Appeals" count={d.linked.appeals.length}><DataTable rowKey="id" pagination={false} dataSource={d.linked.appeals} opens={{ to: (a) => `${PATHS.grievance}/${a.id}` }} columns={[
+        { title: 'Appeal', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Received', dataIndex: 'received_on', render: formatDate }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusOf list="grievance_status" value={v} /> },
+      ]} /></Section>}
+      {link && (d.linked.actions.length > 0 || (d.manages && !closed)) && actions}
     </>
   );
-  const appeals = <DataTable rowKey="id" size="small" pagination={false} dataSource={d.linked.appeals} opens={{ to: (a) => `${PATHS.grievance}/${a.id}` }} locale={{ emptyText: 'No appeals' }} columns={[
-    { title: 'Appeal', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Received date', dataIndex: 'received_on', render: formatDate }, { title: 'Status', dataIndex: 'status', render: (v: string) => option('grievance_status', v)?.label ?? v },
-  ]} />;
-
+  const tabs = [
+    ...(object === 'records_request' && d.items?.length ? [{ key: 'items', label: <>Records<Count n={d.items.length} /></>, children: <RequestItems detail={d} onDone={reload} /> }] : []),
+    { key: 'details', label: 'Details', children: details },
+    ...(privacy && d.manages && r.category !== 'attempt_no_access' ? [{ key: 'affected', label: <>Members affected<Count n={d.affected?.length ?? 0} /></>, children: <AffectedMembers detail={d} onDone={reload} /> }, { key: 'evidence', label: 'Evidence', children: <EvidenceList detail={d} step={step} /> }] : []),
+    { key: 'files', label: 'Files', children: <RecordFiles object={object} id={r.id} label={number} /> },
+    { key: 'history', label: 'History', children: <RecordHistory object={object} id={r.id} /> },
+  ];
+  const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
+  const menu = [
+    ...(editable ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(true) }] : []), ...others.filter((s) => !s.danger).map((s) => ({ key: s.key, label: s.label, onClick: () => start(s) })),
+    ...(others.some((s) => s.danger) ? [{ type: 'divider' as const }, ...others.filter((s) => s.danger).map((s) => ({ key: s.key, label: s.label, danger: true, onClick: () => start(s) }))] : []),
+  ];
+  const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label;
   return (
-    <div className="ss-page ss-record">
-      <header className="ss-record-head">
-        <div className="ss-record-title">
-          <Back to={`/compliance?tab=${slug}`} label={def.plural} />
-          <div>
-            <Typography.Title level={3} className="ss-page-title">{number} <Tag color={stage?.color === 'default' ? undefined : stage?.color}>{stage?.label}</Tag>{r.practice === true && <Tag color="purple">Practice exercise</Tag>}{r.priority === 'expedited' && <Tag color="red">Expedited</Tag>}</Typography.Title>
-            <Typography.Text type="secondary" className="ss-record-kind">{object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label}</Typography.Text>
-          </div>
-        </div>
-        <div className="ss-record-actions">
-          {(others.length > 0 || editable) && (
-            <Dropdown trigger={['click']} menu={{ items: [
-              ...(editable ? [{ key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => setEditing(true) }] : []),
-              ...others.map((s) => ({ key: s.key, label: s.label, danger: s.danger, onClick: () => start(s) })),
-            ] }}><Button>More <DownOutlined /></Button></Dropdown>
-          )}
-          {main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}
-        </div>
-      </header>
-      {d.problem && <Alert type="warning" showIcon title={d.problem} className="ss-gap-bottom" />}
-      {r.return_reason && r.status === 'returned' ? <Alert type="warning" showIcon title={`Returned: ${String(r.return_reason)}`} className="ss-gap-bottom" /> : null}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={16}>
-          <Card className="ss-record-card">
-            <Tabs items={[
-              ...(object === 'records_request' && d.items?.length ? [{ key: 'items', label: `Records (${d.items.length})`, children: <RequestItems detail={d} onDone={reload} /> }] : []),
-              { key: 'details', label: 'Details', children: facts },
-              ...(object === 'privacy_incident' && d.manages ? [{ key: 'affected', label: `Members affected (${d.affected?.length ?? 0})`, children: <AffectedMembers detail={d} onDone={reload} /> }] : []),
-              ...(link ? [{ key: 'actions', label: `Corrective actions (${d.linked.actions.length})`, children: actions }] : []),
-              ...(object === 'grievance' && d.linked.appeals.length ? [{ key: 'appeals', label: `Appeals (${d.linked.appeals.length})`, children: appeals }] : []),
-              { key: 'files', label: 'Files', children: <RecordFiles object={object} id={r.id} label={number} /> },
-              { key: 'history', label: 'History', children: <RecordHistory object={object} id={r.id} /> },
-            ]} />
-          </Card>
-        </Col>
-        <Col xs={24} xl={8}>
-          <Card className="ss-record-card" title="Dates and people">
-            <dl className="cp-side">
-              {dates.map(({ f, overdue }) => <div key={f.key}><dt>{f.label}</dt><dd><FieldValue field={f} record={r} /> {overdue && <Tag color="red">Overdue</Tag>}</dd></div>)}
-              {filled('due_basis') && <div><dt>Deadline source</dt><dd>{String(r.due_basis)}</dd></div>}
-              {person && <div><dt>{person.label}</dt><dd><FieldValue field={person} record={r} /></dd></div>}
-              {(d.outside ?? []).map((n, i) => <div key={`${n.to}${i}`}><dt>Notice to {option('privacy_notice_to', n.to)?.label ?? n.to}</dt><dd>{n.sent_on ? `Sent ${formatDate(n.sent_on)}` : n.due ? <>Due {formatDate(n.due)} {n.due < today && <Tag color="red">Overdue</Tag>}</> : 'Not sent'}</dd></div>)}
-            </dl>
-          </Card>
-          <Card className="ss-record-card ss-gap-top" title="Steps">
-            {lines.length === 0 ? <Typography.Text type="secondary">No steps recorded</Typography.Text> : <Timeline items={lines.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div><Typography.Text type="secondary">{l.by_name}, {formatDateTime(l.at)}</Typography.Text></div>{l.note && <div className="ss-longtext">{l.note}</div>}</> }))} />}
-          </Card>
-        </Col>
-      </Row>
+    <Page>
+      <Head title={`${kind} ${number}`} back={{ to: `/compliance?tab=${slug}`, label: def.plural }}
+        status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
+        about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
+        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
+      <Notice of={situations} />
+      <Columns side={<>
+        {(dates.some((x) => !x.met) || (d.clocks?.length ?? 0) > 0) && <Side title="Deadlines"><dl className="cp-clocks">
+          {dates.filter((x) => !x.met).map(({ f, on, met }) => <div key={f.key}><dt>{f.label}</dt><dd><Due on={on} done={met} words={f.type === 'datetime' ? formatDateTime(on) : undefined} />{f.key.startsWith('due') && r.due_basis ? <small>{String(r.due_basis)}</small> : null}</dd></div>)}
+          {(d.clocks ?? []).map((c) => <div key={c.key}><dt>{c.label}</dt><dd><Due on={c.due} done={closed || Boolean(r.decision && r.decision !== 'breach')} /><small>{c.basis}</small>{!c.confirmed && <Status tone="warn">Not confirmed</Status>}</dd></div>)}
+        </dl></Side>}
+        <Side title="People"><Facts items={[
+          person && [person.label, r.assigned_to ? <FieldValue key="a" field={person} record={r} /> : 'Unassigned'], Boolean(r.created_by) && ['Entered by', r._labels?.created_by ?? <FieldValue key="c" field={{ key: 'created_by', label: '', type: 'user' }} record={r} />],
+          d.runbook && ['Runbook', <Link key="r" to={recordPath('policy', d.runbook.id)}>{d.runbook.name}</Link>],
+        ]} /></Side>
+        {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
+      </>}>
+        {stages && <Stages label="Status" items={stages.items} at={stages.at} />}
+        <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={tabs} />
+      </Columns>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} ai={{ place: 'compliance' }} />}
       <RecordForm object={object} open={editing} record={r} onClose={() => setEditing(false)} onSaved={() => void reload()} />
       {link && <RecordForm object="corrective_action" open={adding} defaults={{ [link]: r.id }} defaultLabels={{ [link]: number }} onClose={() => setAdding(false)} onSaved={() => void reload()} />}
-    </div>
+    </Page>
   );
 }

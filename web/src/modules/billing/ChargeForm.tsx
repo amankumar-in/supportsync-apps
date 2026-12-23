@@ -96,7 +96,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
         <Form.Item name="supervising_user_id" label="Supervising provider"><UserInput /></Form.Item>
         <Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={label(charge, 'authorization_id', undefined)} filters={[{ field: 'member_id', op: 'eq', value: charge.member_id }]} /></Form.Item>
         <Form.Item name="charge" label="Charge amount"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item>
-        <Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
+        <Form.Item name="revenue_code" label="Revenue code" required={field === 'revenue_code'} rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
         <Form.Item name="non_covered" label="Not covered"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item>
       </div>
       <Form.Item name="line_note" label="Line note"><Input maxLength={80} /></Form.Item>
@@ -106,9 +106,9 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
   const footer = <><FormError>{error}</FormError><div className="ss-drawer-footer"><Button onClick={cancel}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save correction</Button></div></>;
   return { body, footer, cancel };
 }
-export function CorrectChargeDrawer({ charge, onClose }: { charge: Charge | null; onClose: () => void }) { return charge ? <CorrectOne key={charge.id} charge={charge} onClose={onClose} /> : null; }
-function CorrectOne({ charge, onClose }: { charge: Charge; onClose: () => void }) {
-  const c = useCorrection(charge, null, onClose);
+export function CorrectChargeDrawer({ charge, field = null, onClose }: { charge: Charge | null; /** The field to start at. */ field?: string | null; onClose: () => void }) { return charge ? <CorrectOne key={charge.id} charge={charge} field={field} onClose={onClose} /> : null; }
+function CorrectOne({ charge, field, onClose }: { charge: Charge; field: string | null; onClose: () => void }) {
+  const c = useCorrection(charge, field, onClose);
   return <Drawer open onClose={c.cancel} size={640} rootClassName="bl-phone-drawer" title={`Correct charge ${charge.number}`} footer={c.footer}>{c.body}</Drawer>;
 }
 
@@ -176,7 +176,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
       if (more) { set(PER_LINE); form.setFields([...Object.keys(PER_LINE)].map((name) => ({ name: name as never, touched: false, errors: [] }))); setBusy(null); } else onClose();
     } catch (e) { setError(placeError(form as unknown as FormInstance, e)); setBusy(null); }
   };
-  const codeNote = p?.code === 'unknown_code' ? 'This code is not in Service codes. The charge will be held.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers. The charge will be held.' : p?.name;
+  const codeNote = p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : p?.name;
 
   return (
     <Drawer open onClose={cancel} size={640} rootClassName="bl-phone-drawer" title="Add charge" destroyOnHidden

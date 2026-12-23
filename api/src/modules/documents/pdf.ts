@@ -536,7 +536,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
       while (size > 5 && face.widthOfTextAtSize(value, size) > w) size -= 0.5;
       page.drawText(value, { x: x + 1, y: y + (h - room) + (room - size) / 2 + size * 0.2, size, font: face, color: ink });
     }
-    if (field.caption) page.drawText(safe(field.caption), { x, y: y + 1, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
+    if (field.caption) page.drawText(safe(field.caption), { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
   }
   const stamp = safe(`SupportSync signature request ${certificate.requestNumber}${certificate.documentNumber ? `, document ${certificate.documentNumber}` : ''}`);
   for (const page of pages) page.drawText(stamp, { x: 18, y: 10, size: 6.5, font, color: grey });

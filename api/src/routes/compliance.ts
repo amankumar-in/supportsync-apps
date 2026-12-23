@@ -1,7 +1,7 @@
 // Compliance routes: the steps of each register, the lists around them, and the program. Reading and adding records goes
 // through the generic record routes, which obey each register's own row rule.
 import '../modules/guidance/library.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { agencyToday } from '../lib/agency-date.js';
 import { requireMember, type Ctx } from '../lib/context.js';
@@ -13,7 +13,11 @@ import { closeTask } from '../modules/clinical/common.js';
 import * as affected from '../modules/compliance/affected.js';
 import { logRead, manages, openSteps, runStep, type Register, type Step } from '../modules/compliance/flow.js';
 import { grievanceSteps } from '../modules/compliance/grievances.js';
-import * as incidents from '../modules/compliance/incidents.js';
+import * as evidence from '../modules/compliance/evidence.js';
+import { incidentSteps } from '../modules/compliance/incidents.js';
+import * as notices from '../modules/compliance/notices.js';
+import * as plans from '../modules/compliance/plans.js';
+import * as privacy from '../modules/compliance/privacy.js';
 import * as program from '../modules/compliance/program.js';
 import * as requests from '../modules/compliance/requests.js';
 import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance/rules.js';
@@ -21,11 +25,19 @@ import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/se
 import * as work from '../modules/compliance/work.js';
 import '../modules/compliance/store.js';
 
-const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidents.incidentSteps, privacy_incident: incidents.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps };
+const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacy.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps };
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n);
 const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action']);
 let timer: NodeJS.Timeout | null = null;
 
+/** People who only reported the incident see their report, not who is affected or what was preserved. */
+async function privacyExtras(ctx: Ctx, r: RecordRow) {
+  if (!manages(ctx)) return { affected: [], outside: [], clocks: [], evidence: [] };
+  const [list, outside, clocks, kept, books, payers] = await Promise.all([affected.affectedOf(ctx, r.id), notices.outsideLines(ctx, r), notices.incidentClocks(ctx, r), evidence.evidenceOf(ctx, r.id),
+    query<{ id: string; name: string }>(`select id, name from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and is_runbook order by name limit 1`, [ctx.agency.id]),
+    query<{ name: string }>(`select name from o_payer where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, (r.payer_ids as string[] | null) ?? []])]);
+  return { affected: list, outside, clocks, evidence: kept, runbook: books[0] ?? null, plans: payers.map((p) => p.name), threshold: LAW.large_breach };
+}
 async function detail(ctx: Ctx, object: Register, id: string) {
   const record = await getRecord(ctx, object, id, { audit: true });
   const s = await settingsFor(ctx.agency.id);
@@ -35,7 +47,7 @@ async function detail(ctx: Ctx, object: Register, id: string) {
     appeals: object === 'grievance' ? await query(`select id, number, status, received_on::text as received_on from o_grievance where agency_id = $1 and original_id = $2 and deleted_at is null and subject_user_id is distinct from $3 order by received_on`, [ctx.agency.id, id, ctx.user.id]) : [],
   };
   const extra = object === 'records_request' ? await requests.requestExtras(ctx, record)
-    : object === 'privacy_incident' ? { affected: manages(ctx) ? await affected.affectedOf(ctx, id) : [], outside: incidents.outsideList(record as RecordRow, Number(record.affected_count ?? 0)), threshold: LAW.large_breach } : object === 'incident_report' && record.status === 'compliance_review' && record.created_by === ctx.user.id ? { problem: 'You wrote this report, so another person must close it.' } : {};
+    : object === 'privacy_incident' ? await privacyExtras(ctx, record) : object === 'incident_report' && record.status === 'compliance_review' && record.created_by === ctx.user.id ? { problem: 'You wrote this report, so another person must close it.' } : {};
   // A step that would be refused for this person is not offered; the page shows why instead.
   const blocked = object === 'records_request' && 'problem' in extra && extra.problem ? ['gather', 'packet', 'release', 'inspected', 'accounting'] : [];
   return { record, steps: (await openSteps(ctx, STEPS[object], record)).filter((x) => !blocked.includes(x.key)), linked, unconfirmed: unconfirmed(s), manages: manages(ctx), can_review: ctx.can('compliance.review_withheld'), ...extra };
@@ -58,19 +70,22 @@ export async function complianceRoutes(app: FastifyInstance) {
   });
 
   // ----- Report a concern: everyone who can sign in, whatever their role -----
-  const concern = z.object({ category: words(80), what_happened: words(), done_so_far: z.string().max(4000).nullish(), occurred_on: day.nullish(), discovered_on: day.nullish(), subject_user_id: z.string().max(80).nullish(), phi_involved: z.enum(['yes', 'no', 'undecided']).nullish(), ongoing: z.boolean().nullish() });
-  app.post('/api/compliance/concerns', async (request, reply) => { const ctx = await requireMember(request); reply.code(201); return incidents.reportConcern(ctx, concern.parse(request.body)); });
+  const concern = z.object({ category: words(80), what_happened: words(), done_so_far: z.string().max(4000).nullish(), occurred_on: day.nullish(), discovered_at: z.iso.datetime({ offset: true }).nullish(), subject_user_id: z.string().max(80).nullish(), phi_involved: z.enum(['yes', 'no', 'undecided']).nullish(), ongoing: z.boolean().nullish(),
+    device: z.string().max(200).nullish(), member_ids: z.array(uuid).max(200).nullish(), document_ids: z.array(uuid).max(50).nullish(), reported_from: z.enum(['staff', 'member', 'family', 'outside']).nullish(), reporter_member_id: uuid.nullish(), reporter_name: z.string().max(200).nullish(), report_method: z.string().max(60).nullish() });
+  app.post('/api/compliance/concerns', async (request, reply) => { const ctx = await requireMember(request); reply.code(201); return privacy.reportConcern(ctx, concern.parse(request.body)); });
+  app.post('/api/compliance/attempts', async (request, reply) => { const ctx = await requireMember(request); reply.code(201); return privacy.logAttempts(ctx, z.object({ rows: z.array(z.object({ what_happened: words(500), from: day, to: day.nullish(), attempts: z.number().int().min(1).max(100_000_000) })).min(1).max(100) }).parse(request.body).rows); });
 
   // ----- Members affected -----
-  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/find', async (request) => ({ found: await affected.findAffected(await requireMember(request), z.object({ user_id: words(80), from: day, to: day }).parse(request.body)) }));
-  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/affected', async (request) => { const b = z.object({ member_ids: z.array(uuid).min(1).max(2000), found_by: z.enum(['chosen', 'audit_trail']).default('chosen') }).parse(request.body); return { added: await affected.addAffected(await requireMember(request), uuid.parse(request.params.id), b.member_ids, b.found_by) }; });
-  app.delete<{ Params: { id: string; row: string } }>('/api/compliance/privacy/:id/affected/:row', async (request) => { await affected.removeAffected(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.row)); return { ok: true }; });
-  app.get<{ Params: { id: string; row: string } }>('/api/compliance/privacy/:id/affected/:row/letter', async (request) => {
-    const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden(); const r = await getRecord(ctx, 'privacy_incident', uuid.parse(request.params.id));
-    const row = (await affected.affectedOf(ctx, r.id)).find((a) => a.id === request.params.row); if (!row) throw badRequest('This member is not on the list.');
-    return { letter: incidents.noticeDraft(ctx, r, row.name), safety_hold: row.safety_hold };
-  });
-  app.post<{ Params: { id: string; row: string } }>('/api/compliance/privacy/:id/affected/:row/sent', async (request) => { await incidents.sendMemberNotice(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.row), z.object({ method: words(60), sent_on: day, letter: z.string().max(20_000).nullish() }).parse(request.body)); return { ok: true }; });
+  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/find', async (request) => ({ found: await affected.findAffected(await requireMember(request), z.object({ user_id: z.string().max(80).nullish(), ip: z.string().max(80).nullish(), object: z.string().max(60).nullish(), from: day, to: day }).parse(request.body)) }));
+  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/affected', async (request) => { const b = z.object({ member_ids: z.array(uuid).min(1).max(2000), found_by: z.enum(['chosen', 'audit_trail']).default('chosen') }).parse(request.body); const ctx = await requireMember(request); const id = uuid.parse(request.params.id); const added = await affected.addAffected(ctx, id, b.member_ids, b.found_by); await notices.syncNotices(ctx, id); return { added }; });
+  app.delete<{ Params: { id: string; row: string } }>('/api/compliance/privacy/:id/affected/:row', async (request) => { const ctx = await requireMember(request); const id = uuid.parse(request.params.id); await affected.removeAffected(ctx, id, uuid.parse(request.params.row)); await notices.syncNotices(ctx, id); return { ok: true }; });
+  app.get<{ Params: { id: string } }>('/api/compliance/privacy/:id/letter', async (request) => { const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden(); return { letter: notices.noticeDraft(ctx, await getRecord(ctx, 'privacy_incident', uuid.parse(request.params.id))) }; });
+  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/notices', async (request) => notices.sendMemberNotices(await requireMember(request), uuid.parse(request.params.id), z.object({ row_ids: z.array(uuid).min(1).max(2000), method: words(60), sent_on: day, letter: z.string().max(20_000).nullish(), document_id: uuid.nullish(), safe_note: z.string().max(1000).nullish(), agreed_to_email: z.boolean().nullish(), substitute: z.boolean().nullish() }).parse(request.body)));
+  const file = (reply: FastifyReply, f: { name: string; csv: string }) => reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${f.name}"`).send(f.csv);
+  // The password is asked for first: this list and the evidence name the people affected (SIGNING_ROUTES).
+  app.post<{ Params: { id: string } }>('/api/compliance/privacy/:id/affected/report', async (request, reply) => file(reply, await notices.affectedReport(await requireMember(request), uuid.parse(request.params.id))));
+  app.post<{ Params: { id: string; row: string } }>('/api/compliance/privacy/:id/evidence/:row', async (request, reply) => { const ctx = await requireMember(request); return file(reply, await evidence.evidenceFile(ctx, await getRecord(ctx, 'privacy_incident', uuid.parse(request.params.id)), uuid.parse(request.params.row))); });
+  app.post('/api/compliance/plan-requirements/published', async (request) => plans.addPublishedTerms(await requireMember(request)));
 
   // ----- Records request items -----
   app.post<{ Params: { id: string; item: string } }>('/api/compliance/records/:id/items/:item', async (request) => ({ items: await requests.decideItem(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.item),
@@ -108,7 +123,7 @@ export async function complianceRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden('Your role cannot change compliance settings.');
     const n = z.number().int().min(1).max(1000); const opt = n.nullable();
     const body = z.object({ privacy_officer_id: z.string().max(80).nullable(), backup_officer_id: z.string().max(80).nullable(), ack_days: opt, resolution_days: opt, expedited_hours: opt, inspect_business_days: n, copies_days: n, accounting_business_days: n, accounting_leaves_out_tpo: z.boolean(), amendment_days: n, breach_days: n,
-      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
+      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, vendor_notice_business_days: n, licensed_facility: z.boolean(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
     return { settings: await saveSettings(ctx, body as Partial<ComplianceSettings>) };
   });
 }

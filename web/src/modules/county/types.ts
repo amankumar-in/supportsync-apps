@@ -6,7 +6,7 @@ export interface Step { key: 'verify' | 'safety' | 'version' | 'contact' | 'reac
 export interface Row { id: string; number: string; member: string | null; service: string; county: string | null; referral_number: string; received: string; end_date: string; units: number; used: number; version: number; status: string; step: Step | null }
 export type Tab = 'verify' | 'active' | 'closed';
 export interface Queue { rows: Row[]; total: number; counts: Record<Tab, number>; can_add: boolean; services: Array<{ value: string; label: string }> }
-export interface Session { event_id: string; title: string; on: string; attendance: string | null; evidence: string | null; makeup: boolean; units: number | null; invoice: boolean | null; outside_dates: boolean; suggested: number | null; why: string }
+export interface Session { event_id: string; title: string; on: string; attendance: string | null; evidence: string | null; makeup: boolean; units: number | null; invoice: boolean | null; invoice_number: string | null; outside_dates: boolean; suggested: number | null; why: string }
 interface Clock { due: string | null; confirmed: boolean; source: string | null }
 export interface Detail {
   record: RecordRow; step: Step | null; service_label: string; versions: Array<{ id: string; number: string; version: number; status: string; units: number; start_date: string; end_date: string; received: string }>;

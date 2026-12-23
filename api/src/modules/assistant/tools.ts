@@ -67,7 +67,8 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
 /** Steps of billing that decide whether money is asked for: a person holds, releases, codes and approves on the billing pages (BILL-286). */
 const BILLER = ['hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule'];
 /** Actions about the assistant itself stay with the person. */
-const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen'];
+const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
+  /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 export function doables(ctx: Ctx): Map<string, Doable> {
   if (!routeList.length) routeList.push(...routeActions.map(routeDoable));
   const named: Doable[] = actionsFor(ctx).filter((a) => !OWN.includes(a.name)).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: a.effect, contacts: false, input: obj(a.input), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));

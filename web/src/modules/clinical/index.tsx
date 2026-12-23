@@ -1,5 +1,5 @@
 // Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
-// consents and disclosures, referrals out, supervision and the e-prescribing status page.
+// consents and disclosures, referrals out, supervision. Prescribing is in modules/rx.
 import { lazy, type ComponentType } from 'react';
 import { Link, Navigate } from 'react-router';
 import { Button } from 'antd';
@@ -42,6 +42,9 @@ registerModule({
   // Paths with a leading slash match the route named on the record type, so the menu shows one entry for it.
   routes: [
     { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
+    { path: '/notes/groups', element: page(() => import('./notes/GroupSessionsPage'), 'GroupSessionsPage') },
+    { path: '/notes/groups/new', element: () => <Navigate to="/notes/groups?record=1" replace /> },
+    { path: '/notes/settings', element: page(() => import('./notes/NoteSettings'), 'NoteSettings') },
     { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
     { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
@@ -52,6 +55,7 @@ registerModule({
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
     { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
+    { path: '/setup/screening', element: page(() => import('./screening/ScreeningSetupPage'), 'ScreeningSetupPage') },
     { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },
     { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },
     { path: '/care-plans/templates/:id', element: page(() => import('./careplan/PlanSetPage'), 'PlanSetPage') },
@@ -64,17 +68,18 @@ registerModule({
     { path: '/clinical/hospital-follow-ups/:id', element: page(() => import('./health/CarePage'), 'TransitionPage') },
     { path: '/clinical/pregnancies/:id', element: page(() => import('./health/CarePage'), 'PregnancyPage') },
     { path: '/clinical/pregnancies', element: () => <Navigate to="/clinical/hospital-follow-ups?tab=pregnancies" replace /> },
-    { path: '/clinical/e-prescribing', element: page(() => import('./erx/ErxStatusPage'), 'ErxStatusPage') },
+    { path: '/clinical/e-prescribing', element: () => <Navigate to="/prescriptions" replace /> },
   ],
   nav: [
     { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
+    { key: 'clinical-groups', label: 'Group sessions', path: '/notes/groups', group: 'clinical', permission: 'group_session.view', order: 12 },
     { key: 'clinical-forms', label: 'Assessments and screenings', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
     { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
     { key: 'clinical-referrals-out', label: 'Outgoing referrals', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
     { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
     { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
-    { key: 'clinical-erx', label: 'E-prescribing', path: '/clinical/e-prescribing', group: 'clinical', permission: 'medication.view', order: 60 },
     { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'forms.build', order: 6 },
+    { key: 'setup-screening', label: 'Screening and assessment', path: '/setup/screening', group: 'setup', permission: 'setup.customize', order: 6 },
   ],
 });

@@ -35,6 +35,9 @@ list('wf_credential_type', 'Credential type', [
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
   c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
 ]);
+// The license types the state lists as able to override a mental health screening result (APL 25-010), and the standings it counts with them.
+list('wf_override_license', 'License type', [c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('psych_pa', 'Psychiatric Physician Assistant'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('physician', 'Licensed Physician'), c('other', 'Other')], true);
+list('wf_license_standing', 'Standing', [c('licensed', 'Licensed'), c('waivered', 'Waivered'), c('registered', 'Registered'), c('clinical_trainee', 'Clinical Trainee')], true);
 list('wf_credential_subject', 'Subject', [c('staff', 'Staff member'), c('agency', 'Agency'), c('site', 'Site')], true);
 list('wf_verification_status', 'Verification', [c('not_verified', 'Not verified', 'default'), c('pending', 'Pending verification', 'gold'), c('verified', 'Verified', 'green')], true);
 list('wf_screening_list', 'List checked', [
@@ -141,6 +144,7 @@ defineObject({
   fields: [
     pick('subject', 'Subject', 'wf_credential_subject', { default: 'staff', required: true }), user('user_id', 'Staff member'), ref('profile_id', 'Staff profile', 'staff_profile', { readOnly: true }), ref('site_id', 'Site', 'site'),
     pick('type', 'Type', 'wf_credential_type', { required: true }), text('name', 'Name', { required: true, searchable: true }),
+    pick('license_type', 'License type', 'wf_override_license'), pick('license_standing', 'Standing', 'wf_license_standing'),
     text('identifier', 'Credential number', { searchable: true }), text('issuing_body', 'Issuing body'), pick('state', 'State', 'us_state'),
     date('issue_date', 'Issue date'), date('expiry_date', 'Expiration date'),
     bool('essential', 'Essential', { }),
@@ -151,7 +155,7 @@ defineObject({
     user('item_owner_id', 'Reminder recipient'), area('notes', 'Notes'), json('reminders_sent', 'Reminders sent', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Credential', columns: 3, fields: ['number', 'subject', 'user_id', 'site_id', 'type', 'name', 'identifier', 'issuing_body', 'state', 'issue_date', 'expiry_date', 'essential'] },
+    { key: 'main', label: 'Credential', columns: 3, fields: ['number', 'subject', 'user_id', 'site_id', 'type', 'name', 'license_type', 'license_standing', 'identifier', 'issuing_body', 'state', 'issue_date', 'expiry_date', 'essential'] },
     { key: 'proof', label: 'Verification', columns: 3, fields: ['document_id', 'evidence_note', 'lookup_url', 'verification_source', 'verification_status', 'verified_on', 'verified_by'] },
     { key: 'check', label: 'Background and health checks', columns: 3, collapsed: true, fields: ['vendor_name', 'completed_on', 'cleared_to_start'] },
     { key: 'more', label: 'More', columns: 2, fields: ['item_owner_id', 'notes'] },
@@ -183,7 +187,7 @@ defineObject({
         next.profile_id = rows[0]?.id ?? null;
       }
       // A renewed or changed item has to be looked at again before it counts as verified.
-      if (existing && !own && existing.verification_status === 'verified' && ['identifier', 'expiry_date', 'issue_date', 'document_id', 'type', 'state'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(dayText(existing[k]) ?? ''))) {
+      if (existing && !own && existing.verification_status === 'verified' && ['identifier', 'expiry_date', 'issue_date', 'document_id', 'type', 'state', 'license_type', 'license_standing'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(dayText(existing[k]) ?? ''))) {
         next.verification_status = 'pending'; next.verified_on = null; next.verified_by = null;
       }
       if (existing && next.expiry_date !== undefined && String(next.expiry_date ?? '') !== String(dayText(existing.expiry_date) ?? '')) next.reminders_sent = [];

@@ -136,6 +136,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const stage = def.stageField ? fields.get(def.stageField) : undefined;
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
+  const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -150,7 +151,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
             <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />

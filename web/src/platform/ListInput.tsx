@@ -12,10 +12,10 @@ function useNames(listOf: string, ids: string[]): Map<string, string> {
   const { meta } = useMeta();
   const found = useQueries({ queries: listOf === 'user' ? [] : ids.map((id) => nameOf(listOf, id)) });
   const people = meta.people;
-  return new Map(ids.map((id, i) => [id, listOf === 'user' ? people.find((u) => u.id === id)?.name ?? 'Former staff' : found[i]?.data?.name ?? '…']));
+  return new Map(ids.map((id, i) => [id, listOf === 'user' ? people.find((u) => u.id === id)?.name ?? 'Former staff' : found[i]?.data?.name ?? (found[i]?.isError ? 'Name not shown to your role' : '…')]));
 }
 
-export function ListInput({ listOf, value, onChange, id, disabled, placeholder = 'Any' }: { listOf: string; value?: string[] | null; onChange?: (value: string[] | null) => void; id?: string; disabled?: boolean; /** What an empty list means here, or what to type. */ placeholder?: string }) {
+export function ListInput({ listOf, value, onChange, id, disabled, placeholder = 'Any' }: { placeholder?: string; listOf: string; value?: string[] | null; onChange?: (value: string[] | null) => void; id?: string; disabled?: boolean }) {
   const { object, meta } = useMeta();
   const [search, setSearch] = useState('');
   const ids = Array.isArray(value) ? value : [];
@@ -24,7 +24,7 @@ export function ListInput({ listOf, value, onChange, id, disabled, placeholder =
   const listed: Option[] = listOf === 'user' ? meta.people.filter((u) => u.status === 'active').map((u) => ({ id: u.id, name: u.name })) : query.data?.options ?? [];
   const options = [...ids.filter((x) => !listed.some((o) => o.id === x)).map((x) => ({ value: x, label: names.get(x) })), ...listed.map((o) => ({ value: o.id, label: o.name }))];
   return (
-    <Select mode="multiple" id={id} disabled={disabled} allowClear className="ss-full" placeholder={placeholder} value={ids} options={options} loading={query.isFetching} maxTagCount="responsive"
+    <Select mode="multiple" id={id} disabled={disabled} allowClear className="ss-full" placeholder={placeholder} notFoundContent={query.isFetching ? 'Searching…' : 'No matches'} value={ids} options={options} loading={query.isFetching} maxTagCount="responsive"
       showSearch={listOf === 'user' ? { optionFilterProp: 'label' } : { filterOption: false, onSearch: setSearch }} onChange={(next) => onChange?.(next.length ? next : null)} aria-label={object(listOf)?.plural ?? 'Staff'} />
   );
 }

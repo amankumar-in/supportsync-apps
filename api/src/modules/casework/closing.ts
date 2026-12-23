@@ -378,6 +378,7 @@ export async function recordPlanResponse(ctx: Ctx, id: string, input: { response
   const row = await load(ctx, id);
   if (!['in_progress', 'approved', 'awaiting_approval'].includes(row.status)) throw conflict('This closing is not open.');
   if (input.on > todayOf(ctx)) throw badRequest('The date of the plan’s response cannot be in the future.');
+  const sentOn = (await formState(ctx, row, await episodeOf(ctx, row.episode_id))).sentOn; if (sentOn && input.on < sentOn) throw badRequest('The plan’s response cannot be before the request was sent.');
   if (input.source.trim().length < 3) throw badRequest('Say where the response came from: the portal, a letter, a call with a named person.');
   await mirror(ctx, row, { closure_plan_response_on: input.on }, 'The plan’s response to the discontinuation request recorded');
   const saved = await set(ctx, id, { plan_response: input.response, plan_response_on: input.on, plan_response_source: input.source.trim(), plan_response_note: input.note?.trim() || null, plan_response_by: ctx.user.id, plan_response_by_name: ctx.user.name, no_response_reason: null });
@@ -388,8 +389,8 @@ async function answerOnForm(ctx: Ctx, row: ClosingRow, input: { response: string
   const [f] = await query<{ id: string; status: string; answer: string | null }>(`select id, status, answer from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status in ('sent', 'acknowledged') order by created_at desc limit 1`, [ctx.agency.id, row.episode_id]); if (!f || f.answer) return;
   // Whoever may close the case may record what the plan said about it.
   const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = input.source.trim().slice(0, 200);
-  if (f.status === 'sent') await (await import('../planforms/forms.js')).acknowledge(acting, f.id, { reference });
-  if (input.response === 'asked_for_more') return; const { answerForm } = await import('../planforms/steps.js');
+  if (input.response === 'asked_for_more') { if (f.status === 'sent') await (await import('../planforms/forms.js')).acknowledge(acting, f.id, { reference }); return; }
+  const { answerForm } = await import('../planforms/steps.js');
   await answerForm(acting, { form_id: f.id, answer: input.response === 'accepted' ? 'accepted' : 'rejected', on: input.on, reference, note: input.response === 'accepted' ? null : input.note?.trim() || 'Not accepted' });
 }
 /** And the other way: an answer recorded on the form stands on the closing. */

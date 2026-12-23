@@ -106,7 +106,7 @@ async function recount(ctx: Ctx, countyId: string): Promise<number> {
   const ids = await chain(ctx.agency.id, countyId); const [sum] = await query<{ n: number }>(`select coalesce(sum(units), 0)::float as n from county_session where agency_id = $1 and county_authorization_id = any($2::uuid[])`, [ctx.agency.id, ids]); const used = sum?.n ?? 0;
   for (const x of ids) { const r = await getRecord(ctx, 'county_authorization', x, SYS); if (Number(r.units_used ?? 0) !== used) await updateRecord(ctx, 'county_authorization', x, { units_used: used }, { ...SYS, reason: 'Units used in sessions' }); } return used;
 }
-export interface SessionLine { event_id: string; title: string; on: string; attendance: string | null; evidence: string | null; makeup: boolean; units: number | null; invoice: boolean | null; outside_dates: boolean; suggested: number | null; why: string }
+export interface SessionLine { event_id: string; title: string; on: string; attendance: string | null; evidence: string | null; makeup: boolean; units: number | null; invoice: boolean | null; /** The invoice it was sent on, from billing. */ invoice_number: string | null; outside_dates: boolean; suggested: number | null; why: string }
 /** Every session of the member in this program with its attendance as it stands on the roster, and the units and invoice line decided for it. */
 export async function countyLedger(ctx: Ctx, countyId: string) {
   const r = await load(ctx, countyId); const ids = await chain(ctx.agency.id, r.id); const today = agencyToday(ctx);
@@ -116,11 +116,12 @@ export async function countyLedger(ctx: Ctx, countyId: string) {
   const rows = elsewhere ? (await heldSessions(ctx, String(r.member_id), r.program_id, addDays(first?.day ?? today, -90))).filter((x) => !elsewhere.has(x.id)) : [];
   const kept = await query<{ event_id: string; units: number | null; invoice: boolean | null }>(`select event_id, units::float as units, invoice from county_session where agency_id = $1 and county_authorization_id = any($2::uuid[])`, [ctx.agency.id, ids]);
   const at = { program_id: r.program_id, payer_id: r.payer_id }; const noShow = await ruleFor(query, ctx.agency.id, at, 'no_show_units', today); const late = await ruleFor(query, ctx.agency.id, at, 'late_cancel_units', today);
+  const { countyInvoiceNumbers } = await import('../billing/claim-county.js'); const sent = await countyInvoiceNumbers(ctx.agency.id, r.member_id ? [String(r.member_id)] : []);
   const lines: SessionLine[] = rows.map((x) => {
     const on = agencyDay(ctx, x.start_at) ?? today; const k = kept.find((s) => s.event_id === x.id); const a = (x.entry.attendance as string | null) ?? null; const rule = a === 'absent' || a === 'no_show' ? noShow : a === 'excused' ? late : null;
     // Until the contract says otherwise a missed session uses no unit and makes no invoice line (PROG-224).
     const suggested = !a ? null : rule ? (rule.confirmed ? Number(rule.value ?? 0) : 0) : 1;
-    return { event_id: x.id, title: x.title, on, attendance: a, evidence: (x.entry.evidence as string | null) ?? null, makeup: Boolean(x.entry.makeup_for), units: k ? k.units : null, invoice: k ? k.invoice : null, outside_dates: on < iso(r.start_date)! || on > iso(r.end_date)!, suggested, why: !a ? 'Attendance is not marked' : rule && !rule.confirmed ? 'Contract rule not confirmed' : '' };
+    return { event_id: x.id, title: x.title, on, attendance: a, evidence: (x.entry.evidence as string | null) ?? null, makeup: Boolean(x.entry.makeup_for), units: k ? k.units : null, invoice: k ? k.invoice : null, invoice_number: sent.get(`${String(r.member_id)}:${x.id}`) || null, outside_dates: on < iso(r.start_date)! || on > iso(r.end_date)!, suggested, why: !a ? 'Attendance is not marked' : rule && !rule.confirmed ? 'Contract rule not confirmed' : '' };
   });
   const used = lines.reduce((n, l) => n + (l.units ?? 0), 0); return { authorized: Number(r.units ?? 0), used: Number(r.units_used ?? used), remaining: Number(r.units ?? 0) - Number(r.units_used ?? used), sessions: lines };
 }

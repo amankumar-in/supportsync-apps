@@ -30,6 +30,7 @@ export function PaperSignature({ requestId, signerId, onClose, onSaved }: { requ
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const signer = detail.data?.signers.find((s) => s.id === signerId);
   const upload = async (file: File) => {
     setUploading(true); setProblem(null);
@@ -42,7 +43,7 @@ export function PaperSignature({ requestId, signerId, onClose, onSaved }: { requ
     } catch (e) { setProblem(errorText(e)); } finally { setUploading(false); }
   };
   const save = async (v: { signed_on: string; marks?: Record<string, string> }) => {
-    if (!scan) { setProblem('Scan of the signed paper is required.'); return; }
+    if (!scan) { setTried(true); return; }
     setBusy(true); setProblem(null);
     try {
       await act('record_paper_signature', { request_id: requestId, signer_id: signerId, scan_id: scan.id, signed_on: v.signed_on, ticked: Object.values(v.marks ?? {}) });
@@ -51,12 +52,12 @@ export function PaperSignature({ requestId, signerId, onClose, onSaved }: { requ
     finally { setBusy(false); }
   };
   return (
-    <Modal open title={`Record paper signature${signer ? ` from ${signer.name}` : ''}`} okText="Record signature" confirmLoading={busy} okButtonProps={{ disabled: !detail.data || uploading }} onOk={() => form.submit()} onCancel={onClose} width={600}>
+    <Modal open title={`Record paper signature${signer ? ` from ${signer.name}` : ''}`} okText="Record signature" confirmLoading={busy} okButtonProps={{ disabled: !detail.data || uploading }} onOk={() => { setTried(true); form.submit(); }} onCancel={onClose} width={600}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       {detail.error ? <Alert type="error" showIcon title={errorText(detail.error)} /> : !detail.data ? <Skeleton active /> : (
         <Form form={form} layout="vertical" initialValues={{ signed_on: today }} onFinish={(v) => void save(v)}>
-          <Form.Item label="Scan of the signed paper" required>
-            <Upload accept=".pdf,.jpg,.jpeg,.png" maxCount={1} showUploadList={false} customRequest={({ file }) => void upload(file as File)}><Button icon={<UploadOutlined />} loading={uploading}>{scan ? `Uploaded: ${scan.name}` : 'Upload scan'}</Button></Upload>
+          <Form.Item label="Scan of the signed paper" required {...(tried && !scan ? { validateStatus: 'error' as const, help: 'Scan of the signed paper is required.' } : {})}>
+            <Upload accept=".pdf,.jpg,.jpeg,.png" maxCount={1} showUploadList={false} customRequest={({ file }) => void upload(file as File)}><Button danger={tried && !scan} icon={<UploadOutlined />} loading={uploading}>{scan ? `Uploaded: ${scan.name}` : 'Upload scan'}</Button></Upload>
           </Form.Item>
           <Form.Item name="signed_on" label="Date signed" rules={[{ required: true, message: 'Date signed is required.' }]}><DateInput /></Form.Item>
           <ChoiceAnswers fields={detail.data.fields} signerId={signerId} />

@@ -2,6 +2,7 @@
 // Precedent: DocuSign PowerForms and Epic Welcome e-signature packets. Staff never answer for the person who signs.
 import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Tag, Typography } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -13,9 +14,13 @@ import { AB133_QUESTIONS, isAscmiType } from '../clinical/consents/data';
 import { printDocument } from '../documents/api';
 import { LANGUAGE_NAME, useConsentOptions, type ConsentOptions, type Criteria, type FormLanguage, type OptionForm, type SentConsents } from './data';
 
+/** Under the form's own name: the reason without the name, and without the list of blanks. */
+const shortly = (f: OptionForm) => { const why = (f.languages.english.problem ?? '').replace(`${f.name} `, '').replace(`of ${f.name} `, '').split(':')[0]!.replace(/\.$/, ''); return why.charAt(0).toUpperCase() + why.slice(1); };
+/** Releases to different recipients are different permissions and may wait side by side. The server refuses the same recipient twice. */
+const severalAtOnce = (f: OptionForm) => f.consent_type === 'release_of_information';
 interface Values {
   forms: string[]; signers: string[]; language: FormLanguage; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Partial<Criteria>; message?: string;
-  release?: { categories?: string[]; recipient_name?: string; recipient_organization_id?: string | null; purpose?: string; expires_on?: string | null; expiry_event?: string };
+  release?: { categories?: string[]; recipient_name?: string; recipient_organization_id?: string | null; purpose?: string; expires_on?: string | null; expiry_event?: string; longer_asked?: boolean };
 }
 const signerKey = (s: ConsentOptions['signers'][number]) => (s.kind === 'member' ? 'member' : String(s.contact_id));
 
@@ -34,13 +39,13 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const forms = choices(options.forms);
-  const open = forms.filter((f) => !f.waiting);
+  const open = forms.filter((f) => !f.waiting || severalAtOnce(f));
   const presetForm = preset ? open.find((f) => f.types.includes(preset) || (isAscmiType(preset) && isAscmiType(f.key))) : null;
   const usable = (f: OptionForm) => !f.languages.english.problem || !f.languages.spanish.problem;
   const start: Values = {
     forms: presetForm ? (usable(presetForm) ? [presetForm.key] : []) : preset === undefined || preset === null ? open.filter((f) => f.expected && !f.on_file && usable(f)).map((f) => f.key) : [],
     signers: options.signers.some((s) => s.kind === 'member' && !s.blocked) ? ['member'] : [], language: options.member.language, criteria: options.criteria ?? undefined,
-    delivery: options.agreement.state === 'withdrawn' || (!options.member.email && !options.member.phone) ? 'in_person' : 'send',
+    delivery: options.agreement.state === 'withdrawn' ? 'paper' : !options.member.email && !options.member.phone ? 'in_person' : 'send',
   };
   const picked = Form.useWatch('forms', form) ?? start.forms;
   const language = Form.useWatch('language', form) ?? start.language;
@@ -48,6 +53,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const chosen = forms.filter((f) => picked.includes(f.key));
   const missing = chosen.filter((f) => f.languages[language].problem);
   const canFallBack = language === 'spanish' && missing.length > 0 && missing.every((f) => !f.languages.english.problem);
+  const endEvent = Form.useWatch(['release', 'expiry_event'], form) as string | undefined;
   const ascmi = chosen.some((f) => isAscmiType(f.key)); const release = chosen.some((f) => f.consent_type === 'release_of_information');
   const send = async (v: Values) => {
     setBusy(true); setProblem(null);
@@ -55,7 +61,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
       const sent = await act<SentConsents>('send_consents', {
         member_id: options.member.id, forms: v.forms, signers: v.signers.map((k) => (k === 'member' ? { kind: 'member' } : { kind: 'helper', contact_id: k })), language: v.language, english_if_missing: Boolean(v.english_if_missing), delivery: v.delivery,
         criteria: ascmi ? v.criteria : null, message: v.delivery === 'send' ? v.message?.trim() || null : null,
-        release: release ? { categories: v.release?.categories ?? [], recipient_name: v.release?.recipient_name?.trim() || null, recipient_organization_id: v.release?.recipient_organization_id ?? null, purpose: v.release?.purpose?.trim() || null, expires_on: v.release?.expires_on ?? null, expiry_event: v.release?.expiry_event?.trim() || null } : null,
+        release: release ? { categories: v.release?.categories ?? [], recipient_name: v.release?.recipient_name?.trim() || null, recipient_organization_id: v.release?.recipient_organization_id ?? null, purpose: v.release?.purpose?.trim() || null, expires_on: v.release?.expires_on ?? null, expiry_event: v.release?.expiry_event?.trim() || null, longer_asked: v.release?.longer_asked ?? null } : null,
       });
       onSent(sent, v.delivery);
     } catch (e) {
@@ -72,9 +78,9 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
         <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Consent forms is required.' }]}>
           <Checkbox.Group className="cn-forms">
             {forms.map((f) => (
-              <Checkbox key={f.key} value={f.key} disabled={Boolean(f.waiting) || !usable(f)}>
+              <Checkbox key={f.key} value={f.key} disabled={(Boolean(f.waiting) && !severalAtOnce(f)) || !usable(f)}>
                 <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
-                {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{f.languages.english.problem}</Typography.Text>}
+                {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{shortly(f)}</Typography.Text>}
               </Checkbox>
             ))}
           </Checkbox.Group>
@@ -103,15 +109,16 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
               <Form.Item name={['release', 'recipient_name']} label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={250} autoComplete="off" /></Form.Item>
               <Form.Item name={['release', 'recipient_organization_id']} label="Organization"><LookupInput object="organization" onPick={(name) => { if (name && !form.getFieldValue(['release', 'recipient_name'])) form.setFieldValue(['release', 'recipient_name'], name); }} /></Form.Item>
             </div>
-            <Form.Item name={['release', 'purpose']} label="Purpose"><Input maxLength={250} /></Form.Item>
+            <Form.Item name={['release', 'purpose']} label="Purpose"><Input maxLength={250} placeholder="At the member’s request" /></Form.Item>
             <div className="cn-two">
-              <Form.Item name={['release', 'expires_on']} label="End date"><DateInput /></Form.Item>
+              <Form.Item name={['release', 'expires_on']} required={!endEvent?.trim()} label="End date"><DateInput /></Form.Item>
               <Form.Item name={['release', 'expiry_event']} label="Or end event"><Input maxLength={200} /></Form.Item>
             </div>
+            <Form.Item noStyle shouldUpdate>{() => { const end = form.getFieldValue(['release', 'expires_on']) as string | null | undefined; return end && dayjs(end).isAfter(dayjs().add(1, 'year'), 'day') ? <Form.Item name={['release', 'longer_asked']} valuePropName="checked" rules={[{ validator: (_, on) => (on ? Promise.resolve() : Promise.reject(new Error('Choose an end date within one year, or confirm that the member asked for this one.'))) }]}><Checkbox>The member asked for an end date more than one year away</Checkbox></Form.Item> : null; }}</Form.Item>
           </div>
         )}
         <Form.Item name="delivery" label="How to sign" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
-          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'in_person', label: 'In person, on this device' }, { value: 'paper', label: 'On paper' }]} />
+          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'in_person', label: 'In person, on this device', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper' }]} />
         </Form.Item>
         {delivery === 'send' && <Form.Item name="message" label="Message" extra="Shown on the signing page. Do not include health information."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
       </Form>

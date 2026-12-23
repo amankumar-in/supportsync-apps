@@ -20,7 +20,7 @@ import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
 const TEXT: Record<Lang, Record<string, string>> = {
-  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'questions still to answer', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', signRecord: 'Signed through e-signature', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
+  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'not answered', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', signRecord: 'Signed through e-signature', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
   es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.', other: 'Especifique', accept: 'Acepto', signLater: 'Usted firma después de enviar el formulario', signStaff: 'Se firma cuando el personal firma el formulario', signRecord: 'Se firma con firma electrónica', up: 'Subir', down: 'Bajar', front: 'Frente', back: 'Espalda', mark: 'Toque el dibujo para marcar un lugar', note: '¿Qué hay allí?', scan: 'Escanear una foto', noCode: 'No se encontró un código en esa foto.', from: 'Desde', to: 'Hasta', first: 'Nombre', middle: 'Segundo nombre', last: 'Apellido', prefix: 'Tratamiento', suffix: 'Sufijo', photo: 'Tomar una foto', audio: 'Grabar audio', video: 'Grabar video', filesStaff: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', filesNone: 'No se puede adjuntar un archivo aquí.', saveFail: 'No se pudo guardar el archivo.', lines: 'Pregunta' },
 };
 
@@ -58,13 +58,18 @@ export interface FormRendererProps {
   upload?: (field: string, file: File) => Promise<FileValue>;
   /** Keys of fields that were carried forward or prefilled, with the words to show under them. */
   marks?: Record<string, ReactNode>; /** Why a question has no answer, by field. */ openWords?: Map<string, string>;
+  /** Reading: the words of a long answer with their form, where they have one. */
+  wordsOf?: (key: string) => ReactNode | undefined;
   /** Staff forms: “Write with AI” on long answers. */
   ai?: { place: Place; recordId?: string | null; memberId?: string | null; around?: () => Record<string, string> };
 }
 
 /** Evaluates a form the same way the server does. */
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function useFormEvaluation(def: FormDefinition | undefined, answers: Answers, options: { ctx?: Record<string, unknown>; today?: string; lang?: Lang } = {}): FormEvaluation | null {
-  const { ctx, today, lang } = options;
+  const { ctx, lang } = options;
+  // Date limits need a "today": without one they would be silently skipped. The server checks again with the agency's own day.
+  const today = options.today ?? localToday();
   return useMemo(() => {
     if (!def) return null;
     try { return evaluateForm(def, answers, { ctx, today, lang }); } catch { return null; }
@@ -90,7 +95,7 @@ const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** 
 function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
   const [search, setSearch] = useState('');
   const picked = typeof value === 'object' && value !== null ? (value as { id: string; name?: string }) : typeof value === 'string' && value ? { id: value, name: undefined } : null;
-  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
+  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/forms/lookup/${object}?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
   const options = [...(query.data?.options ?? [])];
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (
@@ -473,7 +478,7 @@ const stripLabel = (message: string, label: string) => {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
-export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, upload }: FormRendererProps) {
+export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, upload, wordsOf }: FormRendererProps) {
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const local = useFormEvaluation(given ? undefined : def, answers, { ctx, today, lang });
@@ -520,7 +525,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
     else if (field.type === 'score') body = <div id={id}><ScoreDisplay evaluation={evaluation} scoreKey={field.score} lang={lang} /></div>;
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
-    else if (locked) body = <div id={id} className="cl-ff-read"><ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} />{field.options?.some((o) => o.other) && !isEmpty(answers[otherKey(field.key)]) && <span>: {String(answers[otherKey(field.key)])}</span>}</div>;
+    else if (locked) body = <div id={id} className="cl-ff-read">{wordsOf?.(field.key) ?? <ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} />}{field.options?.some((o) => o.other) && !isEmpty(answers[otherKey(field.key)]) && <span>: {String(answers[otherKey(field.key)])}</span>}</div>;
     else {
       const offered = evaluation?.options?.[field.key];
       const shown = offered ? { ...field, options: field.options?.filter((o) => offered.includes(o.value)) } : field;
@@ -586,9 +591,9 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const fields = section.fields.filter((f) => visible(f.key));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
-    if (section.collapsible && section.title) return <Fold key={section.key} title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold>;
+    if (section.collapsible && section.title) return <div key={section.key} data-section={section.key}><Fold title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
     return (
-      <section key={section.key} className="cl-form-section">
+      <section key={section.key} data-section={section.key} className="cl-form-section">
         {section.title && <Typography.Title level={5} className="cl-form-section-title">{words(section.title)}</Typography.Title>}
         {section.description && <Typography.Paragraph type="secondary" className="cl-form-section-desc">{words(section.description)}</Typography.Paragraph>}
         <div className="cl-form-grid">{renderFields(fields)}</div>
@@ -600,7 +605,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={lang}>
       {pages.map((page) => (
-        <div key={page.key} className="cl-form-page">
+        <div key={page.key} data-page={page.key} className="cl-form-page">
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}
           {page.sections.map(renderSection)}
         </div>
