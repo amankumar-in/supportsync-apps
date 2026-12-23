@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { createRecord, getRecord, listRecords, picklistOptions, visibleNames } from '../../platform/engine.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { mayBeTold } from '../portal/service.js';
 
@@ -21,6 +22,7 @@ async function relationships(ctx: Ctx, memberId: string) {
   const team = (await rows(ctx, 'care_team_member', 'member_id', memberId)).filter((t) => t.kind === 'outside' && t.active !== false);
   // A linked record is named only to someone who may open it (MEMB-050).
   const names = await visibleNames(ctx, 'member', [...contacts.map((c) => c.linked_member_id), ...theirs.map((c) => c.member_id)].filter(Boolean) as string[]);
+  const today = agencyToday(ctx);
   const told = await mayBeTold(ctx, memberId);
   const grants = await query<{ contact_id: string; approved: boolean }>(`select contact_id, approved_at is not null as approved from portal_grant where agency_id = $1 and member_id = $2 and revoked_at is null and contact_id is not null`, [ctx.agency.id, memberId]);
   const [kinds, roles] = await Promise.all([picklistOptions(ctx.agency.id, 'relationship'), picklistOptions(ctx.agency.id, 'care_team_role')]);
@@ -31,7 +33,7 @@ async function relationships(ctx: Ctx, memberId: string) {
     return {
       id: String(c.id), name: `${c.first_name} ${c.last_name}`.trim(), relationship: label(c.relationship), phone: c.phone ? String(c.phone) : null,
       memberId: c.linked_member_id && names.has(String(c.linked_member_id)) ? String(c.linked_member_id) : null, household: c.lives_with === true,
-      tags: [c.is_primary_contact && 'Primary contact', c.is_emergency && 'Emergency contact', c.is_guardian && 'Legal guardian', c.is_next_of_kin && 'Next of kin', c.is_guarantor && 'Guarantor'].filter(Boolean) as string[],
+      tags: [c.is_primary_contact && 'Primary contact', c.is_emergency && 'Emergency contact', c.is_guardian && 'Legal guardian', c.authority_verified_on && !c.revoked_on && (!c.valid_until || String(c.valid_until).slice(0, 10) >= today) && 'Authority verified', c.is_next_of_kin && 'Next of kin', c.is_guarantor && 'Guarantor'].filter(Boolean) as string[],
       told: told.get(String(c.id)) ?? null, access: grant ? (grant.approved ? 'on' as const : 'waiting' as const) : null,
     };
   }));
@@ -79,6 +81,9 @@ defineAction({
   }),
   run: async (ctx, i) => {
     const source = await getRecord(ctx, 'member', i.member_id);
+    // Sent twice, or already on file: the person is linked as family instead of being made again.
+    const [same] = await query(`select 1 from o_member where agency_id = $1 and deleted_at is null and lower(first_name) = lower($2) and lower(last_name) = lower($3) and date_of_birth = $4::date limit 1`, [ctx.agency.id, i.first_name, i.last_name, i.date_of_birth]);
+    if (same) throw fieldError('first_name', 'A member with this name and date of birth is already on file. Use “Add a member as family”.');
     const copy = new Set(i.copy); const left: string[] = [];
     const values: Record<string, unknown> = { first_name: i.first_name, last_name: i.last_name, date_of_birth: i.date_of_birth };
     if (copy.has('address')) { if (source.safety_hold || source.confidential_address) left.push('The address was not copied: it is protected on the other record.'); else for (const k of ADDRESS) if (source[k]) values[k] = source[k]; }

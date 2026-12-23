@@ -124,7 +124,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
             </dl>
-            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_text, 'Texting OK', 'No texting', 'Texting: not asked')}{flag(d.member.ok_email, 'Email OK', 'No email', 'Email: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
+            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
             {d.helpers.length > 0 && (
               <>
                 <Typography.Title level={5}>Family and helpers</Typography.Title>

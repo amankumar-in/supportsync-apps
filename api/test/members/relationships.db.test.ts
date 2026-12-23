@@ -49,6 +49,7 @@ describe.skipIf(!url)('relationships', () => {
     const child = await engine.getRecord(ctx, 'member', out.id);
     expect(child.street).toBe('1 Test Street');
     expect(child.phone ?? null).toBeNull();
+    await expect(actions.runAction(ctx, 'add_household_member', { member_id: first, first_name: 'zztest', last_name: 'child', date_of_birth: '2015-05-05', relationship: 'parent', copy: [] })).rejects.toThrow(/already on file/);
     expect((await around(out.id)).people).toMatchObject([{ name: 'Zztest Home', household: true, memberId: first }]);
   });
 

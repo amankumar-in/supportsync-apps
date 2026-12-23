@@ -84,8 +84,6 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   if (member.safety_hold) cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
   if (member.interpreter_needed) cautions.push('The member needs an interpreter.');
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
-  if (member.phone_no_calls && member.phone) cautions.push('Do not call the main phone.');
-  if (member.phone_alt_no_calls && member.phone_alt) cautions.push('Do not call the alternate phone.');
   return {
     member: {
       id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
