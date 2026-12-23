@@ -20,7 +20,7 @@
 .cl-terms-text { max-height: calc(var(--ss-48) * 5); overflow: auto; white-space: pre-wrap; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .cl-body-sides { display: flex; flex-wrap: wrap; gap: var(--ss-16); }
 .cl-body figure { margin: 0; text-align: center; color: var(--ant-color-text-secondary); }
-.cl-body svg { width: calc(var(--ss-48) * 3.5); max-width: 100%; cursor: crosshair; color: var(--ant-color-text); }
+.cl-body svg { width: calc(var(--ss-48) * 2.5); max-width: 100%; cursor: crosshair; color: var(--ant-color-text); }
 .cl-body-line { fill: var(--ant-color-fill-quaternary); stroke: var(--ant-color-text-tertiary); stroke-width: 1; }
 .cl-body-mark circle { fill: var(--ant-color-primary); }
 .cl-body-mark text { fill: var(--ant-color-text-light-solid); font-size: 7px; }

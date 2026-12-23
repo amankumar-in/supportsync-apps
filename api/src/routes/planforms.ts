@@ -20,6 +20,8 @@ export async function planFormRoutes(app: FastifyInstance) {
     if (process.env.DISABLE_JOBS === 'true' || timer) return;
     const tick = () => {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
+      // The stored files of the form library are still the bytes that were stored.
+      import('../modules/planforms/library/watch.js').then((m) => m.verifyFiles()).then((r) => { if (r.wrong.length) app.log.error({ forms: r.wrong }, 'A stored plan form does not match its fingerprint'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Check of the stored plan forms failed'));
       lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
     };

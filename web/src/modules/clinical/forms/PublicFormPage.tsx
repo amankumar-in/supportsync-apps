@@ -55,7 +55,7 @@ export function PublicFormPage() {
       <div className={`cl-public ${themeClass(theme)}`}>
         {q.isPending ? <Skeleton active />
           : needs ? <Check kind={needs} lang={lang} onDone={prove} />
-            : q.error || !data ? <Nothing title={t.gone} action={<Button onClick={() => void q.refetch()}>{t.retry}</Button>}>{q.error instanceof ApiError ? q.error.message : ''}</Nothing>
+            : !data ? <Nothing title={t.gone} action={<Button onClick={() => void q.refetch()}>{t.retry}</Button>}>{q.error instanceof ApiError ? q.error.message : ''}</Nothing>
               : list ? (
                 <>
                   <h1 className="cl-fill-title">{list.title}</h1>

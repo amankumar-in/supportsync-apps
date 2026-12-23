@@ -1113,7 +1113,7 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
         title: tr(section.title, lang), description: tr(section.description, lang),
         rows: section.fields.filter((f) => evaluation.visible[f.key]).map((f) => ({
           key: f.key, number: f.number ?? null, label: tr(f.label, lang), kind: f.type, note: tr(f.note, lang),
-          value: f.sensitive && meta.hideSensitive ? (isEmpty(evaluation.values[f.key]) ? '' : 'Restricted') : displayValue(f, evaluation.values[f.key], lang),
+          value: f.sensitive && meta.hideSensitive ? (isEmpty(evaluation.values[f.key]) ? '' : 'Restricted') : [displayValue(f, evaluation.values[f.key], lang), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': '),
         })),
       })).filter((s) => s.rows.length),
     })),
