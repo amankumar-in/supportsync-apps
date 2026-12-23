@@ -7,7 +7,7 @@ import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
-import { caseloadFields, episodeCoverField, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
+import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -158,6 +158,7 @@ defineObject({
     date('lives_apart_confirmed_on', 'Confirmed on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'lives_apart_self_supporting', in: [true] }] }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
     memberOverdueField,
+    ...memberListFields,
   ],
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
@@ -172,7 +173,7 @@ defineObject({
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
   ],
   outOfUse: { field: 'status', values: ['inactive', 'deceased'] },
-  listColumns: ['number', 'last_name', 'first_name', 'date_of_birth', 'cin', 'status', 'phone', 'care_manager_id', 'county', 'spoken_language'],
+  listColumns: ['number', 'last_name', 'first_name', 'date_of_birth', 'cin', 'status', 'primary_payer', 'programs', 'case_stages', 'phone', 'care_manager_id', 'county', 'spoken_language'],
   related: [
     { object: 'episode', field: 'member_id', label: 'Program episodes' }, { object: 'referral', field: 'member_id' }, { object: 'coverage', field: 'member_id', label: 'Coverage' },
     { object: 'authorization', field: 'member_id' }, { object: 'outreach_attempt', field: 'member_id', label: 'Outreach' }, { object: 'note', field: 'member_id' },
