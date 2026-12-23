@@ -57,3 +57,13 @@
   .fs-off { position: static; max-height: none; }
   .fs-fields.is-1, .fs-fields.is-2, .fs-fields.is-3, .fs-fields.is-4 { grid-template-columns: minmax(0, 1fr); }
 }
+.fs-words { max-width: 28em; overflow-wrap: anywhere; }
+.fs-when { white-space: nowrap; }
+.fs-lines { margin: var(--ss-16) 0 0; border-top: 1px solid var(--ss-line); }
+.fs-lines > div { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.fs-lines dt { font-weight: 600; margin-bottom: var(--ss-4); }
+.fs-lines dd { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-16); overflow-wrap: anywhere; }
+.fs-lines dd > ul { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
+.fs-lines small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.fs-compare { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }
+.fs-compare .ant-select { min-width: 14em; }

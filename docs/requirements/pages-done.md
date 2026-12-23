@@ -42,3 +42,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
 | `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |
+| Setup history `/setup/history` | 2026-12-23 | List, filters, a change, compare, undo, export (web); list and a change (phone) | |
