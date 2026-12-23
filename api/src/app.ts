@@ -19,6 +19,7 @@ import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
 import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
+import { dropForeignCookie } from './lib/same-site.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
@@ -35,6 +36,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
   const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
+  app.addHook('onRequest', async (request) => { dropForeignCookie(request); });
   // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
   const scopes = new WeakMap<object, Scope>();
   app.addHook('onRequest', (request, _reply, done) => { const scope = requestScope(openWay(request.url)); scopes.set(request, scope); runScope(scope, done); });
