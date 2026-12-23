@@ -1304,6 +1304,14 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
         where g.agency_id = $1 and g.revoked_at is null and g.approved_at is not null and g.expires_on between $2::date and $2::date + $3::int
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'grant_expiry:' || g.id)`,
       [agency.id, today, portalSettings(agency).grant_reminder_days]);
+    // A parent's or guardian's access stops by itself on the 18th birthday (decide). Staff are asked once to review how the adult
+    // member wants to be reached and what needs signing again (PORT-006).
+    const grown = await query<{ member_id: string; lead: string | null }>(
+      `select distinct g.member_id, m.care_manager_id as lead from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
+        where g.agency_id = $1 and g.revoked_at is null and g.basis = 'parent_guardian_of_minor' and m.date_of_birth <= ($2::date - interval '18 years')::date
+          and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
+    for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
+      description: 'Parent and guardian access to the member website has stopped. Ask the member who may be told about their care and by what means, and have the consents signed for a minor signed again by the member.' });
     for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
   }
 }

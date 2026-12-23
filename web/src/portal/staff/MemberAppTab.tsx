@@ -36,7 +36,8 @@ interface Overview {
 }
 interface Thread { messages?: Array<{ id: string; conversation_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; created_at: string; read_at: string | null; files: Array<{ id: string; name: string }> }> }
 
-const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance' };
+const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance', notes: 'Visit notes and safety plans' };
+const PRESETS: Array<[string, string[]]> = [['Full', Object.keys(SCOPES)], ['Limited', ['appointments', 'todos']], ['Scheduling and billing', ['appointments', 'billing']]];
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator: 'Conservator', court_order: 'Court order', member_choice: 'Chosen by the member' };
 /** How grants recorded before conservator and court order were told apart are shown; not offered for a new one. */
 const OLD_BASES: Record<string, string> = { conservator_or_court: 'Conservator or court order' };
@@ -94,7 +95,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   // Who said it: what a member or helper sends stays "not verified" until a named person verifies it (PORT-085, PORT-086).
   // That answers are the member's own word, and not verified, is said once above the list. A row names only what differs.
   const said = (t: Overview['todos'][number]) => [t.status === 'verified' ? `Verified by ${t.verified_by_name}` : null,
-    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Helper: ${t.responded_name}` : null, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
+    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Entered by proxy: ${t.responded_name}` : null, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
   // What the member sent is opened before it is accepted, the same way as in the review queue.
   const review = async (itemId: string) => {
     const found = (await api<{ items: ReviewItem[] }>(`/api/members/portal-queue?member=${id}`)).items.find((x) => x.id === itemId);
@@ -270,6 +271,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         {dialog?.kind === 'grant' && (
           <Form form={grantForm} layout="vertical" requiredMark={false} initialValues={{ scopes: dialog.grant?.scopes ?? [], basis: dialog.grant?.basis ?? 'member_choice', episodes: dialog.grant?.episodes ?? [], proof: dialog.grant?.proof ?? '', expires_on: dialog.grant?.expires_on ? dayjs(dialog.grant.expires_on) : null }}>
+            {/* The usual levels, as starting points: what is ticked below is what is saved (PORT-054). */}
+            <div className="ps-actions">{PRESETS.map(([label, scopes]) => <Button key={label} size="small" onClick={() => grantForm.setFieldValue('scopes', scopes.filter((s) => dialog.ceiling.includes(s)))}>{label}</Button>)}</div>
             <Form.Item name="scopes" label="Access" extra="Helpers never see the member’s own messages or items the member marked private.">
               <Checkbox.Group className="ps-choices" options={dialog.ceiling.map((s) => ({ value: s, label: SCOPES[s] ?? s }))} />
             </Form.Item>
