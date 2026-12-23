@@ -7,8 +7,10 @@ import { CaseOverview } from './CaseOverview';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
 import { useNextStep } from './next-step';
+import { MayTell, RelationshipsTab } from './RelationshipsTab';
 import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
+import '../../styles/relationships.css';
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
@@ -22,9 +24,10 @@ registerModule({ routes: [
 
 registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
+registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={record} /> }));
 registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
+registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.
@@ -35,5 +38,5 @@ registerRecordLayout('member', [
   { key: 'documents', label: 'Documents', tabs: ['rel-document-member_id', 'chart-consents', 'prior-records'] },
   { key: 'messages', label: 'Messages', tabs: ['messages'] },
   { key: 'billing', label: 'Billing', tabs: ['billing'] },
-  { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'rel-member_contact-member_id', 'rel-member_address-member_id', 'rel-member_contact-linked_member_id', 'member-app', 'compliance', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },
+  { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'relationships', 'rel-member_address-member_id', 'member-app', 'compliance', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },
 ]);

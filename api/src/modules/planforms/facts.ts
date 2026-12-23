@@ -151,7 +151,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   // The representative: a helper whose authority to act a person has checked, and which is still in force.
   const helpers = member ? await query<Row>(
     `select * from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and (is_guardian = true or may_sign = true) order by (authority_verified_on is null), is_guardian desc nulls last, created_at`, [A, member.id]) : [];
-  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=rel-member_contact-member_id` } : undefined;
+  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=relationships` } : undefined;
   const helper = helpers[0];
   let helperWhy: string | null = null;
   if (helper) {
