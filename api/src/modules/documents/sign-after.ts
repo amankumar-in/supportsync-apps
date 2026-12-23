@@ -298,15 +298,10 @@ export async function publicLinkStart(token: string, input: { name: string; emai
 export async function signingReport(ctx: Ctx, input: { from?: string; to?: string }) {
   if (!ctx.can('signature_request.view')) throw forbidden();
   const to = input.to ?? todayIn(ctx.agency.timezone); const from = input.from ?? new Date(Date.parse(`${to}T12:00:00Z`) - 89 * 86400_000).toISOString().slice(0, 10);
-<<<<<<< HEAD
+  const params: unknown[] = [ctx.agency.id, from, to, ctx.user.id]; const own = `and (r.created_by = $4 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number; who: string | null }>(
     `select r.id, r.number, r.title, r.status, coalesce((select concat_ws(' ', m.first_name, m.last_name) from o_member m where m.id = r.member_id and m.agency_id = r.agency_id),
             (select string_agg(s.name, ', ' order by s.position) from sig_signer s where s.request_id = r.id and s.role <> 'copy')) as who, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
-=======
-  const params: unknown[] = [ctx.agency.id, from, to, ctx.user.id]; const own = `and (r.created_by = $4 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
-  const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number }>(
-    `select r.id, r.number, r.title, r.status, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
->>>>>>> 86ca8967
             (select count(*)::int from sig_signer s where s.request_id = r.id and s.role <> 'copy') as signers, (select count(*)::int from sig_signer s where s.request_id = r.id and s.status = 'signed') as signed, (select count(*)::int from sig_signer s where s.request_id = r.id and s.viewed_at is not null) as opened
        from o_signature_request r left join "user" u on u.id = coalesce(r.owner_id, r.created_by) where r.agency_id = $1 and r.deleted_at is null and r.sent_at is not null and agency_day($1, r.sent_at) between $2::date and $3::date ${own} order by r.sent_at desc limit 5000`,
     params);
