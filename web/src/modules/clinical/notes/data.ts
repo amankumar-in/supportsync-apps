@@ -35,8 +35,10 @@ export interface NoteRow extends RecordRow {
 }
 export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }
 export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
+export interface BillingOutlook { code: string | null; modifiers: string[]; units: number | null; missing: string | null }
 export interface NoteView {
   /** The member's cases in an ECM program. */ ecmEpisodes: string[];
+  /** What the charge would be, or what would hold it. */ billing: BillingOutlook | null;
   words: NoteWords; head: { agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;

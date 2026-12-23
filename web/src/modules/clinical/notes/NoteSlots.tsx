@@ -127,7 +127,7 @@ function Fields({ keys }: { keys: string[] }) {
 }
 function Visit() {
   const { note } = useTools(); const f = note.visit_facts; const at = f?.checks?.location;
-  return <Facts items={[['Visit', <Link key="v" to={`/visits/${note.visit_id}`}>Open visit</Link>], ['By', f?.modality === 'audio_only' ? 'Audio only' : 'Video'], f?.attendees?.length ? ['Who was there', f.attendees.map((a) => `${a.name} (${a.role})`).join(', ')] : null, at ? ['Member location', `${[at.description, at.state].filter(Boolean).join(', ')}${at.at_home ? ', at home' : ''}`] : null, f?.checks?.identity?.length ? ['Identity checked by', f.checks.identity.join(', ')] : null, f?.checks?.consent ? ['Telehealth consent', f.checks.consent] : null]} />;
+  return <Facts items={[['Visit', <Link key="v" to={`/visits/${note.visit_id}`}>Open visit</Link>], ['By', f?.modality === 'audio_only' ? 'Audio only' : 'Video'], f?.attendees?.length ? ['Participants', f.attendees.map((a) => `${a.name} (${a.role})`).join(', ')] : null, at ? ['Member location', `${[at.description, at.state].filter(Boolean).join(', ')}${at.at_home ? ', at home' : ''}`] : null, f?.checks?.identity?.length ? ['Identity checked by', f.checks.identity.join(', ')] : null, f?.checks?.consent ? ['Telehealth consent', f.checks.consent] : null]} />;
 }
 
 function SlotBody({ kind, id, editor }: { kind: string; id: string; editor: Core }): ReactNode {

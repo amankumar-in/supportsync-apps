@@ -2,7 +2,7 @@
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
 import { openSuggestions } from '../documents/words.js';
-import { checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
+import { billingOutlook, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
 import { refuseOthersPen } from './pen.js';
 import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
@@ -82,9 +82,9 @@ export async function getNote(ctx: Ctx, id: string) {
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
   // ECM core services belong to notes of an ECM case; the screen asks for them only there.
   const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm'`, [ctx.agency.id, note.member_id]);
-  const [words, head, work, supervisor] = await Promise.all([noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
+  const [billing, words, head, work, supervisor] = await Promise.all([billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
   return {
-    ecmEpisodes: ecm.map((e) => e.id), words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
+    ecmEpisodes: ecm.map((e) => e.id), billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
     warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && settingsOf(ctx).signWithoutPlan === 'warn' && (await lacksPlan(ctx, note)),
     can: {
@@ -170,7 +170,7 @@ export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unkn
   const last = await query<{ saved_at: string }>(`select saved_at from o_note_version where agency_id = $1 and note_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
   const due = !last[0] || now().getTime() - new Date(last[0].saved_at).getTime() >= settingsOf(ctx).draftVersionMinutes * 60_000;
   if (options.keepVersion || due) await snapshot(ctx, note, options.keepVersion ? 'saved' : 'autosave');
-  return { note, warnings: await overlapWarnings(ctx, note) };
+  return { note, ...(changesBilling(patch) ? { billing: await billingOutlook(ctx, note) } : {}), warnings: await overlapWarnings(ctx, note) };
 }
 
 const snapshotOf = (note: Record<string, unknown>) => Object.fromEntries([...signedNoteFields, 'sensitive', 'late_entry_reason'].map((k) => [k, note[k] ?? null]));
