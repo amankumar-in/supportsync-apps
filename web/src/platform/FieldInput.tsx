@@ -1,4 +1,5 @@
-import { Button, DatePicker, Input, InputNumber, Radio, Select, Switch, TimePicker } from 'antd';
+import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
+import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -13,7 +14,8 @@ import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
-export function DateInput({ value, onChange, id, disabled, showTime }: InputProps<string> & { showTime?: boolean }) {
+/** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
+export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, 'aria-label': label }: InputProps<string> & { showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
   const { meta } = useMeta();
   const tz = meta.agency.timezone;
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
@@ -23,9 +25,9 @@ export function DateInput({ value, onChange, id, disabled, showTime }: InputProp
     <DatePicker
       id={id}
       disabled={disabled}
-      className="ss-full"
+      className={className} disabledDate={disabledDate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
-      format={showTime ? DATETIME_FORMATS : DATE_FORMATS}
+      format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}
       showNow={false}
       showToday={false}

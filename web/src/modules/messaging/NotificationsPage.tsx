@@ -2,7 +2,8 @@
 // and archive, and their choices of how to hear about each kind of event.
 import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';

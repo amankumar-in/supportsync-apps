@@ -91,3 +91,17 @@ export async function assertTraineeSupervised(ctx: Ctx): Promise<void> {
   await createTask(ctx, { subject: `Assign a supervisor to ${ctx.user.name}`, assignee_id: admin?.user_id ?? null, due_date: agencyToday(ctx), priority: 'high', source: 'Supervision', source_key: `staff:${ctx.user.id}:supervisor` });
   throw badRequest('You have no supervisor on file, so you can’t start notes about members. Your administrator has been asked to assign one.');
 }
+
+/** True when the author cannot sign any more: the person has no access here, or no seat. */
+export const authorGone = async (agencyId: string, author: string | null): Promise<boolean> => !author || !(await query(`select 1 from membership m where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and not (exists (select 1 from pc_seat s where s.agency_id = m.agency_id and s.user_id = m.user_id and s.reason = 'Released') and not exists (select 1 from pc_seat s where s.agency_id = m.agency_id and s.user_id = m.user_id and s.released_at is null))`, [agencyId, author])).length;
+
+/** A draft whose author left can no longer be signed. A supervisor closes it: the text stays readable, it is not part of the signed record and nothing is billed from it. */
+defineAction({
+  name: 'close_unsigned_note', title: 'Close unsigned note', effect: 'final', permission: ['notes.cosign'], description: 'For a draft whose author can no longer sign, because the person left or has no seat. The draft stays readable as "Closed, never signed" and is never billed. If the service must be documented, somebody who was there writes a note of their own.',
+  input: z.object({ note_id: z.uuid('Note is required.').describe('The draft.'), reason: reason('Why it was never signed.') }),
+  run: async (ctx, i) => {
+    const note = await getRecord(ctx, 'note', i.note_id); assertMaySee(ctx, note, 'note'); if (note.status !== 'draft') throw conflict('Only a draft can be closed without a signature.'); if (note.author_id === ctx.user.id) throw conflict('This is your own note. Sign it or delete it.');
+    if (!(await authorGone(ctx.agency.id, note.author_id as string | null))) throw conflict('The author still works here. Ask them to sign or delete the note.');
+    const saved = await sysUpdate(ctx, 'note', note.id, { status: 'closed_unsigned', billable: false, error_reason: i.reason, error_at: now().toISOString(), error_by: ctx.user.id }, i.reason); await logEvent(ctx, 'note', saved, 'closed_unsigned', 'Closed without a signature', i.reason); return { ok: true };
+  },
+});

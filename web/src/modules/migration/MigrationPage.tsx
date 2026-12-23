@@ -1,7 +1,7 @@
 // One migration on one page: setup, files, field mapping, runs, the review queue, the proof and the approvals. Precedents: Flatfile Spaces for
 // files and mapping, Salesforce Bulk Data Load Jobs for runs, FloQast for the checklist and the approvals. Research: screen PL-S-30.
 import { useQuery } from '@tanstack/react-query';
-import { Result, Space, Tabs, Tag, Typography } from 'antd';
+import { Space, Tabs } from 'antd';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -18,7 +18,7 @@ import { RunsTab } from './RunsTab';
 import { SetupTab } from './SetupTab';
 import { SignOffTab } from './SignOffTab';
 import '../../styles/imports.css';
-import { Back } from '../../ui/Page';
+import { Head, Nothing, Page, Status as Tag } from '../../ui/Page';
 
 export function MigrationPage() {
   const { id = '' } = useParams();const { can } = useMeta(); const [params, setParams] = useSearchParams();
@@ -30,10 +30,10 @@ export function MigrationPage() {
     { key: 'report', label: 'Reconciliation', children: <ReportTab {...props} /> }, { key: 'signoff', label: 'Approvals and cutover', children: <SignOffTab {...props} /> }] : []), ...(v.my_slots.includes('privacy') || can('compliance.manage') ? [{ key: 'log', label: 'Staging log', children: <LogTab id={p.id} /> }] : [])];
   const wanted = params.get('tab') ?? (d && p.stage !== 'planned' ? { inventory: 'files', mapping: 'mapping', rehearsal: 'runs', reconciling: 'report', signed_off: 'signoff', cut_over: 'signoff', closed: 'signoff' }[p.stage] : undefined) ?? 'setup'; const tab = items.some((i) => i.key === wanted) ? wanted : 'setup';
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Space align="center"><Back to="/migrations" label="Migrations" /><div><Typography.Title level={3} className="ss-page-title">{p.name} <Space size={4}><StageTag stage={p.stage} />{p.kind === 'fictional' && <Tag>Fictional data</Tag>}</Space></Typography.Title><Typography.Text type="secondary">{[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')}</Typography.Text></div></Space></header>
+    <Page>
+      <Head back={{ to: '/migrations', label: 'Migrations' }} title={p.name} status={<Space size={4}><StageTag stage={p.stage} />{p.kind === 'fictional' && <Tag tone="none">Fictional data</Tag>}</Space>} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} />
-      {!v.inside && <Result status="info" title="You are not on this migration" subTitle="The privacy approver lets people into the staging area." />}
-    </div>
+      {!v.inside && <Nothing title="You are not on this migration">The privacy approver lets people into the staging area.</Nothing>}
+    </Page>
   );
 }

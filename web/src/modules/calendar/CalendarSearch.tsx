@@ -1,7 +1,8 @@
 // Search over the calendar. Precedent: Google Calendar's search with its row of options (what, who, where, dates).
 // Nothing chosen here goes into the address: a member's name must not end up in a copied link or a server log.
 import { DeleteOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, DatePicker, Empty, Select, Skeleton, Tooltip, Typography } from 'antd';
+import { Alert, Button, Checkbox, Empty, Select, Skeleton, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useMeta } from '../../lib/meta';

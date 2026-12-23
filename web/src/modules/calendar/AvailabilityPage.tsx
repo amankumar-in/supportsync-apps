@@ -3,7 +3,8 @@
 // edit anyone's hours and apply a saved template to several people at once.
 import { CalendarOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, DatePicker, Empty, Input, InputNumber, List, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, InputNumber, List, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';

@@ -1,6 +1,7 @@
 // Remittances: what payers say they paid. List, filters, lines waiting for a match, and adding one by file, paste or hand.
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { App, Badge, Button, DatePicker, Input, Select, Tabs, Typography } from 'antd';
+import { App, Badge, Button, Input, Select, Tabs, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';

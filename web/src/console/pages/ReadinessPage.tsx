@@ -7,6 +7,7 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { Page } from '../../ui/Page';
 
 interface Data { cells: Cell[]; requests: CellRequest[]; plans: Array<{ id: string; name: string; shortName: string }>; programs: Array<{ key: string; name: string }> }
 
@@ -15,7 +16,7 @@ export function CellTable({ cells, agency = true }: { cells: Cell[]; agency?: bo
   const keys = useOperator().data?.keys ?? [];
   return (
     <>
-      <DataTable<Cell> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={cells} opens={{ run: (c) => setOpen(c.id) }} locale={{ emptyText: 'No health plans' }} columns={[
+      <DataTable<Cell> cards={['Readiness', 'Checklist', 'Approvals', 'Go-live', 'Program']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={cells} opens={{ run: (c) => setOpen(c.id) }} locale={{ emptyText: 'No health plans' }} columns={[
         ...(agency ? [{ title: 'Agency', dataIndex: 'agencyName', sorter: (a: Cell, b: Cell) => a.agencyName.localeCompare(b.agencyName) }] : []),
         { title: 'Health plan', dataIndex: 'planName', sorter: (a, b) => a.planName.localeCompare(b.planName) }, { title: 'Program', dataIndex: 'programName' },
         { title: 'Readiness', sorter: (a, b) => a.level - b.level, render: (_, c) => <LevelTag cell={c} /> },
@@ -35,7 +36,7 @@ export function ReadinessPage() {
   const { save, busy, problem, clear } = useSave();
   const [form] = Form.useForm();
   return (
-    <div className="ss-page">
+    <Page>
       <PageHead title="Go-live" />
       <QueryState query={query}>
         {({ cells, requests, plans, programs }) => {
@@ -63,6 +64,6 @@ export function ReadinessPage() {
             : <Form.Item name="note" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>}
         </Form>
       </Modal>
-    </div>
+    </Page>
   );
 }

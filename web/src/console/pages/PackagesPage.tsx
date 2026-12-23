@@ -1,34 +1,35 @@
-import { PlusOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Drawer, Form, Input, Tag } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input } from 'antd';
 import { useState } from 'react';
 import { DataTable } from '../../platform/DataTable';
 import { useConsole, useOperator, type Module, type Package } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 
 export function PackagesPage() {
   const query = useConsole<{ packages: Package[]; modules: Module[] }>(['packages'], '/api/console/packages');
   const may = useOperator().data?.keys.includes('entitlements.edit') ?? false;
   const [open, setOpen] = useState<Package | 'new' | null>(null);
   return (
-    <div className="ss-page">
-      <PageHead title="Packages" actions={may ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen('new')}>New package</Button> : undefined} />
+    <Page>
+      <PageHead title="Packages" actions={may ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New package</Button> : undefined} />
       <QueryState query={query}>
         {({ packages, modules }) => {
           const sold = modules.filter((m) => m.scope === 'tenant');
           return (
             <>
               <DataTable<Package> rowKey="key" pagination={false} dataSource={packages} opens={{ run: setOpen }} columns={[
-                { title: 'Package', dataIndex: 'name' }, { title: 'Version', dataIndex: 'version', width: 100 },
+                { title: 'Package', render: (_, p) => <strong>{p.name}</strong> }, { title: 'Version', dataIndex: 'version', width: 100 },
                 { title: 'Modules', render: (_, p) => `${sold.filter((m) => p.modules.includes(m.key)).length} of ${sold.length}` },
-                { title: 'Agencies', dataIndex: 'agencies', align: 'right', width: 110 }, { title: 'Status', width: 120, render: (_, p) => <Tag color={p.active ? 'green' : undefined}>{p.active ? 'Active' : 'Inactive'}</Tag> },
+                { title: 'Agencies', dataIndex: 'agencies', align: 'right', width: 110 }, { title: 'Status', width: 120, render: (_, p) => <Tag tone={p.active ? 'good' : 'none'}>{p.active ? 'Active' : 'Inactive'}</Tag> },
               ]} />
               {open && <PackageDrawer key={open === 'new' ? 'new' : open.key} value={open === 'new' ? null : open} modules={sold} may={may} onClose={() => setOpen(null)} />}
             </>
           );
         }}
       </QueryState>
-    </div>
+    </Page>
   );
 }
 

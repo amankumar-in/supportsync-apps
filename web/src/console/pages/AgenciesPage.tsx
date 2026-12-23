@@ -1,5 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
-import { Button, Input, Select, Space, Tag, Typography } from 'antd';
+import { Button, Input, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -7,6 +6,9 @@ import { DataTable } from '../../platform/DataTable';
 import { useConsole, useOperator, useOptions } from '../api';
 import { PageHead, QueryState } from '../bits';
 import { STATUS } from '../status';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { toneOf } from '../../ui/tone';
 
 export interface Tenant { id: string; name: string; slug: string; status: string; created_at: string; staff: number; members: number; last_seen: string | null; cells: number; live: number; kind: string; company: boolean; baa: boolean; ends_on: string | null; package: string | null }
 
@@ -19,8 +21,8 @@ export function AgenciesPage() {
   const [status, setStatus] = useState<string | null>(null);
   const kindName = (k: string) => options?.kinds.find((x) => x.value === k)?.label ?? k;
   return (
-    <div className="ss-page">
-      <PageHead title="Agencies" actions={me?.keys.includes('tenants.manage') && !me.scopeAgencyId ? <Link to="/console/agencies/new"><Button type="primary" icon={<PlusOutlined />}>New agency</Button></Link> : undefined} />
+    <Page>
+      <PageHead title="Agencies" actions={me?.keys.includes('tenants.manage') && !me.scopeAgencyId ? <Link to="/console/agencies/new"><Button type="primary" icon={<Icon name="plus" />}>New agency</Button></Link> : undefined} />
       <QueryState query={query}>
         {({ agencies }) => {
           const needle = text.trim().toLowerCase();
@@ -32,10 +34,10 @@ export function AgenciesPage() {
                 <Select allowClear placeholder="Type" aria-label="Type" className="pc-filter" value={kind} onChange={(v) => setKind(v ?? null)} options={options?.kinds} />
                 <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} />
               </Space>
-              <DataTable<Tenant> rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
+              <DataTable<Tenant> cards={['Status', 'Type', 'Members', 'Staff', 'Last activity']} rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
                 { title: 'Agency', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, a) => <><strong>{a.name}</strong><br /><Typography.Text type="secondary">{a.slug}</Typography.Text></> },
-                { title: 'Type', render: (_, a) => <Space size={4}><Tag color={a.kind === 'production' ? 'blue' : undefined}>{kindName(a.kind)}</Tag>{a.kind === 'production' && !a.baa && <Tag color="gold">No BAA</Tag>}</Space> },
-                { title: 'Status', render: (_, a) => <Tag color={STATUS[a.status]?.[1]}>{STATUS[a.status]?.[0] ?? a.status}</Tag> },
+                { title: 'Type', render: (_, a) => <Space size={4}><Tag tone={a.kind === 'production' ? 'info' : 'none'}>{kindName(a.kind)}</Tag>{a.kind === 'production' && !a.baa && <Tag tone="warn">No BAA</Tag>}</Space> },
+                { title: 'Status', render: (_, a) => <Tag tone={toneOf(STATUS[a.status]?.[1])}>{STATUS[a.status]?.[0] ?? a.status}</Tag> },
                 { title: 'Package', render: (_, a) => options?.packages.find((p) => p.key === a.package)?.name ?? '' },
                 { title: 'Staff', dataIndex: 'staff', align: 'right', sorter: (a, b) => a.staff - b.staff }, { title: 'Members', dataIndex: 'members', align: 'right', sorter: (a, b) => a.members - b.members },
                 { title: 'Live health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
@@ -46,6 +48,6 @@ export function AgenciesPage() {
           );
         }}
       </QueryState>
-    </div>
+    </Page>
   );
 }

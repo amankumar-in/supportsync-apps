@@ -18,7 +18,7 @@ import { hoursFor } from '../modules/security/sign-in.js';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
@@ -118,7 +118,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
     const body = z.object({
-      roleId: z.string().uuid().optional(), teamId: z.string().uuid().nullable().optional(), supervisorUserId: z.string().nullable().optional(), status: z.enum(['active', 'deactivated']).optional(), email: z.email().optional(),
+      roleId: z.string().uuid().optional(), teamId: z.string().uuid().nullable().optional(), supervisorUserId: z.string().nullable().optional(), status: z.enum(['active', 'deactivated']).optional(), leaveOpen: z.boolean().optional(), email: z.email().optional(),
       title: z.string().max(120).nullable().optional(), credentials: z.string().max(120).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
       phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
     }).parse(request.body);
@@ -131,6 +131,7 @@ export async function setupRoutes(app: FastifyInstance) {
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
+    if (body.status === 'deactivated' && target.status === 'active' && !body.leaveOpen) { const { openWorkOf } = await import('../modules/workforce/handover.js'); const [w] = await openWorkOf(ctx, [String(target.user_id)]); if (w?.items.length) throw new HttpError(409, 'open_work', `${w.name} has open work: ${w.items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}. Hand it over first, or deactivate and leave it.`); }
     if (body.status === 'active' && target.status !== 'active' && await neverJoined(ctx.agency.id, target.email)) throw badRequest('This person has not joined yet. Create a new invitation.');
     // An agency must always keep at least one active person who can manage users and roles.
     if ((body.status === 'deactivated' || body.roleId) && target.status === 'active') {
@@ -144,6 +145,7 @@ export async function setupRoutes(app: FastifyInstance) {
     // Everything else about the person is on their staff profile.
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
+      await (await import('../modules/workforce/handover.js')).afterLeaving(ctx.agency.id, String(target.user_id), ctx.user.id);
       await query(`delete from session where user_id = $1`, [target.user_id]);
       await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, target.email, now()]);
       await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });

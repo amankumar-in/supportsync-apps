@@ -116,3 +116,5 @@ export async function reopenGoLive(cellId: string, reason: string, operator: Ope
 }
 
 export const planOptions = () => PLANS.map((p) => ({ value: p.id, label: p.name }));
+/** Recomputes the go-live chain of every health plan and program of an agency. */
+export async function goLiveChains(agencyId: string): Promise<Array<{ intact: boolean }>> { const out = []; for (const c of await query<{ id: string }>(`select id from pc_cell where agency_id = $1`, [agencyId])) { const chain = await query<{ body: string; prev_hash: string | null; hash: string }>(`select body, prev_hash, hash from pc_golive_chain where cell_id = $1 order by id`, [c.id]); out.push(verifyChain(chain.map((x) => ({ body: x.body, prevHash: x.prev_hash, hash: x.hash })), chainHash)); } return out; }

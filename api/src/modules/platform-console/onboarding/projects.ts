@@ -27,6 +27,9 @@ registerDdl(
      status text not null default 'not_started', completed_at timestamptz, completed_by text, automatic boolean not null default false, updated_at timestamptz not null)`,
   `create index if not exists ob_task_project_idx on ob_task (project_id, stage_position, position)`,
   `create table if not exists ob_note (id uuid primary key default gen_random_uuid(), project_id uuid not null references ob_project(id) on delete cascade, task_id uuid references ob_task(id) on delete cascade, at timestamptz not null, by_name text not null, side text not null, internal boolean not null default false, body text not null)`,
+  // Plans made before these two steps opened the right page.
+  `update ob_task set title = 'Turn on two-step verification for every staff account' where key = 'two_factor' and title = 'Turn on two-factor sign-in for every staff account'`,
+  `update ob_task set link = case key when 'staff' then '/workforce/staff' else '/admin/security' end where key in ('staff', 'two_factor') and link = '/setup/teams'`,
   `create table if not exists ob_reminder (task_id uuid not null references ob_task(id) on delete cascade, day date not null, primary key (task_id, day))`,
 );
 

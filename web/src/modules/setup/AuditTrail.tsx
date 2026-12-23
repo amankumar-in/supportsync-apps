@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Card, DatePicker, Input, Select, Space, Tag, Typography } from 'antd';
+import { Card, Input, Select, Space, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -7,6 +8,7 @@ import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { fromAgencyWall } from '../../lib/agencyTime';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; changes: Record<string, unknown> | null }
@@ -16,7 +18,7 @@ export function AuditTrail() {
   const { meta, object: getObject } = useMeta();
   const [filters, setFilters] = useState<{ userId?: string; action?: string; object?: string; q?: string; range?: [Dayjs, Dayjs] | null }>({});
   const [page, setPage] = useState(1);
-  const body = { userId: filters.userId, action: filters.action, object: filters.object, q: filters.q || undefined, from: filters.range?.[0]?.startOf('day').toISOString(), to: filters.range?.[1]?.endOf('day').toISOString(), page, pageSize: 50 };
+  const body = { userId: filters.userId, action: filters.action, object: filters.object, q: filters.q || undefined, from: filters.range?.[0] ? fromAgencyWall(filters.range[0].startOf('day'), meta.agency.timezone) : undefined, to: filters.range?.[1] ? fromAgencyWall(filters.range[1].endOf('day'), meta.agency.timezone) : undefined, page, pageSize: 50 };
   const { data, isFetching } = useQuery({ queryKey: ['audit', body], queryFn: () => api<{ entries: Entry[]; total: number }>('/api/audit/query', { json: body }) });
   const set = (patch: Partial<typeof filters>) => { setFilters({ ...filters, ...patch }); setPage(1); };
   return (

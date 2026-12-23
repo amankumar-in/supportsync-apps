@@ -1,7 +1,8 @@
 // Preparing a file for a plan: choose the file and period, fix what would fail, review the rows,
 // get approval, make the file, send it once, and record the plan's confirmation.
 import { CheckCircleFilled, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Select, Skeleton, Statistic, Steps, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Form, Input, Modal, Radio, Select, Skeleton, Statistic, Steps, Tag, Timeline, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { PlanAnswer } from './PlanAnswer';

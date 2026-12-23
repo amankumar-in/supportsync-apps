@@ -2,7 +2,8 @@
 // submit or approve at the top. A day opens in a panel, where entries are added, corrected or voided and every change is listed.
 import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Drawer, Dropdown, Empty, Form, Input, Modal, Radio, Segmented, Tag, TimePicker, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Dropdown, Empty, Form, Input, Modal, Radio, Segmented, Tag, Timeline, Typography } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { toAgencyWall } from '../../lib/agencyTime';

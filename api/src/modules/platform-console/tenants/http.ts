@@ -56,7 +56,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const body = z.object({
       name: z.string().max(120), slug: z.string().max(60), kind, legalName: z.string().max(200).nullish(), npi: z.string().max(10).nullish(), timezone: z.string().max(60).nullish(), packageKey: z.string(), packageFrom: day.nullish(), packageTo: day.nullish(),
       orderReference: z.string().max(200).nullish(), baaReference: z.string().max(200).nullish(), admin: z.object({ name: z.string().max(120), email: z.string().max(200) }).nullish(), cells: z.array(z.object({ planId: z.string(), program: z.string() })).max(60).optional(),
-      endsOn: day.nullish(), demoRecords: z.boolean().optional(), onboarding: z.boolean().optional(), targetOn: day.nullish(), requestId: z.uuid().nullish(),
+      endsOn: day.nullish(), demoRecords: z.boolean().optional(), onboarding: z.boolean().optional(), targetOn: day.nullish(), requestId: z.uuid().nullish(), setupPackId: z.string().max(80).nullish(),
     }).parse(request.body);
     reply.code(201);
     return provisionAgency(body, o);
@@ -217,7 +217,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates(); await runEndings();
+        await runTenantEndDates(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
