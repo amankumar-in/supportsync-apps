@@ -2,7 +2,8 @@
 // meal period, and clock out, with an optional location and comment. The server's clock decides the time.
 import { ClockCircleOutlined, CoffeeOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, Modal, Popover, TimePicker } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Popover } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';

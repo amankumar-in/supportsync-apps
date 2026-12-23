@@ -1,10 +1,13 @@
-import { Alert, Button, Descriptions, Input, Modal, Select, Space, Typography } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
+import { fetchBytes, saveBytes } from '../../modules/documents/api';
 import { DataTable } from '../../platform/DataTable';
 import { capi, errorText, useConsole } from '../api';
-import { PageHead, QueryState } from '../bits';
+import { PageHead, Problem, QueryState } from '../bits';
+import { DayInput } from '../DayInput';
 import type { Tenant } from './AgenciesPage';
+import { Page } from '../../ui/Page';
 
 interface Entry { id: string; at: string; user_name: string; action: string; area: string; agency: string | null; summary: string; reason: string | null; before: unknown; after: unknown }
 
@@ -27,7 +30,7 @@ export function AuditTable({ agencyId }: { agencyId?: string }) {
             <Select allowClear className="pc-filter" placeholder="Area" aria-label="Area" value={area} onChange={(v) => { setArea(v ?? null); setPage(1); }} options={areas.map((a) => ({ value: a, label: words(a) }))} />
             {!agencyId && <Select allowClear className="pc-filter" placeholder="Agency" aria-label="Agency" value={agency} onChange={(v) => { setAgency(v ?? null); setPage(1); }} options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} />}
           </Space>
-          <DataTable<Entry> rowKey="id" size="middle" scroll={{ x: 'max-content' }} dataSource={entries} opens={{ run: setOpen }} pagination={{ current: page, pageSize: 50, total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
+          <DataTable<Entry> cards={['Change', 'Person', 'Agency']} rowKey="id" size="middle" scroll={{ x: 'max-content' }} dataSource={entries} opens={{ run: setOpen }} pagination={{ current: page, pageSize: 50, total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
             { title: 'Date and time', render: (_, e) => formatDateTime(e.at) }, { title: 'Person', dataIndex: 'user_name' },
             ...(agencyId ? [] : [{ title: 'Agency', dataIndex: 'agency' }]), { title: 'Change', className: 'pc-wrap', render: (_: unknown, e: Entry) => <>{e.summary}{e.reason && <><br /><Typography.Text type="secondary">{e.reason}</Typography.Text></>}</> },
           ]} />
@@ -46,12 +49,21 @@ export function AuditTable({ agencyId }: { agencyId?: string }) {
 export function AuditPage() {
   const [result, setResult] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
   const verify = async () => { setBusy(true); try { const r = await capi<{ intact: boolean; checked?: number }>('/api/console/audit/verify'); setResult(r.intact ? { type: 'success', text: 'No entry was changed or removed.' } : { type: 'error', text: 'The audit trail was changed outside the product.' }); } catch (e) { setResult({ type: 'error', text: errorText(e) }); } finally { setBusy(false); } };
   return (
-    <div className="ss-page">
-      <PageHead title="Audit trail" actions={<Button loading={busy} onClick={() => void verify()}>Verify</Button>} />
+    <Page>
+      <PageHead title="Audit trail" actions={<Space><Button onClick={() => setAsk(true)}>Export evidence</Button><Button loading={busy} onClick={() => void verify()}>Verify</Button></Space>} />
       {result && <Alert type={result.type} showIcon title={result.text} closable={{ onClose: () => setResult(null) }} className="ss-gap-bottom" />}
       <AuditTable />
-    </div>
+      {ask && <EvidenceDialog onClose={() => setAsk(false)} />}
+    </Page>
   );
+}
+
+/** For an auditor: the Operators with their permissions and every change of access, flags, off switches and sending in a period. */
+function EvidenceDialog({ onClose }: { onClose: () => void }) {
+  const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const agencies = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies').data?.agencies ?? [];
+  const get = async (v: { from: string; to: string; agency?: string }) => { setBusy(true); setProblem(null); try { const f = await fetchBytes(`/api/console/audit/evidence?from=${v.from}&to=${v.to}${v.agency ? `&agency=${v.agency}` : ''}`); saveBytes(f.data, f.type, f.name); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
+  return <Modal open title="Export evidence" okText="Export" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden><Problem error={problem} /><Form form={form} layout="vertical" onFinish={(v) => void get(v as { from: string; to: string })}><Form.Item name="from" label="From" rules={[{ required: true, message: 'From is required.' }]}><DayInput /></Form.Item><Form.Item name="to" label="To" rules={[{ required: true, message: 'To is required.' }]}><DayInput /></Form.Item><Form.Item name="agency" label="Agency"><Select allowClear placeholder="All agencies and Operators" options={agencies.map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Form></Modal>;
 }

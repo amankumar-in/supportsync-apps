@@ -37,7 +37,7 @@ export function AgencySetup() {
                 <Col xs={24} md={12}><Form.Item name="name" label="Agency name" rules={[{ required: true, message: 'Agency name is required.' }]}><Input maxLength={120} /></Form.Item></Col>
                 <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name"><Input maxLength={200} /></Form.Item></Col>
                 <Col xs={24} md={8}><Form.Item name="npi" label="Organization NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter a valid 10-digit NPI.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
-                <Col xs={24} md={8}><Form.Item name="taxId" label="Tax ID (EIN)" rules={[{ pattern: /^\d{9}$/, message: 'Enter a valid 9-digit tax ID.' }]}><Input maxLength={9} inputMode="numeric" /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="taxId" label="Tax ID (EIN)" normalize={(v: string) => v?.replace(/[\s-]/g, '')} rules={[{ pattern: /^\d{9}$/, message: 'Enter a valid 9-digit tax ID.' }]}><Input maxLength={11} inputMode="numeric" /></Form.Item></Col>
                 <Col xs={24} md={8}><Form.Item name="phone" label="Phone"><Input maxLength={30} inputMode="tel" /></Form.Item></Col>
                 <Col xs={24}><Form.Item name="street" label="Street address"><Input maxLength={200} /></Form.Item></Col>
                 <Col xs={24} md={10}><Form.Item name="city" label="City"><Input maxLength={80} /></Form.Item></Col>

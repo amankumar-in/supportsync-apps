@@ -3,12 +3,13 @@
 // or the IDs of one agency's records or users.
 import { createHash } from 'node:crypto';
 
-export const SECTION_KEYS = ['picklists', 'custom_fields', 'record_types', 'saved_views', 'roles', 'workflows', 'automation_rules', 'forms', 'reports', 'document_templates', 'message_templates'] as const;
+export const SECTION_KEYS = ['programs', 'picklists', 'custom_fields', 'record_types', 'saved_views', 'roles', 'workflows', 'automation_rules', 'approvals', 'forms', 'care_goals', 'care_plans', 'appointment_types', 'task_templates', 'holidays', 'reports', 'document_templates', 'message_templates'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_LABELS: Record<SectionKey, string> = {
+  programs: 'Programs', approvals: 'Approval processes', care_goals: 'Own care plan goals and actions', care_plans: 'Own care plan templates', appointment_types: 'Appointment types', task_templates: 'Task templates', holidays: 'Holidays',
   picklists: 'Dropdown list values', custom_fields: 'Custom fields', record_types: 'Record type names and page layouts', saved_views: 'Shared list views',
-  roles: 'Role templates', workflows: 'Workflows', automation_rules: 'Automation rules', forms: 'Forms', reports: 'Shared reports',
+  roles: 'Role templates', workflows: 'Workflows', automation_rules: 'Automation rules', forms: 'Own forms and note templates', reports: 'Own shared reports',
   document_templates: 'Document templates', message_templates: 'Message templates',
 };
 
@@ -138,3 +139,6 @@ export function refusalMessage(findings: ScanFinding[]): string {
 
 /** True when a piece of configuration points at one agency's own record or user and so cannot travel. */
 export const carriesIds = (value: unknown): boolean => scanValue(value).some((f) => f.reason.includes('ID'));
+
+/** What a pack never holds, said wherever a setup is copied. */
+export const NOT_IN_PACK: Array<[string, string]> = [['Standard forms, reports, goals and care plan templates', 'Every agency has them already. Only what the agency made or changed is counted and copied.'], ['Health plans, contracts, rates and billing rules', 'Each agency has its own. Changes to them need a source document and a second person.'], ['Agency profile, sites, teams, staff, queues and working hours', 'They belong to one agency.'], ['Connections, sender numbers and passwords', 'They are set up in each agency.'], ['Members and their records', 'Never copied.']];

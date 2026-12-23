@@ -1,9 +1,9 @@
 import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from '../lib/api';
-import { SIGNED_IN } from '../lib/activity';
+import { ApiError } from '../lib/api';
+import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
 /** Why the person was sent back here. The codes come from the server's automatic sign-out (auth/sessions.ts). */
@@ -16,6 +16,7 @@ export function SignInPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const client = useQueryClient();
+  const known = (useLocation().state as { email?: string } | null)?.email;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const notice = SIGNED_OUT[params.get('reason') ?? ''];
@@ -24,13 +25,7 @@ export function SignInPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await api<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } });
-      sessionStorage.setItem(SIGNED_IN, 'yes');
-      const next = params.get('next');
-      // Two-step verification is on: the code is asked for on the next page.
-      if (result && typeof result === 'object' && result.twoFactorRedirect) { navigate(`/sign-in/verify${next ? `?next=${encodeURIComponent(next)}` : ''}`, { replace: true }); return; }
-      client.clear();
-      navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
+      navigate(await signIn(client, values.email, values.password, params.get('next')), { replace: true });
     } catch (e) {
       setError(e instanceof ApiError && e.status === 401 ? 'Email or password is incorrect.' : e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait 1 minute and try again.' : e instanceof Error ? e.message : 'Could not sign in.');
     } finally {
@@ -43,7 +38,7 @@ export function SignInPage() {
       <h1 className="ss-auth-title">Sign in</h1>
       {notice && !error && <Alert type="info" showIcon title={notice} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
-      <Form layout="vertical" onFinish={submit} requiredMark={false} autoComplete="on" className="ss-auth-form">
+      <Form layout="vertical" onFinish={submit} initialValues={{ email: known }} requiredMark={false} autoComplete="on" className="ss-auth-form">
         <Form.Item label="Work email" name="email" rules={[{ required: true, message: 'Work email is required.' }, { type: 'email', message: 'Enter a valid email address.' }]}>
           <Input autoComplete="username" inputMode="email" autoFocus size="large" placeholder="name@agency.org" />
         </Form.Item>

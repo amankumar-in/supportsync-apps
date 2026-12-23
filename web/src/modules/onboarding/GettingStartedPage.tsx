@@ -1,5 +1,5 @@
 // The agency's own onboarding: the plan shared with SupportSync, the questionnaire and comments.
-import { Alert, Empty, Skeleton, Tabs, Typography } from 'antd';
+import { Alert, Skeleton, Tabs } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -8,6 +8,7 @@ import { Comments, PlanBoard, PlanSummary } from '../../onboarding/PlanBoard';
 import { Blockers, Questionnaire } from '../../onboarding/Questionnaire';
 import type { ProjectView, QuestionnaireView } from '../../onboarding/types';
 import '../../styles/onboarding.css';
+import { Head, Nothing, Page } from '../../ui/Page';
 
 export type ClientOnboarding = (ProjectView & { questionnaire: QuestionnaireView }) | { project: null };
 
@@ -19,11 +20,11 @@ export function GettingStartedPage() {
   const data = query.data;
   const setTab = (tab: string) => setParams(tab === 'plan' ? {} : { tab }, { replace: true });
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Getting started</Typography.Title></header>
+    <Page>
+      <Head title="Getting started" />
       {query.isLoading && <Skeleton active />}
       {query.error && <Alert type="error" showIcon title={errorText(query.error)} />}
-      {data && !data.project && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No onboarding plan" />}
+      {data && !data.project && <Nothing title="No onboarding plan" />}
       {data?.project && (
         <>
           <PlanSummary view={data as ProjectView} />
@@ -34,6 +35,6 @@ export function GettingStartedPage() {
           ]} />
         </>
       )}
-    </div>
+    </Page>
   );
 }

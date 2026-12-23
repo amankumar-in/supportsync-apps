@@ -3,7 +3,8 @@
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { RulesCard } from './RulesCard';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Collapse, DatePicker, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { api, download } from '../../lib/api';

@@ -166,6 +166,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
+      { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
+      { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },

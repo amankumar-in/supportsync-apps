@@ -30,7 +30,7 @@ interface AgencyLike { id?: string; settings?: Record<string, unknown> | null; s
 const GROUP: Record<string, string> = { care: 'core', setup: 'core', work: 'core', crm: 'crm', scheduling: 'scheduling', clinical: 'clinical', documents: 'documents', messaging: 'messaging', billing: 'billing', exchange: 'exchange', compliance: 'compliance', workforce: 'workforce', foster: 'foster', reports: 'reports' };
 /** Record types that belong somewhere else than their group. */
 const OBJECT: Record<string, string> = {
-  organization: 'core', contact: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core',
+  organization: 'core', contact: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core', staff_profile: 'core', staff_emergency_contact: 'core',
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
   consent: 'safety', disclosure: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety',
 };
@@ -66,7 +66,7 @@ const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.na
 /** Addresses of whole areas, for the routes that ask for no permission of a module. The first match decides. */
 const ROUTES: Array<[RegExp, string]> = ([
   ['messaging/(notifications|notification-preferences|push|me|counts|unsubscribe|webhooks|verify|dev)', 'core'], ['(messaging|chat)', 'messaging'], ['clinical/(consents|disclosures|settings|icd10|reference)', 'safety'], ['(clinical|orders|meds|assessment-source)', 'clinical'], ['compliance/policies', 'compliance'],
-  ['(billing|edi)', 'billing'], ['(eligibility|authorizations|casework)', 'eligibility'], ['(calendar|visits)', 'scheduling'], ['(documents|esign|plan-forms)', 'documents'], ['exchange', 'exchange'], ['foster', 'foster'], ['(reports|dashboards)', 'reports'], ['(workflow|automation|approvals)', 'workflow'], ['(workforce|time|funding)', 'workforce'], ['crm/lead', 'crm'], ['assistant', 'assistant'],
+  ['(billing|edi)', 'billing'], ['(eligibility|authorizations|casework)', 'eligibility'], ['(calendar|visits)', 'scheduling'], ['(documents|esign|plan-forms)', 'documents'], ['exchange', 'exchange'], ['foster', 'foster'], ['(reports|dashboards)', 'reports'], ['(workflow|automation|approvals)', 'workflow'], ['workforce/(directory|org-chart|staff|assignable)', 'core'], ['(workforce|time|funding)', 'workforce'], ['crm/lead', 'crm'], ['assistant', 'assistant'],
 ] as Array<[string, string]>).map(([p, m]) => [new RegExp(`^/api/${p}(/|\\?|$)`), m]);
 export const moduleOfRoute = (url: string): string => { const object = /^\/api\/o\/([a-z0-9_]+)/.exec(url)?.[1]; return object ? moduleOfObject(object) : ROUTES.find(([p]) => p.test(url))?.[1] ?? 'core'; };
 const ASKS = /\/(query|search|lookup|aggregate|preview|export|run|check|parse)(\/|\?|$)/;

@@ -1,7 +1,8 @@
 // Batch eligibility from the charge queue: check coverage for everyone with unbilled charges (or charges in a period),
 // now or on a schedule. Follows the benchmark EHR's batch eligibility and automated batch eligibility (parity M-122, M-123).
 import { SafetyOutlined } from '@ant-design/icons';
-import { Alert, App, Button, DatePicker, Divider, Modal, Radio, Select, Space, Typography } from 'antd';
+import { Alert, App, Button, Divider, Modal, Radio, Select, Space, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';

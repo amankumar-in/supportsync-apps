@@ -1,6 +1,8 @@
 // Batches and payer files: approved claims grouped per payer into one 837P file, what happened to each file, and acknowledgments coming back.
+import { fromAgencyWall } from '../../lib/agencyTime';
 import { CloudUploadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, DatePicker, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
+import { Alert, App, Badge, Button, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -35,7 +37,7 @@ const EMPTY: Record<Show, string> = {
 };
 
 export function BatchesPage() {
-  const { can } = useMeta();
+  const { can, meta } = useMeta(); const tz = meta.agency.timezone;
   const phone = usePhone();
   const settings = useSettings();
   const [params, setParams] = useSearchParams();
@@ -51,8 +53,8 @@ export function BatchesPage() {
   const filters = useMemo<Filter[]>(() => [
     ...PRESET[show],
     ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
-    ...(range ? [{ field: 'created_at', op: 'between' as const, value: [dayjs(range[0]).startOf('day').toISOString(), dayjs(range[1]).endOf('day').toISOString()] }] : []),
-  ], [show, payerId, range]);
+    ...(range ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(range[0]).startOf('day'), tz), fromAgencyWall(dayjs(range[1]).endOf('day'), tz)] }] : []),
+  ], [show, payerId, range, tz]);
   const list = useRecords('billing_batch', { q: search || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 25 }, canView);
   const counts = {
     prepared: useRecords('billing_batch', { filters: PRESET.prepared, pageSize: 1 }, canView).data?.total,

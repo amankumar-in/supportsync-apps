@@ -601,14 +601,14 @@ defineObject({
   restrictedField: 'sensitive',
   hooks: {
     beforeDelete: (_ctx, existing) => {
-      if (['signed', 'amended', 'pending_cosign', 'superseded', 'entered_in_error'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Correct it, or mark it as entered in error.');
+      if (['signed', 'amended', 'pending_cosign', 'superseded', 'entered_in_error', 'closed_unsigned'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Correct it, or mark it as entered in error.');
     },
     beforeSave: async (ctx, next, existing) => {
       // Episode, program, authorization and codes come from what the case already holds (drafts only).
       if (!existing || String(existing.status ?? 'draft') === 'draft') await fillNote(ctx, next, existing);
       // Saves made by the note workflow (sign, co-sign, amend) carry a symbol that a request body cannot contain.
       const system = (next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')] === true;
-      if (existing && ['pending_cosign', 'signed', 'amended', 'superseded', 'entered_in_error'].includes(String(existing.status)) && !system) {
+      if (existing && ['pending_cosign', 'signed', 'amended', 'superseded', 'entered_in_error', 'closed_unsigned'].includes(String(existing.status)) && !system) {
         const allowed = new Set(['status', 'amendments', 'cosigned_at', 'service_line_id', 'cosigner_id']);
         const touched = Object.keys(next).filter((k) => !allowed.has(k) && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
         if (touched.length) throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');

@@ -29,7 +29,7 @@ import { closeRequest, getRequest } from './requests.js';
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
 const KEPT = ['audit_log', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
   'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'wf_message_template', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
-  'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
+  'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
   // Tables point at each other, so a table that cannot be emptied yet is tried again on the next pass.
   `create or replace function pc_clear_agency(target uuid, kept text[]) returns integer language plpgsql as $$
@@ -52,8 +52,10 @@ export interface ProvisionInput {
   name: string; slug: string; kind: TenantKind; legalName?: string | null; npi?: string | null; timezone?: string | null; packageKey: string; packageFrom?: string | null; packageTo?: string | null;
   orderReference?: string | null; baaReference?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
   endsOn?: string | null; demoRecords?: boolean; onboarding?: boolean; targetOn?: string | null; requestId?: string | null;
+  /** A pack of configuration put in before anybody signs in: a template, or the setup of another agency. */
+  setupPackId?: string | null; copyOf?: string | null;
 }
-export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; questionnaireUrl: string | null; onboardingUrl: string | null }
+export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; questionnaireUrl: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
 
 /** Problems with the form, all at once, before anything is made. */
 export function provisionProblems(input: ProvisionInput, today: string): string[] {
@@ -86,12 +88,17 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   const made = await createAgency({ name: input.name.trim(), slug: input.slug, ...(input.timezone ? { timezone: input.timezone } : {}), ...(input.legalName?.trim() ? { legalName: input.legalName.trim() } : {}), ...(input.npi ? { npi: input.npi } : {}) });
   const id = made.id;
   try {
-    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
+    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
-    await seedWorkflowDefaults(id);
+    // A test copy starts with the setup of its agency, and nothing beside it.
+    if (!input.copyOf) await seedWorkflowDefaults(id);
+    // A test copy also needs the names of the payers its workflows are tied to. No contract, rate or number of the agency comes along.
+    if (input.copyOf) await query(`insert into o_payer (agency_id, name, short_name, type, status, created_at, updated_at) select $1, name, short_name, type, status, $3, $3 from o_payer where agency_id = $2 and deleted_at is null`, [id, input.copyOf, now()]);
+    let setup: Provisioned['setup'] = null;
+    if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true, exact: Boolean(input.copyOf) }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
     if (input.demoRecords) await seedDemo(id, made.roles);
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
@@ -115,7 +122,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
       if (request.opportunity_id) await afterRequest(request.opportunity_id, input, operator);
     }
     await consoleAudit(operator, { action: 'tenant.create', area: 'tenants', agencyId: id, summary: `${TENANT_KINDS[input.kind]} agency "${input.name.trim()}" was created.`, after: { kind: input.kind, package: input.packageKey, endsOn: input.endsOn ?? null }, agencySummary: 'SupportSync created this agency.' });
-    return { id, name: input.name.trim(), slug: input.slug, inviteUrl, questionnaireUrl, onboardingUrl };
+    return { id, name: input.name.trim(), slug: input.slug, inviteUrl, questionnaireUrl, onboardingUrl, setup };
   } catch (error) {
     // Half an agency is worse than none: the attempt is taken back so the same name can be used again.
     await query(`delete from agency where id = $1`, [id]).catch(() => undefined);
@@ -150,6 +157,7 @@ export async function resetDemo(agencyId: string, confirmName: string, operator:
   const info = platformInfo(agency);
   if (!(agency.settings.platform as { kind?: string } | undefined)?.kind || !['demo', 'trial', 'practice'].includes(info.kind) || info.company) throw badRequest('Only a demo, trial or practice agency can be reset.');
   if (confirmName.trim() !== agency.name) throw badRequest('Type the agency’s name exactly as it is shown.');
+  if (!agency.name.trim()) throw badRequest('Name is required.');
   const [left] = await query<{ stuck: number }>(`select pc_clear_agency($1, $2) as stuck`, [agencyId, KEPT]);
   const roles = await query<{ key: string; id: string }>(`select key, id from role where agency_id = $1`, [agencyId]);
   invalidateAgencySetup(agencyId);
@@ -167,6 +175,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
     if (!reason) throw badRequest('Reason is required.');
     const [members] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]);
     const [fictional] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]);
+    if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency never becomes a production agency. Create a production agency and copy this one’s setup into it.`);
     if (patch.kind === 'production' && fictional!.n) throw badRequest('This agency has fictional members. Create a production agency instead, so fictional and real records never mix.');
     if (patch.kind !== 'production' && members!.n) throw badRequest('This agency has member records, so it stays a production agency.');
     said.push(`kind changed from ${TENANT_KINDS[info.kind]} to ${TENANT_KINDS[patch.kind]}`);
@@ -234,7 +243,7 @@ export async function listTenants() {
        (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
        (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
       from agency a order by lower(a.name)`);
-  return rows.map(({ settings, ...a }) => { const info = platformInfo({ settings }); return { ...a, kind: info.kind, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
+  return rows.map(({ settings, ...a }) => { const info = platformInfo({ settings }); return { ...a, kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
 }
 
 export async function tenantDetail(agencyId: string) {

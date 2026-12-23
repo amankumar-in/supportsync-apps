@@ -52,7 +52,7 @@ export async function exportContent(env: Env, sections: SectionKey[], name: stri
   const content: PackContent = { format: PACK_FORMAT, formatVersion: 1, name, description: description ?? null, sections: {}, leftOut: [] };
   for (const key of SECTION_KEYS) {
     if (!sections.includes(key)) continue;
-    const { items, leftOut } = await HANDLERS[key].read(env);
+    const { items: all, leftOut } = await HANDLERS[key].read(env); const standard = await HANDLERS[key].standard?.(env); const items = all.filter((i) => !standard?.has(i.key));
     if (items.length) content.sections[key] = items;
     content.leftOut!.push(...leftOut);
   }
@@ -68,7 +68,7 @@ export async function agencySections(agencyId: string, operator: Operator) {
   const env = await loadEnv(await loadAgency(agencyId), operator);
   const out: Array<{ key: SectionKey; label: string; about: string; count: number; leftOut: LeftOut[] }> = [];
   for (const key of SECTION_KEYS) {
-    const { items, leftOut } = await HANDLERS[key].read(env);
+    const { items: all, leftOut } = await HANDLERS[key].read(env); const standard = await HANDLERS[key].standard?.(env); const items = all.filter((i) => !standard?.has(i.key));
     out.push({ key, label: SECTION_LABELS[key], about: HANDLERS[key].about, count: items.length, leftOut });
   }
   return out;
@@ -155,7 +155,9 @@ export async function exportFromAgency(operator: Operator, input: { agencyId: st
   const sections = input.asTemplate ? [...SECTION_KEYS] : input.sections;
   if (!sections.length) throw badRequest('Choose at least one section to export.');
   const content = await exportContent(env, sections, input.name ?? agency.name, input.description);
-  const saved = await saveVersion(operator, { packId: input.packId, name: input.name, description: input.description, kind: input.asTemplate ? 'template' : 'pack', content, notes: input.notes, source: `Exported from ${agency.name}`, sourceAgencyId: agency.id });
+  // The same agency saved under the same name again is the next version, not a second pack.
+  const [same] = input.packId || !input.name ? [] : await query<{ id: string }>(`select p.id from pc_pack p where p.name = $1 and p.kind = $2 and not p.archived and exists (select 1 from pc_pack_version v where v.pack_id = p.id and v.source_agency_id = $3) limit 1`, [input.name.trim(), input.asTemplate ? 'template' : 'pack', agency.id]);
+  const saved = await saveVersion(operator, { packId: input.packId ?? same?.id, name: input.name, description: input.description, kind: input.asTemplate ? 'template' : 'pack', content, notes: input.notes, source: `Exported from ${agency.name}`, sourceAgencyId: agency.id });
   const counts = contentSummary(content).map((c) => `${c.count} ${c.label.toLowerCase()}`).join(', ');
   await consoleAudit(operator, {
     action: 'pack.export', area: 'packs', agencyId: agency.id, target: saved.pack.key,
@@ -206,7 +208,7 @@ async function buildPreview(env: Env, content: PackContent, sections: SectionKey
     if (!items?.length || !sections.includes(key)) continue;
     const now_ = (await HANDLERS[key].read(env)).items;
     current[key] = now_;
-    diffs.push(diffSection(key, items, now_, (item, existing) => HANDLERS[key].check(item, existing, env, content)));
+    const diff = diffSection(key, items, now_, (item, existing) => HANDLERS[key].check(item, existing, env, content)); const standard = await HANDLERS[key].standard?.(env); if (standard) diff.wouldRemove = diff.wouldRemove.filter((w) => !standard.has(w.key)); diffs.push(diff);
   }
   return { diffs, current };
 }
@@ -230,7 +232,7 @@ export async function previewInstall(operator: Operator, packId: string, input: 
 
 export interface InstallResult { agencyId: string; agencyName: string; ok: boolean; installId?: string; applied?: number; skipped?: Array<{ section: string; label: string; reason: string }>; message?: string }
 
-export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean }): Promise<InstallResult> {
+export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean; /** Only for an agency made a moment ago: starter items its source does not have are taken out. */ exact?: boolean }): Promise<InstallResult> {
   if (!input.confirm) throw badRequest('Look at the differences and confirm before installing.');
   assertAgencyScope(operator, input.agencyId);
   const pack = await getPack(packId); const version = await getVersionRow(pack.id, input.version);
@@ -241,6 +243,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
   if (input.token && input.token !== previewToken(diffs)) throw conflict(`${agency.name} has changed since you looked at the differences. Look at them again before installing.`);
   const snapshot: SnapshotEntry[] = []; const skipped: NonNullable<InstallResult['skipped']> = [];
   for (const diff of diffs) {
+    if (diff.section !== 'programs' && snapshot.some((s) => s.section === 'programs')) env.programs = await query(`select id, name, code, type from o_program where agency_id = $1 and deleted_at is null`, [agency.id]);
     const handler = HANDLERS[diff.section];
     for (const item of diff.items) {
       if (item.change === 'unchanged') continue;
@@ -255,6 +258,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
       }
     }
   }
+  if (input.exact) for (const diff of diffs) for (const extra of diff.wouldRemove) await HANDLERS[diff.section].restore(env, extra.key, null).catch((e: Error) => skipped.push({ section: diff.label, label: extra.label, reason: `It is not in the source and stays here: ${e.message}` }));
   invalidateAgencySetup(agency.id); forgetAgencyWorkflows(agency.id);
   // The fingerprint of what the install left behind, read back from the agency, is what a later rollback checks against.
   for (const section of new Set(snapshot.map((s) => s.section))) {

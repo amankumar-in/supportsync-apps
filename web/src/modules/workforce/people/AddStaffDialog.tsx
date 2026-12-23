@@ -1,7 +1,8 @@
 // Adding a staff member. Follows the BambooHR "New employee" form: the person, their job and their access in one
 // step. Saving creates the staff record at once and an invitation link to send; the link only turns access on.
 // Outside people (a contract biller, an auditor) are added the same way and marked External.
-import { App, Button, DatePicker, Form, Input, Modal, Select, Switch, Typography } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Switch, Typography } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';

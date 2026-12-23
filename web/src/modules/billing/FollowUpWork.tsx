@@ -1,6 +1,7 @@
 // Working a follow-up item to an outcome: each way forward with its own last day, the disputes and appeals sent with
 // the payer's due dates, closing with an outcome the ledger supports, and asking a note's author for an amendment.
-import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Modal, Radio, Select, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Radio, Select, Tag, Timeline, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';

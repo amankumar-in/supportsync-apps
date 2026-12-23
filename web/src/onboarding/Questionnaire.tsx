@@ -1,10 +1,12 @@
 // The onboarding questionnaire: one section at a time, each answer saved as it is given (Typeform and Rocketlane forms).
-import { CheckCircleFilled, QuestionCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Input, InputNumber, Menu, Progress, Radio, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { QuestionCircleOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Input, InputNumber, Menu, Progress, Radio, Select, Space, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { errorText } from '../console/api';
 import { CA_COUNTIES } from './counties';
 import type { Option, Question, QuestionnaireView } from './types';
+import { Status as Tag } from '../ui/Page';
+import { Icon } from '../ui/Icon';
 
 interface Props { view: QuestionnaireView; onAnswer: (id: string, value: unknown) => Promise<unknown>; onPlans: (plans: string[]) => Promise<unknown>; readOnly?: boolean; onHistory?: (q: Question) => void }
 
@@ -19,7 +21,7 @@ export function Questionnaire({ view, onAnswer, onPlans, readOnly, onHistory }: 
       <aside className="ob-q-side">
         <Typography.Text strong>{answered} of {total} required answers</Typography.Text>
         <Progress percent={total ? Math.round((answered / total) * 100) : 0} showInfo={false} aria-label="Required answers given" />
-        <Menu mode="inline" selectedKeys={[section]} onClick={({ key }) => setSection(key)} items={view.sections.map((name) => { const s = score(name); return { key: name, label: <span className="ob-q-section">{name}{s && s.required > 0 && s.answered >= s.required ? <CheckCircleFilled className="ob-auto-done" aria-label="Complete" /> : <Typography.Text type="secondary">{s?.answered ?? 0}/{s?.required ?? 0}</Typography.Text>}</span> }; })} />
+        <Menu mode="inline" selectedKeys={[section]} onClick={({ key }) => setSection(key)} items={view.sections.map((name) => { const s = score(name); return { key: name, label: <span className="ob-q-section">{name}{s && s.required > 0 && s.answered >= s.required ? <Icon name="ok" on className="ob-auto-done" label="Complete" /> : <Typography.Text type="secondary">{s?.answered ?? 0}/{s?.required ?? 0}</Typography.Text>}</span> }; })} />
       </aside>
       <div className="ob-q-main">
         <Select className="ob-q-pick ss-gap-bottom" value={section} onChange={setSection} options={view.sections.map((s) => ({ value: s, label: s }))} aria-label="Section" />
@@ -72,7 +74,7 @@ function QuestionCard({ q, view, onAnswer, readOnly, onHistory }: Omit<Props, 'o
       <div className="ob-field"><Field q={q} value={value} view={view} disabled={readOnly} onChange={setValue} onNow={now} onCommit={() => void commit()} /></div>
       {problem && <Alert type="error" showIcon title={problem} className="ob-field" />}
       <Space className="ob-question-foot">
-        {state === 'saving' ? <Typography.Text type="secondary">Saving…</Typography.Text> : saved ? <Typography.Text type="secondary">Answered by {saved.byName}</Typography.Text> : q.blocksGoLive ? <Tag>Needed before go-live</Tag> : null}
+        {state === 'saving' ? <Typography.Text type="secondary">Saving…</Typography.Text> : saved ? <Typography.Text type="secondary">Answered by {saved.byName}</Typography.Text> : q.blocksGoLive ? <Tag tone="none">Needed before go-live</Tag> : null}
         {onHistory && saved && <Button type="link" size="small" onClick={() => onHistory(q)}>History</Button>}
       </Space>
     </Card>

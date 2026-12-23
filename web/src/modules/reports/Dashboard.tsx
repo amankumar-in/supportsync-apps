@@ -3,7 +3,8 @@
 import {
   CheckOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined, DragOutlined, EditOutlined, FullscreenExitOutlined, FullscreenOutlined, PlusOutlined, ReloadOutlined, SettingOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Dropdown, Empty, Form, Grid, Input, InputNumber, List, Modal, Segmented, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, InputNumber, List, Modal, Segmented, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

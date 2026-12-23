@@ -1,6 +1,8 @@
 // One handler per kind of configuration a pack can carry. Each handler knows how to read that configuration out of
 // an agency (through an allow-list of keys), check an item against a target agency, apply it and put back what was there.
 // Wherever the owning module has functions for a change, those are used instead of writing to its tables.
+import { randomUUID } from 'node:crypto';
+import { checkProcess, forgetProcesses, saveProcess, type Gate } from '../../workflow/approvals.js';
 import { count } from '../../../lib/words.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -10,6 +12,7 @@ import { createRecord, deleteRecord, updateRecord } from '../../../platform/engi
 import { allPermissionKeys } from '../../../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
+import { installLibrary } from '../../reports/library.js';
 import { createReport, deleteReport, updateReport } from '../../reports/store.js';
 import { checkRule, forgetRules, saveRule } from '../../workflow/automation.js';
 import { checkBody, createDefinition, getVersion, publishDraft, saveDraft, updateDefinition } from '../../workflow/definitions.js';
@@ -65,6 +68,8 @@ export interface Handler {
   /** What the section holds, in one plain sentence, for the export and install screens. */
   about: string;
   read(env: Env): Promise<{ items: PackItem[]; leftOut: LeftOut[] }>;
+  /** Keys of what every agency gets from SupportSync and nobody changed here. It is not carried in a pack. */
+  standard?(env: Env): Promise<Set<string>>;
   check(item: PackItem, existing: PackItem | null, env: Env, pack: PackContent): ItemCheck;
   apply(env: Env, item: PackItem): Promise<void>;
   /** Puts back what was there before (or removes the item when there was nothing). */
@@ -103,8 +108,10 @@ export function resolveRef(ref: PackRef, env: Pick<Env, 'programs' | 'payers'>):
   return { id: null, line: byType.length > 1 ? `This agency has ${count(byType.length, 'program')} of that type and none is called “${ref.name}”. Rename one or add the program first.` : `This agency has no program called “${ref.name}”. Add the program first.` };
 }
 
-function checkRefs(item: PackItem, env: Env, out: ItemCheck): void {
+function checkRefs(item: PackItem, env: Env, out: ItemCheck, pack?: PackContent): void {
   for (const ref of Object.values(item.refs ?? {})) {
+    // A program that comes with the same pack is there by the time it is needed.
+    if (ref.kind === 'program' && !resolveRef(ref, env).id && (pack?.sections.programs ?? []).some((p) => norm(p.data.name) === norm(ref.name))) { out.mapping.push(`Program “${ref.name}” comes with this pack.`); continue; }
     const { id, line } = resolveRef(ref, env);
     if (id) out.mapping.push(line); else out.problems.push(line);
   }
@@ -301,11 +308,11 @@ const workflows: Handler = {
     }
     return sift('workflows', items, leftOut);
   },
-  check(item, _existing, env) {
+  check(item, _existing, env, pack) {
     const out = ok(); const d = item.data;
     if (!getObject(text(d.subjectObject))) out.problems.push(`It runs on a record type that does not exist here (${text(d.subjectObject)}).`);
     try { const { problems } = checkBody(d.body); if (problems.length) out.problems.push(`The workflow has problems that stop it being published: ${problems.slice(0, 4).join(' ')}`); } catch { out.problems.push('The workflow definition is not in a shape this version of SupportSync can read.'); }
-    checkRefs(item, env, out);
+    checkRefs(item, env, out, pack);
     out.warnings.push('Members already on an earlier version stay on it until the agency moves them.');
     return out;
   },
@@ -427,8 +434,10 @@ const sharedReports = (agencyId: string) => query<ReportLite>(`select id, kind, 
 
 const reports: Handler = {
   key: 'reports', about: 'Reports shared with the agency (the definition only: what to count and how to group it). Private reports, results, schedules and folders are never copied.',
+  async standard(env) { return new Set((await query<{ library_key: string }>(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null and version = 1`, [env.agencyId])).map((r) => r.library_key)); },
   async read(env) {
-    const rows = await sharedReports(env.agencyId);
+    // The standard reports come first, so that a pack never adds a second one beside them.
+    await installLibrary(env.agencyId, null); const rows = await sharedReports(env.agencyId);
     return sift('reports', rows.map((r) => ({ key: reportKey(r), label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition: r.definition ?? {}, sharedRoles: [...(r.shared_roles ?? [])].sort() } })));
   },
   check(item, _existing, env, pack) {
@@ -457,7 +466,7 @@ const reports: Handler = {
 
 // ---------- Templates stored as records (documents, messages) ----------
 
-function recordSection(options: { key: SectionKey; about: string; object: string; fields: string[]; keyOf: (row: Row) => string; skip?: (row: Row) => string | null; note?: string }): Handler {
+function recordSection(options: { key: SectionKey; about: string; object: string; fields: string[]; keyOf: (row: Row) => string; skip?: (row: Row) => string | null; note?: string; /** Which rows go in a pack at all. */ only?: string; standard?: string; /** Fields that hold IDs of this agency; named when they are set. */ dropped?: Record<string, string>; before?: (env: Env) => Promise<unknown>; system?: Record<string, unknown> }): Handler {
   const def = () => getObject(options.object);
   const clean = (row: Row): Row => {
     const out: Row = {};
@@ -468,16 +477,18 @@ function recordSection(options: { key: SectionKey; about: string; object: string
     }
     return out;
   };
-  const rows = (agencyId: string) => query<Row>(`select * from o_${options.object} where agency_id = $1 and deleted_at is null order by created_at`, [agencyId]);
+  const rows = (agencyId: string) => query<Row>(`select * from o_${options.object} where agency_id = $1 and deleted_at is null${options.only ? ` and ${options.only}` : ''} order by created_at`, [agencyId]);
   const handler: Handler = {
     key: options.key, about: options.about,
+    ...(options.standard ? { async standard(env: Env) { return new Set((await query<Row>(`select * from o_${options.object} where agency_id = $1 and deleted_at is null and ${options.standard}`, [env.agencyId])).map((r) => options.keyOf(r))); } } : {}),
     async read(env) {
-      if (!def()) return { items: [], leftOut: [] };
+      await options.before?.(env); if (!def()) return { items: [], leftOut: [] };
       const items: PackItem[] = []; const leftOut: LeftOut[] = [];
       for (const row of await rows(env.agencyId)) {
         const reason = options.skip?.(row);
         if (reason) { leftOut.push({ section: options.key, label: String(row.name), reason }); continue; }
-        items.push({ key: options.keyOf(row), label: String(row.name), data: clean(row) });
+        const lost = Object.entries(options.dropped ?? {}).filter(([k]) => (Array.isArray(row[k]) ? (row[k] as unknown[]).length : row[k])).map(([, words]) => words); if (lost.length) leftOut.push({ section: options.key, label: String(row.name ?? row.title), reason: `It is copied without: ${lost.join(', ')}. Set them again in the other agency.` });
+        items.push({ key: options.keyOf(row), label: String(row.name ?? row.title), data: clean(row) });
       }
       return sift(options.key, items, leftOut);
     },
@@ -487,15 +498,15 @@ function recordSection(options: { key: SectionKey; about: string; object: string
       const known = new Set(options.fields);
       const extra = Object.keys(item.data).filter((k) => !known.has(k));
       if (extra.length) out.problems.push(`It carries ${extra.length === 1 ? 'a part' : 'parts'} a template pack may not carry (${extra.slice(0, 5).join(', ')}).`);
-      if (!text(item.data.name)) out.problems.push('The template has no name.');
+      if (!text(item.data.name) && !text(item.data.title)) out.problems.push('It has no name.');
       if (options.note) out.warnings.push(options.note);
       return out;
     },
     async apply(env, item) {
       const existing = (await rows(env.agencyId)).find((r) => options.keyOf(r) === item.key);
       const blank = Object.fromEntries(options.fields.filter((k) => item.data[k] === undefined && existing && existing[k] !== null && existing[k] !== undefined).map((k) => [k, null]));
-      if (existing) await updateRecord(env.ctx, options.object, String(existing.id), { ...blank, ...pick(item.data, options.fields) }, { system: true });
-      else await createRecord(env.ctx, options.object, { ...pick(item.data, options.fields), owner_id: null }, { system: true });
+      if (existing) await updateRecord(env.ctx, options.object, String(existing.id), { ...blank, ...pick(item.data, options.fields), [SYSTEM_WRITE]: true } as Row, { system: true });
+      else await createRecord(env.ctx, options.object, { ...pick(item.data, options.fields), ...options.system, owner_id: null, [SYSTEM_WRITE]: true } as Row, { system: true });
     },
     async restore(env, key, before) {
       if (before) return handler.apply(env, before);
@@ -523,7 +534,38 @@ const messageTemplates = recordSection({
   note: 'Approval for sending outside the secure inbox is not copied. The agency approves the wording itself. Links between language versions are not copied.',
 });
 
+const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
+const programs = recordSection({ key: 'programs', object: 'program', about: 'Programs with their type and size. Their managers are not copied.', fields: ['name', 'code', 'type', 'status', 'capacity', 'caseload_target', 'description'], keyOf: (r) => `${r.type ?? 'other'}:${slug(String(r.code || r.name))}` });
+const appointmentTypes = recordSection({ key: 'appointment_types', object: 'appointment_type', about: 'Appointment types with their length, codes, reminders and booking rules.', before: async () => { const { ensureStarterAppointmentTypes } = await import('../../scheduling/starter.js'); await ensureStarterAppointmentTypes(); },
+  fields: ['name', 'color', 'description', 'default_duration', 'modalities', 'default_location_type', 'place_of_service', 'service_code', 'note_type', 'buffer_before', 'buffer_after', 'interpreter_task', 'ride_task', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'default_reminders', 'follow_up_on_no_show', 'status', 'position'], keyOf: (r) => slug(String(r.name)),
+  dropped: { required_credentials: 'required credentials', note_template_id: 'note template', allowed_staff: 'staff', allowed_programs: 'programs', allowed_sites: 'sites', allowed_rooms: 'rooms', intake_form: 'intake form', required_forms: 'required forms', required_consents: 'required consents', consent_documents: 'consent documents', member_messages: 'messages to the member' } });
+const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
+const holidays = recordSection({ key: 'holidays', object: 'agency_holiday', about: 'Days the agency is closed.', fields: ['name', 'date', 'repeats_yearly', 'closed', 'notes'], keyOf: (r) => `${r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10)}:${slug(String(r.name))}`, dropped: { site_id: 'site' } });
+const careGoals = recordSection({ key: 'care_goals', object: 'care_plan_template', about: 'Goals, interventions and actions the agency wrote or changed.', before: async (env) => { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); }, standard: 'library_key is not null and updated_at = created_at',
+  fields: ['kind', 'title', 'domain', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'objectives', 'interventions', 'core_services', 'status', 'source', 'library_key'], keyOf: (r) => (r.library_key ? String(r.library_key) : `${r.kind ?? 'goal'}:${slug(String(r.title))}`), dropped: { program_id: 'program' } });
+/** A published care plan template is never edited: a copy that differs becomes its next version, and the one before is retired. */
+const carePlans: Handler = (() => {
+  const FIELDS = ['name', 'program_type', 'population', 'condition', 'summary', 'goals', 'consider', 'source', 'library_key']; const live = (agencyId: string) => query<Row>(`select * from o_care_plan_set where agency_id = $1 and deleted_at is null and status = 'active' order by name`, [agencyId]); const keyOf = (r: Row) => (r.library_key ? String(r.library_key) : `own:${slug(String(r.name))}`);
+  const publish = async (env: Env, old: Row | undefined, data: Row) => { const at = now().toISOString(); if (old) await updateRecord(env.ctx, 'care_plan_set', String(old.id), { status: 'retired', retired_on: at.slice(0, 10), [SYSTEM_WRITE]: true } as Row, { system: true }); await createRecord(env.ctx, 'care_plan_set', { ...pick(data, FIELDS), version: Number(old?.version ?? 0) + 1, lineage_id: old?.lineage_id ?? randomUUID(), status: 'active', published_on: at.slice(0, 10), change_note: 'Installed from a SupportSync configuration pack.', owner_id: null, [SYSTEM_WRITE]: true } as Row, { system: true }); };
+  return {
+    key: 'care_plans', about: 'Care plan templates the agency wrote or changed: the published version only.',
+    async standard(env) { return new Set((await live(env.agencyId)).filter((r) => r.library_key && Number(r.version) === 1).map(keyOf)); },
+    async read(env) { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); return sift('care_plans', (await live(env.agencyId)).map((r) => ({ key: keyOf(r), label: String(r.name), data: Object.fromEntries(FIELDS.filter((f) => r[f] !== null && r[f] !== undefined && r[f] !== '').map((f) => [f, r[f]])) }))); },
+    check(item) { const out = ok(); if (!Array.isArray(item.data.goals)) out.problems.push('It has no goals.'); out.warnings.push('Have it reviewed in the other agency before staff use it.'); return out; },
+    async apply(env, item) { await publish(env, (await live(env.agencyId)).find((r) => keyOf(r) === item.key), item.data); },
+    async restore(env, key, before) { const old = (await live(env.agencyId)).find((r) => keyOf(r) === key); if (before) await publish(env, old, before.data); else if (old) await updateRecord(env.ctx, 'care_plan_set', String(old.id), { status: 'retired', [SYSTEM_WRITE]: true } as Row, { system: true }); },
+  };
+})();
+const approvals: Handler = {
+  key: 'approvals', about: 'Approval processes: what needs approval, the steps and who decides. Whether one is switched on stays each agency’s choice.',
+  async read(env) { const rows = await query<Row>(`select * from approval_process where agency_id = $1 order by key`, [env.agencyId]); return sift('approvals', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), object: r.object, body: r.body } }))); },
+  check(item) { const out = ok(); try { checkProcess(text(item.data.object), item.data.body, (item.data.body as { gate?: Gate } | null)?.gate ?? null); } catch (e) { out.problems.push(`It would be refused: ${e instanceof Error ? e.message.slice(0, 200) : 'it cannot be read'}`); } return out; },
+  async apply(env, item) { const [old] = await query<{ id: string; enabled: boolean }>(`select id, enabled from approval_process where agency_id = $1 and key = $2`, [env.agencyId, item.key]); await saveProcess(env.ctx, old?.id ?? null, { key: item.key, name: text(item.data.name), description: (item.data.description as string | undefined) ?? null, object: text(item.data.object), enabled: old?.enabled ?? false, body: item.data.body, gate: (item.data.body as { gate?: Gate } | null)?.gate ?? null }); },
+  async restore(env, key, before) { if (before) return approvals.apply(env, before); await query(`delete from approval_process where agency_id = $1 and key = $2 and not exists (select 1 from approval_request r where r.process_id = approval_process.id)`, [env.agencyId, key]); forgetProcesses(env.agencyId); },
+};
+
 export const HANDLERS: Record<SectionKey, Handler> = {
+  programs, approvals, care_goals: careGoals, care_plans: carePlans, appointment_types: appointmentTypes, task_templates: taskTemplates, holidays,
   picklists, custom_fields: customFields, record_types: recordTypes, saved_views: savedViews, roles, workflows, automation_rules: automationRules, forms, reports,
   document_templates: documentTemplates, message_templates: messageTemplates,
 };
