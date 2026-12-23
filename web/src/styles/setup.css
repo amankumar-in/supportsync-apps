@@ -67,3 +67,5 @@
 .fs-lines small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .fs-compare { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }
 .fs-compare .ant-select { min-width: 14em; }
+.fs-used { overflow-wrap: anywhere; }
+.crm-q > li > .ant-btn { border-color: transparent; box-shadow: none; background: none; }

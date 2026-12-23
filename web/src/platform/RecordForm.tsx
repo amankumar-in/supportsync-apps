@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { agencyToday } from '../lib/format';
+import { agencyToday, zoned } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
 import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -141,6 +141,8 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
     const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   };
+  /** The day of the record: some values of a list belong to a time. */
+  const on = def.dateField ? (values?.[def.dateField] as string | undefined) : undefined; const day = on ? (on.length === 10 ? on : zoned(on).format('YYYY-MM-DD')) : undefined;
   const tidy = (changed: Record<string, unknown>) => {
     for (const field of fields.values()) {
       if (!field.dependsOn || !(field.dependsOn.field in changed)) continue;
@@ -166,7 +168,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
-            <FieldInput field={field} {...goesWith(field)} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+            <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
         </Col>
       ))}

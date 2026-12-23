@@ -180,6 +180,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Attendance in a group**: who was not there is `ABSENT` in `scheduling/visit-rules.ts` (absent, no-show, excused). Dates of a repeating class that nobody marked are not stored on their own: expand them.
 - **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
   `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
+- **Picklists**: a value has optional start and end dates. `picklistOptions` and `agencyPicklists` already read a value outside its dates as inactive (`dated`), and the engine checks the day of the record. Why a list is locked and where a list stands outside record fields is in `setup/picklist-facts.ts`.
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
