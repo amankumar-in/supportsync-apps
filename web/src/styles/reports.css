@@ -15,6 +15,7 @@
 .ss-narrow-page { max-width: 760px; }
 .ss-link-flush.ant-btn { padding-inline: 0; }
 .ss-pack-period { width: 220px; }
+@media (max-width: 1220px) { .ss-reports-layout { grid-template-columns: 200px minmax(0, 1fr); } }
 @media (max-width: 991px) { .ss-reports-layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* ----- Result tables (summary, pivot, heat map) ----- */

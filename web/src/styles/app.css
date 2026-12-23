@@ -517,6 +517,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ss-list .ant-table-wrapper .ant-table-tbody { display: flex; flex-direction: column; gap: 0; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0 !important; border: 0 !important; background: transparent !important; position: static !important; text-align: start !important; width: auto !important; min-width: 0; height: auto !important; grid-column: 2; align-items: baseline; }
+  /* A cell that brings no label holds its own layout. */
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td:not([data-label], .ant-table-selection-column, .ss-cell-actions) { display: block; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary { order: -1; padding-bottom: 6px !important; font-size: 15px; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary::before { display: none; }

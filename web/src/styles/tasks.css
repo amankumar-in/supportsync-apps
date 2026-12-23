@@ -2,7 +2,7 @@
 .tk-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
 .tk-views { display: grid; gap: 16px; position: sticky; top: 72px; align-content: start; }
 .tk-view-group { display: grid; gap: 2px; }
-.tk-view-title { padding: 0 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.tk-view-title { padding: 0 12px 4px; font-size: 12px; font-weight: 600; }
 .tk-view-minor { color: var(--ant-color-text-secondary); font-size: 13px; }
 .tk-view { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none; text-align: start; padding: 7px 12px; border-radius: 16px; font: inherit; color: var(--ant-color-text); cursor: pointer; }
 .tk-view:hover { background: var(--ant-color-fill-tertiary); }
@@ -69,7 +69,7 @@
   .tk-views { position: static; display: flex; overflow-x: auto; gap: 4px; }
   .tk-view-group { display: contents; }
   .tk-view-title { display: none; }
-  .tk-view { white-space: nowrap; }
+  .tk-view, .tk-view-note.ant-typography { flex: none; white-space: nowrap; }
 }
 @media (max-width: 767px) {
   .tk-row { grid-template-columns: 20px 24px minmax(0, 1fr) 90px; }
