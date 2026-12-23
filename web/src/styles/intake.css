@@ -62,3 +62,8 @@
 
 .ri-accept-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ri-accept-team { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.ri-muted { color: var(--ant-color-text-secondary); }
+.ri-suggest { display: grid; gap: 6px; justify-items: start; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+.ri-timeline.ant-timeline { margin-top: 12px; }
+.ri-replaced strong { text-decoration: line-through; font-weight: 400; }
+.ri-link.ant-btn { padding: 0; height: auto; }

@@ -34,6 +34,11 @@ const AREAS: Array<{ key: string; rows: number; label: string }> = [
 const ROWS_BY_FORM: Record<string, Record<string, number>> = { 'FORM-D-ES': { oral: 2 } };
 const areasOf = (form: FormDef) => AREAS.map((a) => ({ ...a, rows: ROWS_BY_FORM[form.id]?.[a.key] ?? a.rows }));
 
+/** The goal rows with the area each belongs to, or none when an edition is laid out in another way. */
+export function rowsByArea(form: FormDef): Array<Row & { area: string }> {
+  const rows = goalRows(form); const names = areasOf(form).flatMap((a) => Array.from({ length: a.rows }, () => a.label)); return rows.length === names.length ? rows.map((r, i) => ({ ...r, area: names[i]! })) : [];
+}
+
 /** Which of Form D's areas each area of need on a care plan belongs to. */
 const AREA_OF: Record<string, string> = {
   physical_developmental: 'physical', medications: 'physical', mental_health: 'behavioral', dementia: 'behavioral', cognitive: 'behavioral', substance_use: 'substance_use', oral_health: 'oral', palliative: 'palliative',

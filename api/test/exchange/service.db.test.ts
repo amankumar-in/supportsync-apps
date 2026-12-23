@@ -205,6 +205,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const m4 = await memberId('90000004A');
     const [ref1] = await db.query<{ id: string }>(`select id from o_referral where agency_id = $1 and member_id = $2`, [ctx.agency.id, m1]);
     await engine.updateRecord(ctx, 'member', m1, { phone: '8055557777' }, { system: true });
+    await db.query(`update audit_log set at = '2026-02-11T18:00:00Z' where agency_id = $1 and record_id = $2 and changes ? 'phone' and action = 'update'`, [ctx.agency.id, m1]);
     const enrolled = await make('episode', { member_id: m1, program_id: ecm.id, payer_id: payer.id, referral_id: ref1!.id, stage: 'enrolled', care_manager_id: careManagerId, assigned_on: '2026-01-05', enrolled_on: '2026-01-20', benefit_start: '2026-01-20', populations: ['avoidable_utilization', 'smi_sud_adult'], populations_confirmed: ['avoidable_utilization', 'smi_sud_adult'], populations_evidence: 'Test evidence' });
     // What enrollment needs is on file for the enrolled member (the return file refuses to report unsupported enrollments).
     await engine.updateRecord(ctx, 'episode', enrolled.id, { engagement_status: 'accepted' }, { system: true });
@@ -228,35 +229,39 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const first = rows.find((r) => r.member_id === m1)!;
     const second = rows.find((r) => r.member_id === m4)!;
     const waiting = rows.find((r) => r.member_id === m5)!;
-    expect(waiting.values).toMatchObject({ 'ECM_RTF.T5.27': '1', 'ECM_RTF.T7.06': '3' });
+    // Nobody recorded a status for the referral that waits, and the file does not assume one.
+    expect(waiting.values).toMatchObject({ 'ECM_RTF.T5.27': '1' }); expect(waiting.values['ECM_RTF.T7.06'] ?? '').toBe('');
     expect(first.values).toMatchObject({
       'ECM_RTF.T5.06': '1', 'ECM_RTF.T5.07': '8055557777', 'ECM_RTF.T5.02': '0', 'ECM_RTF.T5.12': '0', 'ECM_RTF.T5.13': '1', 'ECM_RTF.T5.26': '01/20/2026', 'ECM_RTF.T5.27': '3',
       'ECM_RTF.T6.01': '1', 'ECM_RTF.T6.02': '1', 'ECM_RTF.T6.03': '0', 'ECM_RTF.T6.04': '0', 'ECM_RTF.T5.29': 'Casey Caremanager', 'ECM_RTF.T5.30': '8055550199', 'ECM_RTF.T7.02': '02/01/2026.02/28/2026', 'ECM_RTF.T7.03': 'ZZTEST Community Care', 'ECM_RTF.T7.04': '1234567893',
     });
     expect(second.values).toMatchObject({ 'ECM_RTF.T5.27': '2', 'ECM_RTF.T5.10': 'NA', 'ECM_RTF.T6.03': '1', 'ECM_RTF.T6.04': '0' });
     const problems = (r: Record<string, any>, level: string) => r.problems.filter((p: { level: string }) => p.level === level).map((p: { column: string }) => p.column);
-    // The member agreed (engagement Accepted), so the referral status is known; only the missing referral date remains.
-    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T7.07']);
-    expect(first.values['ECM_RTF.T7.06']).toBeTruthy();
+    // The first member's referral has no status recorded: engagement is not read as one.
+    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
     expect(problems(second, 'error').sort()).toEqual(['ECM_RTF.T5.29', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
     expect(problems(second, 'warning')).toEqual(expect.arrayContaining(['ECM_RTF.T5.26']));
     expect(second.problems.some((p: { code: string }) => p.code === 'uncounted')).toBe(true);
     await expect(outbound.submitOutbound(ctx, file.id, { acknowledgeWarnings: true })).rejects.toThrow(/must be fixed first/);
     await expect(outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28' })).rejects.toThrow(/already being prepared/);
 
-    // Fix the records, rebuild, and set one value by hand.
-    await engine.updateRecord(ctx, 'referral', ref1!.id, { loop_status: 'loop_closed', loop_status_date: '2026-01-20' }, { system: true });
+    // A person records the statuses, each on its own date. Both are in the period, so the file has a row for each.
+    const { act } = { act: async (name: string, input: Record<string, unknown>) => (await import('../../src/platform/actions.js')).runAction(ctx, name, input) };
+    const waitingRef = (await db.query<{ id: string }>(`select id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, m5]))[0]!.id;
+    const ref4 = (await db.query<{ id: string }>(`select id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, m4]))[0]!.id;
+    for (const id of [ref1!.id, waitingRef, ref4]) await engine.updateRecord(ctx, 'referral', id, { needs_authorization: false }, { system: true });
+    await act('record_referral_status', { referral_id: ref1!.id, status: 'accepted', on: '2026-02-03' });
+    await act('record_referral_status', { referral_id: ref1!.id, status: 'loop_closed', on: '2026-02-15', closure_reason: '1' });
+    await act('record_referral_status', { referral_id: waitingRef, status: 'pending', on: '2026-02-10' });
+    await act('record_referral_status', { referral_id: ref4, status: 'outreach_initiated', on: '2026-02-10' });
     await engine.updateRecord(ctx, 'episode', pending.id, { care_manager_id: careManagerId, engagement_status: 'outreach_initiated', engagement_status_date: '2026-02-10' }, { system: true });
     await engine.updateRecord(ctx, 'member', m5, { care_manager_id: careManagerId }, { system: true });
     await outbound.refreshOutbound(ctx, file.id);
     const after = await fileRows(file.id);
-    const closed = after.find((r) => r.member_id === m1)!;
-    expect(problems(closed, 'error')).toEqual(['ECM_RTF.T7.08']);
-    await expect(outbound.editRow(ctx, closed.id, { column: 'ECM_RTF.T7.08', value: '1' })).rejects.toThrow(/why/);
-    const edited = await outbound.editRow(ctx, closed.id, { column: 'ECM_RTF.T7.08', value: '1', reason: 'First ECM service delivered 01/20/2026' });
-    expect(edited.row.problems.filter((p) => p.level === 'error')).toEqual([]);
-    expect(problems(after.find((r) => r.member_id === m5)!, 'error')).toEqual([]);
-    expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 3, errors: 0, changedByHand: 1 });
+    const both = after.filter((r) => r.member_id === m1);
+    expect(both.map((r) => [r.values['ECM_RTF.T7.06'], r.values['ECM_RTF.T7.07'], r.values['ECM_RTF.T7.08'] ?? '', r.values['ECM_RTF.T6.01']])).toEqual([['1', '02/03/2026', '', '1'], ['5', '02/15/2026', '1', '0']]);
+    expect(after.flatMap((r) => problems(r, 'error'))).toEqual([]);
+    expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 4, errors: 0, changedByHand: 0 });
   });
 
   it('compares the return file with billing: reported with no charge, held, not sent, and billed without being reported', async () => {
@@ -325,8 +330,6 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await attempt('2026-02-20');
     await expect(outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).rejects.toThrow(/Records changed after this file was prepared: 1 row changed/);
     expect(await inPerson()).toBe('2');
-    // What a person set by hand is still there.
-    expect((await outbound.outboundSummary(rtfId)).changedByHand).toBe(1);
     await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/warning/);
     expect((await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).status).toBe('awaiting_approval');
     await expect(outbound.decideOutbound(ctx, rtfId, { approve: true })).rejects.toThrow(/second person/);
@@ -371,9 +374,9 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const bytes = await store.readKept(ctx.agency.id, String(made.sha256));
     expect(store.sha256Of(bytes)).toBe(made.sha256);
     const back = await packaging.readPlanFile(profiles.toProfile(profile), 'ECM_RTF', bytes, String(made.file_name));
-    expect(back.rows).toHaveLength(3);
+    expect(back.rows).toHaveLength(4);
     expect(back.missingHeaders).toEqual([]);
-    expect(validate.validateRows('ECM_RTF', back.rows).filter((p) => p.level === 'error' && p.column !== 'ECM_RTF.T5.26')).toEqual([]);
+    expect(validate.validateRows('ECM_RTF', back.rows).filter((p) => p.level === 'error' && !['ECM_RTF.T5.26', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07'].includes(String(p.column)))).toEqual([]);
     expect(back.rows.find((r) => r['ECM_RTF.T7.06'] === '5')!['ECM_RTF.T7.08']).toBe('1');
     await expect(outbound.generateOutbound(ctx, rtfId)).rejects.toThrow(/already been made/);
 
@@ -384,13 +387,16 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await expect(outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28' })).rejects.toThrow(/already sent/);
     expect((await outbound.acknowledgeOutbound(ctx, rtfId, { reference: 'ZZTEST-ACK-1' })).status).toBe('acknowledged');
     const events = await db.query<{ action: string }>(`select action from exchange_event where file_id = $1 order by at`, [rtfId]);
-    expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['started', 'rebuilt', 'cell_changed', 'sent_for_approval', 'approved', 'made', 'sent', 'plan_confirmed']));
+    expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['started', 'rebuilt', 'sent_for_approval', 'approved', 'made', 'sent', 'plan_confirmed']));
   });
 
   it('a corrected file is a new version linked to the one it replaces', async () => {
     const v2 = await outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28', correctsFileId: rtfId });
     expect(v2).toMatchObject({ version: 2, previous_file_id: rtfId, status: 'draft' });
-    for (const row of await fileRows(v2.id)) if (row.problems.some((p: { level: string }) => p.level === 'error')) await outbound.editRow(ctx, row.id, { column: 'ECM_RTF.T7.08', value: '1', reason: 'As in version 1' });
+    // The statuses the first version reported belong to this period, so its correction carries them again. They can no longer be corrected themselves.
+    expect((await fileRows(v2.id)).filter((r) => r.values['ECM_RTF.T7.06']).map((r) => r.values['ECM_RTF.T7.06']).sort()).toEqual(['1', '3', '4', '5']);
+    const { runAction } = await import('../../src/platform/actions.js'); const [told] = await db.query<{ id: string }>(`select id from referral_status_entry where agency_id = $1 and status = 'loop_closed'`, [ctx.agency.id]);
+    await expect(runAction(ctx, 'correct_referral_status', { entry_id: told!.id, status: 'loop_closed', on: '2026-02-16', closure_reason: '1', reason: 'ZZTEST wrong day' })).rejects.toThrow(/already reported/);
     await outbound.submitOutbound(ctx, v2.id, { acknowledgeWarnings: true });
     await outbound.decideOutbound(other, v2.id, { approve: true });
     await outbound.generateOutbound(ctx, v2.id);
@@ -404,7 +410,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(rows.map((r) => [r.values['OUTREACH.T8.03'], r.values['OUTREACH.T8.04']])).toEqual([['01/10/2026', 'Telephonic/electronic'], ['02/10/2026', 'In-Person'], ['02/12/2026', '']]);
     expect(rows[0]!.problems.map((p: { column: string }) => p.column)).toEqual(['OUTREACH.T8.02']);
     expect(rows[0]!.problems[0].message).toContain('clinical or non-clinical');
-    await settings.saveSettings(ctx, { staff: { [careManagerId]: { type: '2' } } });
+    const [sp] = await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, careManagerId]); await (sp ? engine.updateRecord(ctx, 'staff_profile', sp.id, { staff_classification: 'non_clinical' }, { system: true }) : make('staff_profile', { user_id: careManagerId, staff_classification: 'non_clinical' }));
     await outbound.refreshOutbound(ctx, file.id);
     rows = await fileRows(file.id);
     expect(rows[0]!.problems).toEqual([]);

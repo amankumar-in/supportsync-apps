@@ -21,7 +21,8 @@ import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
-import { fromCarePlan } from './careplan.js';
+import { assistantScope } from '../assistant/scope.js';
+import { fromCarePlan, goalRows } from './careplan.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { internal } from './internal.js';
 import { isMinor } from '../intake/elements.js';
@@ -66,6 +67,20 @@ export interface PageProgress { page: number; questions: number; answered: numbe
  * (Yes or No, Always to Never). Single boxes ("check all that apply") and "if yes, explain" lines may rightly stay
  * empty, so they are not counted as unanswered.
  */
+/** Boxes only a person may tick, whatever the record says: a population of focus and an exclusion are a reviewer's finding, and the reason services end is
+ *  never taken from history. The assistant leaves them empty (research CM-R06; flow phase 14). */
+export function forPersonOnly(form: FormDef, c: { type: string; name: string; page: number }): boolean {
+  if (c.type !== 'check') return false; if (form.kind === 'discontinuation') return true; const single = form.controls.filter((x) => x.name === c.name).length === 1;
+  return single && (['referral', 'screening'].includes(form.kind) || (form.kind === 'care_plan' && c.page === 1));
+}
+
+/** How many of the form's answers are given: text boxes and questions with choices. A box to tick only when it applies is not a question, and a free goal row waits for a goal. */
+export function answersOf(form: FormDef, controls: ControlState[]): { filled: number; total: number } {
+  const given = new Map<string, boolean>(); const options = new Map<string, number>();
+  for (const c of controls) { if (c.mode === 'never') continue; if (c.type === 'check') options.set(c.name, (options.get(c.name) ?? 0) + 1); given.set(c.name, given.get(c.name) === true || (c.type === 'check' ? Boolean(c.checked) : Boolean(String(c.text ?? '').trim()))); }
+  if (form.kind === 'care_plan') for (const row of goalRows(form)) if (!given.get(row.goal) && !given.get(row.action)) for (const n of [row.goal, row.action, row.date, ...row.boxes.map((x) => x.name)]) given.delete(n);
+  const asked = [...given].filter(([n]) => options.get(n) === undefined || options.get(n)! > 1); return { filled: asked.filter(([, v]) => v).length, total: asked.length };
+}
 export function progressOf(form: FormDef, controls: ControlState[]): PageProgress[] {
   if (form.kind !== 'assessment') return [];
   const pages = new Map<number, PageProgress>();
@@ -248,7 +263,7 @@ async function limits(set: FormSet, form: FormDef): Promise<Record<string, Field
   return facts.get(key)!;
 }
 
-async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; set: FormSet; form: FormDef; subject: Subject }> {
+export async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; set: FormSet; form: FormDef; subject: Subject }> {
   need(ctx, 'view');
   const record = await getRecord(ctx, 'plan_form', id);
   const { set, form } = defsOf(record);
@@ -304,7 +319,7 @@ export async function view(ctx: Ctx, id: string) {
     referral: subject.referral ? { id: subject.referral.id, number: subject.referral.number } : null,
     episode: subject.episode ? { id: subject.episode.id, number: subject.episode.number } : null,
     identity: subject.identity, refusal: draft ? refusal(subject, form) : null,
-    controls: shown.controls, progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
+    controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
@@ -341,6 +356,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   for (const [name, raw] of Object.entries(input.checks ?? {})) {
     if (!names.has(name)) continue;
     const on = String(raw ?? '');
+    if (on && assistantScope() && forPersonOnly(form, { type: 'check', name, page: [...entry.values()].find((c) => c.name === name)!.page })) throw badRequest('Only a person may tick this box: a population of focus, an exclusion or the reason services end. Leave it empty and say so.');
     if (on && !entry.has(`${name}|${on}`)) throw badRequest('That choice is not on the form.');
     if (on === (before.checks[name] ?? '')) continue;
     if (on) next.checks[name] = on; else delete next.checks[name];

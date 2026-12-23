@@ -18,16 +18,18 @@ export interface ExchangeSettings {
   staff: Record<string, StaffEntry>;
   /** Which Community Support each program delivers: program id to the CS return file column. */
   csServiceByProgram: Record<string, string>;
+  /** Per plan: repeat the last referral status when nothing changed in the period. DHCS does not say; off until the plan asks for it. */
+  repeatReferralStatus: Record<string, boolean>;
   crosswalks: typeof crosswalks;
 }
 
-export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, crosswalks: structuredClone(crosswalks) });
+export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, repeatReferralStatus: {}, crosswalks: structuredClone(crosswalks) });
 
 export async function getSettings(agencyId: string): Promise<ExchangeSettings> {
   const [row] = await query<{ settings: Partial<ExchangeSettings> }>(`select settings from exchange_settings where agency_id = $1`, [agencyId]);
   const base = defaultSettings();
   const saved = row?.settings ?? {};
-  return { ...base, ...saved, staff: saved.staff ?? {}, csServiceByProgram: saved.csServiceByProgram ?? {}, crosswalks: { ...base.crosswalks, ...(saved.crosswalks ?? {}) } };
+  return { ...base, ...saved, staff: saved.staff ?? {}, csServiceByProgram: saved.csServiceByProgram ?? {}, repeatReferralStatus: saved.repeatReferralStatus ?? {}, crosswalks: { ...base.crosswalks, ...(saved.crosswalks ?? {}) } };
 }
 
 export async function saveSettings(ctx: Ctx, patch: Partial<ExchangeSettings>): Promise<ExchangeSettings> {

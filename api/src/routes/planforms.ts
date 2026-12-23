@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
 import { badRequest } from '../lib/errors.js';
 import { checkEditions } from '../modules/planforms/blanks.js';
+import '../modules/planforms/boxes.js';
 import * as forms from '../modules/planforms/forms.js';
 
 const id = z.object({ id: z.string().uuid() });

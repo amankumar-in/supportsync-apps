@@ -7,10 +7,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, download } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { step, useExchangeRefresh, useFile, useLog, useOptions, useRows, useSchemas } from './data';
+import { step, useExchangeRefresh, useFile, useLog, useOptions, useRows } from './data';
 import { RowsTable } from './ReceiveTab';
 import { bytes, errorText, fixLink, NotConfirmed, period, plural, ProblemIcon, Sha, StatusTag } from './shared';
-import type { ColumnInfo, DataRow, FileRow, FileView, Options, Schemas } from './types';
+import type { DataRow, FileRow, FileView, Options } from './types';
 import { BillingCompare } from './BillingCompare';
 import { DataTable } from '../../platform/DataTable';
 import { DATE_FORMATS } from '../../lib/dates-input';
@@ -80,49 +80,6 @@ function InProgress({ go }: { go: Go }) {
   );
 }
 
-function OverrideModal({ row, columnId, columns, schemas, onClose }: { row: DataRow; columnId: string | null; columns: ColumnInfo[]; schemas: Schemas | undefined; onClose: (changed: boolean) => void }) {
-  const { message } = App.useApp();
-  const [column, setColumn] = useState<string | null>(columnId);
-  const current = column ? row.overrides[column]?.value ?? row.values[column] ?? '' : '';
-  const [value, setValue] = useState<string>(current);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const info = columns.find((c) => c.id === column);
-  const codes = info?.codes ? schemas?.codeLists[info.codes] : undefined;
-  const schemaColumn = schemas?.files.flatMap((f) => f.columns).find((c) => c.id === column);
-  const save = async (restore = false) => {
-    if (!column) return;
-    setBusy(true);
-    try {
-      await api(`/api/exchange/rows/${row.id}`, { method: 'PATCH', json: restore ? { column, value: null } : { column, value, reason } });
-      onClose(true);
-    } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal
-      title={`Override value: ${row.member_label ?? `row ${row.row_index + 1}`}`} open onCancel={() => onClose(false)} destroyOnHidden
-      footer={[
-        column && row.overrides[column] ? <Button key="restore" danger loading={busy} onClick={() => void save(true)}>Restore record value</Button> : null,
-        <Button key="cancel" onClick={() => onClose(false)}>Cancel</Button>,
-        <Button key="save" type="primary" loading={busy} disabled={!column || !reason.trim()} onClick={() => void save()}>Save override</Button>,
-      ]}
-    >
-      <Typography.Paragraph type="secondary">Changes this file only, not the member record. Overrides are logged with your name and reason.</Typography.Paragraph>
-      <Form layout="vertical">
-        <Form.Item label="Column">
-          <Select value={column} onChange={(v) => { setColumn(v); setValue(row.overrides[v]?.value ?? row.values[v] ?? ''); }} disabled={Boolean(columnId)} showSearch={{ optionFilterProp: 'label' }} placeholder="Select column" options={columns.map((c) => ({ value: c.id, label: c.label }))} />
-        </Form.Item>
-        {column && (
-          <Form.Item label="Value" extra={schemaColumn ? [schemaColumn.formatText, schemaColumn.nullMeaning].filter(Boolean).join(' ') : undefined}>
-            {codes ? <Select value={value || undefined} onChange={setValue} allowClear placeholder="Select" options={codes.map((c) => ({ value: c.code, label: c.code === c.meaning ? c.code : `${c.code}: ${c.meaning}` }))} /> : <Input value={value} onChange={(e) => setValue(e.target.value)} maxLength={500} />}
-          </Form.Item>
-        )}
-        <Form.Item label="Reason" required><Input.TextArea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} /></Form.Item>
-      </Form>
-    </Modal>
-  );
-}
-
 function LeaveOutModal({ row, onClose }: { row: DataRow; onClose: (changed: boolean) => void }) {
   const { message } = App.useApp();
   const [reason, setReason] = useState('');
@@ -143,10 +100,9 @@ function LeaveOutModal({ row, onClose }: { row: DataRow; onClose: (changed: bool
   );
 }
 
-function ProblemRows({ fileId, show, editable, schemas, onChanged }: { fileId: string; show: 'errors' | 'warnings'; editable: boolean; schemas: Schemas | undefined; onChanged: () => void }) {
+function ProblemRows({ fileId, show, editable, onChanged }: { fileId: string; show: 'errors' | 'warnings'; editable: boolean; onChanged: () => void }) {
   const [page, setPage] = useState(1);
   const rows = useRows(fileId, show, page, 10);
-  const [edit, setEdit] = useState<{ row: DataRow; column: string | null } | null>(null);
   const [out, setOut] = useState<DataRow | null>(null);
   if (rows.isLoading) return <Skeleton active paragraph={{ rows: 3 }} />;
   if (rows.error) return <Alert type="error" showIcon title="Could not load rows" description={errorText(rows.error)} />;
@@ -166,23 +122,21 @@ function ProblemRows({ fileId, show, editable, schemas, onChanged }: { fileId: s
               <li key={`${p.column}-${i}`} className={`exch-problem exch-problem-${p.level}`}>
                 <ProblemIcon level={p.level} />
                 <span className="exch-problem-text">{p.label && <strong>{p.label}: </strong>}{p.message}</span>
-                <span className="exch-problem-actions">{p.fix && fixLink(p.fix)}{editable && p.column && <Button size="small" type="link" onClick={() => setEdit({ row, column: p.column })}>Override value</Button>}</span>
+                <span className="exch-problem-actions">{p.fix && fixLink(p.fix)}</span>
               </li>
             ))}
           </ul>
         </article>
       ))}
       {(rows.data?.total ?? 0) > 10 && <div className="exch-row-tight"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><span className="exch-muted">Rows {(page - 1) * 10 + 1}–{Math.min(page * 10, rows.data!.total)} of {rows.data!.total}</span><Button disabled={page * 10 >= rows.data!.total} onClick={() => setPage(page + 1)}>Next</Button></div>}
-      {edit && <OverrideModal row={edit.row} columnId={edit.column} columns={rows.data?.columns ?? []} schemas={schemas} onClose={(changed) => { setEdit(null); if (changed) onChanged(); }} />}
       {out && <LeaveOutModal row={out} onClose={(changed) => { setOut(null); if (changed) onChanged(); }} />}
     </div>
   );
 }
 
-function ReviewRows({ fileId, editable, schemas, onChanged }: { fileId: string; editable: boolean; schemas: Schemas | undefined; onChanged: () => void }) {
+function ReviewRows({ fileId, editable, onChanged }: { fileId: string; editable: boolean; onChanged: () => void }) {
   const [page, setPage] = useState(1);
   const rows = useRows(fileId, 'all', page, 10);
-  const [edit, setEdit] = useState<DataRow | null>(null);
   const [out, setOut] = useState<DataRow | null>(null);
   const columns = rows.data?.columns ?? [];
   return (
@@ -202,7 +156,7 @@ function ReviewRows({ fileId, editable, schemas, onChanged }: { fileId: string; 
                 })}
                 {Object.entries(row.extras ?? {}).map(([k, v]) => <div key={k} className="exch-value"><dt>{k} (extra column)</dt><dd>{v || 'Blank'}</dd></div>)}
               </dl>
-              {editable && <div className="exch-row-tight"><Button size="small" onClick={() => setEdit(row)}>Override value</Button><Button size="small" onClick={() => setOut(row)}>{row.excluded ? 'Include row' : 'Exclude row'}</Button></div>}
+              {editable && <div className="exch-row-tight"><Button size="small" onClick={() => setOut(row)}>{row.excluded ? 'Include row' : 'Exclude row'}</Button></div>}
             </div>
           ),
         }}
@@ -210,11 +164,9 @@ function ReviewRows({ fileId, editable, schemas, onChanged }: { fileId: string; 
           { title: 'Row', dataIndex: 'row_index', width: 60, render: (v: number) => v + 1 },
           { title: 'Member', dataIndex: 'member_label', render: (v: string | null, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`} target="_blank" rel="noreferrer">{v}</Link> : v) },
           { title: 'File status', dataIndex: 'excluded', render: (v: boolean, r) => (v ? <Tag>Excluded: {r.excluded_reason}</Tag> : <Tag color="green" variant="filled">Included</Tag>) },
-          { title: 'Overrides', dataIndex: 'overrides', render: (v: DataRow['overrides']) => (Object.keys(v ?? {}).length ? <Tag color="orange" variant="filled">{plural(Object.keys(v).length, 'value')}</Tag> : <span className="ss-empty">None</span>) },
           { title: 'Validation', dataIndex: 'problems', render: (v: DataRow['problems']) => { const e = v.filter((p) => p.level === 'error').length; const w = v.length - e; return e ? <Tag color="red" variant="filled">{plural(e, 'problem')}</Tag> : w ? <Tag color="orange" variant="filled">{plural(w, 'warning')}</Tag> : <Tag color="green" variant="filled">Ready</Tag>; } },
         ]}
       />
-      {edit && <OverrideModal row={edit} columnId={null} columns={columns} schemas={schemas} onClose={(changed) => { setEdit(null); if (changed) onChanged(); }} />}
       {out && <LeaveOutModal row={out} onClose={(changed) => { setOut(null); if (changed) onChanged(); }} />}
     </div>
   );
@@ -223,7 +175,6 @@ function ReviewRows({ fileId, editable, schemas, onChanged }: { fileId: string; 
 function FileWork({ view, options, go }: { view: FileView; options: Options; go: Go }) {
   const { message, modal } = App.useApp();
   const refresh = useExchangeRefresh();
-  const schemas = useSchemas().data;
   const f = view.file;
   const s = view.summary;
   const [ack, setAck] = useState(false);
@@ -278,7 +229,6 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
           <div className="exch-tile"><Statistic title="Rows included" value={s.included ?? f.row_count ?? 0} /><span className="exch-tile-hint">{plural(s.excluded ?? 0, 'row')} excluded</span></div>
           <div className="exch-tile"><Statistic title="Rows with errors" value={s.rowsWithErrors ?? 0} className={s.rowsWithErrors ? 'exch-tile-bad' : 'exch-tile-good'} /><span className="exch-tile-hint">{plural(s.errors ?? 0, 'error')}</span></div>
           <div className="exch-tile"><Statistic title="Warnings" value={s.warnings ?? 0} className={s.warnings ? 'exch-tile-warn' : undefined} /><span className="exch-tile-hint">review before sending</span></div>
-          <div className="exch-tile"><Statistic title="Rows overridden" value={s.changedByHand ?? 0} /><span className="exch-tile-hint">logged with name and reason</span></div>
         </div>
       </div>
 
@@ -289,15 +239,15 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
               <Typography.Title level={5}>Rows with errors</Typography.Title>
               {canWork && <Button icon={<ReloadOutlined />} loading={busy === 'refresh'} onClick={() => void run('refresh', {}, 'Rows updated')}>Update from records</Button>}
             </div>
-            <ProblemRows fileId={f.id} show="errors" editable={canWork} schemas={schemas} onChanged={() => refresh()} />
+            <ProblemRows fileId={f.id} show="errors" editable={canWork} onChanged={() => refresh()} />
           </div>
-          {(s.warnings ?? 0) > 0 && <div className="exch-panel"><Typography.Title level={5} className="exch-panel-title">Warnings</Typography.Title><ProblemRows fileId={f.id} show="warnings" editable={canWork} schemas={schemas} onChanged={() => refresh()} /></div>}
+          {(s.warnings ?? 0) > 0 && <div className="exch-panel"><Typography.Title level={5} className="exch-panel-title">Warnings</Typography.Title><ProblemRows fileId={f.id} show="warnings" editable={canWork} onChanged={() => refresh()} /></div>}
         </>
       )}
 
       <div className="exch-panel">
         <Typography.Title level={5} className="exch-panel-title">{draft ? 'Review rows' : 'Rows'}</Typography.Title>
-        {draft ? <ReviewRows fileId={f.id} editable={canWork} schemas={schemas} onChanged={() => refresh()} /> : <RowsTable fileId={f.id} inbound={false} />}
+        {draft ? <ReviewRows fileId={f.id} editable={canWork} onChanged={() => refresh()} /> : <RowsTable fileId={f.id} inbound={false} />}
       </div>
 
       {draft && canWork && (

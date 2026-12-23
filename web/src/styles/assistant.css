@@ -48,6 +48,7 @@
 .as-card footer .ant-btn { white-space: normal; height: auto; min-height: 32px; }
 .as-ask { display: grid; gap: 14px; justify-items: start; }
 .as-question { margin: 0 0 8px; font-weight: 600; }
+.as-ask > div { width: 100%; }
 .as-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .as-chips .ant-btn, .as-ideas .ant-btn { white-space: normal; height: auto; min-height: 32px; text-align: start; }
 .as-ideas { display: grid; gap: 8px; justify-items: start; }

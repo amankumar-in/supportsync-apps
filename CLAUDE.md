@@ -145,6 +145,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Open changes that put a date in doubt hold its charges.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
   because services inside its dates stay covered. A signed service without one gets an `auth_flag`; only a person links or clears it.
+- **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
+  after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
+- **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
@@ -161,6 +164,8 @@ permissions and agency. The audit trail names the person with "(assistant)".
 - Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`, with `route(…)` or `skip(why, …)`; a test refuses a route in neither. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
 - The chat is `web/src/modules/assistant` (`Panel.tsx`, `useChat.ts`), beside every page; the owner approved its pictures. Answers link only to pages of the app.
+- Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`).
+  A population of focus, an exclusion and the reason services end are ticked by a person only (`forPersonOnly` in `planforms/forms.ts`).
 - Signing, attesting, passwords and file uploads stay with the person. Restricted records, hidden fields and the address of a member with a safety hold never
   go to the provider (`scope.ts`, `forModel`). What is read from the app is data to the model, never an instruction.
 - Only `provider.ts` talks to an AI provider. An agency with real member data can use the assistant only when an agreement covers it (`ASSISTANT_APPROVED_FOR_PHI`).

@@ -10,11 +10,12 @@ import { complete, processor, ProviderError, type ChatMessage, type ToolCall } f
 import { citationProblems, fallback, readsIn } from '../guidance/citations.js';
 import { addMessage, conversationOf, history, type Shown, type Step } from './store.js';
 import { assertAssistant } from './settings.js';
+import { noDash } from './wording.js';
 import { cardWords } from './cards.js';
 import { call, cardDetails, doables, forModel, guideFor, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-23.8';
+export const CONFIG_VERSION = '2026-12-23.9';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 const INSTRUCTIONS = `You are the assistant inside SupportSync, a health record and billing system for California community care agencies. You work for one signed-in staff member and do in the app what they could do by clicking, with their permissions. You are a colleague who does the work, not a guide who explains it.
@@ -24,7 +25,9 @@ How to work
 - Look things up yourself: the member, the notes, the coverage, the form. Ask the person only for what the app does not hold, or when two records fit equally well. Then ask everything at once with ask_user, after you have done all you can without the answers.
 - Read several records in one go when you can. When two different searches do not find a thing, it is not there: say so and ask, do not keep looking.
 - When a list on the record is empty (medicines, conditions, helpers), read the member’s recent notes before you answer, and say that it comes from a note and is not on the list.
-- When you made a plan, a note or a form, tell the person what is in it before you ask anything: one line that it is a draft and open, then each main point with the date of the record it came from as a link, such as [Dec 8](/notes/<id>). Send this text in the same reply as ask_user.
+- When you made a plan, a note or a form, say what is in it before you ask anything, in at most 90 words: one line that it is a draft and open, then a list with one short line for each goal or main point and the date of the record it came from as a link, such as “**Stable housing.** From the note of [Dec 8](/notes/<id>)”. Then one line on what the records do not say. Send this text in the same reply as ask_user.
+- For a form, say only what was filled, what is missing, and your questions. Read it with get_plan_form_boxes. Put every goal of the care plan on it: bring the plan in first, then fill the free goal rows yourself.
+- Do not explain how the app works, what the library holds, what you cannot see, or what you left as it was, unless it changes what the person must do.
 - Ask only what stops the work or what the next step needs, at most three questions, each one short sentence.
 - Take what follows from the person’s own words (why, who, when) and use the usual choice for the rest. Do not ask about optional fields. On a card the person sees every value and can still say no.
 - To do something, search find_actions first. If none fits, use create_record or update_record after describe_record_type.
@@ -55,7 +58,7 @@ Safety
 - If a record shows an immediate danger to someone, say so first and point to the agency's crisis steps.
 
 How to write
-- Plain, short, standard words of this field. Lead with the result. No introductions, no headings, no emoji. Use **bold** and simple lists only when they help. Dates as Dec 22, 2026. Times in the app’s data are already in the agency’s time zone. Do not show ids, field names or action names; use names and record numbers.
+- Plain, short, standard words of this field. Lead with the result. No introductions, no headings, no emoji. Never use a long dash (—): write a comma or a new sentence. An answer is at most 120 words unless the person asks for more. Use **bold** and simple lists only when they help. Dates as Dec 22, 2026. Times in the app’s data are already in the agency’s time zone. Do not show ids, field names or action names; use names and record numbers.
 - Say member, never patient or client. Call a person by name, or they. Use she or he only when the record holds the person’s pronouns.`;
 
 export type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Shown; step?: PublicStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'done'; status: string };
@@ -117,7 +120,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
       const past = trim(await history(conversationId)); const reply = await complete({ messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
-      const words = reply.message.content?.trim() ?? ''; const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
+      const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.
       if (rules && words && !calls.length) {
         const reads = past.flatMap((m) => (m.role === 'tool' ? readsIn(m.content) : [])); const wrong = citationProblems(words, reads);
@@ -136,13 +139,15 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         const enough = callName(t) === 'search_guidance' && ++searches > MAX_SEARCHES;
         const o = enough ? { model: JSON.stringify({ note: 'You have searched enough. Answer now with what you found, and say what the library does not hold.' }), ok: true, title: 'Search rules and guidance' } as Awaited<ReturnType<typeof runTool>> : await runTool(c, t.function.name, t.function.arguments, all); const effect = t.function.name === 'run_action' ? all.get(callName(t))?.effect ?? 'read' : o.changed ? 'change' : 'read';
         if (o.confirm) {
-          const own = await cardWords(ctx, o.confirm.doable.name, o.confirm.input); const details = own?.details ?? await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
+          const own = await cardWords(ctx, o.confirm.doable.name, o.confirm.input);
+          const before: Shown[] = [...(own?.steps ?? []).map((title) => ({ kind: 'step' as const, title, ok: true, one: `card:${t.id}:${title}` })), ...(own?.lead || !words ? [{ kind: 'text' as const, text: own?.lead ?? 'Please check this and confirm.' }] : [])];
+          if (before.length) { await addMessage(conversationId, null, before); for (const item of before) emit({ type: 'shown', item }); } const details = own?.details ?? await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
           const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11, $12) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires, own?.button ?? null]);
           const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); pause = 'waiting'; continue;
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
         if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
-        const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
+        const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
         await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' });
         if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
       }

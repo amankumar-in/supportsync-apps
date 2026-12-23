@@ -632,7 +632,7 @@
 {"method":"GET","path":"/api/exchange/profiles/:id/template/:kind"},
 {"method":"POST","path":"/api/exchange/profiles/:id/unconfirm"},
 {"method":"GET","path":"/api/exchange/review"},
-{"method":"PATCH","path":"/api/exchange/rows/:id","body":{"type":"object","properties":{"column":{"type":"string"},"value":{"anyOf":[{"type":"string","maxLength":500},{"type":"null"}]},"reason":{"type":"string","maxLength":500},"excluded":{"type":"boolean"}}}},
+{"method":"PATCH","path":"/api/exchange/rows/:id","body":{"type":"object","properties":{"reason":{"type":"string","maxLength":500},"excluded":{"type":"boolean"}},"required":["excluded"]}},
 {"method":"POST","path":"/api/exchange/rows/:id/resolve","body":{"oneOf":[{"type":"object","properties":{"decision":{"type":"string","const":"use_existing"},"memberId":{"type":"string"}},"required":["decision","memberId"]},{"type":"object","properties":{"decision":{"type":"string","const":"create_new"}},"required":["decision"]},{"type":"object","properties":{"decision":{"type":"string","const":"skip"},"reason":{"type":"string","maxLength":250}},"required":["decision"]}]}},
 {"method":"GET","path":"/api/exchange/schemas"},
 {"method":"GET","path":"/api/exchange/settings"},

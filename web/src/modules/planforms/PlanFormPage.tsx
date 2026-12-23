@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import { UserInput } from '../../platform/FieldInput';
 import { useMeta } from '../../lib/meta';
@@ -100,6 +100,12 @@ export function PlanFormPage() {
   const needed = useMemo(() => new Set((v?.todo ?? []).map((t) => t.control)), [v?.todo]);
 
   const written = useAssistantAnswers('plan_form', v?.status === 'draft' ? id : undefined, String(version));
+  const goTo = (control: string) => { setFocus(control); document.querySelector(`[data-control="${CSS.escape(control)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  // The answers the assistant wrote, one after the other in reading order.
+  const toCheck = (v?.controls ?? []).filter((c) => written.has(c.name) && (c.type !== 'check' || c.on === checks[c.name])).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x).map((c) => c.key);
+  const review = () => { const next = toCheck[(toCheck.indexOf(focus ?? '') + 1) % toCheck.length]; if (next) goTo(next); };
+  const reviewing = useRef(false); const [searchParams] = useSearchParams(); const asked = searchParams.get('review') === '1' && toCheck.length > 0 && Boolean(blank.data);
+  useEffect(() => { if (!asked || reviewing.current) return undefined; reviewing.current = true; const t = setTimeout(() => goTo(toCheck[0]!), 900); return () => clearTimeout(t); }); // Once, when the pages are drawn.
   const overlay = useCallback((page: PageInfo) => (byPage.get(page.number) ?? []).map((c) => {
     const box = { x: c.x, y: page.height - c.y - c.h, width: c.w, height: c.h };
     const name = clean(c.label) || c.name;
@@ -154,7 +160,6 @@ export function PlanFormPage() {
   const blockedByMissing = !v.form.hasSignature && v.todo.length > 0;
   // The plan's assessment form is reviewed by a second person before it is signed.
   const awaitingReview = Boolean(v.review) && v.review!.status !== 'approved' && v.review!.status !== 'pending';
-  const goTo = (control: string) => { setFocus(control); document.querySelector(`[data-control="${CSS.escape(control)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const show = (t: Todo) => goTo(t.control);
   const questions = v.progress.reduce((n, p) => n + p.questions, 0);
   const answered = v.progress.reduce((n, p) => n + p.answered, 0);
@@ -246,7 +251,8 @@ export function PlanFormPage() {
       <div className="pf-columns">
         <section className="pf-doc" aria-label="Form">
           <div className="pf-tools">
-            <Typography.Text type="secondary">{v.form.pages} pages{v.status === 'draft' ? ' · Shaded boxes are filled from records and change there.' : ''}{written.size > 0 ? ' Dotted boxes were filled in by the assistant. Check them.' : ''}</Typography.Text>
+            <Typography.Text type="secondary">{v.form.pages} pages{v.status === 'draft' ? ' · Shaded boxes are filled from records and change there.' : ''}{toCheck.length > 0 ? ' Dotted boxes were filled in by the assistant. Check them.' : ''}</Typography.Text>
+            {toCheck.length > 0 && <Button size="small" onClick={review}>{focus && toCheck.includes(focus) ? `Next answer (${toCheck.indexOf(focus) + 1} of ${toCheck.length})` : `Review ${toCheck.length} ${toCheck.length === 1 ? 'answer' : 'answers'}`}</Button>}
             <Segmented size="small" value={zoom} onChange={(value) => setZoom(Number(value))} options={[{ label: '100%', value: 1 }, { label: '125%', value: 1.25 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" />
           </div>
           <div className="pf-scroll">

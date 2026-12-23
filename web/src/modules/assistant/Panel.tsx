@@ -4,14 +4,15 @@
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import '../../styles/assistant.css';
 import { api, ApiError } from '../../lib/api';
-import { fromNow } from '../../lib/format';
+import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { startSpeechCapture, type SpeechCapture } from '../visits/speechCapture';
-import type { CardStep, Chat, Item, Question } from './useChat';
+import { DateInput } from '../../platform/FieldInput';
+import type { CardStep, Chat, Item, Question, StepItem } from './useChat';
 import { Words } from './Words';
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
@@ -19,14 +20,29 @@ export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: (
 export const Spark = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M12 1.5c.9 5.9 4.6 9.6 10.5 10.5C16.600 12.900 12.900 16.600 12 22.500 11.100 16.600 7.400 12.900 1.500 12 7.400 11.100 11.100 7.400 12 1.500Z" /></svg>;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
-/** Consecutive steps are one short list. A long one shows its last lines and opens on request. */
-function Steps({ items, working }: { items: Array<{ title: string; ok: boolean }>; working?: string | null }) {
-  const [all, setAll] = useState(false); const hidden = all ? 0 : Math.max(0, items.length - 4);
+const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+/** "Read 6 notes and 2 assessments": each record once, however often it was read. */
+function readLine(steps: StepItem[]): string | null {
+  const kinds = new Map<string, { one: string; ids: Set<string> }>(); for (const s of steps) if (s.ok && s.read) { const k = kinds.get(s.read.many) ?? { one: s.read.one, ids: new Set<string>() }; for (const id of s.read.ids) k.ids.add(id); kinds.set(s.read.many, k); }
+  const parts = [...kinds].sort((a, b) => b[1].ids.size - a[1].ids.size).slice(0, 3).map(([many, k]) => `${k.ids.size} ${k.ids.size === 1 ? k.one : many}`); return parts.length ? `Read ${listed(parts)}` : null;
+}
+/** Eight changed goals are one line: "Changed 8 goals". */
+function grouped(steps: StepItem[]): StepItem[] {
+  const count = new Map<string, number>(); const key = (s: StepItem) => (s.did ? `${s.did.verb} ${s.did.many}` : ''); for (const s of steps) if (s.did) count.set(key(s), (count.get(key(s)) ?? 0) + 1); const said_ = new Set<string>();
+  return steps.flatMap((s) => { const n = s.did ? count.get(key(s))! : 1; if (n === 1) return [s]; if (said_.has(key(s))) return []; said_.add(key(s)); return [{ kind: 'step' as const, title: `${s.did!.verb} ${n} ${s.did!.many}`, ok: true }]; });
+}
+const LOOKS = /^(Read|Found|Looked|Counted|Searched|Asked|Checked the|Previewed|Compared)\b/;
+/** What came of the work: one line for what was read, then what was changed. Every single step is there on request. A card brings its own lines. */
+function Steps({ items, working, card }: { items: StepItem[]; working?: string | null; card?: boolean }) {
+  const [all, setAll] = useState(false);
+  const last = items.filter((s, i) => !s.one || !items.slice(i + 1).some((x) => x.one === s.one)); const own = last.filter((s) => s.one); const read = card && own.length ? null : readLine(items);
+  const did = card && own.length ? own : last.filter((s) => (s.one || !s.read) && !(s.ok && !s.one && LOOKS.test(s.title)) && s.ok); const short: StepItem[] = [...(read ? [{ kind: 'step' as const, title: read, ok: true }] : []), ...grouped(did).slice(-4)];
+  const shown = all || (!short.length && items.length < 5) ? items : short; const hidden = items.length - shown.length;
   return (
     <ul className="as-done">
-      {hidden > 0 && <li><Button type="link" size="small" onClick={() => setAll(true)}>Show {hidden} earlier {hidden === 1 ? 'step' : 'steps'}</Button></li>}
-      {items.slice(hidden).map((s, i) => <li key={i} className={s.ok ? undefined : 'is-failed'}>{s.ok ? <CheckOutlined /> : <WarningOutlined />}<span>{s.title}</span></li>)}
+      {shown.map((s, i) => <li key={i} className={s.ok ? undefined : 'is-failed'}>{s.ok ? <CheckOutlined /> : <WarningOutlined />}<span>{s.title}{s.link && <>. <Link to={s.link.path}>{s.link.title}</Link></>}</span></li>)}
       {working && <li className="is-working"><LoadingOutlined /><span>{working}</span></li>}
+      {!all && !working && hidden > 0 && items.length > 3 && <li><Button type="link" size="small" onClick={() => setAll(true)}>Show all {items.length} steps</Button></li>}
     </ul>
   );
 }
@@ -45,25 +61,27 @@ function Card({ step, busy, onDecide }: { step: CardStep; busy: boolean; onDecid
   );
 }
 
-/** One question is answered by choosing. Several are chosen first and sent together. */
+/** One question with choices is answered by choosing. Everything else is answered first and sent together. */
 function Ask({ questions, open, onAnswer }: { questions: Question[]; open: boolean; onAnswer: (text: string) => void }) {
-  const [picked, setPicked] = useState<Record<number, string>>({}); const one = questions.length === 1;
-  const send = () => onAnswer(questions.map((q, i) => `${q.question} ${picked[i] ?? 'No answer yet'}`).join('\n'));
+  const key = useId(); const [given, setGiven] = useState<Record<number, string>>({}); const quick = questions.length === 1 && questions[0]!.options.length > 0; const set = (i: number, v: string) => setGiven({ ...given, [i]: v });
+  const kindOf = (q: Question) => q.answer ?? (q.options.length ? 'choice' : 'text'); const answers = questions.map((q, i) => (kindOf(q) === 'date' && given[i] ? formatDate(given[i]) : given[i]?.trim() ?? ''));
+  const send = () => onAnswer(questions.length === 1 ? answers[0]! : questions.map((q, i) => `${q.question} ${answers[i] || 'No answer yet'}`).join('\n'));
   return (
     <div className="as-ask">
       {questions.map((q, i) => (
         <div key={i}>
-          <p className="as-question">{q.question}</p>
-          {q.options.length > 0 && <div className="as-chips">{q.options.map((o) => <Button key={o} shape="round" disabled={!open} type={picked[i] === o ? 'primary' : 'default'} ghost={picked[i] === o} aria-pressed={one ? undefined : picked[i] === o} onClick={() => (one ? onAnswer(o) : setPicked({ ...picked, [i]: o }))}>{o}</Button>)}</div>}
+          {q.options.length || !open ? <p className="as-question">{q.question}</p> : <label className="as-question" htmlFor={`${key}-${i}`}>{q.question}</label>}
+          {q.options.length > 0 && <div className="as-chips">{q.options.map((o) => <Button key={o} shape="round" disabled={!open} type={given[i] === o ? 'primary' : 'default'} ghost={given[i] === o} aria-pressed={quick ? undefined : given[i] === o} onClick={() => (quick ? onAnswer(o) : set(i, o))}>{o}</Button>)}</div>}
+          {!q.options.length && open && (kindOf(q) === 'date' ? <DateInput value={given[i] || undefined} id={`${key}-${i}`} onChange={(v) => set(i, v ? String(v) : '')} /> : <Input.TextArea id={`${key}-${i}`} value={given[i] ?? ''} onChange={(e) => set(i, e.target.value)} autoSize={{ minRows: 1, maxRows: 5 }} maxLength={2000} />)}
         </div>
       ))}
-      {!one && open && <Button type="primary" size="small" disabled={!Object.keys(picked).length} onClick={send}>Send answers</Button>}
+      {!quick && open && <Button type="primary" size="small" disabled={!answers.some(Boolean)} onClick={send}>{questions.length === 1 ? 'Send answer' : 'Send answers'}</Button>}
     </div>
   );
 }
 
 /** Puts what belongs together together: runs of steps become one list. */
-type Block = { key: number; steps: Array<{ title: string; ok: boolean }> } | { key: number; item: Exclude<Item, { kind: 'step' }> };
+type Block = { key: number; steps: StepItem[] } | { key: number; item: Exclude<Item, { kind: 'step' }> };
 function blocksOf(items: Item[]): Block[] {
   const out: Block[] = [];
   items.forEach((item, key) => { const last = out.at(-1); if (item.kind !== 'step') out.push({ key, item }); else if (last && 'steps' in last) last.steps.push(item); else out.push({ key, steps: [item] }); });
@@ -163,7 +181,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
             ) : (
               <div className="as-talk" role="log" aria-live="polite">
                 {blocks.map((b, i) => {
-                  if ('steps' in b) return <Steps key={b.key} items={b.steps} working={i === blocks.length - 1 && !chat.live ? chat.working : null} />;
+                  if ('steps' in b) { const next = blocks[i + 1]; const after = blocks[i + 2]; const card = [next, after].some((x) => x && 'item' in x && x.item.kind === 'confirm'); return <Steps key={b.key} items={b.steps} working={i === blocks.length - 1 && !chat.live ? chat.working : null} card={card} />; }
                   const x = b.item;
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
                   if (x.kind === 'text') return <Words key={b.key} text={x.text} />;

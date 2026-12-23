@@ -13,6 +13,7 @@ import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
 import type { ToolSpec } from './provider.js';
 import { asAssistant } from './scope.js';
+import { noDashes, past } from './wording.js';
 
 /** Where a record is worked on. Record types without a page of their own open on the plain record page. */
 const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
@@ -112,7 +113,7 @@ export const TOOLS: ToolSpec[] = [
   tool('update_record', 'Changes fields of a record. Send only what changes.', { record_type: text('Key of the record type.'), id: text('Its id.'), values: { type: 'object', description: 'Field names and new values.' } }, ['record_type', 'id', 'values']),
   tool('find_staff', 'Finds staff by name or role and gives the user id that fields such as assignee_id take.', { search: text('Part of a name, a role or a title. Empty: everyone.') }),
   tool('open_page', 'Opens a page of the app for the person, beside this chat. Do it when you made or found what they asked for.', { path: text('A path from the page list, or empty when a record is given.'), record_type: text('To open a record: its type.'), id: text('To open a record: its id.'), title: text('What is opened, in a few words.') }, ['title']),
-  tool('ask_user', 'Asks the person for what the app does not hold. Ends your turn. Ask everything you need at once, at most 5 questions. Give options when the answer is one of a few.', { questions: { type: 'array', maxItems: 5, items: { type: 'object', properties: { question: { type: 'string' }, options: { type: 'array', maxItems: 6, items: { type: 'string' } } }, required: ['question'] } } }, ['questions']),
+  tool('ask_user', 'Asks the person for what the app does not hold. Ends your turn. Ask everything you need at once, at most 3 questions, each one short sentence. Give options when the answer is one of a few; otherwise say whether the answer is text or a date, and the person gets a field for it.', { questions: { type: 'array', maxItems: 3, items: { type: 'object', properties: { question: { type: 'string' }, options: { type: 'array', maxItems: 6, items: { type: 'string' } }, answer: { type: 'string', enum: ['choice', 'text', 'date'] } }, required: ['question'] } } }, ['questions']),
   tool('search_guidance', 'What law, state policy, a health plan’s documents and the agency’s own policies say, with document, edition, page and the link to cite. Use it for every question about a rule, deadline, eligibility condition or billing requirement.', { question: text('What to look for, in the words of the rule.'), plan: text('Only this health plan, with the statewide documents. For example CenCal Health.'), program: { type: 'string', enum: ['ecm', 'cs', 'foster', 'billing', 'behavioral_health', 'privacy'] } }, ['question']),
   tool('get_help', 'The app’s help manual: how a person does something on the screens.', { search: text('What they want to know.') }, ['search']),
 ];
@@ -129,14 +130,19 @@ export async function guideFor(ctx: Ctx): Promise<string> { return `Record types
 
 const Search = z.object({ record_type: z.string().max(80), search: z.string().max(200).optional(), filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).max(20).optional(), match: z.enum(['and', 'or']).optional(), sort: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']).default('asc') })).max(3).optional(), fields: z.array(z.string()).max(60).optional(), page: z.coerce.number().int().min(1).optional(), page_size: z.coerce.number().int().min(1).max(100).default(20) });
 
+export interface Question { question: string; options: string[]; answer: 'choice' | 'text' | 'date' }
+/** Records a step read, so that the chat can say "Read 6 notes and 2 assessments" in one line. */
+export interface Read { one: string; many: string; ids: string[] }
+/** What a step made or changed, so that eight goals are one line. */
+export interface Did { verb: 'Created' | 'Changed'; one: string; many: string }
 /** What a step did, for the chat and for the model. `ends` stops the turn. */
-export interface Outcome { model: string; ok: boolean; title: string; changed?: boolean; open?: { path: string; title: string }; ask?: Array<{ question: string; options: string[] }>; confirm?: { doable: Doable; input: Record<string, unknown> } }
+export interface Outcome { model: string; ok: boolean; title: string; read?: Read; did?: Did; one?: string; link?: { path: string; title: string }; changed?: boolean; open?: { path: string; title: string }; ask?: Question[]; confirm?: { doable: Doable; input: Record<string, unknown> } }
 const failed = (title: string, message: string): Outcome => ({ model: JSON.stringify({ error: message }), ok: false, title });
 const answerIn = (zone: string) => (r: { status: number; body: unknown }, title: string, changed = false): Outcome => { if (r.status >= 400) { const b = obj(r.body); return { model: JSON.stringify({ error: b.message ?? 'It did not work.', status: r.status, ...(b.fields ? { fields: b.fields } : {}), ...(b.code === 'schedule_conflict' ? { conflict: forModel(b, zone), note: 'Tell the person about the conflict. To book anyway they must give a reason: send it as override_reason.' } : {}) }), ok: false, title }; } return { model: wrap(r.body, zone), ok: true, title, changed }; };
 
 export async function runTool(c: Caller, name: string, raw: string, all: Map<string, Doable>): Promise<Outcome> {
   const zone = c.ctx.agency.timezone; const answer = answerIn(zone);
-  let args: Record<string, any>; try { args = obj(JSON.parse(raw || '{}')); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
+  let args: Record<string, any>; try { args = noDashes(obj(JSON.parse(raw || '{}'))); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
   const type = String(args.record_type ?? ''); const objects = await agencyObjects(c.ctx.agency.id); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
   if (type && !o) return failed('Looked for records', `There is no record type “${type}”. Record types: ${await recordTypes(c.ctx)}`);
   switch (name) {
@@ -146,12 +152,15 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const p = Search.safeParse(args); if (!p.success) return failed(`Looked for ${plural}`, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' ')); const i = p.data;
       const r = await call(c, 'POST', `/api/o/${type}/query`, { ...(i.search ? { q: i.search } : {}), ...(i.filters ? { filters: i.filters } : {}), ...(i.match ? { match: i.match } : {}), ...(i.sort ? { sort: i.sort } : {}), page: i.page ?? 1, pageSize: i.page_size }); if (r.status >= 400) return answer(r, `Looked for ${plural}`);
       const b = obj(r.body); const want = new Set(['id', '_name', 'number', 'safety_hold', ...(i.fields ?? o!.listColumns)]); const records = (b.records as Array<Record<string, unknown>>).map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => want.has(k))), _labels: x._labels })); const n = Number(b.total);
-      return { model: wrap({ total: n, page: b.page, records }, zone), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}` };
+      return { model: wrap({ total: n, page: b.page, records }, zone), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}`, ...(records.length ? { read: { one: label, many: plural, ids: records.map((x) => String((x as { id?: unknown }).id ?? '')) } } : {}) };
     }
     case 'count_records': { const [fn, field] = String(args.metric ?? '').split(':'); return answer(await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }), `Counted ${plural}`); }
-    case 'get_record': { const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); return answer(r, `Read ${obj(r.body)._name ? `${label} ${obj(r.body).number ?? obj(r.body)._name}` : `a ${label}`}`); }
-    case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return answer(r, r.status < 400 ? `Created ${label} ${b.number ?? b._name ?? ''}`.trim() : `Tried to create a ${label}`, true); }
-    case 'update_record': { const r = await call(c, 'PATCH', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`, args.values ?? {}); const b = obj(r.body); return answer(r, r.status < 400 ? `Changed ${label} ${b.number ?? b._name ?? ''}`.trim() : `Tried to change a ${label}`, true); }
+    case 'get_record': {
+      const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) b.pronouns = 'Not recorded. Write the name or “they”, never she or he.';
+      return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(args.id)] } } : {}) };
+    }
+    case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Created ${label} ${b.number ?? b._name ?? ''}`) : `Tried to create a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Created' as const, one: label, many: plural } } : {}) }; }
+    case 'update_record': { const r = await call(c, 'PATCH', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Changed ${label} ${b.number ?? b._name ?? ''}`) : `Tried to change a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Changed' as const, one: label, many: plural } } : {}) }; }
     case 'find_staff': {
       const like = `%${String(args.search ?? '').trim().replace(/[%_\\]/g, '\\$&')}%`; const staff = await query(`select u.id as user_id, u.name, r.name as role, s.title from staff_account s join "user" u on u.id = s.user_id join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and (u.name ilike $2 or r.name ilike $2 or coalesce(s.title, '') ilike $2) order by u.name limit 60`, [c.ctx.agency.id, like]);
       return { model: wrap({ staff }, zone), ok: true, title: `Found ${staff.length} staff` };
@@ -161,20 +170,27 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const title = String(args.title ?? 'Page').slice(0, 80); if (type && args.id) { if (!isUuid(args.id)) return failed('Opened a page', 'id must be the id of the record.'); return { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path: recordPage(type, String(args.id)), title } }; }
       const path = safePath(String(args.path ?? '')); return path ? { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path, title } } : failed('Opened a page', 'That is not a page of the app. Use a path from the page list, or a record type and id.');
     }
-    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 3).map((q: any) => ({ question: String(q?.question ?? '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 160)) })).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
+    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 3).map((q: any) => ({ question: String(q?.question ?? '').replace(/\s*\((text|date|choice)\)\s*$/i, '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 160)) , answer: answerKind(q)})).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
     case 'get_help': return { model: JSON.stringify({ topics: helpTopics(String(args.search ?? '')) }), ok: true, title: 'Read the help' };
     case 'run_action': {
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
-      const own = ownAct(d, input); if (own) return failed(d.title, own);
-      const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: d.title };
-      if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { const member = await heldMember(c.ctx, input); if (member) return failed(d.title, 'This member has a safety hold. You may not write to or contact them, or draft it. Tell the person to follow the safety plan on the record.'); }
+      const own = ownAct(d, input); if (own) return failed(past(d.title), own);
+      const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: past(d.title) };
+      if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { const member = await heldMember(c.ctx, input); if (member) return failed(past(d.title), 'This member has a safety hold. You may not write to or contact them, or draft it. Tell the person to follow the safety plan on the record.'); }
       // The card names the kind of record: “Delete task”, not “Delete a record”.
       const kind = d.name === 'delete_record' ? (await agencyObjects(c.ctx.agency.id)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
       if (d.effect === 'final') return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input } };
-      const q = d.request(input); return answer(await call(c, q.method, q.url, q.body), d.title, d.effect !== 'read');
+      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); const out = answer(r, past(d.title), d.effect !== 'read'); return r.status < 400 ? { ...out, ...formStep(r.body) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
   }
+}
+const short = (s: string) => { const t = s.trim(); return t.length > 90 ? `${t.slice(0, 87).replace(/\s+\S*$/, '')}…` : t; };
+const answerKind = (q: any): Question['answer'] => ((Array.isArray(q?.options) ? q.options : []).length ? 'choice' : q?.answer === 'date' || (q?.answer !== 'text' && /\b(date|what day|when)\b/i.test(String(q?.question ?? ''))) ? 'date' : 'text');
+/** After answers go onto a plan form, the step says how many of its answers are filled and leads to the ones to check. */
+function formStep(body: unknown): Partial<Outcome> {
+  const b = obj(body); const v = Array.isArray(b.controls) ? b : obj(b.form); const p = obj(v.answers); if (!v.id || !p.total) return {};
+  return { title: `Filled ${Number(p.filled)} of ${Number(p.total)} answers`, one: `form:${String(v.id)}`, link: { path: `/plan-forms/${String(v.id)}?review=1`, title: 'Review the answers' } };
 }
 async function heldMember(ctx: Ctx, input: Record<string, unknown>): Promise<boolean> { const ids = Object.entries(input).filter(([k, v]) => /member/i.test(k) && isUuid(v)).map(([, v]) => v); if (!ids.length) return false; return (await query(`select 1 from o_member where agency_id = $1 and id = any($2::uuid[]) and safety_hold`, [ctx.agency.id, ids])).length > 0; }
 

@@ -6,9 +6,12 @@ import { api, ApiError, apiStream } from '../../lib/api';
 import { announceChanged } from '../../lib/refresh';
 
 export interface CardStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired'; result: string | null; expires_at: string | null }
-export interface Question { question: string; options: string[] }
+export interface Question { question: string; options: string[]; answer?: 'choice' | 'text' | 'date' }
+/** A step the assistant took. `read` says which records it read, `one` is shared by steps of which only the last counts, `link` leads to its result. */
+export interface StepItem { kind: 'step'; title: string; ok: boolean; read?: { one: string; many: string; ids: string[] }; did?: { verb: string; one: string; many: string }; one?: string; link?: { path: string; title: string } }
+const noDash = (s: string) => s.replace(/\s*—\s*/g, ', ');
 export type Item =
-  | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | { kind: 'step'; title: string; ok: boolean } | { kind: 'confirm'; step_id: string }
+  | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | StepItem | { kind: 'confirm'; step_id: string }
   | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string };
 type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Item; step?: CardStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'done'; status: string };
 interface Stored { id: string; title: string; running: boolean; items: Item[]; steps: CardStep[] }
@@ -45,7 +48,7 @@ export function useChat() {
     streaming.current = true; setBusy(true); setLive(''); setWorking(null); let where = mine; const here = () => current.current === where;
     const on = (e: Event) => {
       if (!here()) { if (e.type === 'changed') announceChanged(); return; }
-      if (e.type === 'text') { setWorking(null); setLive((t) => t + e.delta); }
+      if (e.type === 'text') { setWorking(null); setLive((t) => noDash(t + e.delta)); }
       else if (e.type === 'working') setWorking(e.title);
       else if (e.type === 'changed') announceChanged();
       else if (e.type === 'shown') {

@@ -276,7 +276,8 @@ defineObject({
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmation date', { readOnly: true }), text('identity_confirmed_how', 'Identity confirmation method', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decision date', { readOnly: true }), text('decline_reason', 'Decline reason', { visibleWhen: { field: 'status', in: ['declined'] } }),
     ref('episode_id', 'Episode', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
-    pick('loop_status', 'Closed-loop status', 'engagement_status'), date('loop_status_date', 'Closed-loop status date'), pick('loop_closure_reason', 'Loop closure reason', 'referral_loop_closure', { help: '“Authorization Denied” is the plan’s reason. Providers never report it.' }), text('plan_reference', 'Plan reference'),
+    pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('loop_status_date', 'Referral status date', { readOnly: true }), pick('loop_closure_reason', 'Closure reason', 'referral_loop_closure', { readOnly: true }), text('plan_reference', 'Plan reference'),
+    pick('referral_type', 'Referral type', 'referral_type'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
     area('notes', 'Notes'),
   ],
   sections: [
@@ -285,7 +286,7 @@ defineObject({
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
-    { key: 'loop', label: 'Loop closure', columns: 3, fields: ['loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
+    { key: 'loop', label: 'Referral status', columns: 3, fields: ['referral_type', 'referrer_kind', 'needs_authorization', 're_referral_of_id', 'loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
   ],
   listColumns: ['number', 'person_last_name', 'person_first_name', 'program_id', 'status', 'urgency', 'received_at', 'origin', 'source_organization_id', 'owner_id', 'decision_due'],
   hooks: {
@@ -342,6 +343,8 @@ defineObject({
     date('assessment_due', 'Assessment due date'), date('assessment_done', 'Assessment completion date'), date('care_plan_due', 'Care plan due date'), date('care_plan_done', 'Care plan completion date'), date('next_reassessment_due', 'Reassessment due date'),
     date('last_contact_on', 'Last contact date', { readOnly: true }), date('next_contact_due', 'Next contact due date'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing start date'), date('closed_on', 'Closure date'), pick('closure_reason', 'Closure reason', 'closure_reason'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
+    // What the plan's return files ask for and nothing else on the case says (modules/exchange/outbound.ts).
+    pick('not_enrolled_reason', 'Not enrolled because', 'not_enrolled_reason'), pick('cs_discontinue_code', 'Community Supports discontinuation reason', 'cs_discontinue'), pick('tr_household_code', 'Transitional Rent household', 'tr_household'), pick('tr_pof_code', 'Transitional Rent population of focus', 'tr_pof'),
     // Kept in step with the closing page, so the case, the workflow and the clocks can read them.
     date('planned_end_date', 'Planned end date', { readOnly: true }), text('closure_discussion', 'Closure discussion', { readOnly: true }), date('closure_discussed_on', 'Closure discussion date', { readOnly: true }), date('closure_plan_response_on', 'Plan response date', { readOnly: true }),
     area('summary', 'Summary'),
@@ -355,7 +358,8 @@ defineObject({
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
-    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'closure_notes'] },
+    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'not_enrolled_reason', 'closure_notes'] },
+    { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
   ],
   listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],

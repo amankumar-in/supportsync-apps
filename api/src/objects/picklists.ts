@@ -1,5 +1,6 @@
 // Dropdown lists. Agencies can change any list that is not locked (Setup > Dropdown lists).
 // Locked lists carry values that an outside standard or the software's own logic depends on.
+import { codesOf } from '../modules/exchange/schema.js';
 import { definePicklist as list } from '../platform/registry.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -64,6 +65,11 @@ list('registry_sharing', 'Immunization registry sharing', [c('share', 'Shared wi
 list('member_group_kind', 'Group type', [c('picked', 'Picked members'), c('rules', 'Rules')], true);
 list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
+list('referral_type', 'Referral type', [c('community', 'Community referral'), c('plan', 'Identified by the plan')], true);
+list('referrer_kind', 'Referring individual relationship', [c('medical', 'Medical provider'), c('social', 'Social services provider'), c('family', 'Member or family'), c('other', 'Other')], true);
+list('not_enrolled_reason', 'Not enrolled because', [c('declined', 'The member declined'), c('excluded', 'The member is excluded from ECM')], true);
+// DHCS code lists of the Community Supports return file, with the state's words.
+for (const [key, label] of [['cs_discontinue', 'Community Supports discontinuation reason'], ['tr_household', 'Transitional Rent household'], ['tr_pof', 'Transitional Rent population of focus']] as const) list(key, label, codesOf(key).map((x) => c(x.code, `${x.code} ${x.meaning}`)), true);
 list('engagement_status', 'Engagement status', [c('accepted', 'Accepted'), c('declined', 'Declined'), c('pending', 'Pending'), c('outreach_initiated', 'Outreach initiated'), c('loop_closed', 'Referral loop closed')], true);
 list('outreach_method', 'Outreach method', [c('in_person', 'In person'), c('phone', 'Phone call'), c('text', 'Text message'), c('email', 'Email'), c('mail', 'Mail'), c('video', 'Video'), c('street', 'Street outreach'), c('collateral', 'Through a provider or family'), c('mass', 'Mass communication (not billable)')]);
 list('outreach_outcome', 'Outreach outcome', [c('reached', 'Reached', 'green'), c('reached_helper', 'Reached helper or family', 'cyan'), c('left_message', 'Left message', 'gold'), c('no_answer', 'No answer', 'default'), c('wrong_number', 'Wrong or disconnected number', 'red'), c('not_home', 'Not at location', 'default'), c('declined', 'Declined services', 'red'), c('booked', 'Appointment booked', 'green'), c('deceased', 'Member deceased', 'default')]);

@@ -400,7 +400,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.edit');
-    const body = z.object({ column: z.string().optional(), value: z.string().max(500).nullable().optional(), reason: z.string().max(500).optional(), excluded: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ reason: z.string().max(500).optional(), excluded: z.boolean() }).parse(request.body);
     const { file, row } = await editRow(ctx, request.params.id, body);
     return { row, summary: await outboundSummary(file.id) };
   });

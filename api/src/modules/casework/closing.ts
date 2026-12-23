@@ -348,7 +348,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   if (row.end_date! > today) throw badRequest(`Services are set to end on ${row.end_date}. The case closes on or after that day.`);
   const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${DHCS_REASONS.find((r) => r.code === row.dhcs_reason)?.label ?? ''}` });
   if (work.loopOpen && work.referral) {
-    await updateRecord(ctx, 'referral', work.referral.id, { loop_status: 'loop_closed', loop_status_date: row.end_date, loop_closure_reason: row.loop_reason }, { system: true, reason: 'Referral loop closed with the case' });
+    const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
   }
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The case was closed', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, row.member_id, now()]).catch(() => undefined);
   if (row.dhcs_reason === '14') {

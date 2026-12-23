@@ -13,9 +13,10 @@ import { useMeta } from '../../lib/meta';
 import { RecordForm } from '../../platform/RecordForm';
 import { UserInput } from '../../platform/FieldInput';
 import { DataTable } from '../../platform/DataTable';
+import { StatusWork } from './StatusWork';
 import '../../styles/intake.css';
 
-type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
+type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all' | 'status';
 export interface InboxRow {
   id: string; number: string; status: string; urgency: string | null; origin: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
@@ -32,6 +33,7 @@ const VIEWS: Array<{ key: View; label: string; hint: string }> = [
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
   { key: 'all', label: 'All', hint: 'All incoming referrals' },
+  { key: 'status', label: 'Status for the plan', hint: 'Statuses to record before the monthly return file' },
 ];
 
 export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`);
@@ -52,7 +54,7 @@ export function InboxPage() {
   const [creating, setCreating] = useState(false);
   const inbox = useQuery({
     queryKey: ['intake', 'inbox', view, q, programId],
-    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
+    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view === 'status' ? 'new' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
     refetchInterval: 60_000,
   });
   const programs = useQuery({ queryKey: ['intake', 'programs'], queryFn: () => listRecords('program', { pageSize: 100 }) as unknown as Promise<{ records: Array<{ id: string; name: string }> }> });
@@ -105,6 +107,7 @@ export function InboxPage() {
           ))}
         </nav>
         <section className="ri-main" aria-label={VIEWS.find((v) => v.key === view)?.label}>
+          {view === 'status' ? <StatusWork /> : <>
           <div className="ri-toolbar">
             <Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />
             <Select allowClear placeholder="Program" value={programId} onChange={setProgramId} className="ri-program" aria-label="Program" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: p.name }))} />
@@ -148,6 +151,7 @@ export function InboxPage() {
               ) : null },
             ]}
           />
+          </>}
         </section>
       </div>
       <Modal title={assigning && assigning.length > 1 ? `Assign ${assigning.length} referrals` : 'Assign referral'} open={Boolean(assigning)} onCancel={() => setAssigning(null)} okText="Assign" onOk={() => void assign()} destroyOnHidden>

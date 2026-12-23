@@ -47,6 +47,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     n += 1;
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: `Auth${n}`, date_of_birth: '1980-02-02' }, { system: true });
     const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'in_review', direction: 'in', origin, received_at: '2027-02-20T17:00:00Z', person_first_name: 'Zztest', person_last_name: `Auth${n}` }, { system: true });
+    await engine.createRecord(admin, 'authorization', { member_id: member.id, program_id: program.id, payer_id: payer.id, type: 'initial', status: 'approved', decision_on: '2027-02-21', start_date: '2027-02-21', end_date: '2028-02-20' }, { system: true });
     const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id, stage: 'outreach', care_manager_id: admin.user.id, engagement_status: 'accepted', engagement_status_date: '2027-02-22', populations: ['avoidable_utilization'], ...extra }, { system: true });
     await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, service_date: '2027-03-01', active: true, run_at: '2027-03-01T17:00:00Z' }, { system: true });
     return { memberId: member.id as string, episodeId: episode.id as string };
