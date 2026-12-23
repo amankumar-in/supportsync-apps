@@ -530,7 +530,7 @@ defineObject({
 
 // ----- Health record -----
 defineObject({
-  key: 'diagnosis', label: 'Problem or diagnosis', plural: 'Problems and diagnoses', group: 'clinical', icon: 'medicine-box', phi: true, hidden: true, stageField: 'status',
+  key: 'diagnosis', label: 'Problem or diagnosis', plural: 'Problems and diagnoses', group: 'clinical', icon: 'medicine-box', phi: true, hidden: true, restrictedField: 'sensitive', stageField: 'status',
   description: 'Problem list',
   nameTemplate: '{code} {description}',
   fields: [
@@ -559,7 +559,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'medication', label: 'Medication', plural: 'Medications', group: 'clinical', icon: 'experiment', phi: true, hidden: true, stageField: 'status',
+  key: 'medication', label: 'Medication', plural: 'Medications', group: 'clinical', icon: 'experiment', phi: true, hidden: true, restrictedField: 'sensitive', stageField: 'status',
   description: 'Medication list',
   nameTemplate: '{name} {dose}',
   fields: [
@@ -791,7 +791,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'lab_result', label: 'Lab result', plural: 'Lab results', group: 'clinical', icon: 'experiment', phi: true, hidden: true, dateField: 'collected_on',
+  key: 'lab_result', label: 'Lab result', plural: 'Lab results', group: 'clinical', icon: 'experiment', phi: true, hidden: true, restrictedField: 'sensitive', dateField: 'collected_on',
   description: 'Lab results',
   nameTemplate: '{test_name}',
   fields: [

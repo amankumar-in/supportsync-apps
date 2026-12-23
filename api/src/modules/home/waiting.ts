@@ -35,8 +35,9 @@ export async function waitingWork(ctx: Ctx): Promise<WaitingLine[]> {
   const items = await openItems(ctx, false);
   // Nobody reviews their own use.
   const access = await query<{ n: number; late: number }>(`select count(*)::int as n, (count(*) filter (where review_due < $3))::int as late from emergency_access where agency_id = $1 and reviewed_at is null and user_id <> $2`, [ctx.agency.id, ctx.user.id, agencyToday(ctx)]);
+  const [asked] = await query<{ n: number }>(`select count(*)::int as n from restricted_opening where agency_id = $1 and decision is null and user_id <> $2`, [ctx.agency.id, ctx.user.id]);
   return [...REGISTER.filter(([object]) => ctx.can(`${object}.view`)).map(([object, label, to]) => { const mine = items.filter((i) => i.object === object); return { key: object, label, to, count: mine.length, late: mine.filter((i) => i.days_left !== null && i.days_left < 0).length }; }),
-    ...(ctx.can('phi.break_glass') ? [{ key: 'emergency_access', label: 'Emergency access to review', to: '/compliance?tab=emergency-access', count: access[0]!.n, late: access[0]!.late }] : []), ...lines];
+    ...(ctx.can('phi.break_glass') ? [{ key: 'emergency_access', label: 'Emergency access to review', to: '/compliance?tab=emergency-access', count: access[0]!.n, late: access[0]!.late }] : []), ...(ctx.can('privacy.grant_sensitive') ? [{ key: 'restricted_openings', label: 'Restricted access to decide', to: '/compliance?tab=restricted-access', count: asked!.n, late: 0 }] : []), ...lines];
 }
 
 defineAction({

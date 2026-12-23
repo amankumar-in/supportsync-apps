@@ -43,7 +43,7 @@ export function seriesProblem(fills: Array<{ days_supply: number; earliest_fill_
 export const KG_PER_LB = 0.45359237;
 export const weightDose = (perKg: number, weightLb: number) => Math.round(perKg * weightLb * KG_PER_LB * 100) / 100;
 
-export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted' | 'weight' | 'interaction' | 'condition' | 'dose' | 'unchecked'; severity: string | null; text: string; /** About something restricted, so it is not kept on the prescription. */ restricted?: true }
+export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted' | 'weight' | 'interaction' | 'condition' | 'dose' | 'unchecked'; severity: string | null; text: string; /** About something restricted, so it is not kept on the prescription. */ match_id?: string; restricted?: true }
 export interface Chart {
   allergies: Array<{ allergen: string; reaction: string | null; severity: string | null; severityLabel?: string | null }>;
   /** What the member already takes, or has a prescription waiting for. */ taking: Array<{ name: string; number: string; sensitive?: boolean }>;

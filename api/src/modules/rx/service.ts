@@ -55,7 +55,7 @@ export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id:
   const found = await sameOnChart(ctx, r.member_id, r.name, { medication_id: r.medication_id, order_id: r.med_order_id, prescription_ids: [r.id, r.replaces_id] });
   const weighed = day(r.weight_on);
   const own: Warning[] = chartChecks(r.name, { allergies, taking: found.shown, weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
-  if (found.restricted) own.push({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, restricted: true });
+  if (found.restricted) own.push({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, match_id: found.match_id!, restricted: true });
   if (!network().connected) return own;
   // The connected vendor's drug checks. A check that could not be made is said, never read as "no warning".
   try { return [...own, ...(await network().drugWarnings({ agencyId: A, memberId: r.member_id, name: r.name }))]; }

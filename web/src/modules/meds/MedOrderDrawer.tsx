@@ -11,11 +11,12 @@ import { DateInput, LookupInput, PicklistInput, TimeInput } from '../../platform
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Notice } from '../../ui/Page';
+import { RestrictedMatch } from '../security/RestrictedMatch';
 import { problem } from './parts';
 import { nameOf, type MedSettings, type Person } from './types';
 
 interface FormData { settings: MedSettings; prescribers: Person[]; programs: Person[]; in_program: string[]; medications: RecordRow[] }
-interface Warning { kind: string; text: string }
+interface Warning { kind: string; text: string; match_id?: string }
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label, value) => ({ label, value }));
 const COPIED = ['program_id', 'name', 'strength', 'route', 'dose_amount', 'dose_unit', 'units_per_dose', 'instructions', 'indication', 'schedule', 'times', 'repeat', 'weekdays', 'every_days', 'month_day', 'prn_symptoms', 'prn_min_hours', 'prn_max_doses', 'prn_ability', 'prn_stop_when', 'method', 'med_class', 'controlled_schedule', 'two_person', 'check_before', 'hold_when', 'origin', 'prescriber_id', 'prescriber_name', 'prescriber_phone', 'authorization', 'authorization_on', 'authorization_expires', 'sensitive'];
 const NUMBERS = ['dose_amount', 'units_per_dose', 'every_days', 'month_day', 'prn_min_hours', 'prn_max_doses'];
@@ -58,7 +59,7 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
           </div>
           {checks.isError && <Notice of={[{ tone: 'bad', title: 'This medication could not be compared with the chart. Check the allergies and medications yourself.' }]} />}
           <p className="md-quiet">Drug interactions, conditions and dose range are not checked here.</p>
-          {warnings.length > 0 && <><Notice of={warnings.map((w) => ({ tone: 'warn' as const, title: w.text }))} /><Form.Item name="override_reason" label="Reason for continuing" rules={need('Reason for continuing')}><Input maxLength={500} /></Form.Item></>}
+          {warnings.length > 0 && <><Notice of={warnings.map((w) => ({ tone: 'warn' as const, title: w.text, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined }))} /><Form.Item name="override_reason" label="Reason for continuing" rules={need('Reason for continuing')}><Input maxLength={500} /></Form.Item></>}
           <h3 className="md-part">Schedule</h3>
           <Form.Item name="schedule" rules={need('Schedule')}><Choose label="Schedule" options={[{ value: 'scheduled', label: 'Scheduled' }, { value: 'prn', label: 'As needed' }, { value: 'once', label: 'One time' }]} /></Form.Item>
           {schedule === 'scheduled' && <>

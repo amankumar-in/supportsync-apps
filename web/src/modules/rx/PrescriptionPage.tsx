@@ -12,6 +12,7 @@ import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
 import { MemberFacts } from '../members/Head';
+import { RestrictedMatch } from '../security/RestrictedMatch';
 import { amountWords, ReasonDialog, RxStatus } from './parts';
 import { RxDrawer } from './RxDrawer';
 import { act, problem, type Detail } from './types';
@@ -48,7 +49,7 @@ export function PrescriptionPage() {
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
-        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined })),
+        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'signed' && { tone: 'warn', title: 'Not yet with the pharmacy.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },

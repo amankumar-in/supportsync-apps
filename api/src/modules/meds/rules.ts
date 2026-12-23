@@ -118,7 +118,7 @@ export function dosesADay(p: Plan): number {
 
 const wordsOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^(tablets?|capsules?|oral|the|for|and|extended|release|mg|mcg)$/.test(w));
 /** `restricted`: about something restricted, so it is not kept on the order. */
-export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted'; text: string; restricted?: true }
+export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted'; text: string; match_id?: string; restricted?: true }
 /**
  * What the chart itself can tell: an allergy with the same name, or the same medication already ordered. This compares names
  * only. Interaction, dose-range and drug-class checks need a drug database, which is not connected.

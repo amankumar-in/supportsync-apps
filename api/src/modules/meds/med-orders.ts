@@ -39,7 +39,7 @@ export async function checkMedication(ctx: Ctx, memberId: string, name: string, 
   await getRecord(ctx, 'member', memberId);
   const allergies = await query<{ allergen: string; reaction: string | null }>(`select allergen, reaction from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true`, [ctx.agency.id, memberId]);
   const found = await sameOnChart(ctx, memberId, name, { order_id: same.replaces_id, medication_id: same.medication_id });
-  return [...chartWarnings(name, allergies, []), ...found.shown.map((t) => ({ kind: 'duplicate' as const, text: t.number ? `Already ordered: ${t.name}, ${t.number}` : `Already on the medication list: ${t.name}`, ...(t.sensitive ? { restricted: true as const } : {}) })), ...(found.restricted ? [{ kind: 'restricted' as const, text: RESTRICTED_MATCH, restricted: true as const }] : [])];
+  return [...chartWarnings(name, allergies, []), ...found.shown.map((t) => ({ kind: 'duplicate' as const, text: t.number ? `Already ordered: ${t.name}, ${t.number}` : `Already on the medication list: ${t.name}`, ...(t.sensitive ? { restricted: true as const } : {}) })), ...(found.restricted ? [{ kind: 'restricted' as const, text: RESTRICTED_MATCH, match_id: found.match_id!, restricted: true as const }] : [])];
 }
 
 export interface OrderInput {

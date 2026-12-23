@@ -8,7 +8,7 @@ import type { RxInput } from '../../src/modules/rx/service.js';
 const url = process.env.TEST_DATABASE_URL; const NEUTRAL = 'Restricted information on this chart matters for this order. Review it before you continue.';
 describe.skipIf(!url)('a new order that meets restricted information', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let med: typeof import('../../src/modules/meds/med-orders.js'); let rx: typeof import('../../src/modules/rx/service.js'); let views: typeof import('../../src/modules/rx/views.js');
-  let admin: Ctx; let nurse: Ctx; let doctor: Ctx; let open: Ctx; let worker: Ctx; let agencyId: string; let member: string; let other: string; let program: string;
+  let admin: Ctx; let nurse: Ctx; let doctor: Ctx; let open: Ctx; let worker: Ctx; let officer: Ctx; let agencyId: string; let member: string; let other: string; let program: string;
   const order = (over: Partial<OrderInput> = {}): OrderInput => ({ member_id: member, program_id: program, name: 'Zztestorphine', strength: '10 mg', route: 'by_mouth', dose_amount: 1, dose_unit: 'tablet', indication: 'Pain', schedule: 'scheduled', times: ['08:00'], repeat: 'daily', start_at: new Date().toISOString(), method: 'staff', origin: 'staff', prescriber_id: doctor.user.id, ordered_on: new Date().toISOString().slice(0, 10), ...over } as OrderInput);
   const script = (over: Partial<RxInput> = {}): RxInput => ({ member_id: member, prescriber_id: doctor.user.id, name: 'Zztestorphine', strength: '10 mg', dose_amount: 1, dose_unit: 'tablet', route: 'by_mouth', frequency: 'daily', quantity: 30, quantity_unit: 'tablet', days_supply: 30, refills: 0, ...over });
   const approve = (id: string, over: Record<string, string> = {}) => rx.approveRx(doctor, id, { route: 'chart', ...over }, { fresh: true, verifyCode: async () => true });
@@ -29,7 +29,7 @@ describe.skipIf(!url)('a new order that meets restricted information', () => {
       const [r] = await db.query<Ctx['role'] & { permissions: string[] }>(`select * from role where id = $1`, [agency.roles[role]]); const permissions = new Set(r!.permissions); if (!sensitive) permissions.delete('phi.sensitive');
       return { user: { id, name: `Zztest ${name}`, email }, agency: row!, membership: { id: m!.id, role_id: r!.id, team_id: null, title: null, credentials: null, preferences: {} }, role: r!, permissions, can: (p: string) => permissions.has('*') || permissions.has(p), ip: null, userAgent: null } as unknown as Ctx;
     };
-    admin = await person('Admin', 'agency_admin', false); nurse = await person('Nurse', 'nurse', false); doctor = await person('Doctor', 'prescriber', false); open = await person('Open', 'nurse', true); worker = await person('Worker', 'care_manager', false);
+    admin = await person('Admin', 'agency_admin', false); nurse = await person('Nurse', 'nurse', false); doctor = await person('Doctor', 'prescriber', false); open = await person('Open', 'nurse', true); worker = await person('Worker', 'care_manager', false); officer = await person('Officer', 'privacy_officer', true);
     const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true }).then((r) => r.id);
     const license = await make('staff_credential', { subject: 'staff', user_id: doctor.user.id, type: 'professional_license', name: 'ZZTEST physician license', license_type: 'physician', license_standing: 'licensed', expiry_date: '2030-01-31' }); await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license]);
     program = await make('program', { name: 'ZZTEST Residential', code: 'ZZRES', type: 'other' });
@@ -41,7 +41,7 @@ describe.skipIf(!url)('a new order that meets restricted information', () => {
 
   it('says so in neutral words to who orders, and names it only to who may open it', async () => {
     const id = await line('Zztestorphine', true);
-    const told = await med.checkMedication(nurse, member, 'zztestorphine 20 mg', {}); expect(told).toEqual([{ kind: 'restricted', text: NEUTRAL, restricted: true }]);
+    const told = await med.checkMedication(nurse, member, 'zztestorphine 20 mg', {}); expect(told).toEqual([{ kind: 'restricted', text: NEUTRAL, restricted: true, match_id: expect.any(String) }]);
     expect(await med.checkMedication(open, member, 'Zztestorphine', {})).toEqual([expect.objectContaining({ kind: 'duplicate', text: 'Already on the medication list: Zztestorphine' })]);
     expect(await med.checkMedication(nurse, member, 'Zztestunrelated', {})).toEqual([]); expect(await med.checkMedication(nurse, other, 'Zztestorphine', {})).toEqual([]);
     await expect(med.checkMedication(worker, member, 'Zztestorphine', {})).rejects.toThrow(/role/);
@@ -73,13 +73,43 @@ describe.skipIf(!url)('a new order that meets restricted information', () => {
     const hide = (table: string, id: string) => db.query(`update ${table} set sensitive = true, created_by = $2 where id = $1`, [id, admin.user.id]);
     const o = await med.createMedOrder(nurse, order({ name: 'Zztestalol', member_id: other })); await hide('o_med_order', o.id);
     const p = await rx.prepareRx(nurse, script({ name: 'Zztestipine', member_id: other })); await hide('o_prescription', p.id);
-    for (const name of ['Zztestalol', 'Zztestipine']) expect(await med.checkMedication(nurse, other, name, {})).toEqual([{ kind: 'restricted', text: NEUTRAL, restricted: true }]);
+    for (const name of ['Zztestalol', 'Zztestipine']) expect(await med.checkMedication(nurse, other, name, {})).toEqual([{ kind: 'restricted', text: NEUTRAL, restricted: true, match_id: expect.any(String) }]);
+  });
+
+  it('opens only the matching entry in a medical emergency, once the privacy officer turned that on, and writes the record of it', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const { asAssistant } = await import('../../src/modules/assistant/scope.js'); await import('../../src/modules/security/match-access.js');
+    await line('Zztestnaloxide', true); const [w] = await med.checkMedication(nurse, member, 'Zztestnaloxide', {}); const match_id = w!.match_id!;
+    const facts = { match_id, nature: 'Member is unconscious after an overdose', no_consent: 'Member cannot answer', affiliation: 'ZZTEST Clinic' }; const open = (who: Ctx, over = {}) => runAction(who, 'open_restricted_match', { ...facts, ...over }) as Promise<{ entries: Array<{ name: string }> }>;
+    await expect(open(nurse)).rejects.toThrow(/not turned this on/); await expect(runAction(nurse, 'set_restricted_emergency', { emergency: true, minutes: 60 })).rejects.toThrow(); await runAction(officer, 'set_restricted_emergency', { emergency: true, minutes: 60 });
+    await expect(open(doctor)).rejects.toThrow(/not found/i); await expect(open(nurse, { nature: 'x' })).rejects.toThrow(/10 characters/); await expect(runAction(nurse, 'show_restricted_match', { match_id })).rejects.toThrow(/not open to you/);
+    await expect(asAssistant({ runId: 'x' }, () => open(nurse))).rejects.toThrow(/never by the assistant/);
+    expect((await open(nurse)).entries).toEqual([expect.objectContaining({ name: 'Zztestnaloxide' })]);
+    const [kept] = await db.query<Record<string, unknown>>(`select user_name, affiliation, need, no_consent, disclosed_by, disclosed_at from restricted_opening where match_id = $1`, [match_id]);
+    expect(kept).toEqual({ user_name: 'Zztest Nurse', affiliation: 'ZZTEST Clinic', need: facts.nature, no_consent: facts.no_consent, disclosed_by: nurse.user.id, disclosed_at: expect.any(Date) });
+    // Nothing else opened: the chart still hides it, and another warning is not opened by this one.
+    expect((await engine.listRecords(nurse, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: member }] })).records.map((r) => r.name)).not.toContain('Zztestnaloxide');
+    const told = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2`, [agencyId, officer.user.id]); expect(told.map((t) => t.title)).toContainEqual(expect.stringMatching(/emergency/i)); expect(JSON.stringify(told)).not.toMatch(/overdose|naloxide|Adult/i);
+    const { openings } = await runAction(officer, 'list_restricted_openings', {}) as { openings: Array<{ id: string }> }; expect(openings).toHaveLength(1); await expect(runAction(nurse, 'list_restricted_openings', {})).rejects.toThrow();
+    // The order is saved: what was opened for it closes.
+    const made = await med.createMedOrder(nurse, order({ name: 'Zztestnaloxide', override_reason: 'Reviewed in the emergency' })); await expect(runAction(nurse, 'show_restricted_match', { match_id })).rejects.toThrow(/not open to you/); await db.query(`delete from o_med_order where id = $1`, [made.id]);
+    await expect(runAction(officer, 'decide_restricted_opening', { opening_id: openings[0]!.id, decision: 'approved' })).rejects.toThrow(/Choose a decision/);
+    const [category] = await engine.picklistOptions(agencyId, 'privacy_category'); const r = await runAction(officer, 'decide_restricted_opening', { opening_id: openings[0]!.id, decision: 'incident', note: 'No emergency found', category: category!.value, severity: '3' }) as { incident: { number: string } }; expect(r.incident.number).toBeTruthy();
+  });
+
+  it('opens an entry once after the privacy officer approved the request', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await line('Zztestquestine', true); const [w] = await med.checkMedication(nurse, member, 'Zztestquestine', {}); const match_id = w!.match_id!; const state = () => runAction(nurse, 'get_restricted_match', { match_id });
+    await runAction(nurse, 'request_restricted_match', { match_id, need: 'Member reports two pain medications' }); await expect(runAction(nurse, 'request_restricted_match', { match_id, need: 'Member reports two pain medications' })).rejects.toThrow(/already asked/);
+    expect(await state()).toMatchObject({ waiting: true, can_open: false }); const { openings } = await runAction(officer, 'list_restricted_openings', {}) as { openings: Array<{ id: string }> };
+    await runAction(officer, 'decide_restricted_opening', { opening_id: openings[0]!.id, decision: 'approved' }); expect(await state()).toMatchObject({ waiting: false, can_open: true });
+    expect(await runAction(nurse, 'show_restricted_match', { match_id })).toMatchObject({ entries: [{ name: 'Zztestquestine' }] });
+    const clock = await import('../../src/lib/clock.js'); clock.setClockOffset(61 * 60_000); await expect(runAction(nurse, 'show_restricted_match', { match_id })).rejects.toThrow(/not open to you|earlier day/); clock.setClockOffset(0);
   });
 
   it('tells the privacy officer after several names tried for one member, once, without a name', async () => {
     const signals = () => db.query<{ user_id: string; facts: unknown }>(`select user_id, facts from privacy_signal where agency_id = $1 and kind = 'restricted_matches'`, [agencyId]);
-    expect(await signals()).toEqual([]); await line('Zztestazine', true, other);
-    for (const name of ['Zztestazine', 'zztestazine', 'Zztestazine']) await med.checkMedication(nurse, other, name, {});
+    expect((await signals()).filter((x) => x.user_id !== nurse.user.id)).toEqual([]); await db.query(`delete from privacy_signal where agency_id = $1`, [agencyId]); await db.query(`delete from restricted_match where agency_id = $1`, [agencyId]); const names = ['Zztestazine', 'Zztestbutal', 'Zztestcodol']; for (const name of names) await line(name, true, other);
+    // The same name again counts once.
+    for (const name of [...names, 'zztestazine']) await med.checkMedication(nurse, other, name, {});
     await expect.poll(signals).toEqual([{ user_id: nurse.user.id, facts: [{ name: 'Medications tried for one member today', value: 3 }] }]);
   });
 });
