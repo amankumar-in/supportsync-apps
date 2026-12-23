@@ -312,8 +312,6 @@ defineObject({
   key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
-  // About a member, or about a lead who may become one: then it goes along when the lead is converted.
-  hooks: { beforeSave: (_ctx, next, existing) => { if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.'); } },
   fields: [
     ref('member_id', 'Member', 'member'), ref('lead_id', 'Lead', 'lead', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
     date('service_date', 'Date of service', { required: true }), date('service_date_to', 'Last date asked about', { readOnly: true }), text('service_type', 'Service type code', { default: '30' }),
@@ -340,7 +338,11 @@ defineObject({
   listColumns: ['member_id', 'payer_id', 'status', 'service_date', 'run_at', 'run_by'], defaultSort: { field: 'run_at', dir: 'desc' },
   hooks: {
     // A check is evidence: it is added, never changed or removed. A wrong one recorded by hand gets a correction beside it.
-    beforeSave: (ctx, next, existing) => { if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.'); },
+    // It is about a member, or about a lead who may become one: then it goes along when the lead is converted.
+    beforeSave: (ctx, next, existing) => {
+      if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.');
+      if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.');
+    },
     beforeDelete: () => { throw badRequest('A check is kept as evidence and cannot be deleted.'); },
   },
 });
