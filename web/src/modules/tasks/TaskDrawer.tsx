@@ -1,10 +1,11 @@
 // One task: change anything inline, tick and edit a checklist, open subtasks, comment with @mentions, and
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
+import { TaskWait } from './TaskWait';
 import { DateInput } from '../../platform/FieldInput';
-import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, RetweetOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, PrinterOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Checkbox, Divider, Drawer, Dropdown, Empty, Input, InputNumber, Mentions, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, Divider, Drawer, Dropdown, Empty, Input, InputNumber, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
@@ -12,7 +13,7 @@ import { Link } from 'react-router';
 import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
-import { formatPhone, fromNow, initials } from '../../lib/format';
+import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import { phoneNotes } from '../../lib/phone-note';
@@ -21,6 +22,8 @@ import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { useRun } from './run';
+import { NoteEditor } from '../../platform/NoteEditor';
+import { RichTextEditor, RichTextView, textToHtml } from '../../lib/richtext';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -31,13 +34,16 @@ import { act } from '../documents/api';
 import { CopyTask } from './CopyTask';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
-interface ActivityEntry { id: string; type: string; subject: string | null; body: string | null; user_id: string | null; user_name: string | null; occurred_at: string; created_at: string; updated_at: string }
+interface ActivityEntry { id: string; type: string; subject: string | null; body: string | null; user_id: string | null; user_name: string | null; occurred_at: string; created_at: string; updated_at: string; meta?: { rich?: string; mentions?: string[]; files?: Array<{ id: string; name: string }>; reactions?: Record<string, string[]> } | null }
 
-/** "@[Name](id)" tokens shown as highlighted names. */
-function CommentText({ text }: { text: string }) {
-  const parts = text.split(/(@\[[^\]]+\]\([^)]+\))/g);
-  return <span className="tk-comment">{parts.map((p, i) => { const m = /^@\[([^\]]+)\]\(([^)]+)\)$/.exec(p); return m ? <span key={i} className="tk-mention">@{m[1]}</span> : <span key={i}>{p}</span>; })}</span>;
+const tokens = /@\[([^\]]+)\]\(([^)]+)\)/g;
+/** A comment's words with the colleagues it names standing out. Older comments carry "@[Name](id)" instead of marks. */
+function commentHtml(a: ActivityEntry, names: string[]): string {
+  let html = a.meta?.rich ?? textToHtml((a.body ?? a.subject ?? '').replace(tokens, '@$1'));
+  for (const name of names) html = html.split(`@${textToHtml(name)}`).join(`<strong>@${textToHtml(name)}</strong>`);
+  return html;
 }
+const REACTIONS = ['👍', '❤️', '🎉', '👀', '✅'];
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
@@ -48,21 +54,21 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const tz = meta.agency.timezone;
   const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId) });
   const off = useOff(task.data?.due_date ?? null);
+  const proof = useQuery({ queryKey: ['records', 'note', 'from-task', taskId], queryFn: () => listRecords('note', { filters: [{ field: 'from_task_id', op: 'eq', value: taskId }], pageSize: 20 }), enabled: Boolean(taskId) && can('note.view') && task.data?.status === 'done' });
   const t = task.data;
-  const subtasks = useQuery({ queryKey: ['records', 'task', 'subtasks', taskId], queryFn: () => listRecords('task', { filters: [{ field: 'parent_task_id', op: 'eq', value: taskId }], sort: [{ field: 'created_at', dir: 'asc' }], pageSize: 100 }), enabled: Boolean(taskId) });
+  const subtasks = useQuery({ queryKey: ['records', 'task', 'subtasks', taskId], queryFn: () => listRecords('task', { filters: [{ field: 'parent_task_id', op: 'eq', value: taskId }], sort: [{ field: 'position', dir: 'asc' }, { field: 'created_at', dir: 'asc' }], pageSize: 100 }), enabled: Boolean(taskId) });
   const activity = useQuery({ queryKey: ['activity', 'task', taskId], queryFn: () => api<{ entries: ActivityEntry[] }>(`/api/o/task/${taskId}/activity`), enabled: Boolean(taskId) });
   const history = useQuery({ queryKey: ['history', 'task', taskId], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/task/${taskId}/history`), enabled: Boolean(taskId) });
   const step = useQuery({ queryKey: ['workflow', 'step-by-task', taskId], queryFn: () => api<{ stepId: string | null; subject?: { object: string; id: string }; canOverride?: boolean }>(`/api/workflow/steps/by-task/${taskId}`), enabled: Boolean(taskId && t?.source === 'workflow') });
   const [stepOpen, setStepOpen] = useState(false);
   const stepActions = useStepActions(step.data?.canOverride === true);
   const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
   const [newItem, setNewItem] = useState('');
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [newSub, setNewSub] = useState('');
-  const [comment, setComment] = useState('');
-  const [posting, setPosting] = useState(false);
-  const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
+  const [posted, setPosted] = useState(0);
+  const [editingComment, setEditingComment] = useState<string | null>(null);
+  const [rich, setRich] = useState('');
   const [copying, setCopying] = useState(false);
   // Fields brought in with "Add field", for the task that is open.
   const [addedFor, setAddedFor] = useState<{ id: string | null; labels: string[] }>({ id: null, labels: [] });
@@ -71,7 +77,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const blocker = useQuery({ queryKey: ['record', 'task', t?.blocked_by_id ?? null], queryFn: () => api<TaskRow>(`/api/o/task/${t!.blocked_by_id}`), enabled: Boolean(t?.blocked_by_id), retry: false });
   const fromNote = useQuery({ queryKey: ['tasks', 'step-note', taskId], queryFn: () => act<{ note_id: string | null }>('get_step_note', { task_id: taskId! }), enabled: Boolean(t?.source_key?.startsWith('note_step:')) }).data?.note_id;
   const [checklist, setChecklistState] = useState<ChecklistItem[]>([]);
-  useEffect(() => { if (t) { setSubject(t.subject ?? ''); setDescription(t.description ?? ''); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
+  useEffect(() => { if (t) { setSubject(t.subject ?? ''); setRich(typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? '')); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
   const editable = can('task.edit');
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.title ? `${p.name} · ${p.title}` : p.name) }));
 
@@ -97,30 +103,35 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   };
   // The checklist changes on screen at once and saves behind.
   const setChecklist = (items: ChecklistItem[]) => { setChecklistState(items); void save({ checklist: items }); };
+  const moveSub = async (i: number, by: -1 | 1) => {
+    if (!t) return;
+    const ids = (subtasks.data?.records ?? []).map((x) => String(x.id));
+    [ids[i], ids[i + by]] = [ids[i + by]!, ids[i]!];
+    try { await api(`/api/tasks/${t.id}/subtask-order`, { method: 'PUT', json: { ids } }); void subtasks.refetch(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not move.'); }
+  };
   const addSub = async () => {
     if (!t || !newSub.trim()) return;
     try { await api('/api/o/task', { json: { subject: newSub.trim(), parent_task_id: t.id, assignee_id: t.assignee_id ?? meta.user.id, member_id: t.member_id, episode_id: t.episode_id, status: 'open' } }); setNewSub(''); void subtasks.refetch(); onChanged(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); }
   };
-  const postComment = async () => {
-    if (!t || !comment.trim()) return;
-    setPosting(true);
-    try {
-      const r = await api<{ not_told?: string[] }>(`/api/tasks/${t.id}/comments`, { json: { body: comment.trim() } });
-      if (r.not_told?.length) void message.warning(`${r.not_told.join(', ')} cannot open this member and was not told.`, 8);
-      setComment(''); void activity.refetch();
-    }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not post comment.'); } finally { setPosting(false); }
+  const postComment = async (note: { rich: string; files?: string[]; mentions: string[] }) => {
+    if (!t) return;
+    const r = await api<{ not_told?: string[] }>(`/api/tasks/${t.id}/comments`, { json: note });
+    if (r.not_told?.length) void message.warning(`${r.not_told.join(', ')} cannot open this member and was not told.`, 8);
+    setPosted((n) => n + 1); void activity.refetch();
+  };
+  const react = async (id: string, emoji: string) => {
+    try { await api(`/api/tasks/comments/${id}/react`, { json: { emoji } }); void activity.refetch(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   const remove = async () => {
     if (!t) return;
     try { await api(`/api/o/task/${t.id}`, { method: 'DELETE' }); onDeleted(t); onClose(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not delete.'); }
   };
-  const saveComment = async () => {
-    if (!editingComment?.text.trim()) return;
-    try { await api(`/api/activity/${editingComment.id}`, { method: 'PATCH', json: { body: editingComment.text.trim() } }); setEditingComment(null); void activity.refetch(); }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  const saveComment = async (id: string, note: { rich: string; mentions: string[] }) => {
+    await api(`/api/activity/${id}`, { method: 'PATCH', json: { rich: note.rich, mentions: note.mentions } }); setEditingComment(null); void activity.refetch();
   };
   const deleteComment = (id: string) => modal.confirm({
     title: 'Delete comment?', okText: 'Delete comment', okButtonProps: { danger: true },
@@ -141,6 +152,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
+    { key: 'print', icon: <PrinterOutlined />, label: 'Print task' },
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
   ] : [];
@@ -150,11 +162,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'copy') setCopying(true); else void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (
-            <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+            <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {fromWorkflow ? 'Complete step' : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
@@ -176,6 +188,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
             complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />
+          {editable && !done && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
           {(() => {
             // Filled fields stand in the panel; an empty one comes in from "Add field" (design rules: no rows of empty values).
@@ -183,7 +196,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Status', set: Boolean(true), node: <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div> },
               { label: 'Assigned to', set: Boolean(true), node: <div><dt>Assigned to</dt><dd><Select size="small" showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div> },
-              { label: 'Due', set: Boolean(true), node: <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" /><TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" /></dd></div> },
+              { label: 'Due', set: Boolean(true), node: <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" /><TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" />{t.due_date_basis ? <span className="tk-basis">{String(t.due_date_basis)}</span> : null}</dd></div> },
+              { label: 'Working date', set: Boolean(t.working_date), when: Boolean(t.working_date), node: <div><dt>Working date</dt><dd>{formatDate(String(t.working_date))}<Typography.Text type="secondary">{t.extension_reason ? ` · ${String(t.extension_reason)}` : ''}</Typography.Text></dd></div> },
+              { label: 'Snoozed until', set: Boolean(t.snoozed_until), when: Boolean(t.snoozed_until && String(t.snoozed_until).slice(0, 10) > agencyToday()), node: <div><dt>Snoozed until</dt><dd>{formatDate(String(t.snoozed_until))}</dd></div> },
               { label: 'Remind me', set: Boolean(t.remind_at), node: <div><dt>Remind me</dt><dd><DateInput size="small" showTime value={t.remind_at ? String(t.remind_at) : undefined} onChange={(d) => void save({ remind_at: d }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" className="tk-date" /></dd></div> },
               { label: 'Repeats', set: Boolean(t.recurrence), node: <div><dt>Repeats</dt><dd><RepeatPicker value={t.recurrence} disabled={!editable || fromWorkflow} onChange={(v) => void save({ recurrence: v }, v ? 'Repeat set' : 'Repeat removed')} /></dd></div> },
               { label: 'Priority', set: Boolean(true), node: <div><dt>Priority</dt><dd><Select size="small" value={t.priority ?? 'normal'} onChange={(v) => void save({ priority: v })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Priority" /></dd></div> },
@@ -216,7 +231,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             );
           })()}
           <Typography.Title level={5}>Description</Typography.Title>
-          <Input.TextArea value={description} onChange={(e) => setDescription(e.target.value)} onBlur={() => description !== (t.description ?? '') && void save({ description })} autoSize={{ minRows: 2, maxRows: 12 }} placeholder="Description" aria-label="Description" disabled={!editable} />
+          {editable ? (
+            <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
+              <RichTextEditor value={rich} onChange={setRich} placeholder="Description" ariaLabel="Description" minRows={2} />
+            </div>
+          ) : <RichTextView html={rich} />}
 
           <Typography.Title level={5} className="ss-gap-top">Checklist {checklist.length > 0 && <Typography.Text type="secondary">{checklist.filter((c) => c.done).length}/{checklist.length}</Typography.Text>}</Typography.Title>
           <div className="tk-checklist">
@@ -240,11 +259,17 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
 
           <Typography.Title level={5} className="ss-gap-top">Subtasks {(subtasks.data?.records.length ?? 0) > 0 && <Typography.Text type="secondary">{subtasks.data!.records.filter((x) => x.status === 'done').length}/{subtasks.data!.records.length}</Typography.Text>}</Typography.Title>
           <div className="tk-subtasks">
-            {((subtasks.data?.records ?? []) as unknown as TaskRow[]).map((s) => (
+            {((subtasks.data?.records ?? []) as unknown as TaskRow[]).map((s, i, all) => (
               <div key={s.id} className="tk-subtask">
                 <Checkbox checked={s.status === 'done'} onChange={(e) => void api(`/api/o/task/${s.id}`, { method: 'PATCH', json: { status: e.target.checked ? 'done' : 'open' } }).then(() => { void subtasks.refetch(); onChanged(); })} disabled={!editable} aria-label={`Complete ${s.subject}`} />
                 <button type="button" className={`tk-item-text${s.status === 'done' ? ' tk-struck' : ''}`} onClick={() => onOpenTask(s.id)}>{s.subject}</button>
                 <span className="tk-subtask-meta">{s.due_date && <span>{dayjs(s.due_date).format('MMM D')}</span>}{s.assignee_id && <Tooltip title={personName(s.assignee_id)}><Avatar size={20} className="ss-avatar">{initials(personName(s.assignee_id))}</Avatar></Tooltip>}</span>
+                {editable && all.length > 1 && (
+                  <Space size={0}>
+                    <Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label={`Move ${s.subject} up`} disabled={i === 0} onClick={() => void moveSub(i, -1)} />
+                    <Button size="small" type="text" icon={<ArrowDownOutlined />} aria-label={`Move ${s.subject} down`} disabled={i === all.length - 1} onClick={() => void moveSub(i, 1)} />
+                  </Space>
+                )}
               </div>
             ))}
           </div>
@@ -254,31 +279,35 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Tabs size="small" items={[
             { key: 'comments', label: `Comments${comments.length ? ` (${comments.length})` : ''}`, children: (
               <div className="tk-comments">
-                <Mentions value={comment} onChange={setComment} rows={2} placeholder="Comment" aria-label="Comment" prefix="@"
-                  options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: `[${p.name}](${p.id})`, label: p.title ? `${p.name} · ${p.title}` : p.name, key: p.id }))}
-                  filterOption={(input, option) => String((option as { label?: unknown } | undefined)?.label ?? '').toLowerCase().includes(input.toLowerCase())} />
-                <Button size="small" onClick={() => void postComment()} disabled={!comment.trim()} loading={posting} className="tk-post">Post</Button>
-                {comments.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No comments yet" /> : comments.map((a) => (
-                  <div key={a.id} className="tk-comment-row">
-                    <Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar>
-                    <div>
-                      <div className="tk-comment-head">
-                        <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}{a.updated_at !== a.created_at ? ', edited' : ''}</Typography.Text></span>
-                        {a.user_id === meta.user.id && editingComment?.id !== a.id && (
-                          <Dropdown trigger={['click']} menu={{ items: [{ key: 'edit', label: 'Edit' }, { key: 'delete', label: 'Delete', danger: true }], onClick: ({ key }) => (key === 'edit' ? setEditingComment({ id: a.id, text: a.body ?? '' }) : void deleteComment(a.id)) }}>
-                            <Button size="small" type="text" icon={<Icon name="more" />} aria-label="Comment actions" />
-                          </Dropdown>
-                        )}
-                      </div>
-                      {editingComment?.id === a.id ? (
-                        <div className="tk-comment-edit">
-                          <Input.TextArea autoFocus value={editingComment.text} onChange={(e) => setEditingComment({ id: a.id, text: e.target.value })} autoSize maxLength={5000} aria-label="Edit comment" />
-                          <Space><Button size="small" onClick={() => setEditingComment(null)}>Cancel</Button><Button size="small" onClick={() => void saveComment()} disabled={!editingComment.text.trim()}>Save comment</Button></Space>
+                <NoteEditor key={`${t.id}-${posted}`} object="task" id={t.id} word="Comment" okText="Post" quiet attach onSave={postComment} />
+                {comments.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No comments yet" /> : comments.map((a) => {
+                  const named = meta.people.filter((p) => a.meta?.mentions?.includes(p.id)).map((p) => p.name);
+                  return (
+                    <div key={a.id} className="tk-comment-row">
+                      <Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar>
+                      <div>
+                        <div className="tk-comment-head">
+                          <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}{a.updated_at !== a.created_at ? ', edited' : ''}</Typography.Text></span>
+                          {editingComment !== a.id && (
+                            <Dropdown trigger={['click']} menu={{ items: [...(a.user_id === meta.user.id ? [{ key: 'edit', label: 'Edit' }] : []), { key: 'delete', label: 'Delete', danger: true }], onClick: ({ key }) => (key === 'edit' ? setEditingComment(a.id) : void deleteComment(a.id)) }}>
+                              <Button size="small" type="text" icon={<Icon name="more" />} aria-label="Comment actions" />
+                            </Dropdown>
+                          )}
                         </div>
-                      ) : <div><CommentText text={a.body ?? a.subject ?? ''} /></div>}
+                        {editingComment === a.id
+                          ? <NoteEditor object="task" id={t.id} word="Comment" okText="Save comment" start={commentHtml(a, [])} onSave={(note) => saveComment(a.id, note)} onCancel={() => setEditingComment(null)} />
+                          : <RichTextView html={commentHtml(a, named)} />}
+                        {Boolean(a.meta?.files?.length) && <ul className="tk-comment-files">{a.meta!.files!.map((f) => <li key={f.id}><Icon name="file" size={16} /><Link to={`/o/document/${f.id}`}>{f.name}</Link></li>)}</ul>}
+                        <div className="tk-reactions">
+                          {Object.entries(a.meta?.reactions ?? {}).map(([emoji, who]) => <Tooltip key={emoji} title={who.map(personName).join(', ')}><Button size="small" aria-pressed={who.includes(meta.user.id)} className={who.includes(meta.user.id) ? 'is-mine' : undefined} onClick={() => void react(a.id, emoji)}>{emoji} {who.length}</Button></Tooltip>)}
+                          <Dropdown trigger={['click']} menu={{ items: REACTIONS.map((emoji) => ({ key: emoji, label: emoji })), onClick: ({ key }) => void react(a.id, key) }}>
+                            <Button size="small" type="text" aria-label="Add a reaction">☺+</Button>
+                          </Dropdown>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) },
             ...(can('document.view') ? [{ key: 'files', label: 'Files', children: <RecordFiles object="task" id={t.id} label={t.subject} /> }] : []),
@@ -290,6 +319,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               </div>
             ) },
           ]} />
+          {done && Boolean(proof.data?.records.length) && <p className="ss-gap-top">Evidence: {proof.data!.records.map((n, i) => <Fragment key={String(n.id)}>{i > 0 && ', '}<Link to={`/notes/${String(n.id)}`}>{String(n._name ?? 'Note')}</Link></Fragment>)}</p>}
           <Typography.Paragraph type="secondary" className="tk-note ss-gap-top">
             Created {t.created_at ? when(t.created_at) : ''}{createdBy ? ` by ${createdBy}` : t.source ? ` by ${sourceLabel(t.source)?.toLowerCase()}` : ''}{done && t.completed_at ? ` · completed ${when(t.completed_at)}${t.completed_by ? ` by ${personName(t.completed_by)}` : ''}` : ''}
           </Typography.Paragraph>
@@ -351,7 +381,7 @@ const PRESETS: Array<{ key: string; label: string; rule: string | null }> = [
 /** Repeat presets plus a custom rule: every N days/weeks/months on chosen weekdays, from the due date or from completion. */
 function RepeatPicker({ value, onChange, disabled }: { value: string | null; onChange: (rule: string | null) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<RepeatRule>(() => parseRepeat(value) ?? { freq: 'WEEKLY', interval: 1, byDay: [], byMonthDay: null, from: 'DUE', until: null });
+  const [draft, setDraft] = useState<RepeatRule>(() => parseRepeat(value) ?? { freq: 'WEEKLY', interval: 1, byDay: [], byMonthDay: null, from: 'DUE', until: null, workdays: false });
   const preset = PRESETS.find((p) => p.rule === value)?.key ?? (value ? 'custom' : 'none');
   const custom = (
     <div className="tk-repeat">
@@ -367,6 +397,7 @@ function RepeatPicker({ value, onChange, disabled }: { value: string | null; onC
       )}
       {draft.freq === 'MONTHLY' && draft.from === 'DUE' && <Space><span>On day</span><InputNumber size="small" min={1} max={31} value={draft.byMonthDay} placeholder="Same" onChange={(v) => setDraft({ ...draft, byMonthDay: v ? Number(v) : null })} aria-label="Day of the month" className="tk-number" /></Space>}
       <Radio.Group size="small" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} options={[{ value: 'DUE', label: 'From due date' }, { value: 'DONE', label: 'From completion date' }]} />
+      <Checkbox checked={draft.workdays} onChange={(e) => setDraft({ ...draft, workdays: e.target.checked })}>Move weekends and holidays to the next business day</Checkbox>
       <Space><span>Until</span><DatePicker size="small" value={draft.until ? dayjs(draft.until) : null} onChange={(d) => setDraft({ ...draft, until: d ? d.format('YYYY-MM-DD') : null })} placeholder="No end" aria-label="Repeat until" /></Space>
       <Space><Button size="small" onClick={() => setOpen(false)}>Cancel</Button><Button size="small" type="primary" onClick={() => { onChange(formatRepeat(draft)); setOpen(false); }}>Save</Button></Space>
     </div>

@@ -13,6 +13,7 @@ import { pool, query } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { now } from '../lib/clock.js';
 import { syncObjectTables } from '../platform/ddl.js';
+import '../platform/sensitive.js';
 import { updateRecord } from '../platform/engine.js';
 import { systemCtx } from '../modules/workflow/store.js';
 
@@ -56,6 +57,14 @@ for (const rate of rates) {
   await updateRecord(ctx, 'rate', rate.id, { amount, payment_basis: rate.outreach ? 'case_rate_authorization' : 'case_rate_month', contract_clause: CLAUSE, [SYSTEM]: true }, { system: true });
 }
 if (rates.length) done.push(`${rates.length} fictional amounts on the demo plan contract (monthly case rate for services, one-time case rate for outreach)`);
+
+// 4. Who may open records with a sensitive tag in the demo. An example only: a real agency starts with no approval, and its privacy officer decides.
+const APPROVED: Record<string, string[]> = { clinician: ['part2', 'mental_health', 'hiv', 'minor_consent', 'sensitive_service'], care_manager: ['mental_health'] };
+let approvals = 0;
+for (const [role, tags] of Object.entries(APPROVED)) for (const tag of tags) approvals += (await query(
+  `insert into tag_approval (agency_id, tag, role_id, approved, note, decided_by, decided_by_name, decided_at) select $1, $2, id, true, 'Example for the demo agency only', 'demo', 'Demo data', $4 from role where agency_id = $1 and key = $3
+   and not exists (select 1 from tag_approval t where t.agency_id = $1 and t.tag = $2 and t.role_id = role.id) returning id`, [agency.id, tag, role, now()])).length;
+if (approvals) done.push(`${approvals} example approvals to open sensitive records`);
 
 console.log(done.length ? `Demo set-up completed: ${done.join('; ')}.` : 'The demo set-up was already complete; nothing to do.');
 await pool.end();

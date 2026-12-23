@@ -3,9 +3,10 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { closeTask } from '../clinical/common.js';
+import { sendToPerson } from '../messaging/send.js';
 import { logEvent, type View } from './service.js';
 
 export const CHANGE_WORDS: Record<string, string> = { phone: 'Phone', email: 'Email', street: 'Street', unit: 'Unit', city: 'City', state: 'State', zip: 'ZIP code', mailing_street: 'Mailing street', mailing_unit: 'Mailing unit', mailing_city: 'Mailing city', mailing_state: 'Mailing state', mailing_zip: 'Mailing ZIP code' };
@@ -35,14 +36,25 @@ export async function pendingChange(agencyId: string, memberId: string): Promise
   return { id: change.id, at: change.updated_at, fields: Object.entries(change.patch).filter(([field]) => field in CHANGE_WORDS).map(([field, sent]) => ({ field, label: CHANGE_WORDS[field]!, now: shown(field, record?.[field] ?? null), sent: shown(field, sent) })) };
 }
 
-export async function decideChange(ctx: Ctx, memberId: string, changeId: string, action: 'verify' | 'decline', reason: string | null) {
+export async function decideChange(ctx: Ctx, memberId: string, changeId: string, action: 'verify' | 'decline', reason: string | null, noNotice: string | null = null) {
   const change = await waiting(ctx.agency.id, memberId);
   if (!change || change.id !== changeId) throw notFound('Change');
   const why = (reason ?? '').trim().slice(0, 500);
   if (action === 'decline' && !why) throw badRequest('Write the reason. The member will see it.');
+  // The phone or email on the record is told before it is replaced (PORT-038). Staff leave it untold only by writing why that would put the member in danger.
+  const contact = action === 'verify' && Boolean(change.patch.phone !== undefined || change.patch.email !== undefined);
+  const untold = contact ? (noNotice ?? '').trim().slice(0, 500) : '';
+  let notTold = false;
+  if (contact && !untold) {
+    const sent = await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: { memberId }, channel: 'either', use: 'security_notice',
+      subject: { en: 'Your contact details were changed', es: 'Se cambiaron sus datos de contacto' },
+      words: { en: 'Your contact details were changed. If this was not you, call us.', es: 'Se cambiaron sus datos de contacto. Si no fue usted, llámenos.' } })
+      .catch(logFailure('Contact change notice'));
+    notTold = !sent?.sent;
+  }
   if (action === 'verify') await updateRecord(ctx, 'member', memberId, change.patch, { reason: 'Sent by the member in the member website and verified' });
   await query(`update portal_change set status = $3, reason = $4, decided_by_name = $5, decided_at = $6, updated_at = $6 where id = $1 and agency_id = $2`, [change.id, ctx.agency.id, action === 'verify' ? 'verified' : 'declined', why || null, ctx.user.name, now()]);
   await closeTask(ctx, `portal_change:${change.id}`);
-  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id } });
-  return { ok: true };
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id, ...(untold ? { old_contact_not_told: untold } : notTold ? { old_contact_not_told: 'The sending rules stopped it' } : {}) } });
+  return { ok: true, not_told: notTold };
 }

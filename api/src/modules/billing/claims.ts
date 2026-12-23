@@ -13,6 +13,7 @@ import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
 import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, placedRejection, sourcedBoxes, sourcesOf, type SourcedBox, named } from './claim-record.js';
 import { atOnce, query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
@@ -39,7 +40,7 @@ import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-wor
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const filingIndicatorFor = (payerType: unknown) => ({ medi_cal_mcp: 'MC', medi_cal_ffs: 'MC', medicare_b: 'MB', medicare_advantage: '16', commercial: 'CI', county: 'ZZ', grant: 'ZZ', self_pay: 'ZZ' } as Record<string, string>)[String(payerType)] ?? 'ZZ';
 const normDx = (code: string) => code.toUpperCase().replace(/\./g, '');
-const raw = async (ctx: Ctx, object: string, id: unknown): Promise<Row | null> => (id ? (await query<Row>(`select * from o_${object} where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]))[0] ?? null : null);
+const raw = async (ctx: Ctx, object: string, id: unknown): Promise<Row | null> => (id ? (await openTags('billing', () => query<Row>(`select * from o_${object} where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id])))[0] ?? null : null);
 
 export async function loadClaimLines(ctx: Ctx, claim: Row): Promise<Row[]> {
   if (claim.primary_claim_id) {

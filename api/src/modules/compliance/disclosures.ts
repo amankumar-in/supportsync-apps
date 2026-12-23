@@ -13,8 +13,10 @@ import { createRecord, getRecord, picklistOptions } from '../../platform/engine.
 import { disclosureCategories } from '../clinical/rules.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask, sys, sysUpdate } from '../clinical/common.js';
+import { givenAloneSql } from '../documents/minor-rules.js';
 import { textToPdf } from '../documents/pdf.js';
 import { manages } from './flow.js';
+import { MINOR_ALONE, MINOR_REASON } from './packet-sources.js';
 import { officerFor } from './settings.js';
 import { letterheadOf } from '../setup/brand.js';
 
@@ -120,14 +122,15 @@ export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Pr
 // ---------- The accounting a member asks for ----------
 
 const TPO = ['treatment', 'payment', 'operations', 'care_coordination'];
-export interface Accounted { id: string; number: string; disclosed_at: Date; recipient_name: string; recipient_address: string | null; recipient_state: string | null; purpose: string; purpose_detail: string | null; categories: string[]; description: string; legal_basis: string; basis_detail: string | null; correction: string | null }
+export interface Accounted { id: string; number: string; disclosed_at: Date; recipient_name: string; recipient_address: string | null; recipient_state: string | null; purpose: string; purpose_detail: string | null; categories: string[]; description: string; legal_basis: string; basis_detail: string | null; correction: string | null; /** Shared under a permission the member gave alone while under 18. */ given_alone: boolean }
 /**
  * What the accounting lists, 45 CFR 164.528(a) and (b): up to six years back. The law does not ask for disclosures for treatment, payment and operations, to the member,
  * or made with a signed authorization; an agency may leave those out. One that nothing allowed is always listed. A disclosure under a pending law enforcement request is never listed, and staff are told how many there are.
  */
 export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: string | null; to?: string | null; leaveOut: boolean }): Promise<{ rows: Accounted[]; from: string; to: string; suspended: number }> {
   const today = agencyToday(ctx); const oldest = `${Number(today.slice(0, 4)) - 6}${today.slice(4) === '-02-29' ? '-02-28' : today.slice(4)}`; const from = o.from && o.from > oldest ? o.from : oldest; const to = o.to && o.to < today ? o.to : today;
-  const all = await query<Accounted & { suspended_until: string | null }>(`select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_address, d.recipient_state, d.purpose, d.purpose_detail, d.categories, d.description, d.legal_basis, d.basis_detail, d.correction, d.suspended_until::text as suspended_until
+  const all = await query<Accounted & { suspended_until: string | null }>(`select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_address, d.recipient_state, d.purpose, d.purpose_detail, d.categories, d.description, d.legal_basis, d.basis_detail, d.correction, d.suspended_until::text as suspended_until,
+        exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.id = d.consent_id and ${givenAloneSql('c')}) as given_alone
       from o_disclosure d where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${CURRENT} order by d.disclosed_at desc`, [ctx.agency.id, memberId]);
   const inside = all.filter((d) => { const day = dayIn(ctx.agency.timezone, d.disclosed_at); return day >= from && day <= to; });
   const held = inside.filter((d) => d.suspended_until && d.suspended_until >= today);
@@ -140,11 +143,13 @@ export interface EntryDecision { disclosure_id: string; number: string; list: bo
  * Entries that the privacy officer decides on before an accounting goes out, each with what there is to weigh.
  * - A disclosure required by law can be a report of suspected abuse. Those reports are confidential and may go only to the people the law names (Welfare and Institutions Code 15633, Penal Code 11167.5),
  *   and the person is not told when that would put them at risk, or when it would tell a personal representative who may be the one responsible (45 CFR 164.512(c)(2)).
+ * - Care that a minor can agree to alone: a parent or guardian then has no right to know of it, and may not know (`minor`).
  * - Something sent without a legal basis can be a breach, which has its own decision and its own letter.
  */
-export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representative: boolean): Promise<Array<Accounted & { why: string }>> {
+export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representative: boolean, minor = false): Promise<Array<Accounted & { why: string }>> {
   const out: Array<Accounted & { why: string }> = [];
   for (const d of rows) {
+    if (representative && minor && d.categories?.some((k) => MINOR_ALONE.includes(k as never))) { out.push({ ...d, why: `${MINOR_REASON}. List it only if the representative already agreed to this care.` }); continue; }
     if (d.legal_basis === 'required_by_law') out.push({ ...d, why: `A report of suspected abuse is confidential (Welfare and Institutions Code 15633, Penal Code 11167.5). Leave it out if telling the ${representative ? 'representative, who may be the person responsible,' : 'member'} could put the member at risk (45 CFR 164.512(c)(2)).` });
     if (d.legal_basis === 'none') {
       const [i] = await query<{ number: string; decision: string | null }>(`select number, decision from o_privacy_incident where agency_id = $1 and deleted_at is null and (disclosure_ids ? $2 or what_happened like '%' || $3 || '%') order by created_at desc limit 1`, [ctx.agency.id, d.id, d.number]);

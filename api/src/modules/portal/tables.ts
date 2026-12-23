@@ -8,6 +8,10 @@ registerDdl(
      kind text not null, member_id uuid, contact_name text, status text not null default 'active', lang text not null default 'en',
      enrolled_channel text, identity_method text, enrolled_by text, enrolled_by_name text, terms_version text, terms_accepted_at timestamptz,
      last_seen_at timestamptz, closed_at timestamptz, closed_by text, closed_reason text, created_at timestamptz not null)`,
+  // When the member confirmed how they may be contacted, at set-up (PORT-021). Accounts from before are not asked.
+  `do $$ begin if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'portal_account' and column_name = 'contact_confirmed_at') then
+     alter table portal_account add column contact_confirmed_at timestamptz default now(); alter table portal_account alter column contact_confirmed_at drop default;
+   end if; end $$`,
   `create unique index if not exists portal_account_user_idx on portal_account (agency_id, user_id)`,
   `create unique index if not exists portal_account_member_idx on portal_account (agency_id, member_id) where member_id is not null and status = 'active'`,
   // A single-use way in, started by staff. Only the hash of the token is stored.
@@ -16,6 +20,8 @@ registerDdl(
      contact_id uuid, kind text not null, email text, token_hash text not null unique, expires_at timestamptz not null, attempts integer not null default 0,
      identity_method text, used_at timestamptz, used_account_id uuid, revoked_at timestamptz, revoked_by text,
      created_by text not null, created_by_name text not null, created_at timestamptz not null)`,
+  // The code staff give by voice or on paper, never in the message that carries the link (PORT-017).
+  `alter table portal_invite add column if not exists code_hash text`,
   `create index if not exists portal_invite_member_idx on portal_invite (agency_id, member_id, created_at desc)`,
   // What one helper may see and do for one member, until when. The family-or-helper record (member_contact) stays the ceiling.
   `create table if not exists portal_grant (

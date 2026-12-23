@@ -1,12 +1,15 @@
+import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import type { Strings } from './strings';
 import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Icon } from '../ui/Icon';
+import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
-import { BackLink, Card } from './parts';
+import { BackLink, Card, Typed } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
@@ -70,7 +73,7 @@ function saveToCalendar(a: Appointment, title: string) {
 }
 
 
-function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
+function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
@@ -80,11 +83,6 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
   // What a person does most stays on the card; changing, cancelling and the rest open below it.
   const [more, setMore] = useState(false);
   // Getting ready is done on the pages that already hold each thing: nothing is kept twice.
-  const self = Boolean(me.acting?.self); const sees = (scope: string) => Boolean(me.acting?.scopes.includes(scope));
-  const ready = ([
-    [self, '/my/profile', t.readyDetails], [sees('coverage'), '/my/insurance', t.readyCard], [sees('health'), '/my/health', t.readyMeds],
-    [sees('todos'), '/my', t.readyPapers], [sees('billing') && Boolean(me.billing), '/my/bills', t.readyBill],
-  ] as Array<[boolean, string, string]>).filter(([show]) => show).map(([, to, label]) => [to, label] as const);
   // The seat is taken here, signed in, and handed to the visit page on this device, so the member is not asked who they are again.
   const joinVisit = async (askStaff = false) => {
     setBusy(true);
@@ -106,7 +104,7 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
       {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
-      {ready.length > 0 && a.prepare && <Collapse className="pt-past" items={[{ key: 'ready', label: t.getReady, children: <>{ready.map(([to, label]) => <div key={to} className="pt-actions"><Link to={to}><Button size="large" block>{label}</Button></Link></div>)}</> }]} />}
+      {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
@@ -165,7 +163,7 @@ function OfferCard({ offer, onDone }: { offer: { id: string; start: string; time
   );
 }
 
-export function AppointmentsPage({ me }: { me: Me }) {
+export function AppointmentsPage() {
   const { t, lang } = usePortal();
   const [all, setAll] = useState(false);
   const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
@@ -182,11 +180,11 @@ export function AppointmentsPage({ me }: { me: Me }) {
       {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
       <h2 className="pt-section">{t.upcoming}</h2>
       {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} me={me} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
+      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
       {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
         key: a.id,
         label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
-        children: <VisitCard a={a} me={me} main={false} onDone={() => void q.refetch()} />,
+        children: <VisitCard a={a} main={false} onDone={() => void q.refetch()} />,
       }))} />}
       {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
       {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
@@ -229,6 +227,15 @@ function AskForVisit({ after }: { after: boolean }) {
 
 // ---------- Care plan and care team ----------
 
+/** A step that is the same under several goals is shown once for the whole plan. The member's own steps stay with their goal. */
+function oncePerPlan<A extends { id: string; what: string; who: string | null; how_often: string | null }, G extends { actions: A[] }>(goals: G[]): { goals: G[]; shared: A[] } {
+  const key = (a: A) => `${a.what}|${a.who}|${a.how_often}`;
+  const under = new Map<string, number>();
+  for (const g of goals) for (const k of new Set(g.actions.filter((a) => a.who !== 'you').map(key))) under.set(k, (under.get(k) ?? 0) + 1);
+  const shared = new Map(goals.flatMap((g) => g.actions).filter((a) => (under.get(key(a)) ?? 0) > 1).map((a) => [key(a), a]));
+  return { goals: goals.map((g) => ({ ...g, actions: g.actions.filter((a) => !shared.has(key(a))) })), shared: [...shared.values()] };
+}
+
 export function CarePlanPage() {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -246,17 +253,25 @@ export function CarePlanPage() {
               {p.summary && <p className="pt-detail">{p.summary}</p>}
               {p.in_your_words && <><h3 className="pt-sub">{t.inYourWords}</h3><p className="pt-detail">{p.in_your_words}</p></>}
               {p.strengths && <><h3 className="pt-sub">{t.strengths}</h3><p className="pt-detail">{p.strengths}</p></>}
+              {(p.summary || p.in_your_words || p.strengths) && <Typed />}
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
           <h2 className="pt-section">{t.goals}</h2>
-          {(p.goals ?? []).map((g) => (
+          {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
-              {typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
+              <Typed />
+              {Boolean(g.progress) && typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
               {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
           ))}
+          {oncePerPlan(p.goals ?? []).shared.length > 0 && (
+            <Card title={t.wholePlan}>
+              <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
+              <Typed />
+            </Card>
+          )}
         </>
       )}
       {Boolean(p?.referrals?.length) && (
@@ -298,53 +313,105 @@ function TextChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: Partial<P
   );
 }
 
-/** Which kinds of notices may come by text and by email, and whether they say anything about who sends them. It only takes notices
- *  away: a way turned off above stays off. Precedent: the communication preferences of a patient portal, one row per kind. */
+/** One table: the topics down, the ways across. The first row turns a way on or off altogether, and a way that is off cannot be switched on in a row below it.
+ *  Precedent: the communication preferences of a patient portal. */
 function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object) => Promise<unknown> }) {
   const { t } = usePortal();
-  const ways = [['text', t.noticeText, p.texts], ['email', t.noticeEmail, p.email]] as const;
+  const ways = [['text', 'texts', t.noticeText], ['email', 'email', t.noticeEmail]] as const;
   return (
     <Card title={t.noticesTitle}>
-      <p className="pt-quiet">{t.noticesWhat}</p>
       <table className="pt-notices">
-        <thead><tr><th scope="col"><span className="ss-sr-only">{t.noticeKind}</span></th>{ways.map(([way, label]) => <th key={way} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr><th scope="col"><span className="ss-sr-only">{t.noticeKind}</span></th>{ways.map(([way, , label]) => <th key={way} scope="col">{label}</th>)}</tr></thead>
         <tbody>
+          <tr className="pt-notices-all">
+            <th scope="row">{t.noticesAll}</th>
+            {ways.map(([way, key, label]) => <td key={way}><Switch aria-label={`${t.noticesAll}: ${label}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></td>)}
+          </tr>
           {p.notices.map((n) => (
             <tr key={n.key}>
               <th scope="row">{n.label}</th>
-              {ways.map(([way, label, on]) => <td key={way}><Switch aria-label={`${n.label}: ${label}`} disabled={!on} checked={on && n[way]} onChange={(checked) => void save({ notices: { [n.key]: { [way]: checked } } })} /></td>)}
+              {ways.map(([way, key, label]) => <td key={way}><Switch aria-label={`${n.label}: ${label}`} disabled={!p[key]} checked={p[key] && n[way]} onChange={(checked) => void save({ notices: { [n.key]: { [way]: checked } } })} /></td>)}
             </tr>
           ))}
         </tbody>
       </table>
-      {ways.some(([, , on]) => !on) && <p className="pt-quiet">{t.noticesWayOff}</p>}
-      <ul className="pt-switches"><li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li></ul>
+      <ul className="pt-switches">
+        {([['calls_voicemail', t.voicemail], ['mail', t.mail]] as const).map(([key, label]) => <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>)}
+        <li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li>
+      </ul>
     </Card>
   );
 }
 
+/** Once, at set-up, before the home screen: the contact choices staff recorded, to confirm or change (PORT-021). */
+export function ContactCheck({ onDone }: { onDone: () => void }) {
+  const { t } = usePortal(); const { message } = App.useApp(); const [busy, setBusy] = useState(false);
+  const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs') });
+  const save = (patch: Partial<Prefs>) => papi<Prefs>('/api/portal/prefs', { method: 'PUT', json: patch }).then(() => prefs.refetch()).catch((e: unknown) => void message.error(say(e, t)));
+  const go = async () => { setBusy(true); try { await papi('/api/portal/contact-confirmed', { json: {} }); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
+  const p = prefs.data;
+  if (prefs.isLoading) return <Loading />;
+  if (!p) return <Trouble error={prefs.error} retry={() => void prefs.refetch()} />;
+  return (
+    <>
+      <h1 className="pt-hello">{t.checkContact}</h1>
+      <p className="pt-quiet">{t.chooseSafe}</p>
+      <Card><ContactSwitches p={p} save={save} />
+        <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void go()}>{t.choicesRight}</Button></div></Card>
+    </>
+  );
+}
+
+function ContactSwitches({ p, save }: { p: Prefs; save: (patch: Partial<Prefs>) => Promise<unknown> }) {
+  const { t } = usePortal();
+  return (
+    <ul className="pt-switches">
+      {([['calls_voicemail', t.voicemail], ['texts', t.texts], ['email', t.emails], ['mail', t.mail]] as const).map(([key, label]) => (
+        <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
+      ))}
+    </ul>
+  );
+}
+
+type SettingsPart = 'reach' | 'language' | 'helpers' | 'sign-in' | 'records' | 'grievance' | 'leave';
+
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
   const { message, modal } = App.useApp();
+  const { part } = useParams<{ part?: SettingsPart }>();
   const self = Boolean(me.acting?.self);
-  const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs'), enabled: self });
-  const helpers = useQuery({ queryKey: ['portal-helpers'], queryFn: () => papi<{ helpers: Helper[]; can_stop: boolean }>('/api/portal/helpers'), enabled: self });
+  const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs'), enabled: self && part === 'reach' });
+  const helpers = useQuery({ queryKey: ['portal-helpers'], queryFn: () => papi<{ helpers: Helper[]; can_stop: boolean }>('/api/portal/helpers'), enabled: self && part === 'helpers' });
   const save = (patch: Partial<Prefs> & { app_language?: string }) => papi<Prefs>('/api/portal/prefs', { method: 'PUT', json: patch }).then(() => { void message.success(t.saved); return prefs.refetch(); }).catch((e: unknown) => void message.error(say(e, t)));
   const p = prefs.data;
+  const rows: Array<[string, string, boolean]> = [
+    ['/my/profile', t.profile, self], ['/my/settings/reach', t.reachMe, self], ['/my/settings/language', t.readLanguage, true], ['/my/settings/helpers', t.helpers, self],
+    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/leave', t.leavePart, true],
+  ];
+  if (!part) {
+    return (
+      <>
+        <h1 className="pt-hello">{t.settings}</h1>
+        <ul className="pt-index">{rows.filter(([, , shown]) => shown).map(([to, label]) => <li key={to}><Link to={to} className="pt-row"><span>{label}</span><Icon name="right" /></Link></li>)}</ul>
+      </>
+    );
+  }
+  const title = rows.find(([to]) => to === `/my/settings/${part}`)?.[1];
+  if (!title) return <Navigate to="/my/settings" replace />;
   return (
     <>
-      <h1 className="pt-hello">{t.settings}</h1>
-      {self && <Card title={t.profile}><Link to="/my/profile" className="pt-link">{t.profileEdit}</Link></Card>}
-      <Card title={t.readLanguage}>
-        <Radio.Group value={lang} onChange={(e) => { setLang(e.target.value as 'en' | 'es'); if (self) void papi('/api/portal/prefs', { method: 'PUT', json: { app_language: e.target.value } }).catch(() => undefined); }} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} className="pt-choices" />
-      </Card>
-      {self && (prefs.isLoading ? <Loading /> : p && (
-        <Card title={t.contactChoices}>
-          <ul className="pt-switches">
-            {([['calls_voicemail', t.voicemail], ['texts', t.texts], ['email', t.emails], ['mail', t.mail]] as const).map(([key, label]) => (
-              <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
-            ))}
-          </ul>
+      <BackLink to="/my/settings" label={t.backSettings} />
+      <h1 className="pt-hello">{title}</h1>
+      {part === 'language' && (
+        <Card>
+          <Radio.Group value={lang} onChange={(e) => { setLang(e.target.value as 'en' | 'es'); if (self) void papi('/api/portal/prefs', { method: 'PUT', json: { app_language: e.target.value } }).catch(() => undefined); }} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} className="pt-choices" />
+        </Card>
+      )}
+      {part === 'reach' && self && (prefs.isLoading ? <Loading /> : p && (
+        <>
+          <p className="pt-quiet">{t.chooseSafe}</p>
+          <NoticeChoices prefs={p} save={save} />
+          <Card>
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
           <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
@@ -354,9 +421,9 @@ export function SettingsPage({ me }: { me: Me }) {
           </div>
           <p className="pt-quiet">{[p.phone_on_file ? `${t.phoneOnFile}: ${p.phone_on_file}` : null, p.email_on_file ? `${t.emailOnFile}: ${p.email_on_file}` : null].filter(Boolean).join(' · ')}</p>
         </Card>
+        </>
       ))}
-      {self && p && <NoticeChoices prefs={p} save={save} />}
-      {self && helpers.data && (
+      {part === 'helpers' && self && helpers.data && (
         <Card title={t.helpers}>
           {helpers.data.helpers.length === 0 ? <p className="pt-quiet">{t.helpersNone}</p> : (
             <ul className="pt-list">
@@ -371,25 +438,38 @@ export function SettingsPage({ me }: { me: Me }) {
           <Button type="link" className="pt-link" onClick={() => void papi('/api/portal/helpers/ask', { json: {} }).then(() => message.success(t.askHelperDone)).catch((e: unknown) => void message.error(say(e, t)))}>{t.askHelper}</Button>
         </Card>
       )}
-      {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
-      <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
-      {me.acting?.scopes.includes('documents') && <RecordsCard />}
-      <GrievanceCard helper={!self} />
-      <PasskeyCard />
-      <SecurityCard />
-      {self && <StopServiceCard />}
+      {part === 'records' && (
+        <>
+          {me.acting?.scopes.includes('documents') && <RecordsCard />}
+          <Card>
+            {self && <p><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></p>}
+            <p><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></p>
+          </Card>
+        </>
+      )}
+      {part === 'grievance' && <GrievanceCard helper={!self} />}
+      {part === 'sign-in' && <><PasskeyCard /><SecurityCard /></>}
+      {part === 'leave' && (
+        <>
+          {self && <StopServiceCard />}
       <Card>
         <Button danger size="large" onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
       </Card>
+        </>
+      )}
     </>
   );
 }
 
 // ---------- Bills and payments (only where the agency bills members) ----------
 
-interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ number: string; date: string; amount: number; how: string }>; can_pay?: boolean; test?: boolean }
+interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ id: string; number: string; date: string; amount: number; how: string }>; superbill?: boolean; can_pay?: boolean; test?: boolean }
 interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
 const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+
+function Fold({ closed, label, children }: { closed: boolean; label: string; children: ReactNode }) {
+  return closed ? <details className="pt-fold"><summary>{label}</summary>{children}</details> : <>{children}</>;
+}
 
 export function BillsPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
@@ -398,6 +478,7 @@ export function BillsPage({ me }: { me: Me }) {
   const [open, setOpen] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const running = Boolean(usePlan().data?.plan);
   const one = useQuery({ queryKey: ['portal-statement', open], queryFn: () => papi<BillStatement>(`/api/portal/billing/statements/${open}`), enabled: Boolean(open) });
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
@@ -430,25 +511,26 @@ export function BillsPage({ me }: { me: Me }) {
       <h1 className="pt-hello">{t.bills}</h1>
       {/* The question reaches the billing team as its own conversation (PORT-214). */}
       {me.acting?.scopes.includes('messages') && <Link to="/my/messages?new=1&topic=Billing"><Button size="large" block>{t.askBill}</Button></Link>}
-      <Card tone={b.balance ? 'do' : 'plain'}>
+      {running && <PaymentPlan />}
+      <Card tone={b.balance && !running ? 'do' : 'plain'}>
         {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
         {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}
         {b.can_pay && (
-          <div className="pt-pay">
+          <Fold closed={running} label={t.payMore}><div className="pt-pay">
             <label htmlFor="pt-pay-amount">{t.payAmount}</label>
-            <Input id="pt-pay-amount" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input id="pt-pay-amount" size="large" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
             <Button type="primary" size="large" block loading={busy} onClick={() => void pay()}>{t.payGo}</Button>
             {b.test && <p className="pt-quiet">{t.payTest}</p>}
-          </div>
+          </div></Fold>
         )}
       </Card>
       {(b.charges ?? []).length > 0 && <Card title={t.charges}><ul className="pt-bill-list">{b.charges!.map((c) => <li key={c.id}><span>{longDate(c.date, lang)} · {c.what}</span><strong>{dollars(c.you_owe)}</strong></li>)}</ul></Card>}
       <Card title={t.statements}>
         {(b.statements ?? []).length ? <ul className="pt-bill-list">{b.statements!.map((s) => <li key={s.id}><Button type="link" className="pt-bill-link" onClick={() => setOpen(s.id)}>{longDate(s.date, lang)}</Button><strong>{dollars(s.amount_due)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noStatements}</p>}
       </Card>
-      <Card title={t.receipts}>
-        {(b.receipts ?? []).length ? <ul className="pt-bill-list">{b.receipts!.map((r) => <li key={r.number}><span>{longDate(r.date, lang)} · {r.number}</span><strong>{dollars(r.amount)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noReceipts}</p>}
-      </Card>
+      {!running && <PaymentPlan />}
+      <Receipts receipts={b.receipts ?? []} />
+      {b.superbill && <Superbill />}
     </>
   );
 }

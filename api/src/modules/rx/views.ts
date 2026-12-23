@@ -6,6 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { getRecord, listRecords, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { continuedMatches, RESTRICTED_MATCH } from '../meds/chart-check.js';
 import { EVENT_LABELS } from './log.js';
 import { network } from './network.js';
 import { prescriberProblem } from './prescribers.js';
@@ -56,7 +57,7 @@ export async function detail(ctx: Ctx, id: string) {
   return {
     record: r, member, pharmacy: pharmacy ?? null, location: site?.name ?? null, ...state,
     prescriber: who.get(String(r.prescriber_id)) ?? '', prepared_by: who.get(String(r.prepared_by)) ?? null, approved_by: who.get(String(r.approved_by)) ?? null, pdmp_checked_by: who.get(String(r.pdmp_checked_by)) ?? null,
-    warnings: open ? await rxWarnings(ctx, s, r as unknown as Parameters<typeof rxWarnings>[2]) : (r.warnings as unknown[] | null) ?? [],
+    warnings: open ? (prepares(ctx) ? await rxWarnings(ctx, s, r as unknown as Parameters<typeof rxWarnings>[2]) : (r.warnings as unknown[] | null) ?? []) : [...((r.warnings as unknown[] | null) ?? []), ...(prepares(ctx) ? (await continuedMatches(A, id)).map((m) => ({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, reason: m.reason })) : [])],
     blocked: open ? (await prescriberProblem(ctx, String(r.prescriber_id))) ?? (controlled ? await controlledProblem(ctx, r) : null) : null,
     events: events.map((e) => ({ ...e, label: EVENT_LABELS[e.kind] ?? e.kind })),
     replaces: await linked(r.replaces_id, RX), request: await linked(r.request_id, REQUEST),

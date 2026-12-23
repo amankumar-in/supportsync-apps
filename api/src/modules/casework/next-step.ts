@@ -92,6 +92,12 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
     const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
-  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${day(episode.next_contact_due)}.${last ? ` Last contact ${last}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
+  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${day(episode.next_contact_due)}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${last}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
+}
+
+/** "12 days overdue" */
+function overdueWords(due: string, today: string): string {
+  const days = Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000);
+  return `${days} ${days === 1 ? 'day' : 'days'} overdue`;
 }

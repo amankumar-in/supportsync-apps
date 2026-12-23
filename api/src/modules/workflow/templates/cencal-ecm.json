@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 20",
+ "version": "1.0 (16 December 2026), revision 21",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -3246,7 +3246,8 @@
          "op": "in",
          "value": [
           "accepted",
-          "declined"
+          "declined",
+          "excluded"
          ]
         }
        ]
@@ -3316,7 +3317,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered from the episode’s engagement status (Accepted or Declined)."
+     "note": "Answered from the episode’s engagement status (Enrolled, Declined or Excluded)."
     },
     "source": {
      "labels": [
@@ -3364,8 +3365,11 @@
        "conditions": [
         {
          "field": "subject.engagement_status",
-         "op": "eq",
-         "value": "declined"
+         "op": "in",
+         "value": [
+          "declined",
+          "excluded"
+         ]
         }
        ]
       }
@@ -3391,7 +3395,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered from the episode’s engagement status (Accepted or Declined).",
+     "conversionNote": "Answered from the episode’s engagement status (Enrolled, Declined or Excluded).",
      "open": {
       "label": "Record what the member said",
       "path": "/o/member/{member}?contact=1"
@@ -3424,7 +3428,7 @@
        }
       ]
      },
-     "note": "Completes when the episode’s engagement is Accepted."
+     "note": "Completes when the episode’s engagement is Enrolled."
     },
     "source": {
      "labels": [
@@ -3470,7 +3474,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode’s engagement is Accepted.",
+     "conversionNote": "Completes when the episode’s engagement is Enrolled.",
      "open": {
       "label": "Open the case",
       "path": "/o/episode/{episode}?edit=1"
@@ -3497,8 +3501,11 @@
       "conditions": [
        {
         "field": "subject.engagement_status",
-        "op": "eq",
-        "value": "declined"
+        "op": "in",
+        "value": [
+         "declined",
+         "excluded"
+        ]
        }
       ]
      },

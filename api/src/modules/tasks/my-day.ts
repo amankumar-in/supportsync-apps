@@ -44,7 +44,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
   if (ctx.can('task.view')) {
     const rows = await query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
-         from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3
+         from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3 and (t.snoozed_until is null or t.snoozed_until <= $3)
         order by t.due_date asc, t.due_time asc nulls last, t.created_at asc limit 200`, [ctx.agency.id, me, day]);
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();

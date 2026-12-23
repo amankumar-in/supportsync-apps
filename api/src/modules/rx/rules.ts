@@ -43,10 +43,10 @@ export function seriesProblem(fills: Array<{ days_supply: number; earliest_fill_
 export const KG_PER_LB = 0.45359237;
 export const weightDose = (perKg: number, weightLb: number) => Math.round(perKg * weightLb * KG_PER_LB * 100) / 100;
 
-export interface Warning { kind: 'allergy' | 'duplicate' | 'weight' | 'interaction' | 'condition' | 'dose' | 'unchecked'; severity: string | null; text: string }
+export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted' | 'weight' | 'interaction' | 'condition' | 'dose' | 'unchecked'; severity: string | null; text: string; /** About something restricted, so it is not kept on the prescription. */ match_id?: string; restricted?: true }
 export interface Chart {
   allergies: Array<{ allergen: string; reaction: string | null; severity: string | null; severityLabel?: string | null }>;
-  /** What the member already takes, or has a prescription waiting for. */ taking: Array<{ name: string; number: string }>;
+  /** What the member already takes, or has a prescription waiting for. */ taking: Array<{ name: string; number: string; sensitive?: boolean }>;
   weight?: { on: string; today: string; limit: number } | null;
 }
 /**
@@ -56,7 +56,7 @@ export interface Chart {
 export function chartChecks(name: string, chart: Chart): Warning[] {
   const out: Warning[] = [];
   for (const a of chart.allergies) if (chartWarnings(name, [a], []).length) out.push({ kind: 'allergy', severity: a.severityLabel ?? a.severity, text: `Allergy on the chart: ${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}` });
-  for (const t of chart.taking) if (chartWarnings(name, [], [t]).length) out.push({ kind: 'duplicate', severity: null, text: `Already on the chart: ${t.name}${t.number ? `, ${t.number}` : ''}` });
+  for (const t of chart.taking) if (chartWarnings(name, [], [t]).length) out.push({ kind: 'duplicate', severity: null, text: `Already on the chart: ${t.name}${t.number ? `, ${t.number}` : ''}`, ...(t.sensitive ? { restricted: true as const } : {}) });
   if (chart.weight && daysBetween(chart.weight.on, chart.weight.today) > chart.weight.limit) out.push({ kind: 'weight', severity: null, text: `The weight used was taken more than ${chart.weight.limit} days ago` });
   return out;
 }

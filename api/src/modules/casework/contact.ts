@@ -2,6 +2,7 @@
 // record, whichever screen it is logged from: quick capture, the Activity box on the member, or a text or email that
 // really went out from the Inbox. The record drives the outreach count, the clocks, the workflow and billing, so a
 // call is never written in one place and missing from another.
+import { hasAgreed } from './engagement.js';
 import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -39,7 +40,7 @@ async function unableToReach(agencyId: string, episode: RecordRow | null) {
     `select id, status, comment, decided_at from o_review_item where agency_id = $1 and episode_id = $2 and type = 'unable_to_reach' and deleted_at is null order by created_at desc limit 1`, [agencyId, episode.id]);
   // Only the plan's own minimum is counted; a program without one needs at least one attempt.
   const needs = outreachNeeds(await outreachRule(query, agencyId, episode, await todayAt(query, agencyId)), await outreachMade(query, agencyId, String(episode.id)));
-  if (episode.engagement_status === 'accepted') needs.push('nothing: the member agreed to take part');
+  if (hasAgreed(episode)) needs.push('nothing: the member agreed to take part');
   return { applies: true, eligible: needs.length === 0 && review?.status !== 'pending', needs, review: review ?? null };
 }
 
@@ -96,7 +97,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
       phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
     notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
-    episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
+    episode: episode ? { agreed: hasAgreed(episode), id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };
 }
@@ -145,10 +146,10 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const reached = REACHED.includes(input.outcome);
   const next: Array<{ label: string; path: string }> = [];
   // The member's answer is recorded with the contact that got it: the case shows Accepted from that day, in the member's words through the comment.
-  if (reached && episode && ['referral', 'outreach'].includes(stage) && input.agreed === 'yes' && episode.engagement_status !== 'accepted') {
+  if (reached && episode && ['referral', 'outreach'].includes(stage) && input.agreed === 'yes' && !hasAgreed(episode)) {
     await updateRecord(ctx, 'episode', String(episode.id), { engagement_status: 'accepted', engagement_status_date: dayIn(ctx.agency.timezone, at) }, { system: true, reason: 'The member agreed to take part (recorded with the contact)' });
     next.push({ label: 'Record the consent', path: `/o/member/${memberId}?group=documents&tab=chart-consents` });
-  } else if (reached && episode && ['referral', 'outreach'].includes(stage) && episode.engagement_status !== 'accepted') next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
+  } else if (reached && episode && ['referral', 'outreach'].includes(stage) && !hasAgreed(episode)) next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
   if (reached && episode && stage === 'enrolled') next.push({ label: 'Write the note for this contact', path: `/notes/new?member=${memberId}&episode=${String(episode.id)}` });
   if (input.outcome === 'declined' && episode && ['referral', 'outreach'].includes(stage)) next.push({ label: 'Continue closing the case', path: `/closing/${String(episode.id)}` });
   if (input.outcome === 'wrong_number') next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });

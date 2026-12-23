@@ -251,7 +251,7 @@ export async function superbill(ctx: Ctx, memberId: string, input: { from: strin
   const library = await codeLibrary(ctx, usable.map((l) => l.service_code));
   const services = usable.map((l) => ({
     description: String(codeRows(library, l).exact?.name ?? ''),
-    number: String(l.number), service_date: String(isoDate(l.service_date)), code: String(l.service_code), modifiers: [l.modifier_1, l.modifier_2, l.modifier_3, l.modifier_4].filter(Boolean) as string[], units: n(l.units), place_of_service: (l.place_of_service as string) ?? null,
+    line_id: String(l.id), number: String(l.number), service_date: String(isoDate(l.service_date)), code: String(l.service_code), modifiers: [l.modifier_1, l.modifier_2, l.modifier_3, l.modifier_4].filter(Boolean) as string[], units: n(l.units), place_of_service: (l.place_of_service as string) ?? null,
     diagnoses: [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean) as string[], provider: providers.find((p) => p.id === l.rendering_user_id)?.name ?? null, provider_npi: (l.rendering_npi as string) ?? null,
     charge: n(l.charge), paid: round2(paid.find((p) => p.service_line_id === l.id)?.total ?? 0),
   }));

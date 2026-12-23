@@ -1,11 +1,12 @@
 // The medication pass: what is due, recording a dose as taken or not taken, as-needed doses with their follow-up, and
 // correcting an entry. Precedents: PointClickCare eMAR (yes, or no with a reason; as-needed follow-up) and Epic MAR.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { getRecord, listRecords } from '../../platform/engine.js';
+import { getRecord, listRecords, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { ageOn } from '../clinical/rules.js';
 import { closeTask, createTask, sysCreate, sysUpdate } from '../clinical/common.js';
@@ -135,10 +136,20 @@ export async function ordersFor(ctx: Ctx, filters: Array<{ field: string; op: 'e
   const rows: RecordRow[] = [];
   for (let page = 1; ; page++) { const got = await listRecords(ctx, MED_ORDER, { filters, page, pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }); rows.push(...got.records); if (got.records.length < 200) return rows; }
 }
+/** Doses still to be given on this day by staff that this person may not open. Told as a number, so that no dose is missed because it was hidden. */
+async function hiddenDue(ctx: Ctx, on: string, programs: string[], shown: string[]): Promise<{ doses: number; ask: string | null } | null> {
+  const tz = ctx.agency.timezone;
+  const rows = await openTags('medication check', () => query<Record<string, unknown> & { id: string; member_id: string }>(`select * from o_med_order where agency_id = $1 and program_id = any($2::uuid[]) and deleted_at is null and sensitive and status in ('active','held') and schedule <> 'prn' and method <> 'family' and id <> all($3::uuid[])`, [ctx.agency.id, programs, shown]));
+  if (!rows.length) return null; const mine = await visibleIds(ctx, 'member', rows.map((r) => r.member_id)); const hidden = rows.filter((r) => mine.has(r.member_id)); if (!hidden.length) return null;
+  const given = new Set((await openTags('medication check', () => query<{ order_id: string; due_at: Date }>(`select order_id, due_at from o_med_dose where agency_id = $1 and order_id = any($2::uuid[]) and deleted_at is null and corrected is not true and due_at is not null`, [ctx.agency.id, hidden.map((r) => r.id)]))).map((d) => `${d.order_id}:${new Date(d.due_at).getTime()}`));
+  const doses = hidden.reduce((sum, o) => sum + dueTimes(planOf(o), on, on, tz).filter((d) => !d.held && !given.has(`${o.id}:${d.at.getTime()}`)).length, 0); if (!doses) return null;
+  const boss = await medManager(ctx.agency.id); const [who] = boss ? await query<{ name: string }>(`select name from "user" where id = $1`, [boss]) : []; return { doses, ask: who?.name ?? null };
+}
 export async function pass(ctx: Ctx, input: { day: string; program_id: string | null }) {
   const s = await assertMedsOn(ctx); if (!ctx.can('med_order.view')) throw forbidden(); const tz = ctx.agency.timezone; const at = now(); const until = addDays(input.day, 1);
   const orders = (await ordersFor(ctx, [{ field: 'status', op: 'in', value: PUT_ON_RECORD }, { field: 'program_id', op: 'in', value: input.program_id ? [input.program_id] : s.programs }])).filter((o) => (!o.stopped_at || dayIn(tz, new Date(iso(o.stopped_at))) >= input.day) && dayIn(tz, new Date(iso(o.start_at))) <= input.day);
-  if (!orders.length) return { settings: s, members: [] };
+  const restricted = await hiddenDue(ctx, input.day, input.program_id ? [input.program_id] : s.programs, orders.map((o) => o.id));
+  if (!orders.length) return { settings: s, members: [], restricted };
   const ids = orders.map((o) => o.id); const people = [...new Set(orders.map((o) => String(o.member_id)))];
   const doses = await query<Record<string, unknown> & { order_id: string; due_at: Date | null; at: Date; outcome: string; follow_up_at: Date | null; effect: string | null }>(`select ${DOSE_COLUMNS} from o_med_dose d where d.agency_id = $1 and d.order_id = any($2::uuid[]) and d.deleted_at is null and d.corrected is not true and (agency_day($1, coalesce(d.due_at, d.at)) between ($3::date - 2) and $4::date)`, [ctx.agency.id, ids, input.day, until]);
   const members = await query<{ id: string; name: string; number: string; date_of_birth: string | null }>(`select id, trim(concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name)) as name, number, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, people]);
@@ -161,7 +172,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
     return { ...m, allergies: known.filter((a) => !a.no_known_allergies).map((a) => [a.allergen, a.reaction].filter(Boolean).join(': ')), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
   }).filter((m) => m.scheduled.length || m.prn.length || m.follow_ups.length);
   out.sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || Number(b.due > 0) - Number(a.due > 0) || a.name.localeCompare(b.name));
-  return { settings: s, members: out };
+  return { settings: s, members: out, restricted };
 }
 
 /** Everything waiting for this person to confirm as the second person. */

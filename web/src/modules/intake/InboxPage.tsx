@@ -1,7 +1,7 @@
 // Referral inbox (research CM-S03; flow steps a_recv, a_import, a_manual, a_inbox in docs/ehr-flow.md). One shared
 // inbox for every entry route, laid out like Front's shared inboxes: views with their counts on the left, the
 // queue as a table with age, owner and backup, missing elements and duplicate warnings; claim and assign in place.
-import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
@@ -14,25 +14,31 @@ import { RecordForm } from '../../platform/RecordForm';
 import { UserInput } from '../../platform/FieldInput';
 import { DataTable } from '../../platform/DataTable';
 import { StatusWork } from './StatusWork';
+import { EmailInbox } from './EmailInbox';
+import { Head } from '../../ui/Page';
+import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
 
-type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all' | 'status';
+type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'waitlist' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email';
 export interface InboxRow {
-  id: string; number: string; status: string; urgency: string | null; origin: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
+  id: string; number: string; status: string; urgency: string | null; origin: string | null; source_name: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
-  episode_id: string | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
+  episode_id: string | null; place: number | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
 }
-interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: { notOpenedHours: number | null } }
+interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues }
 
 const VIEWS: Array<{ key: View; label: string; hint: string }> = [
+  { key: 'open', label: 'Open', hint: 'Every referral waiting for a decision' },
   { key: 'new', label: 'Unassigned', hint: 'Open referrals without an owner' },
   { key: 'mine', label: 'Mine', hint: 'Open referrals you own' },
   { key: 'backup', label: 'My backup', hint: 'Open referrals where you are the backup owner' },
   { key: 'late', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
   { key: 'waiting', label: 'Pending information', hint: 'Missing details requested from the referrer' },
+  { key: 'waitlist', label: 'Waitlist', hint: 'Waiting for a place, highest priority first' },
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
   { key: 'all', label: 'All', hint: 'All incoming referrals' },
+  { key: 'email', label: 'Email', hint: 'The shared intake mailbox' },
   { key: 'status', label: 'Status for the plan', hint: 'Statuses to record before the monthly return file' },
 ];
 
@@ -44,7 +50,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const view = (params.get('view') as View) || 'new';
+  const view = (params.get('view') as View) || 'open';
   const [q, setQ] = useState('');
   const [programId, setProgramId] = useState<string | undefined>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -52,9 +58,10 @@ export function InboxPage() {
   const [owner, setOwner] = useState<string | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [timing, setTiming] = useState(false);
   const inbox = useQuery({
     queryKey: ['intake', 'inbox', view, q, programId],
-    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view === 'status' ? 'new' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
+    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view === 'status' || view === 'email' ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
     refetchInterval: 60_000,
   });
   const programs = useQuery({ queryKey: ['intake', 'programs'], queryFn: () => listRecords('program', { pageSize: 100 }) as unknown as Promise<{ records: Array<{ id: string; name: string }> }> });
@@ -86,28 +93,20 @@ export function InboxPage() {
 
   return (
     <div className="ss-page ri-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Referral inbox</Typography.Title>
-        </div>
-        <Space wrap>
-          {can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>}
-          <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void refresh()} /></Tooltip>
-        </Space>
-      </header>
+      <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
       <div className="ri-layout">
         <nav className="ri-views" aria-label="Referral views">
           {VIEWS.map((v) => (
             <Tooltip key={v.key} title={v.hint} placement="right">
               <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
-                onClick={() => { setSelected([]); setParams(v.key === 'new' ? {} : { view: v.key }); }}>
+                onClick={() => { setSelected([]); setParams(v.key === 'open' ? {} : { view: v.key }); }}>
                 <span>{v.label}</span><span className="ri-count">{counts?.[v.key] ?? ''}</span>
               </button>
             </Tooltip>
           ))}
         </nav>
         <section className="ri-main" aria-label={VIEWS.find((v) => v.key === view)?.label}>
-          {view === 'status' ? <StatusWork /> : <>
+          {view === 'email' ? <EmailInbox /> : view === 'status' ? <StatusWork /> : <>
           <div className="ri-toolbar">
             <Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />
             <Select allowClear placeholder="Program" value={programId} onChange={setProgramId} className="ri-program" aria-label="Program" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: p.name }))} />
@@ -118,20 +117,23 @@ export function InboxPage() {
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
               </Space>
             )}
+            {can('setup.agency') && inbox.data && <Button type="text" className="ri-timing" onClick={() => setTiming(true)}>Timing</Button>}
           </div>
+          {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
           {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
             rowKey="id" size="middle" loading={inbox.isLoading} dataSource={inbox.data?.rows ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
             rowSelection={editable && view !== 'decided' ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
             rowClassName={(r) => `${r.late ? 'ri-row-late' : ''}${!r.opened_at && r.status === 'new' ? ' ri-row-unread' : ''}`.trim()}
-            locale={{ emptyText: view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
+            locale={{ emptyText: view === 'open' ? 'No open referrals' : view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
             columns={[
-              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
-              { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', render: (v: string, r) => <div><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text></div> },
-              { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
+              { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', sorter: (a, b) => a.name.localeCompare(b.name), filters: [{ text: 'Expedited', value: 'expedited' }, { text: 'Routine', value: 'routine' }], onFilter: (v, r) => (r.urgency ?? 'routine') === v, render: (v: string, r) => <div><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text></div> },
+              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.source_name).filter(Boolean) as string[])].map((v) => ({ text: v, value: v })), onFilter: (v, r) => r.source_name === v, render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              { title: 'Origin', dataIndex: 'origin', width: 150, filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.origin).filter(Boolean) as string[])].map((v) => ({ text: option('referral_origin', v)?.label ?? v, value: v })), onFilter: (v, r) => r.origin === v, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
               { title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') },
-              { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
+              { title: 'Owner', dataIndex: 'owner_id', width: 170, filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.owner_id).filter(Boolean) as string[])].map((v) => ({ text: personName(v), value: v })), onFilter: (v, r) => r.owner_id === v, render: (v: string | null) => person(v, 'Owner') },
               { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
               { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
               { title: 'Checks', key: 'checks', width: 190, render: (_: unknown, r) => (
@@ -141,8 +143,9 @@ export function InboxPage() {
                   {r.not_opened && <Tag color="red" variant="filled">Not opened</Tag>}
                 </span>
               ) },
+              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
               { title: 'Status', dataIndex: 'status', width: 150, render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
-              { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting'].includes(r.status) ? (
+              { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
                     <Button type="text" aria-label={`Actions for ${r.name}`}>⋯</Button>

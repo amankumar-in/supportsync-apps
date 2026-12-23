@@ -1,6 +1,7 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -1375,6 +1376,11 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${count(daysLate, 'day')}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
           if (row.owner_id && (await notify(row.agency_id, row.owner_id, { title: `Overdue: ${row.title}${about}`, body: to.userId && to.userId !== row.owner_id ? 'Your supervisor has been told.' : null, link, kind: 'escalation' }))) told.push(row.owner_id);
           await run.log('step_escalated', row.step_key, { due: row.due_date, daysLate, told });
+          // The task keeps its own record of each escalation: when, and who was told (TASK-103, TASK-184).
+          if (row.task_id) {
+            const names = told.length ? (await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [told])).map((u) => u.name) : [];
+            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: nobody to tell' });
+          }
         });
         result.escalations += 1;
       }
@@ -1398,3 +1404,27 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
 
 /** For tests: forget when instances were last checked for date-based phases. */
 export const resetDateChecks = () => lastDateCheck.clear();
+
+/** After the holiday list or the working week changes, running business-day deadlines are counted again (TASK-177).
+ *  Each date that moves is kept on the case's history and on the task, with both dates, and the owner is told. */
+export async function recountDeadlines(agencyId: string): Promise<number> {
+  const open = () => query<{ id: string; instance_id: string; step_key: string; title: string; owner_id: string | null; task_id: string | null; due: string | null }>(
+    `select s.id, s.instance_id, s.step_key, s.title, s.owner_id, s.task_id, to_char(s.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id
+      where s.agency_id = $1 and i.status = 'active' and s.status in ('available', 'in_progress', 'blocked') and s.deadline->>'unit' in ('business_days', 'working_days')`, [agencyId]);
+  const before = await open();
+  for (const instanceId of new Set(before.map((s) => s.instance_id))) {
+    await withInstance(instanceId, systemActor, (run) => run.reevaluate(null)).catch(logFailure('Counting deadlines again'));
+  }
+  const after = new Map((await query<{ id: string; due: string | null }>(`select id, to_char(due_date, 'YYYY-MM-DD') as due from wf_step where agency_id = $1 and id = any($2::uuid[]) and status in ('available', 'in_progress', 'blocked')`, [agencyId, before.map((s) => s.id)])).map((s) => [s.id, s.due]));
+  let moved = 0;
+  for (const step of before) {
+    const to = after.get(step.id);
+    if (to === undefined || to === step.due) continue;
+    moved += 1;
+    const words = `Deadline moved from ${step.due ?? 'no date'} to ${to ?? 'no date'} after the holiday calendar changed`;
+    await query(`insert into wf_event (agency_id, instance_id, step_key, type, actor_id, actor_name, at, detail) values ($1,$2,$3,'deadline_moved',$4,$5,$6,$7)`, [agencyId, step.instance_id, step.step_key, SYSTEM_USER_ID, SYSTEM_USER_NAME, now(), JSON.stringify({ from: step.due, to })]);
+    if (step.task_id) await audit({ agencyId, userId: null, userName: SYSTEM_USER_NAME, action: 'activity', object: 'task', recordId: step.task_id, recordLabel: '', summary: words });
+    if (step.owner_id) await notify(agencyId, step.owner_id, { title: `Deadline moved: ${step.title}`, body: words, link: step.task_id ? `/tasks?task=${step.task_id}` : '/tasks' });
+  }
+  return moved;
+}

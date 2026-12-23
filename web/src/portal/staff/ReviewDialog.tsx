@@ -2,7 +2,7 @@
 // itself, and the way to send it back. Precedent: opening a result in the MyChart In Basket before acting on it.
 import { PdfFile } from '../pdf';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Descriptions, Input, Modal, Typography } from 'antd';
+import { App, Button, Checkbox, Descriptions, Input, Modal, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { contentPath } from '../../modules/documents/api';
@@ -15,7 +15,7 @@ export type ReviewItem = StaffTodo & { type: 'todo' | 'details' | 'signature' | 
 
 export function ReviewDialog({ item, onClose, onDone }: { item: ReviewItem | null; onClose: () => void; onDone?: () => void }) {
   const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient();
-  const [reason, setReason] = useState<string | null>(null); const [busy, setBusy] = useState<'verify' | 'back' | null>(null);
+  const [reason, setReason] = useState<string | null>(null); const [untold, setUntold] = useState<string | null>(null); const [busy, setBusy] = useState<'verify' | 'back' | null>(null);
   const close = () => { setReason(null); onClose(); };
   if (!item) return null;
   const details = item.type === 'details';
@@ -24,17 +24,19 @@ export function ReviewDialog({ item, onClose, onDone }: { item: ReviewItem | nul
   const act = async (action: 'verify' | 'return' | 'decline') => {
     setBusy(action === 'verify' ? 'verify' : 'back');
     try {
-      await api(`/api/members/${item.member_id}/portal/${details ? 'changes' : 'todos'}/${item.id}/action`, { json: { action, reason: action === 'verify' ? null : reason } });
+      const done = await api<{ not_told?: boolean }>(`/api/members/${item.member_id}/portal/${details ? 'changes' : 'todos'}/${item.id}/action`, { json: { action, reason: action === 'verify' ? null : reason, ...(details && action === 'verify' && untold?.trim() ? { no_notice_reason: untold } : {}) } });
       void message.success(action === 'verify' ? 'Verified' : 'Sent back');
+      if (done.not_told) void message.warning('The old phone or email could not be sent a notice. Call the member to tell them their contact details changed.', 10);
       await client.invalidateQueries({ queryKey: ['member-todos'] }); onDone?.(); close();
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(null); }
   };
   const back = details ? 'Decline' : 'Return';
+  const contact = details && (item.fields ?? []).some((f) => f.label === 'Phone' || f.label === 'Email');
   if (item.type === 'release') return <ReleaseDialog item={item} onClose={close} />;
   return (
     <Modal open title={item.title} onCancel={close} width={640} footer={can('member.edit') ? [
       reason === null ? <Button key="back" onClick={() => setReason('')}>{back}</Button> : <Button key="send" danger loading={busy === 'back'} disabled={!reason.trim()} onClick={() => void act(details ? 'decline' : 'return')}>{details ? 'Decline' : 'Send back'}</Button>,
-      <Button key="verify" type="primary" loading={busy === 'verify'} onClick={() => void act('verify')}>Verify</Button>,
+      <Button key="verify" type="primary" loading={busy === 'verify'} disabled={untold !== null && !untold.trim()} onClick={() => void act('verify')}>Verify</Button>,
     ] : null}>
       <p><Link to={item.to} onClick={close}>{item.member_name}</Link>{item.responded_at && <Typography.Text type="secondary"> · {formatDateTime(item.responded_at)}</Typography.Text>}
         {item.responded_as === 'helper' && <Typography.Text type="secondary"> · Helper: {item.responded_name}</Typography.Text>}
@@ -46,6 +48,10 @@ export function ReviewDialog({ item, onClose, onDone }: { item: ReviewItem | nul
       {file && src && (file.mime?.startsWith('image/') ? <a href={src} target="_blank" rel="noreferrer"><img className="ps-review-file" src={src} alt={file.name} /></a>
         : file.mime === 'application/pdf' ? <div className="ps-review-pdf"><PdfFile url={src} /></div>
           : <a href={src} target="_blank" rel="noreferrer">Open {file.name}</a>)}
+      {contact && <>
+        <Checkbox checked={untold !== null} onChange={(e) => setUntold(e.target.checked ? '' : null)}>Do not tell the old phone or email</Checkbox>
+        {untold !== null && <><label className="ps-block" htmlFor="ps-review-untold">Why telling it would put the member in danger</label><Input.TextArea id="ps-review-untold" rows={2} maxLength={500} value={untold} onChange={(e) => setUntold(e.target.value)} /></>}
+      </>}
       {reason !== null && <><label className="ps-block" htmlFor="ps-review-reason">{details ? 'Why it is declined. The member sees this.' : 'What the member should do. They see this.'}</label><Input.TextArea id="ps-review-reason" autoFocus rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></>}
     </Modal>
   );

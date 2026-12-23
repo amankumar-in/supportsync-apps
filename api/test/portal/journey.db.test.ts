@@ -12,6 +12,7 @@ describe.skipIf(!url)('member app journey', () => {
   let db: typeof import('../../src/db/client.js');
   let staff: Record<string, string>; let outsider: Record<string, string>;
   let memberId = ''; let start = ''; let member: Record<string, string> = {};
+  let setupCode = '';
   const slug = `zztest-portal-${Date.now()}`;
   const memberEmail = `mila@${slug}.test`;
   const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
@@ -54,7 +55,7 @@ describe.skipIf(!url)('member app journey', () => {
     const made = await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', email: memberEmail, send: true });
     expect(made.statusCode).toBe(201);
     expect(made.json()).toMatchObject({ kind: 'link', emailed: true });
-    start = made.json().path as string;
+    start = made.json().path as string; setupCode = made.json().code as string; expect(setupCode).toMatch(/^\d{6}$/);
     expect(start).toMatch(/^\/my\/start\/[A-Za-z0-9_-]{30,}\?agency=zztest-portal-\d+$/);
     // The email says an account is ready, with the link, and nothing about care.
     const [mail] = await db.query<{ to_address: string; body: string; subject: string }>(`select to_address, body, subject from outbox_message where kind = 'portal_invite' and member_id = $1`, [memberId]);
@@ -63,7 +64,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(mail!.body).not.toMatch(/Mila|care plan|diagnos|Medi-Cal/i);
   });
 
-  it('sets the account up only with the link, the right date of birth and the terms', async () => {
+  it('sets the account up only with the link, the code, the right date of birth and the terms', async () => {
     const token = start.split('/').pop()!.split('?')[0]!;
     expect((await call('GET', '/api/portal/invite/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {})).json().message).toMatch(/expired/i);
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json()).toMatchObject({ ok: true, kind: 'link', needs_date_of_birth: true, min_password: 12 });
@@ -71,7 +72,8 @@ describe.skipIf(!url)('member app journey', () => {
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
     const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member website'`, [memberId]);
     expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave one/s);
-    const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true };
+    const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true, code: setupCode };
+    expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, code: setupCode === '000000' ? '111111' : '000000' })).json().message).toMatch(/does not match/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/tick the box/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, date_of_birth: '1988-08-09' })).json().message).toMatch(/does not match/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, password: 'short' })).json().message).toMatch(/12 characters/);
@@ -86,6 +88,10 @@ describe.skipIf(!url)('member app journey', () => {
 
   it('shows the member their own app and keeps staff sign-ins and the staff API apart', async () => {
     const me = (await call('GET', '/api/portal/me', member)).json();
+    // Right after set-up the contact choices are shown to be confirmed, once.
+    expect(me.confirm_contact).toBe(true);
+    expect((await call('POST', '/api/portal/contact-confirmed', member, {})).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/me', member)).json().confirm_contact).toBe(false);
     expect(me).toMatchObject({ signed_in: true, nothing: false, kind: 'member', agency: { name: 'ZZTEST Portal Agency' }, acting: { member_id: memberId, self: true } });
     // A staff sign-in has no member app account; a member's sign-in opens nothing in the staff API.
     expect((await call('GET', '/api/portal/me', staff)).statusCode).toBe(403);
@@ -435,6 +441,25 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await ready()).toBe(false);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
     expect(await ready()).toBe(true);
+    // The agency's own name for a part, a part left out for one program, and what goes straight onto the record.
+    const portalSet = (value: object) => db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || $2::jsonb) where id = (select agency_id from o_member where id = $1)`, [memberId, JSON.stringify(value)]);
+    const [episode] = await db.query<{ program_id: string }>(`select program_id from o_episode where member_id = $1 and program_id is not null and deleted_at is null limit 1`, [memberId]);
+    await portalSet({ labels: { health: { en: 'My wellbeing' } }, ...(episode ? { hidden_by_program: { [episode.program_id]: ['care_plan'] } } : {}) });
+    const named = (await call('GET', '/api/portal/me', member)).json() as { labels: Record<string, string>; acting: { scopes: string[] } };
+    expect(named.labels.health).toBe('My wellbeing');
+    expect((await call('GET', '/api/portal/me', { ...member, 'x-language': 'es' })).json().labels.health).toBeUndefined();
+    if (episode) expect(named.acting.scopes).not.toContain('care_plan');
+    await portalSet({ labels: {}, hidden_by_program: {} });
+    // Checking in shows what it asks about; what the member says is wrong reaches staff, and nothing on the chart changes.
+    type Check = { done: boolean; steps: Array<{ key: string; phone?: string | null; answer: { ok: boolean; note: string | null } | null }> };
+    const checkAt = `/api/portal/appointments/${later}/check-in`;
+    const start = (await call('GET', checkAt, member)).json() as Check;
+    expect(start.steps.map((s) => s.key)).toEqual(expect.arrayContaining(['details', 'coverage', 'medicines', 'papers']));
+    expect((await call('POST', checkAt, member, { step: 'details', ok: false })).statusCode).toBe(400);
+    await call('POST', checkAt, member, { step: 'details', ok: true });
+    const after = (await call('POST', checkAt, member, { step: 'medicines', ok: false, note: 'ZZTEST I stopped the water pill' })).json() as Check;
+    expect(after.steps.find((s) => s.key === 'medicines')!.answer).toEqual({ ok: false, note: 'ZZTEST I stopped the water pill' });
+    expect((await db.query<{ description: string }>(`select description from o_task where source_key like $1`, [`checkin:${later}:%`]))[0]!.description).toContain('water pill');
     // Soonest first, and staff are named by what they are to the member, never by a job title or role.
     const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
     expect(listed.length).toBeGreaterThan(1);
@@ -508,7 +533,10 @@ describe.skipIf(!url)('member app journey', () => {
     const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; type: string; member_id: string; reported: string; on_file: string }>;
     const mine = queue.find((i) => i.type === 'details' && i.member_id === memberId)!;
     expect(mine.reported).toContain('(805) 555-0199');
-    expect((await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' })).statusCode).toBe(200);
+    // The number that was replaced is told before the change (PORT-038); this member never agreed to texts or email, so staff are told to call.
+    const verified = await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' });
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json().not_told).toBe(true);
     expect((await db.query<{ phone: string }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toContain('555');
     expect((await call('GET', '/api/portal/profile', member)).json().checking).toEqual([]);
   });
@@ -774,9 +802,9 @@ describe.skipIf(!url)('member app journey', () => {
     await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId: org!.agency_id, roleId: org!.role_id, name: 'Sasha Second', email: `sasha@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
     const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string };
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string; code: string };
     const token = invite.path.split('/').pop()!.split('?')[0]!;
-    const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     expect(accepted.statusCode, accepted.body).toBe(200);
     // Nothing shows until a second person approves, and the helper is told that plainly.
     const session = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `nora@${slug}.test`, password: 'amber-Window-tree-2!' } });
@@ -825,8 +853,8 @@ describe.skipIf(!url)('member app journey', () => {
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Hal', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `hal@${slug}.test` })).json().id as string;
     await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['documents', 'todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' });
     await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string };
-    const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string; code: string };
+    const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     const hal = { cookie: [accepted.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
     expect((await call('GET', '/api/portal/releases', hal)).statusCode).toBeGreaterThanOrEqual(400);
     expect((await call('POST', '/api/portal/releases', hal, { recipient: 'x', contact: 'x', what: 'x', purpose: 'x', categories: ['general_medical'], until_on: '2027-03-01' })).statusCode).toBeGreaterThanOrEqual(400);
@@ -873,6 +901,25 @@ describe.skipIf(!url)('member app journey', () => {
     const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' });
     expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([expect.objectContaining({ id: referral.id, service: 'food_assistance', organization: 'ZZTEST Food Bank', status: 'sent' })]);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
+  });
+
+  it('makes a printed sheet only after identity is checked, and its short code opens set-up', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const other = await engine.createRecord(await systemCtx(a!.agency_id), 'member', { first_name: 'ZZTEST', last_name: 'Zztestsheet', date_of_birth: '1970-04-02' });
+    const make = (identity_method: string | null) => call('POST', `/api/members/${other.id}/portal/invites`, staff, { kind: 'sheet', identity_method });
+    expect((await make(null)).statusCode).toBe(400);
+    const made = (await make('photo_id')).json() as { sheet: { code: string } };
+    expect(made.sheet.code).toMatch(/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){2}$/);
+    expect((await call('GET', `/api/portal/invite/${made.sheet.code.replace(/-/g, '')}`, {})).statusCode).toBe(200);
+  });
+
+  it('asks a member to agree again only when the terms have changed', async () => {
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(false);
+    await db.query(`update portal_account set terms_version = 'ZZTEST-old' where member_id = $1 and kind = 'member'`, [memberId]);
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(true);
+    expect((await call('POST', '/api/portal/terms', member, {})).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(false);
   });
 
   it('shows signed notes, and holds one back only on a clinician’s ground', async () => {

@@ -162,6 +162,8 @@ export interface ObjectDef {
    * direct links) to people without the "See sensitive information" permission, except the person who wrote them.
    */
   restrictedField?: string;
+  /** Its records can carry sensitive tags (platform/sensitive.ts). Every type with a `restrictedField` and a member can already. */
+  taggable?: boolean;
   /**
    * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.

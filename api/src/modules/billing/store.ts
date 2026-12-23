@@ -4,6 +4,7 @@ import { licenseProblem } from '../workforce/logic.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -121,18 +122,20 @@ export const sys = { system: true } as const;
 
 /** True unless the agency's single-person exception was approved by a second person and is on (BILL-275). */
 export const twoPeopleRequired = (ctx: Ctx): boolean => billingSettings(ctx).singlePersonException?.status !== 'on';
-export const get = (ctx: Ctx, object: string, id: string) => getRecord(ctx, object, id, sys);
+// A visit with a sensitive tag is billed like any other, so these reach every record. What a person reads of it is decided where it is shown
+// (restricted.ts hides the code; a list for choosing adds `tagsSql`).
+export const get = (ctx: Ctx, object: string, id: string) => openTags('billing', () => getRecord(ctx, object, id, sys));
 export const find = async (ctx: Ctx, object: string, id: unknown): Promise<RecordRow | null> => {
   if (!isUuid(id)) return null;
-  return getRecord(ctx, object, id, sys).catch(ifMissing(null));
+  return get(ctx, object, id).catch(ifMissing(null));
 };
-export const create = (ctx: Ctx, object: string, data: Row) => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys);
+export const create = (ctx: Ctx, object: string, data: Row) => openTags('billing', () => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys));
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */
-export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason });
+export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => openTags('billing', () => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason }));
 
 /** Rows straight from a record type's table, for sums and bulk reads. Always scoped to the agency. */
 export async function rows<T = Row>(ctx: Ctx, object: string, where: string, params: unknown[] = [], tail = ''): Promise<T[]> {
-  return query<T>(`select t.* from o_${object} t where t.agency_id = $1 and t.deleted_at is null and (${where}) ${tail}`, [ctx.agency.id, ...params]);
+  return openTags('billing', () => query<T>(`select t.* from o_${object} t where t.agency_id = $1 and t.deleted_at is null and (${where}) ${tail}`, [ctx.agency.id, ...params]));
 }
 
 export const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');

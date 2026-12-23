@@ -16,7 +16,7 @@ import {
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
 import { faxAdapter } from './fax.js';
-import { getDocument, logAccess, mayName } from './files.js';
+import { assertSubject, getDocument, logAccess, mayName } from './files.js';
 import { disposition } from './http-files.js';
 import { internal } from './internal.js';
 import { readBlob } from './storage.js';
@@ -72,6 +72,8 @@ export async function esignRoutes(app: FastifyInstance) {
       document_id: z.string().uuid().optional(), document_ids: z.array(z.string().uuid()).max(10).optional(), template_id: z.string().uuid().optional(), title: z.string().max(200).optional(), member_id: z.string().uuid().nullable().optional(), episode_id: z.string().uuid().nullable().optional(),
       object: z.string().nullable().optional(), record_id: z.string().uuid().nullable().optional(), signers: z.array(signer).max(20).optional(),
     }).parse(request.body);
+    // The request carries the member's facts and goes on their record, so it takes someone who may open the member and the record it is about.
+    await assertSubject(ctx, { memberId: body.member_id, episodeId: body.episode_id, object: body.object, recordId: body.record_id }); for (const s of body.signers ?? []) await assertSubject(ctx, { memberId: s.member_id });
     reply.code(201);
     return createRequest(ctx, { documentId: body.document_id, documentIds: body.document_ids, templateId: body.template_id, title: body.title, memberId: body.member_id, episodeId: body.episode_id, object: body.object, recordId: body.record_id, signers: body.signers });
   });

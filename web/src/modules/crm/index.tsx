@@ -32,7 +32,8 @@ registerRecordLayout('campaign', [
   { key: 'rel-opportunity-campaign_id', label: 'Opportunities', tabs: ['rel-opportunity-campaign_id'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
 for (const object of ['contact', 'lead'] as const) registerBulkAction(object, ({ ids, done }) => <AddToCampaign object={object} ids={ids} onDone={done} />);
-for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
+// A member's duplicates stand in the member's one notice (members/MemberNotice.tsx).
+for (const object of ['lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
 
 registerListFoot('lead', () => <HiddenLeads />);
 registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });
@@ -56,6 +57,7 @@ registerListViews('opportunity', [
 
 registerModule({
   routes: [
+    { path: 'duplicates', element: lazy(() => import('./DuplicatesPage').then((m) => ({ default: m.DuplicatesPage }))) },
     { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
     { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },

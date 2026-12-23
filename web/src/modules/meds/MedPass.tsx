@@ -5,13 +5,13 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { ageFrom, formatClock, formatDate, formatDateTime } from '../../lib/format';
+import { ageFrom, count as counted, formatClock, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Notice, Section, Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { DoseDetail } from './DoseDetail';
 import { DoseDialog, EffectDialog, type DoseTarget } from './DoseDialogs';
@@ -44,6 +44,7 @@ export function MedPass({ programs }: { programs: Array<{ id: string; name: stri
         {programs.length > 1 && <Select allowClear aria-label="Program" placeholder="All programs" className="md-find" value={program ?? undefined} onChange={(v) => set({ program: v ?? null })} options={programs.map((p) => ({ value: p.id, label: p.name }))} />}
         <span className="md-end">{phone ? <Select aria-label="Show" className="md-find" value={show} onChange={setShow} options={views} /> : <Segmented aria-label="Show" value={show} onChange={(v) => setShow(String(v))} options={views} />}</span>
       </div>
+      <Notice of={[d.restricted && { tone: 'warn', title: `Restricted medication due: ${counted(d.restricted.doses, 'dose')}`, why: `You cannot open these orders. Tell ${d.restricted.ask ?? 'your supervisor'} now, so that someone with access gives them.` }]} />
       {!m ? <Nothing title={show === 'all' ? 'No medications on this day' : 'No members'} /> : (
         <div className="md-pass">
           {phone ? <Select aria-label="Member" className="ss-full" value={m.id} onChange={(id) => set({ member: id })} showSearch={searchBox(rows.length)} options={rows.map((x) => ({ value: x.id, label: [x.name, marks(x)].filter(Boolean).join(' · ') }))} />

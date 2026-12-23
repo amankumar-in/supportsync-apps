@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Segmented, Tabs } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { LeftOut } from '../../../platform/LeftOut';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -69,6 +70,7 @@ export function FormsPage() {
       {tab === 'due' && (
         <>
           <div className="clb-filters"><Segmented aria-label="Whose members" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
+          <LeftOut />
           {due.error ?? owed.error ? <LoadError error={due.error ?? owed.error} onRetry={() => { void due.refetch(); void owed.refetch(); }} /> : (
             <DataTable<DueRow> rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}
               opens={{ to: (r) => r.to, run: (r) => (r.to ? void navigate(r.to) : r.start && setStart(r.start)), when: (r) => Boolean(r.to) || can('form_response.create') }}
@@ -124,6 +126,7 @@ function Grid({ form }: { form: FormRow }) {
   return (
     <section className="cl-grid-block">
       <h2>{form.name}</h2>
+      <LeftOut />
       <Loadable query={q}>
         {(d) => (
           <DataTable<GridRow> opens={{ to: (r) => `/o/member/${r.memberId}?tab=chart-assessments` }} rowKey="episodeId" dataSource={d.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }} cards={d.points.map((p) => p.label)}

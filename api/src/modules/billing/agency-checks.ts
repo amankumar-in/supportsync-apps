@@ -7,6 +7,7 @@ import { badRequest, notFound } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { calendarDaysBetween } from '../workflow/calendar.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from './access.js';
 import { agencyPicklists } from '../../platform/engine.js';
@@ -43,27 +44,34 @@ export const ruleFactsOf = (line: Row, day: string): RuleFacts => ({
 
 /** Kinds of information a payer gets only with the member's consent or another legal basis on file. */
 const PRIVATE: DisclosureCategory[] = ['sud_part2', 'minor_consent_service', 'reproductive_health', 'gender_affirming_care'];
+const TAG_KIND: Record<string, DisclosureCategory> = { part2: 'sud_part2', minor_consent: 'minor_consent_service', abortion: 'reproductive_health' };
 /** Which diagnosis codes of a charge come from a restricted record, and whether its disclosure to the payer has a basis. The finding never says what kind of service it is. */
-async function privacy(ctx: Ctx, line: Row, note: Row | null, payerName: string | null, diagnoses: string[]): Promise<{ restricted: string[]; findings: ExtraFinding[] }> {
-  const marked = diagnoses.length ? await query<{ code: string; description: string }>(`select code, description from o_diagnosis where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive and upper(code) = any($3::text[])`, [ctx.agency.id, line.member_id, diagnoses.map((d) => d.toUpperCase())]) : [];
+async function privacy(ctx: Ctx, line: Row, note: Row | null, payerName: string | null, diagnoses: string[]): Promise<{ restricted: string[]; tags: string[]; findings: ExtraFinding[] }> {
+  // Compared here and not in the question: the code of a tagged diagnosis is sealed in the database.
+  const wanted = diagnoses.map((d) => d.toUpperCase());
+  const marked = wanted.length ? (await openTags('billing', () => query<{ code: string | null; description: string; tags: string[] | null }>(`select code, description, sensitive_tags as tags from o_diagnosis where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive`, [ctx.agency.id, line.member_id]))).flatMap((d) => (d.code && wanted.includes(d.code.toUpperCase()) ? [{ ...d, code: d.code }] : [])) : [];
   const restricted = [...new Set([...marked.map((m) => m.code.toUpperCase()), ...(note?.sensitive && note.diagnosis_code ? [String(note.diagnosis_code).toUpperCase()] : [])])].filter((d) => diagnoses.some((x) => x.toUpperCase() === d));
-  const kinds = new Set<DisclosureCategory>();
+  const tags = [...new Set([...marked.flatMap((m) => m.tags ?? []), ...((note?.sensitive_tags as string[] | null) ?? [])])];
+  const kinds = new Set<DisclosureCategory>(tags.flatMap((t) => TAG_KIND[t] ?? []));
   if (note?.sensitive && note.restriction_reason === 'part2') kinds.add('sud_part2');
   if (note?.sensitive && note.restriction_reason === 'minor_consent') kinds.add('minor_consent_service');
   for (const code of restricted) { const kind = categoryOf({ kind: 'problem', name: marked.find((m) => m.code.toUpperCase() === code)?.description ?? '', code, system: 'icd10', sensitive: true, data: {} } as Parameters<typeof categoryOf>[0]); if ((PRIVATE as string[]).includes(kind)) kinds.add(kind as DisclosureCategory); }
+  const wait = (): ExtraFinding => ({ code: 'sensitive_disclosure', level: 'hold', reason: 'sensitive_disclosure', owner: RULE_OWNERS.privacy, message: 'This service comes from a restricted record, and nothing on file allows its disclosure to the payer. The privacy officer records the member’s consent or another legal basis.' });
+  // The tag alone does not say which service it was, so no consent for one kind of information can be matched to it.
+  if (tags.includes('sensitive_service')) return { restricted, tags, findings: [wait()] };
   for (const category of kinds) {
     const answer = await canDisclose(ctx, { memberId: String(line.member_id), category, recipientName: payerName, purpose: 'payment' });
-    if (!answer.allowed) return { restricted, findings: [{ code: 'sensitive_disclosure', level: 'hold', reason: 'sensitive_disclosure', owner: RULE_OWNERS.privacy, message: 'This service comes from a restricted record, and nothing on file allows its disclosure to the payer. The privacy officer records the member’s consent or another legal basis.' }] };
+    if (!answer.allowed) return { restricted, tags, findings: [wait()] };
   }
-  return { restricted, findings: [] };
+  return { restricted, tags, findings: [] };
 }
 
 /** Everything these checks say about one charge, and its diagnosis codes that only people with access to restricted records may read. */
-export async function agencyFindings(ctx: Ctx, line: Row, o: { note: Row | null; payerName: string | null; diagnoses: string[] }): Promise<{ findings: ExtraFinding[]; restricted: string[] }> {
+export async function agencyFindings(ctx: Ctx, line: Row, o: { note: Row | null; payerName: string | null; diagnoses: string[] }): Promise<{ findings: ExtraFinding[]; restricted: string[]; tags: string[] }> {
   const day = today(ctx); const date = String(isoDate(line.service_date));
   const [rules, holds, [member], hidden] = await Promise.all([loadRules(ctx), loadHolds(ctx), rows(ctx, 'member', 't.id = $2', [line.member_id], 'limit 1'), privacy(ctx, line, o.note, o.payerName, o.diagnoses)]);
   return {
-    restricted: hidden.restricted,
+    restricted: hidden.restricted, tags: hidden.tags,
     findings: [
       ...groupHoldFindings(holds, { payer: line.payer_id ?? null, program: line.program_id ?? null, staff: line.rendering_user_id ?? null, member: line.member_id ?? null, code: line.service_code ?? line.revenue_code ?? null }, day),
       ...hidden.findings, ...ruleFindings(rules.filter((r) => r.active), ruleFactsOf(line, day)),

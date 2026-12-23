@@ -1,5 +1,6 @@
 // Saving what is typed into the plan. Each part goes to its own record a moment after the typing stops; nothing that was changed elsewhere is written
 // over, and what could not be saved stays on the page and says so. A new objective or action becomes a record with its first words.
+import { restrictedHeader } from '../../../lib/restricted';
 import type { JSONContent } from '@tiptap/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL } from '../../../config';
@@ -79,7 +80,7 @@ export function useWords({ view, tab, on, refresh, onNew }: { view: PlanView; ta
   useEffect(() => {
     if (!on) return undefined; const left = dirty.current;
     const send = () => { const parts = [...dirty.current].filter((k) => !k.startsWith('new:')).map((k) => ({ ...splitKey(k), was: base.current.get(k) ?? '', doc: now.current.get(k) ?? [] })); if (!parts.length) return; const v = live.current;
-      void fetch(`${API_URL}/api/actions/save_document_words`, { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}) }, body: JSON.stringify({ object: 'care_plan', record_id: v.view.plan.id, tab: v.tab, parts }) }).catch(() => undefined); };
+      void fetch(`${API_URL}/api/actions/save_document_words`, { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}), ...restrictedHeader() }, body: JSON.stringify({ object: 'care_plan', record_id: v.view.plan.id, tab: v.tab, parts }) }).catch(() => undefined); };
     const ask = (e: BeforeUnloadEvent) => { if (dirty.current.size) e.preventDefault(); };
     window.addEventListener('beforeunload', ask); window.addEventListener('pagehide', send); return () => { window.removeEventListener('beforeunload', ask); window.removeEventListener('pagehide', send); if (left.size) void flush(); };
   }, [on, flush]);

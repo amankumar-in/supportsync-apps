@@ -1,5 +1,6 @@
 // Documents on the member website: what the team shared and what was signed, seen on the page, saved or printed; a file sent in
 // without being asked; and the privacy notice (PORT-149, 151, 152, 154, 155). Precedent: MyChart Document Center.
+import type { Strings } from './strings';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, Radio, Tag } from 'antd';
 import { useEffect, useState } from 'react';
@@ -16,6 +17,28 @@ import { formatPhone } from '../lib/format';
 
 const useDocuments = () => useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
 
+/** A file's name in plain words: no ending, no date (the date stands under it), and the product's own upload names in the reader's language. */
+function plainName(name: string, t: Strings): string {
+  const bare = name.replace(/\.(pdf|png|jpe?g|heic|webp|docx?)$/i, '').replace(/\s+(\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})$/, '').trim();
+  if (/^id$/i.test(bare)) return t.photoId;
+  if (/^insurance card$/i.test(bare)) return t.cardName;
+  if (/^file from member$/i.test(bare)) return t.sentName;
+  return bare || name;
+}
+
+/** Education and other things to read that the care team assigned, in the reader's language where there is one. */
+function Reading() {
+  const { t, lang } = usePortal();
+  const q = useQuery({ queryKey: ['portal-todos'], queryFn: () => papi<{ reading: Array<{ id: string; title: string; not_translated: boolean }> }>('/api/portal/todos') });
+  if (!q.data?.reading?.length) return null;
+  return (
+    <>
+      <h2 className="pt-label">{t.toRead}</h2>
+      <ul className="pt-rows">{q.data.reading.map((x) => <Row key={x.id} to={`/my/todo/${x.id}`} icon="file" title={x.title} line={x.not_translated && lang === 'es' ? t.inEnglish : undefined} />)}</ul>
+    </>
+  );
+}
+
 export function DocumentsPage({ self }: { self: boolean }) {
   const { t, lang } = usePortal(); const q = useDocuments();
   if (q.isLoading) return <Loading />;
@@ -27,14 +50,17 @@ export function DocumentsPage({ self }: { self: boolean }) {
         <>
           <ul className="pt-rows"><Row to="/my/documents/send" icon="upload" title={t.sendUs} /></ul>
           {q.data.documents.length === 0 ? <Card><p className="pt-quiet">{t.docsNone}</p></Card> : (
-            <ul className="pt-rows">{q.data.documents.map((d) => <Row key={d.id} to={`/my/documents/${d.id}`} icon="file" title={d.name} line={longDate(d.date, lang)}
+            <ul className="pt-rows">{q.data.documents.map((d) => <Row key={d.id} to={`/my/documents/${d.id}`} icon="file" title={plainName(d.name, t)} line={longDate(d.date, lang)}
               tag={d.is_new || d.signed || d.only_you ? <>{d.is_new && <Tag color="blue" variant="filled">{t.docNew}</Tag>}{d.signed && <Tag color="green" variant="filled">{t.docSigned}</Tag>}{d.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}</> : undefined} />)}</ul>
           )}
         </>
       )}
+      <Reading />
       {self && <Link to="/my/documents/release" className="pt-link">{t.releaseLink}</Link>}
       {self && <Link to="/my/consents" className="pt-link">{t.consentsLink}</Link>}
       <Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link>
+      <Link to="/my/settings/records" className="pt-link">{t.records}</Link>
+      <Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link>
     </>
   );
 }
@@ -57,14 +83,14 @@ export function DocumentPage() {
   return (
     <>
       <BackLink to="/my/documents" label={t.backDocuments} />
-      <h1 className="pt-hello">{doc.name}</h1>
+      <h1 className="pt-hello">{plainName(doc.name, t)}</h1>
       <p className="pt-meta">{longDate(doc.date, lang)}</p>
       {/* Before the pages: a long document would otherwise hide them. */}
       <Button type="primary" size="large" block onClick={save}>{t.download}</Button>
       {(image || pdf) && <Button size="large" block onClick={print}>{t.print}</Button>}
       {file.isLoading && <Loading />}
       {file.error && <Trouble error={file.error} retry={() => void file.refetch()} />}
-      {url && image && <img className="pt-doc-image" src={url} alt={doc.name} />}
+      {url && image && <img className="pt-doc-image" src={url} alt={plainName(doc.name, t)} />}
       {url && pdf && <><PdfFile url={url} pageLabel={t.pageOf} problem={t.docNoPreview} /><a className="pt-link" href={url} target="_blank" rel="noreferrer">{t.openFull}</a></>}
       {url && !image && !pdf && <Alert type="info" showIcon title={t.docNoPreview} />}
     </>

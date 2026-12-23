@@ -6,7 +6,7 @@
 // Pure functions: dates are plain YYYY-MM-DD days.
 
 export type Freq = 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
-export interface Rule { freq: Freq; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null; count: number | null }
+export interface Rule { freq: Freq; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null; count: number | null; /** A day the agency is closed moves on to the next business day. */ workdays: boolean }
 
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -22,12 +22,12 @@ export function parseRule(text: string | null | undefined): Rule | null {
   const md = Number(parts.BYMONTHDAY);
   const until = parts.UNTIL && isDay(parts.UNTIL.toLowerCase()) ? parts.UNTIL : null;
   const count = parts.COUNT ? Math.max(1, Number(parts.COUNT) || 0) || null : null;
-  return { freq, interval, byDay, byMonthDay: md >= 1 && md <= 31 ? md : null, from: parts.FROM === 'DONE' ? 'DONE' : 'DUE', until, count };
+  return { freq, interval, byDay, byMonthDay: md >= 1 && md <= 31 ? md : null, from: parts.FROM === 'DONE' ? 'DONE' : 'DUE', until, count, workdays: parts.SKIP === '1' };
 }
 
 export function formatRule(rule: Rule): string {
   return [`FREQ=${rule.freq}`, `INTERVAL=${rule.interval}`, rule.byDay.length ? `BYDAY=${rule.byDay.map((d) => DAY_CODES[d]).join(',')}` : null,
-    rule.byMonthDay ? `BYMONTHDAY=${rule.byMonthDay}` : null, rule.from === 'DONE' ? 'FROM=DONE' : null, rule.until ? `UNTIL=${rule.until}` : null, rule.count ? `COUNT=${rule.count}` : null].filter(Boolean).join(';');
+    rule.byMonthDay ? `BYMONTHDAY=${rule.byMonthDay}` : null, rule.from === 'DONE' ? 'FROM=DONE' : null, rule.until ? `UNTIL=${rule.until}` : null, rule.count ? `COUNT=${rule.count}` : null, rule.workdays ? 'SKIP=1' : null].filter(Boolean).join(';');
 }
 
 /** "Every 2 weeks on Monday and Wednesday", "Every month on the 15th", "3 days after completion". */
@@ -40,6 +40,7 @@ export function describeRule(rule: Rule | null): string {
   if (rule.freq === 'WEEKLY' && rule.byDay.length) text += ` on ${listJoin(rule.byDay.map((d) => DAY_NAMES[d]!))}`;
   if (rule.freq === 'MONTHLY' && rule.byMonthDay) text += ` on the ${ordinal(rule.byMonthDay)}`;
   if (rule.until) text += `, until ${rule.until}`;
+  if (rule.workdays) text += ', on business days';
   return text;
 }
 

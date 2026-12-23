@@ -11,7 +11,7 @@ import { Card } from './parts';
 import { say } from './say';
 
 export function SecurityCard() {
-  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const navigate = useNavigate();
+  const [all, setAll] = useState(false); const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const navigate = useNavigate();
   const q = useQuery({ queryKey: ['portal-sign-ins'], queryFn: () => papi<{ sessions: Array<{ device: string; last_active: string; current: boolean }> }>('/api/portal/security') });
   const out = () => modal.confirm({
     title: t.signOutAllSure, okText: t.signOutAll, cancelText: t.cancel,
@@ -21,9 +21,11 @@ export function SecurityCard() {
   return (
     <Card title={t.signedInOn}>
       <ul className="pt-list">
-        {q.data.sessions.map((s, i) => <li key={i}><span className="pt-list-main"><strong>{s.device}</strong><span className="pt-meta">{s.current ? t.thisDevice : `${longDate(s.last_active, lang)}, ${clockTime(s.last_active, lang)}`}</span></span></li>)}
+        {[...q.data.sessions].sort((a, b) => Number(b.current) - Number(a.current) || b.last_active.localeCompare(a.last_active)).slice(0, all ? undefined : 3).map((s, i) => <li key={i}><span className="pt-list-main"><strong>{s.device}</strong><span className="pt-meta">{s.current ? t.thisDevice : `${longDate(s.last_active, lang)}, ${clockTime(s.last_active, lang)}`}</span></span></li>)}
       </ul>
+      {!all && q.data.sessions.length > 3 && <Button type="link" size="large" onClick={() => setAll(true)}>{t.showAllSignIns(q.data.sessions.length)}</Button>}
       <Button size="large" onClick={out}>{t.signOutAll}</Button>
+      <p className="pt-quiet">{t.quickExitNote}</p>
     </Card>
   );
 }

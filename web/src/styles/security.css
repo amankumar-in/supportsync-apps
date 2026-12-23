@@ -12,6 +12,7 @@
 .sec-note { color: var(--ant-color-text-secondary); font-size: 13px; margin: 0 0 16px; }
 .sec-member { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; margin-bottom: 16px; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; }
 .sec-found { display: grid; gap: 8px; }
+.sec-aside { max-width: 32ch; color: var(--ant-color-text-secondary); white-space: normal; }
 .sec-facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 16px; }
 .sec-facts dt { color: var(--ant-color-text-secondary); }
 .sec-facts dd { margin: 0; overflow-wrap: anywhere; }

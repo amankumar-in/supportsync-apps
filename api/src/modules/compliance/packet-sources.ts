@@ -10,6 +10,7 @@ import type { Filter } from '../../platform/types.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import type { Scope } from '../portal/access.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
+import { givenAloneSql } from '../documents/minor-rules.js';
 
 export type Section = 'member' | 'episode' | 'appointment' | 'assessment' | 'care_plan' | 'note' | 'health' | 'referral' | 'placement' | 'consent' | 'document' | 'message' | 'billing';
 /** The order in the packet. */
@@ -46,8 +47,8 @@ export const SOURCES: Source[] = [
   { section: 'referral', object: 'referral', day: 'agency_day($1, t.received_at)', restricted: 'exists (select 1 from o_episode e where e.referral_id = t.id and e.id = any($3::uuid[]))' }, { section: 'referral', object: 'referral_out', day: made },
   { section: 'placement', object: 'foster_request', day: made }, { section: 'placement', object: 'foster_placement', day: `coalesce(t.start_on, ${made})` }, { section: 'placement', object: 'foster_visit', day: 'agency_day($1, t.start_at)' }, { section: 'placement', object: 'foster_absence', day: `coalesce(t.from_on, ${made})` },
   { section: 'placement', object: 'foster_hearing', day: 'agency_day($1, t.at)' }, { section: 'placement', object: 'foster_requirement', day: `coalesce(t.done_on, ${made})` }, { section: 'placement', object: 'foster_sibling', day: made },
-  { section: 'consent', object: 'consent', day: 't.signed_on' }, { section: 'consent', object: 'monthly_service_setup', day: `coalesce(t.consent_on, ${made})` },
-  { section: 'document', object: 'document', day: `coalesce(t.document_date, ${made})`, sensitive: true, where: `t.kind is distinct from 'record_copy' and t.source is distinct from 'records_request' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
+  { section: 'consent', object: 'consent', day: 't.signed_on', restricted: givenAloneSql('t') }, { section: 'consent', object: 'monthly_service_setup', day: `coalesce(t.consent_on, ${made})` },
+  { section: 'document', object: 'document', day: `coalesce(t.document_date, ${made})`, sensitive: true, restricted: `exists (select 1 from o_consent c where c.agency_id = t.agency_id and c.document_id = t.id and c.deleted_at is null and ${givenAloneSql('c')})`, where: `t.kind is distinct from 'record_copy' and t.source is distinct from 'records_request' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
   // Notes and documents of the prior system, as they were signed there. A later version replaces an earlier one.
   { section: 'document', object: 'legacy_record', day: `coalesce(t.service_date, ${made})`, sensitive: 'restricted', where: 't.replaced_by_id is null' },
   { section: 'message', object: 'conversation', day: made, until: 'agency_day($1, coalesce(t.last_message_at, t.created_at))', sensitive: true },

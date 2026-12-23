@@ -2,18 +2,20 @@
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
-import { daysOff } from './away.js';
+import { daysOff, offOn } from './away.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { noteMarks, readNote } from '../../platform/notes.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
-import { isSystem, systemCtx } from '../workflow/store.js';
+import { rollToBusinessDay } from '../workflow/calendar.js';
+import { agencySetup, isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
 
 const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
@@ -69,6 +71,12 @@ export function installTaskEvents(): void {
       const open = await mayHear(event.ctx.agency.id, assignee, t);
       const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'You have a new task' : `New task: ${subject}`;
       await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
+      // Given to someone who is off today: the backup hears at once (TASK-065).
+      const backup = typeof t.backup_assignee_id === 'string' ? t.backup_assignee_id : null;
+      const zone = event.ctx.agency.timezone;
+      if (backup && backup !== assignee && backup !== actor.id && (await offOn(event.ctx.agency.id, zone, dayInZone(zone, now()), [assignee])).length && (await mayHear(event.ctx.agency.id, backup, t))) {
+        await notify(event.ctx.agency.id, backup, { event: 'task.assigned', kind: 'task', title: 'A task went to someone who is out of office', body: noticeWords(t), link: link(String(t.id)) });
+      }
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
@@ -112,8 +120,10 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   const [made] = await query(`select 1 from o_task where agency_id = $1 and repeat_of = $2 limit 1`, [ctx.agency.id, String(t.id)]);
   if (made) return;
   const doneOn = dayIn(now(), ctx.agency.timezone);
-  const due = nextDue(rule, typeof t.due_date === 'string' ? t.due_date.slice(0, 10) : null, doneOn);
-  if (!due) return;
+  const planned = nextDue(rule, typeof t.due_date === 'string' ? t.due_date.slice(0, 10) : null, doneOn);
+  if (!planned) return;
+  // The task keeps its own day in the rule; only this occurrence moves off a weekend or holiday (TASK-038).
+  const due = rule.workdays ? rollToBusinessDay(planned, (await agencySetup(ctx.agency.id)).calendar) : planned;
   // A start date and a reminder keep their distance from the due date.
   let start: string | null = null;
   if (typeof t.start_date === 'string' && typeof t.due_date === 'string') {
@@ -129,7 +139,7 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   const copy: Record<string, unknown> = {
     subject: t.subject, type: t.type, priority: t.priority, status: 'open', due_date: due, due_time: t.due_time, remind_at: remind, assignee_id: t.assignee_id, backup_assignee_id: t.backup_assignee_id,
     team_queue: t.team_queue, queue_id: t.queue_id, parent_task_id: t.parent_task_id, start_date: start, repeat_of: String(t.id), member_id: t.member_id, episode_id: t.episode_id, referral_id: t.referral_id, lead_id: t.lead_id, organization_id: t.organization_id, contact_id: t.contact_id, opportunity_id: t.opportunity_id,
-    description: t.description, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
+    description: t.description, description_rich: t.description_rich, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
   };
   await createRecord(ctx, 'task', copy, { system: true, reason: `Repeats: next after ${String(t.number ?? t.id)}` });
 }
@@ -143,10 +153,13 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
     if (to) await notify(r.agency_id, to, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: (await mayHear(r.agency_id, to, r)) ? noticeWords(r) : null, link: link(r.id) });
   });
 
+  const { escalateTasks } = await import('./overdue.js');
   let digests = 0;
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency ${agencyId ? 'where id = $1' : ''}`, agencyId ? [agencyId] : []);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
+    const [own] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [agency.id]);
+    await escalateTasks(agency.id, own?.settings ?? {}, agency.timezone);
     if (hour !== 8) return;
     const today = dayIn(at, agency.timezone);
     const rows = await taskCounts(agency.id, today);
@@ -240,18 +253,20 @@ export async function deletedTasks(ctx: Ctx) {
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */
-export async function addComment(ctx: Ctx, taskId: string, body: string): Promise<{ id: string; not_told: string[] }> {
+export async function addComment(ctx: Ctx, taskId: string, body: string, more: { rich?: string | null; files?: string[]; mentions?: string[] } = {}): Promise<{ id: string; not_told: string[] }> {
   const task = await getRecord(ctx, 'task', taskId);
   if (!ctx.can('task.view')) throw forbidden();
-  const text = body.trim();
+  const note = more.rich ? readNote(more.rich) : null;
+  const text = (note?.text ?? body).trim() || (more.files?.length ? 'Attached files.' : '');
   if (!text) throw badRequest('Write a comment first.');
   if (text.length > 5000) throw badRequest('Keep a comment under 5,000 characters.');
   const members = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((m) => m.user_id));
-  const mentions = [...new Set([...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!))].filter((id) => members.has(id));
+  const mentions = [...new Set([...[...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!), ...(more.mentions ?? [])])].filter((id) => members.has(id));
+  const marks = await noteMarks(ctx, 'task', taskId, text, note?.html ?? null, { files: more.files });
   const at = now();
   const [row] = await query<{ id: string }>(
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'task',$2,'comment',null,$3,$4,false,$5,$6,$5,$5) returning id`,
-    [ctx.agency.id, task.id, text, JSON.stringify({ mentions }), at, ctx.user.id],
+    [ctx.agency.id, task.id, text, JSON.stringify({ ...marks, mentions }), at, ctx.user.id],
   );
   const plain = text.replace(/@\[([^\]]+)\]\([^)]+\)/g, '@$1');
   // Someone mentioned who cannot open what the task is about is told nothing, and the writer hears who.
@@ -268,3 +283,39 @@ export async function runTaskJobsForAll(): Promise<void> {
   try { await runTaskJobs(); } catch (error) { console.error('Task jobs failed', error); }
 }
 export { systemCtx };
+
+/** The reactions a comment can carry (TASK-100). */
+export const REACTIONS = ['👍', '❤️', '🎉', '👀', '✅'] as const;
+
+export async function reactToComment(ctx: Ctx, commentId: string, emoji: (typeof REACTIONS)[number]): Promise<{ on: boolean }> {
+  const [comment] = await query<{ record_id: string; meta: { reactions?: Record<string, string[]> } | null }>(`select record_id, meta from activity where id = $1 and agency_id = $2 and object = 'task' and type = 'comment' and deleted_at is null`, [commentId, ctx.agency.id]);
+  if (!comment) throw notFound('Comment');
+  await getRecord(ctx, 'task', comment.record_id);
+  const all = comment.meta?.reactions ?? {};
+  const had = all[emoji] ?? [];
+  const on = !had.includes(ctx.user.id);
+  const next = { ...all, [emoji]: on ? [...had, ctx.user.id] : had.filter((id) => id !== ctx.user.id) };
+  if (!next[emoji]!.length) delete next[emoji];
+  await query(`update activity set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('reactions', $3::jsonb) where id = $1 and agency_id = $2`, [commentId, ctx.agency.id, JSON.stringify(next)]);
+  return { on };
+}
+
+/** How many subtasks each of these tasks has, and how many are done, as the person may see them (TASK-030). */
+export async function subtaskCounts(ctx: Ctx): Promise<Record<string, [number, number]>> {
+  const rows = await query<{ parent_task_id: string; id: string; status: string }>(`select parent_task_id, id, status from o_task where agency_id = $1 and parent_task_id is not null and deleted_at is null and status <> 'cancelled' and parent_task_id in (select parent_task_id from o_task where agency_id = $1 and parent_task_id is not null and deleted_at is null and status in ('open','in_progress','waiting') union select id from o_task where agency_id = $1 and status in ('open','in_progress','waiting') and deleted_at is null)`, [ctx.agency.id]);
+  const seen = await visibleIds(ctx, 'task', rows.map((r) => r.id));
+  const out: Record<string, [number, number]> = {};
+  for (const r of rows) {
+    if (!seen.has(r.id)) continue;
+    const n = (out[r.parent_task_id] ??= [0, 0]);
+    n[1] += 1; if (r.status === 'done') n[0] += 1;
+  }
+  return out;
+}
+
+/** Puts the subtasks of one task in the order given. */
+export async function orderSubtasks(ctx: Ctx, taskId: string, ids: string[]): Promise<void> {
+  await getRecord(ctx, 'task', taskId);
+  if (!ctx.can('task.edit')) throw forbidden();
+  for (const [i, id] of ids.entries()) await query(`update o_task set position = $4 where id = $1 and agency_id = $2 and parent_task_id = $3`, [id, ctx.agency.id, taskId, i + 1]);
+}

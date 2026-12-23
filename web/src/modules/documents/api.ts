@@ -1,10 +1,11 @@
 // Types and calls shared by the document screens.
+import { restrictedHeader } from '../../lib/restricted';
 import { API_URL } from '../../config';
 import { activeAgency, api, ApiError } from '../../lib/api';
 
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
-  document_date: string | null; expires_on: string | null; member_id: string | null; member_name?: string | null; starred: boolean | null; kind: string; mime: string; extension: string | null; size: number; sha256: string;
+  sensitive_tags?: string[] | null; document_date: string | null; expires_on: string | null; member_id: string | null; member_name?: string | null; starred: boolean | null; kind: string; mime: string; extension: string | null; size: number; sha256: string;
   version: number; pages: number | null; signers?: string | null; locked_by?: string | null; mismatch?: boolean | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
   created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
 }
@@ -44,7 +45,7 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-const authHeaders = (): Record<string, string> => { const id = activeAgency.get(); return id ? { 'x-agency-id': id } : {}; };
+const authHeaders = (): Record<string, string> => { const id = activeAgency.get(); return { ...(id ? { 'x-agency-id': id } : {}), ...restrictedHeader() }; };
 
 /** Fetches file bytes through the signed-in session (every open is recorded by the server). */
 export async function fetchBytes(path: string, init: RequestInit = {}): Promise<{ data: ArrayBuffer; type: string; name: string }> {

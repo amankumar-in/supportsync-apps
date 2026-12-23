@@ -40,13 +40,8 @@ export const OWNED: Owned[] = [
 export const OPEN_WRITERS: Array<{ column: string; file: string; owner: string; why: string }> = [
   { column: 'o_coverage.effective_date', file: 'modules/casework/engine.ts', owner: 'Eligibility', why: 'Fills empty coverage dates from an answer; eligibility/apply.ts applies answers.' },
   { column: 'o_coverage.end_date', file: 'modules/casework/engine.ts', owner: 'Eligibility', why: 'The same.' },
-  { column: 'o_authorization.units_authorized', file: 'modules/billing/auth-request.ts', owner: 'Eligibility', why: 'The electronic request writes the decision itself.' },
-  { column: 'o_referral.decided_at', file: 'modules/casework/engine.ts', owner: 'Members', why: 'The case dates the decision of the referral; intake/inbox.ts decides it.' },
-  { column: 'o_authorization.status', file: 'modules/billing/auth-request.ts', owner: 'Eligibility', why: 'The electronic request writes the decision itself.' },
-  { column: 'o_authorization.decision_on', file: 'modules/billing/auth-request.ts', owner: 'Eligibility', why: 'The electronic request writes the decision itself.' },
   { column: 'o_authorization.status', file: 'modules/planforms/hand.ts', owner: 'Eligibility', why: 'A plan form sent by hand writes “submitted” itself.' },
   { column: 'o_authorization.decision_on', file: 'modules/exchange/inbound.ts', owner: 'Eligibility', why: 'A plan file changes a proposal that already exists.' },
-  { column: 'o_service_line.status', file: 'modules/clinical/note-corrections.ts', owner: 'Billing', why: 'Voids a charge itself; billing/lines.ts has setNonBillable.' },
 ];
 
 /** Two things that do the same job under two names. The test finds them by title; these stand today. */
