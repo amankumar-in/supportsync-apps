@@ -190,8 +190,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect(opened.path).toMatch(/^\/my\/sign\/[A-Za-z0-9_-]{20,}$/);
     const token = opened.path.split('/').pop()!;
     let state = (await call('GET', `/api/public/sign/${token}`, {})).json() as { step: string; title?: string };
-    // Signed in to the app, the member is not asked to prove who they are again; they agree to sign electronically first.
+    // A consent asks for their password again, and then they open a sample first, to show this device can read a PDF.
+    expect(state).toMatchObject({ step: 'identity' });
+    expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    state = (await call('GET', `/api/public/sign/${token}`, {})).json();
     expect(state).toMatchObject({ step: 'consent', title: 'Agreement to take part' });
+    // They open a sample first, to show this device can read a PDF.
+    expect((await call('POST', `/api/public/sign/${token}/consent`, {}, { agree: true })).json().message).toMatch(/sample record/);
+    expect((await call('GET', `/api/public/sign/${token}/sample`, {})).statusCode).toBe(200);
     expect((await call('POST', `/api/public/sign/${token}/consent`, {}, { agree: true })).statusCode).toBe(200);
     state = (await call('GET', `/api/public/sign/${token}`, {})).json();
     expect(state.step).toBe('sign');
@@ -213,11 +219,20 @@ describe.skipIf(!url)('member app journey', () => {
   const openMine = async (title: RegExp) => {
     const mine = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).find((w) => title.test(w.title))!;
     expect(mine, String(title)).toBeTruthy();
-    return ((await call('POST', `/api/portal/sign/${mine.id}/open`, member, {})).json() as { path: string }).path.split('/').pop()!;
+    const token = ((await call('POST', `/api/portal/sign/${mine.id}/open`, member, {})).json() as { path: string }).path.split('/').pop()!;
+    // A consent or release asks for the member's password again.
+    if ((await call('GET', `/api/public/sign/${token}`, {})).json().step === 'identity') {
+      expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'not-the-password' })).statusCode).toBe(400);
+      expect((await call('POST', `/api/public/sign/${token}/identity`, {}, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    }
+    return token;
   };
   /** Marks the answers a test names (by the words of the answer, one per question in order) and signs. */
   const signWith = async (token: string, answers: string[], language = 'en') => {
-    const state = await signState(token); expect(state.step).toBe('sign');
+    let state = await signState(token) as State & { explanation?: { options: string[] } };
+    // Explain before signing: they answer the question about the document first.
+    if (state.step === 'explain') { expect((await call('POST', `/api/public/sign/${token}/explain`, {}, { answer: state.explanation!.options[0] })).json()).toMatchObject({ ok: true }); state = await signState(token); }
+    expect(state.step).toBe('sign');
     const questions = [...new Set(state.fields.flatMap((f) => (f.choice ? [f.choice] : [])))]; expect(questions).toHaveLength(answers.length);
     const values = Object.fromEntries(questions.map((q, i) => [state.fields.find((f) => f.choice === q && f.label === answers[i])!.id, 'true']));
     expect((await call('GET', `/api/public/sign/${token}/document`, {})).statusCode).toBe(200);
@@ -254,20 +269,20 @@ describe.skipIf(!url)('member app journey', () => {
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string; consent_type: string; wording: Record<string, { status: string; blanks: string[] }> }> };
     const blank = forms.find((f) => f.wording.english!.blanks.length)!;
     expect((await act('approve_consent_wording', { form_key: blank.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' })).json().message).toMatch(/Fill in/);
-    const made = (await act('save_consent_form', { name: 'ZZTEST services', consent_type: 'services', valid_months: 12, body: 'Hello {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] })).json().form as { key: string };
+    const made = (await act('save_consent_form', { name: 'ZZTEST services', summary: 'What this is.', what_it_means: 'What signing means.', check_question: 'Is it your choice?', check_options: ['Yes', 'No'], check_answer: 'Yes', consent_type: 'services', valid_months: 12, body: 'Hello {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] })).json().form as { key: string };
     expect((await act('save_consent_form', { name: 'x', consent_type: 'services', body: 'Hi {{episode.diagnosis}}' })).json().message).toMatch(/Unknown merge field/);
     const { getForm, wordingProblem } = await import('../../src/modules/consents/forms.js');
     const [{ agency_id }] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]) as [{ agency_id: string }];
     expect(wordingProblem(await getForm(agency_id, made.key), 'english', false)).toMatch(/not approved/);
     expect((await act('approve_consent_wording', { form_key: made.key, language: 'spanish', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' })).statusCode).toBe(400);
     await act('approve_consent_wording', { form_key: made.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' });
-    const texts = { title: 'ZZTEST servicios', body: 'Hola {{member.full_name}} de {{agency.name}}.', question_visit: '¿Podemos visitarle en casa?', answer_visit_0: 'Sí', answer_visit_1: 'No' };
+    const texts = { title: 'ZZTEST servicios', body: 'Hola {{member.full_name}} de {{agency.name}}.', question_visit: '¿Podemos visitarle en casa?', answer_visit_0: 'Sí', answer_visit_1: 'No', summary: 'Qué es.', what_it_means: 'Qué significa firmar.', check_question: '¿Es su decisión?', check_option_0: 'Sí', check_option_1: 'No' };
     expect((await act('save_consent_translation', { form_key: made.key, language: 'spanish', texts, source: 'translator', translator_name: 'ZZTEST Translator', translator_qualification: 'ATA certified' })).statusCode).toBe(200);
     const approved = await act('approve_consent_wording', { form_key: made.key, language: 'spanish', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-03' });
     expect(approved.json().form.wording.spanish.status).toBe('approved');
     expect(wordingProblem(await getForm(agency_id, made.key), 'spanish', false)).toBeNull();
     // One changed English word withdraws both approvals.
-    await act('save_consent_form', { form_key: made.key, name: 'ZZTEST services', consent_type: 'services', valid_months: 12, body: 'Hello again {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] });
+    await act('save_consent_form', { form_key: made.key, name: 'ZZTEST services', summary: 'What this is.', what_it_means: 'What signing means.', check_question: 'Is it your choice?', check_options: ['Yes', 'No'], check_answer: 'Yes', consent_type: 'services', valid_months: 12, body: 'Hello again {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] });
     const after = await getForm(agency_id, made.key);
     expect([after.wording.english.status, after.wording.spanish.status]).toEqual(['changed', 'changed']);
     // The state writes its own form: no translation of ours is accepted for it.
@@ -276,7 +291,7 @@ describe.skipIf(!url)('member app journey', () => {
 
   it('gives several forms in Spanish one after another, and records each answer', async () => {
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string; consent_type: string; questions: unknown[]; wording: Record<string, { blanks: string[]; status: string }> }> };
-    const ours = forms.find((f) => f.name === 'ZZTEST services')!; const second = (await act('save_consent_form', { name: 'ZZTEST two answers', consent_type: 'recording', body: 'Text.', questions: [{ key: 'rec', text: 'May we record?', answers: ['Yes', 'No'], yes: 0, consent_type: 'recording' }, { key: 'video', text: 'Video visits?', answers: ['Yes', 'No'], yes: 0, consent_type: 'telehealth_video' }] })).json();
+    const ours = forms.find((f) => f.name === 'ZZTEST services')!; const second = (await act('save_consent_form', { name: 'ZZTEST two answers', summary: 'What this is.', what_it_means: 'What signing means.', check_question: 'Is it your choice?', check_options: ['Yes', 'No'], check_answer: 'Yes', consent_type: 'recording', body: 'Text.', questions: [{ key: 'rec', text: 'May we record?', answers: ['Yes', 'No'], yes: 0, consent_type: 'recording' }, { key: 'video', text: 'Video visits?', answers: ['Yes', 'No'], yes: 0, consent_type: 'telehealth_video' }] })).json();
     expect(second.form, JSON.stringify(second)).toBeTruthy();
     const approve = (form_key: string, language: string) => act('approve_consent_wording', { form_key, language, approved_by: 'ZZTEST Lawyer', approved_on: '2020-02-01' });
     const ask = { member_id: memberId, forms: [ours.key, second.form.key], delivery: 'send', language: 'spanish' };
@@ -290,7 +305,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(sent.json().requests, sent.body).toMatchObject([{ language: 'spanish' }, { language: 'english' }]);
     const token = await openMine(/ZZTEST servicios/);
     // The agreement to electronic documents is already on file, so the page goes straight to the document.
-    expect(await signState(token)).toMatchObject({ step: 'sign', packet: { position: 1, of: 2 }, document_language: 'spanish' });
+    expect(await signState(token)).toMatchObject({ step: 'explain', packet: { position: 1, of: 2 }, document_language: 'spanish' });
     // A phone shows the same words as the page, and every question on it has its boxes to mark.
     const shown = await signState(token);
     expect(shown.words!.body.length).toBeGreaterThan(40);

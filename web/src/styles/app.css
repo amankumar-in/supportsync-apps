@@ -602,6 +602,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-switch:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-32) var(--ss-8); }
   .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-8) var(--ss-32); }
   .ant-switch .ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { line-height: var(--ss-32); }
+  /* A long menu scrolls inside itself; opened from the middle of the page it was cut off at the top. */
+  .ant-dropdown > .ant-dropdown-menu { max-height: 42dvh; overflow-y: auto; }
 }
 /* A table on a phone (platform/DataTable.tsx): each row a short block, the name on its own line, then the values with their column names. */
 .ss-stack :is(table, tbody, thead, tfoot) { display: block; width: auto !important; min-width: 0 !important; }

@@ -25,6 +25,7 @@ import { getSettings, logEvent, todayIn, type ExchangeSettings } from './setting
 import { connectionFor, pushFile } from './sftp.js';
 import { keepFile, readKept } from './store.js';
 import { validateRows, type Problem, type Row } from './validate.js';
+import { createHash } from 'node:crypto';
 
 /** The file left the agency; what the plan said comes after. */
 export const SENT = ['sent', 'acknowledged', 'accepted', 'rejected'];
@@ -34,10 +35,11 @@ export const isOutboundKind = (value: unknown): value is OutboundKind => value =
 export interface Link { object: string; id: string; label: string }
 export interface OutProblem extends Problem { fix?: Link | { path: string; label: string } | null }
 interface Hint { message: string; fix?: OutProblem['fix']; level?: 'error' | 'warning' }
-interface Built { entries?: string[]; key: string; memberId: string | null; memberLabel: string; values: Row; extras: Record<string, string>; links: Link[]; hints: Record<string, Hint>; notes: OutProblem[] }
+/** `held`: a changed address or phone that is not put in the file by itself, as a fingerprint, so that a decision about it ends when it changes again. */
+interface Built { held?: string; entries?: string[]; key: string; memberId: string | null; memberLabel: string; values: Row; extras: Record<string, string>; links: Link[]; hints: Record<string, Hint>; notes: OutProblem[] }
 interface StoredRow {
   id: string; file_id: string; row_index: number; values: Row; extras: Record<string, string>; problems: OutProblem[]; row_key: string | null; member_id: string | null; member_label: string | null;
-  overrides: Record<string, { value: string; reason: string; by: string; byName: string; at: string }>; links: Link[]; excluded: boolean; excluded_reason: string | null; result: { hints?: Record<string, Hint>; notes?: OutProblem[]; entries?: string[] } | null;
+  overrides: Record<string, { value: string; reason: string; by: string; byName: string; at: string; fingerprint?: string }>; links: Link[]; excluded: boolean; excluded_reason: string | null; result: { hints?: Record<string, Hint>; notes?: OutProblem[]; entries?: string[]; held?: string | null } | null;
 }
 
 const R = (label: string) => col('ECM_RTF', label);
@@ -96,7 +98,7 @@ async function referralColumns(b: BuildContext, ids: LoopIds, e: Record<string, 
 }
 /** Each further status of the period is a row of its own (guidance p. 32, Table 13). Contacts are counted on the first row only. */
 const furtherRows = (b: BuildContext, ids: LoopIds, base: Built, more: StatusEntry[], counts: string[]): Built[] => more.map((e) => ({
-  ...base, key: `${base.key}:status:${e.id}`, entries: [e.id], hints: {}, notes: [], values: { ...base.values, ...loopValues(b, ids, e), ...Object.fromEntries(counts.map((c) => [c, '0'])) },
+  ...base, held: undefined, key: `${base.key}:status:${e.id}`, entries: [e.id], hints: {}, notes: [], values: { ...base.values, ...loopValues(b, ids, e), ...Object.fromEntries(counts.map((c) => [c, '0'])) },
 }));
 
 async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, unknown>): Promise<Record<string, string>> {
@@ -163,6 +165,10 @@ async function changedContact(b: BuildContext, memberIds: string[]): Promise<{ a
   return { address: new Set(rows.filter((x) => x.address).map((x) => x.id)), phone: new Set(rows.filter((x) => x.phone).map((x) => x.id)) };
 }
 
+/** The key of a decision about protected contact details among a row's decisions. It is no column of the file. */
+const HELD = 'protected_contact';
+const heldFingerprint = (m: Record<string, unknown>, address: boolean, phone: boolean) => createHash('sha256').update(JSON.stringify([String(m.member_id ?? m.id), address && [m.street, m.unit, m.city, m.zip], phone && digits(m.phone)])).digest('hex');
+
 async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
   const tzName = b.ctx.agency.timezone || 'America/Los_Angeles';
   const episodes = [
@@ -202,22 +208,25 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     values[R('Member Homelessness Indicator')] = homeless ? '1' : '0';
 
     // New means the member's record changed in the period, and is not what the plan itself last sent.
-    // A confidential address or number and a safety hold keep the new one out of the plan's file.
-    const reach = memberReach(e, 'plan_file'); const street = reach.address ? [reach.address.street, reach.address.unit].filter(Boolean).join(' ') : '';
+    const street = [e.street, e.unit].filter(Boolean).join(' ').trim();
     const planStreet = plan?.[col('MIF', 'Member Residential Address')] ?? '';
     const addressChanged = Boolean(street && moved.address.has(String(e.member_id)) && street.toLowerCase() !== planStreet.toLowerCase());
-    values[R('Member New Address Indicator')] = addressChanged ? '1' : '0';
-    if (addressChanged) {
+    // What the shared rule keeps back (modules/members/contact-use.ts) never goes out by itself: a person decides what the plan gets.
+    const phone = digits(e.phone);
+    const planPhone = plan?.[col('MIF', 'Member Primary Phone Number')] ?? '';
+    const phoneChanged = Boolean(phone && moved.phone.has(String(e.member_id)) && phone !== planPhone);
+    const reach = memberReach(e, 'plan_file'); const holdAddress = addressChanged && !reach.address; const holdPhone = phoneChanged && !reach.phone;
+    const held = holdAddress || holdPhone ? heldFingerprint(e, holdAddress, holdPhone) : undefined;
+    if (held) extraNotes.push({ row: 0, column: HELD, label: null, level: 'error', code: 'protected_contact', message: `The ${[holdAddress && 'address', holdPhone && 'phone number'].filter(Boolean).join(' and ')} changed in this period and is protected (${e.safety_hold === true ? 'safety hold' : 'confidential'}). It is not in the file. Decide whether the plan gets it.`, fix: null });
+    values[R('Member New Address Indicator')] = addressChanged && !holdAddress ? '1' : '0';
+    if (addressChanged && !holdAddress) {
       values[R('Member Residential Address')] = street;
       values[R('Member Residential City')] = String(e.city ?? '');
       values[R('Member Residential Zip Code')] = String(e.zip ?? '').slice(0, 5);
       for (const label of ['Member Residential City', 'Member Residential Zip Code']) hints[R(label)] = { message: 'The member’s new address has no city or ZIP code.', fix: memberLink };
     }
-    const phone = digits(reach.phone);
-    const planPhone = plan?.[col('MIF', 'Member Primary Phone Number')] ?? '';
-    const phoneChanged = Boolean(phone && moved.phone.has(String(e.member_id)) && phone !== planPhone);
-    values[R('Member New Phone Number Indicator')] = phoneChanged ? '1' : '0';
-    if (phoneChanged) values[R('Member Primary Phone Number')] = phone;
+    values[R('Member New Phone Number Indicator')] = phoneChanged && !holdPhone ? '1' : '0';
+    if (phoneChanged && !holdPhone) values[R('Member Primary Phone Number')] = phone;
 
     // Populations of focus the agency found that the plan had not flagged. Before enrollment nothing has been assessed.
     const assessed = ['enrolled', 'closing', 'closed'].includes(String(e.stage)) && Boolean(e.enrolled_on);
@@ -281,7 +290,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const loopIds = { status: R('Referral Status'), date: R('Date of Referral Status (MM/DD/YYYY)'), reason: R('Reason for Referral Loop Closure') };
     const loop = await referralColumns(b, loopIds, e, statuses, episodeLink, hints); Object.assign(values, loop.values);
 
-    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes, entries: loop.used });
+    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes, entries: loop.used, held });
     out.push(...furtherRows(b, loopIds, out.at(-1)!, loop.more, columnsOf('ECM_RTF').filter((c) => c.label.startsWith('Number of ECM interactions')).map((c) => c.id)));
   }
   return out;
@@ -383,6 +392,7 @@ const builders: Record<OutboundKind, (b: BuildContext) => Promise<Built[]>> = { 
 const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Row => {
   const out: Row = { ...row.values };
   for (const [column, o] of Object.entries(row.overrides ?? {})) out[column] = o.value;
+  delete out[HELD];
   for (const key of Object.keys(out)) if (out[key] === '') delete out[key];
   return out;
 };
@@ -406,12 +416,15 @@ async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, built: Bu
   await query(`delete from exchange_file_row where file_id = $1`, [fileId]);
   let index = 0;
   for (const row of built) {
-    const kept = keep.get(row.key);
+    const was = keep.get(row.key);
+    // A decision about a protected address stands only for the address it was made for.
+    const stale = Boolean(was?.overrides[HELD]) && was!.overrides[HELD]!.fingerprint !== row.held;
+    const kept = was && stale ? { ...was, overrides: {} } : was;
     const problems = checkRow(kind, { ...row, overrides: kept?.overrides });
     await query(
       `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [ctx.agency.id, fileId, index, JSON.stringify(row.values), JSON.stringify(row.extras), JSON.stringify(problems), row.key, row.memberId, row.memberLabel, JSON.stringify(kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [] })],
+      [ctx.agency.id, fileId, index, JSON.stringify(row.values), JSON.stringify(row.extras), JSON.stringify(problems), row.key, row.memberId, row.memberLabel, JSON.stringify(kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [], held: row.held ?? null })],
     );
     index += 1;
   }
@@ -500,7 +513,7 @@ export async function changesSinceBuilt(ctx: Ctx, file: RecordRow): Promise<Reco
   for (const row of await builders[kind](b)) {
     const before = stored.get(row.key);
     if (!before) out.added.push(row.memberLabel);
-    else if (facts(before.values) !== facts(row.values)) out.changed.push(row.memberLabel);
+    else if (facts(before.values) !== facts(row.values) || (before.result?.held ?? null) !== (row.held ?? null)) out.changed.push(row.memberLabel);
     stored.delete(row.key);
   }
   out.removed = [...stored.values()].map((r) => r.member_label ?? '');
@@ -540,6 +553,28 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
   }
   const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
   await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5 where id = $1`, [rowId, JSON.stringify(overrides), excluded, excludedReason, JSON.stringify(problems)]);
+  const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
+  return { file: await saveCounts(ctx, file.id), row: after! };
+}
+
+/** A person decides whether the plan gets a protected address or phone number. The value comes from the member's record, never from the keyboard, and the reason stays with the file. */
+export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { share: boolean; reason: string }): Promise<{ file: RecordRow; row: StoredRow }> {
+  const [row] = await query<StoredRow>(`select * from exchange_file_row where id = $1 and agency_id = $2`, [rowId, ctx.agency.id]);
+  if (!row) throw notFound('Row');
+  const file = await draftFile(ctx, row.file_id, ['draft'], 'changed');
+  const held = row.result?.held; if (!held) throw badRequest('Nothing on this row is protected.');
+  if (!input.reason.trim()) throw badRequest('Reason is required.');
+  // The person's own access to the member applies: whoever may not see the address may not decide to send it.
+  const m = await getRecord(ctx, 'member', String(row.member_id)); const facts = { ...m, member_id: m.id };
+  const which = [[true, true], [true, false], [false, true]].find(([a, p]) => heldFingerprint(facts, a!, p!) === held);
+  if (!which) throw conflict('The member’s record changed. Update the rows from the records, and then decide.');
+  const [address, phone] = which; const mark = (value: string) => ({ value, reason: input.reason.trim(), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: held });
+  const overrides: StoredRow['overrides'] = { [HELD]: mark(input.share ? 'shared' : 'withheld') };
+  if (input.share && address) Object.assign(overrides, { [R('Member New Address Indicator')]: mark('1'), [R('Member Residential Address')]: mark([m.street, m.unit].filter(Boolean).join(' ').trim()), [R('Member Residential City')]: mark(String(m.city ?? '')), [R('Member Residential Zip Code')]: mark(String(m.zip ?? '').slice(0, 5)) });
+  if (input.share && phone) Object.assign(overrides, { [R('Member New Phone Number Indicator')]: mark('1'), [R('Member Primary Phone Number')]: mark(digits(m.phone)) });
+  const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [rowId, JSON.stringify(overrides), JSON.stringify(problems)]);
+  await logEvent(ctx, file.id, 'protected_contact', `Row ${row.row_index + 1} (${row.member_label ?? ''}): protected ${[address && 'address', phone && 'phone number'].filter(Boolean).join(' and ')} ${input.share ? 'goes to the plan' : 'stays out of the file'}. Reason: ${input.reason.trim()}`, { rowId, shared: input.share });
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
   return { file: await saveCounts(ctx, file.id), row: after! };
 }
@@ -619,7 +654,7 @@ export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 
   if (file.practice === true) throw badRequest(`${NOT_CONFIRMED_WARNING} This is a practice file: download it to compare with the plan’s template. Record the plan’s confirmation on its file setup, then make the file again to send it.`);
   let reference = input.reference?.trim() || null;
   if (input.route === 'sftp') {
-    const connection = await connectionFor(ctx, String(file.payer_id));
+    const connection = await connectionFor(ctx, String(file.payer_id), 'rtf');
     if (!connection) throw badRequest('No file connection (SFTP) is set up for this plan. Download the file and upload it on the plan’s portal, then record that here.');
     // The file stays "made, not sent", its history says why, and the period stays due.
     const gate = await sendGate(ctx.agency, { what: 'plan_files', payerId: String(file.payer_id) }); if (gate.go !== 'real') { await logEvent(ctx, fileId, gate.go === 'simulate' ? 'simulated' : 'stopped', gate.message ?? 'Nothing was sent.', { code: gate.code }); throw new HttpError(409, 'not_sent', gate.message ?? 'Nothing was sent.'); }

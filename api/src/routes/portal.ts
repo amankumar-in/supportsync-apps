@@ -101,7 +101,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const category = z.enum(UPLOAD_CATEGORIES).catch('other').parse((part.fields.category as { value?: unknown } | undefined)?.value);
     const received = await receive(part.file);
     try {
-      const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.todoEpisode(view, todo));
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.uploadAbout(view, todo));
       return await portal.respondTodo(view, todo, { file, category });
     } finally { await discard(received); }
   });

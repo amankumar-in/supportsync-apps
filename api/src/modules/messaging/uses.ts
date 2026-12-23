@@ -7,6 +7,7 @@ export const SEND_USES = {
   appointment: { label: 'Appointment', purpose: 'operational', topic: 'appointments', afterClose: false, confirmed: false, callInstead: true },
   visit_invite: { label: 'Video visit link', purpose: 'operational', topic: 'appointments', afterClose: false, answers: true },
   signature_request: { label: 'Document to sign', purpose: 'action_prompt', topic: 'todos', afterClose: false },
+  form_request: { label: 'Forms to complete', purpose: 'action_prompt', topic: 'todos', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', topic: 'todos', afterClose: true, answers: true },
   sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', afterClose: false },

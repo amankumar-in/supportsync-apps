@@ -342,7 +342,8 @@ async function todoFor(view: View, id: string): Promise<TodoRow> {
   return todo;
 }
 
-export const todoEpisode = async (view: View, id: string) => (await todoFor(view, id)).episode_id;
+/** What a file sent for a to-do is filed with: the request it answers and its Episode. */
+export const uploadAbout = async (view: View, id: string) => { const t = await todoFor(view, id); return { asked: t.title, episodeId: t.episode_id }; };
 
 export async function respondTodo(view: View, id: string, input: { text?: string | null; choice?: string | null; category?: UploadCategory; file?: NonNullable<TodoRow['response']>['file'] }) {
   noPreview(view);

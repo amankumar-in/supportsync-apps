@@ -7,7 +7,7 @@ import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { discard, receive } from '../documents/storage.js';
 import type { UploadCategory } from './access.js';
-import { assertCanRespond, respondTodo, todoEpisode, type View } from './service.js';
+import { assertCanRespond, respondTodo, uploadAbout, type View } from './service.js';
 import { storeUpload } from './wired.js';
 
 export const UPLOAD_PIECE = 256 * 1024;
@@ -48,7 +48,7 @@ export async function finishUpload(view: View, id: string, category: UploadCateg
   if (createHash('sha256').update(whole).digest('hex') !== row.sha256) { await query(`delete from portal_upload where id = $1`, [row.id]); throw badRequest('The file did not arrive whole. Send it again.'); }
   const received = await receive(Readable.from([whole]));
   try {
-    const file = await storeUpload(view, row.name, received, await todoEpisode(view, row.todo_id));
+    const file = await storeUpload(view, row.name, received, await uploadAbout(view, row.todo_id));
     const result = await respondTodo(view, row.todo_id, { file, category });
     await query(`delete from portal_upload where id = $1`, [row.id]);
     return result;

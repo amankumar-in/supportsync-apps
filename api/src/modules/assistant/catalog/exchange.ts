@@ -37,3 +37,4 @@ route('POST /api/exchange/jobs/export', 'export_records_with_column_map', 'Expor
 route('POST /api/exchange/mappings', 'save_column_map', 'Save a column map', 'change', 'Creates or changes a column map for importing or exporting records.', { fields: { id: 'column map id, to change one', object: 'record type key', payerId: 'health plan id', columns: 'file header to record field' } });
 skip('file upload', 'POST /api/exchange/inbound', 'POST /api/exchange/jobs/headers', 'POST /api/exchange/jobs/dry-run', 'POST /api/exchange/jobs/import');
 skip('file download', 'GET /api/exchange/profiles/:id/template/:kind', 'GET /api/exchange/files/:id/download');
+skip('a person decides what leaves about a protected member', 'POST /api/exchange/rows/:id/protected-contact');
