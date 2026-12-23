@@ -9,7 +9,7 @@ describe.skipIf(!url)('campaigns', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let run: (ctx: Ctx, name: string, input: unknown) => Promise<unknown>; let app: FastifyInstance; let admin: Ctx; let ana: Ctx; let campaign = '';
   interface People { people: Array<{ id: string; name: string; object: string; record_id: string; status: string; responded_on: string | null }>; found: number; total: number; counts: Record<string, number> }
   const people = async (ctx: Ctx, extra = {}) => (await run(ctx, 'list_campaign_people', { campaign_id: campaign, ...extra })) as People;
-  const results = async (ctx: Ctx) => (await run(ctx, 'get_campaign_results', { campaign_id: campaign })) as { people: number; responses: number; response_rate: number; leads: number; converted: number; partners: number; referrals: { band: string; count?: number }; opportunities: Record<string, number>; cost_per_response: number };
+  const results = async (ctx: Ctx) => (await run(ctx, 'get_campaign_results', { campaign_id: campaign })) as { people: number; reached: number; responses: number; response_rate: number; leads: number; converted: number; partners: number; referrals: { band: string; count?: number }; opportunities: Record<string, number>; cost_per_response: number };
   const contact = (last: string, extra = {}) => engine.createRecord(admin, 'contact', { first_name: 'ZZTEST', last_name: last, ...extra });
 
   beforeAll(async () => {
@@ -37,7 +37,7 @@ describe.skipIf(!url)('campaigns', () => {
   it('keeps the day of the first response, and takes it away with the response', async () => {
     const [a] = (await people(ana)).people; const set = (status: string, responded_on?: string) => run(ana, 'set_campaign_status', { campaign_id: campaign, ids: [a!.id], status, responded_on }); const row = async () => (await people(ana, { q: 'alder' })).people[0]!;
     await set('responded', '2026-01-05'); await set('attended'); expect(await row()).toMatchObject({ status: 'attended', responded_on: '2026-01-05' }); await expect(set('responded', '2099-01-01')).rejects.toThrow('today or an earlier day');
-    await set('declined'); expect((await row()).responded_on).toBeNull(); await set('responded'); expect(await results(ana)).toMatchObject({ people: 2, responses: 1, response_rate: 50, cost_per_response: 300 });
+    await set('declined'); expect((await row()).responded_on).toBeNull(); await set('responded'); expect(await results(ana)).toMatchObject({ people: 2, reached: 1, responses: 1, response_rate: 50, cost_per_response: 300 });
   });
 
   it('counts leads, new partners, opportunities and referrals, with a range for who may not open the care side', async () => {

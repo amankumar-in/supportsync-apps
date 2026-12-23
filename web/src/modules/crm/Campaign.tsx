@@ -69,7 +69,7 @@ export function CampaignPeople({ campaign }: { campaign: RecordRow }) {
   });
   const add = edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add people</Button>;
   return (
-    <Section title="People" count={d?.total} className="crm-tab" extra={d && d.total > 0 ? <>{can('broadcast.create') && <Link to={`/messages/broadcasts?new=1&campaign=${campaign.id}`}><Button>New broadcast</Button></Link>}{add}</> : undefined}>
+    <Section title="People" count={d?.total} className="crm-tab" extra={d && d.total > 0 ? <span className="pg-actions">{can('broadcast.create') && <Link to={`/messages/broadcasts?new=1&campaign=${campaign.id}`}><Button>New broadcast</Button></Link>}{add}</span> : undefined}>
       {list.isLoading ? <Skeleton active /> : !d ? <Nothing title="People could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : d.total === 0 ? <Nothing title="No people" action={add || undefined} /> : (
         <>
           <div className="ss-list-toolbar">
@@ -96,7 +96,7 @@ export function CampaignPeople({ campaign }: { campaign: RecordRow }) {
   );
 }
 
-interface Results { people: number; responses: number; response_rate: number | null; leads: number | null; converted: number | null; partners: number; referrals: { band: string; count?: number }; opportunities: { started: number; influenced: number; open: number; won: number; won_amount: number } | null; cost: number | null; budget: number | null; cost_per_response: number | null; cost_per_lead: number | null }
+interface Results { people: number; reached: number; responses: number; response_rate: number | null; leads: number | null; converted: number | null; partners: number; referrals: { band: string; count?: number }; opportunities: { started: number; influenced: number; open: number; won: number; won_amount: number } | null; cost: number | null; budget: number | null; cost_per_response: number | null; cost_per_lead: number | null }
 /** The broadcasts sent for the campaign. */
 function Broadcasts({ campaign }: { campaign: string }) {
   const { option } = useMeta(); const q = useQuery({ queryKey: ['campaign-broadcasts', campaign], queryFn: () => listRecords('broadcast', { filters: [{ field: 'campaign_id', op: 'eq', value: campaign }], pageSize: 100 }) }); const rows = q.data?.records ?? []; if (!rows.length) return null;
@@ -115,7 +115,7 @@ export function CampaignResults({ campaign }: { campaign: RecordRow }) {
   if (q.isLoading) return <Skeleton active />; if (!r) return <Nothing title="Results could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>
-      <Section title="Responses" className="crm-tab"><Facts items={[['People', n(r.people)], ['Responses', r.response_rate === null ? n(r.responses) : `${n(r.responses)} (${r.response_rate}%)`], r.leads !== null && ['Leads', n(r.leads)], r.converted !== null && ['Converted leads', n(r.converted)]]} /></Section>
+      <Section title="Outreach" className="crm-tab"><Facts items={[['People', n(r.people)], ['Reached', r.people ? `${n(r.reached)} (${Math.round((r.reached / r.people) * 100)}%)` : '0'], ['Responses', r.response_rate === null ? n(r.responses) : `${n(r.responses)} (${r.response_rate}%)`], r.leads !== null && ['Leads', n(r.leads)], r.converted !== null && ['Converted leads', n(r.converted)]]} /></Section>
       <Section title="Partners and referrals"><Facts items={[['New partners', n(r.partners)], ['Referrals', r.referrals.count === undefined ? option('referral_volume', r.referrals.band)?.label ?? r.referrals.band : n(r.referrals.count)]]} /></Section>
       {o && <Section title="Opportunities"><Facts items={[['From this campaign', n(o.started)], ['Influenced', n(o.influenced)], ['Open', n(o.open)], ['Closed won', n(o.won)], ['Closed won amount', formatDollars(o.won_amount)]]} /></Section>}
       {can('broadcast.view') && <Broadcasts campaign={campaign.id} />}

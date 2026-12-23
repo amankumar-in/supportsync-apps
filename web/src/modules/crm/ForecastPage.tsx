@@ -2,11 +2,11 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime, formatDollars } from '../../lib/format';
-import { useMeta } from '../../lib/meta';
+import { isCompany, useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
 import { Choose, searchBox } from '../../ui/Choose';
@@ -30,7 +30,8 @@ const share = (part: number, of: number | null) => (of ? `${Math.round((part / o
 export function ForecastPage() {
   const { meta, can } = useMeta(); const [at, setAt] = useSearchParams(); const asked = at.get('period') ?? undefined; const by = at.get('by') === 'team' ? 'team' : 'owner'; const team = at.get('team');
   const go = (patch: Record<string, string | null>) => setAt((p) => { for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v); else p.delete(k); return p; }, { replace: true });
-  const [person, setPerson] = useState<Row | null>(null); const q = useQuery({ queryKey: ['forecast', asked ?? ''], queryFn: () => act<Forecast>('get_forecast', asked ? { period: asked } : {}), enabled: can('opportunity.view'), placeholderData: keepPreviousData });
+  const [person, setPerson] = useState<Row | null>(null); const q = useQuery({ queryKey: ['forecast', asked ?? ''], queryFn: () => act<Forecast>('get_forecast', asked ? { period: asked } : {}), enabled: isCompany(meta) && can('opportunity.view'), placeholderData: keepPreviousData });
+  if (!isCompany(meta)) return <Navigate to="/o/opportunity" replace />;
   if (!can('opportunity.view')) return <Page><Nothing title="You cannot open the forecast">Your role has no access to opportunities.</Nothing></Page>;
   if (q.isLoading) return <Page><Skeleton active /></Page>;
   if (!q.data) return <Page><Nothing title="The forecast could not load" action={<Button onClick={() => (asked ? go({ period: null }) : void q.refetch())}>Try again</Button>} /></Page>;

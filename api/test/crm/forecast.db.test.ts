@@ -16,7 +16,7 @@ describe.skipIf(!url)('forecast', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js'); app = await (await import('../../src/app.js')).buildApp({ logger: false }); run = (await import('../../src/platform/actions.js')).runAction;
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const made = await createAgency({ name: 'ZZTEST Forecast Agency', slug: `zztest-forecast-${Date.now()}`, timezone: 'America/Los_Angeles' });
-    const [agency] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [made.id]);
+    const [agency] = await db.query<Ctx['agency']>(`update agency set settings = settings || '{"platform":{"company":true}}'::jsonb where id = $1 returning *`, [made.id]);
     const person = async (name: string, role: string, access: 'own' | 'team' | 'all'): Promise<Ctx> => {
       const id = await addUserToAgency({ agencyId: agency!.id, roleId: made.roles[role]!, name, email: `${name.split(' ')[1]!.toLowerCase()}@${agency!.slug}.test`, password: 'violet-Harbor-lamp-1!' }); const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency!.id, id]);
       const rights = new Set(['opportunity.view', 'opportunity.edit', 'opportunity.create', ...(role === 'agency_admin' ? ['setup.customize', 'organization.create', 'organization.view'] : [])]);
@@ -30,6 +30,10 @@ describe.skipIf(!url)('forecast', () => {
     await deal(ana, 'Left out', 'identified', 99_000, '2027-03-01', { forecast: 'omitted' }); await deal(ana, 'Lost', 'lost', 77_000, '2027-03-01', { lost_reason: 'timing' }); await deal(ana, 'Next quarter', 'negotiation', 44_000, '2027-04-01'); await deal(ana, 'Late', 'identified', 1_000, '2027-01-20'); await deal(ben, 'Undated', 'identified', 8_000, null); await deal(ben, 'Own', 'negotiation', 700, '2027-03-02');
   });
   afterAll(async () => { clock.setClockOffset(0); await app?.close(); await db?.pool.end(); });
+
+  it('is not there for an agency', async () => {
+    const care = { ...admin, agency: { ...admin.agency, settings: {} } } as Ctx; for (const [name, input] of [['get_forecast', { period: '2027-Q1' }], ['get_forecast_of', { period: '2027-Q1', user_id: ana.user.id }], ['save_forecast_entry', { period: '2027-Q1', user_id: ana.user.id, kind: 'quota', amount: 1 }]] as const) await expect(run(care, name, input)).rejects.toMatchObject({ statusCode: 404 });
+  });
 
   it('counts what is won and open in the quarter by category, and says what is out of date', async () => {
     expect(await of(admin, ana)).toMatchObject({ closed: 10_000, commit: 5_000, best_case: 3_000, pipeline: 3_000, forecast: 15_000, quota: null, adjusted: null });

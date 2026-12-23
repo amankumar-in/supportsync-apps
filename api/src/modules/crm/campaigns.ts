@@ -109,9 +109,9 @@ defineAction({
 });
 
 defineAction({
-  name: 'get_campaign_results', title: 'Get campaign results', effect: 'read', permission: ['campaign.view'], description: 'Responses, leads, new partners, opportunities and referrals of a campaign, and its cost per response. Referrals are a range for whoever may not open them.', input: z.object({ campaign_id: campaignId }),
+  name: 'get_campaign_results', title: 'Get campaign results', effect: 'read', permission: ['campaign.view'], description: 'Who was reached, responses, leads, new partners, opportunities and referrals of a campaign, and its cost per response. Referrals are a range for whoever may not open them.', input: z.object({ campaign_id: campaignId }),
   run: async (ctx, i) => {
-    const campaign = await getRecord(ctx, 'campaign', i.campaign_id); const at = [ctx.agency.id, campaign.id]; const people = await peopleOf(ctx, campaign.id); const responses = people.filter((p) => RESPONSES.includes(p.status)).length;
+    const campaign = await getRecord(ctx, 'campaign', i.campaign_id); const at = [ctx.agency.id, campaign.id]; const people = await peopleOf(ctx, campaign.id); const responses = people.filter((p) => RESPONSES.includes(p.status)).length; const reached = people.filter((p) => p.status !== 'added').length;
     const own = [{ field: 'campaign_id', op: 'eq', value: campaign.id }] as NonNullable<ListOptions['filters']>; const many = async (more: NonNullable<ListOptions['filters']> = []) => (ctx.can('lead.view') ? (await listRecords(ctx, 'lead', { filters: [...own, ...more], pageSize: 1 })).total : null);
     const leads = await many(); const converted = await many([{ field: 'status', op: 'in', value: ['converted'] }]);
     const IN = `(l.campaign_id = $2 or exists (select 1 from crm_campaign_person p where p.agency_id = $1 and p.campaign_id = $2 and ((p.object = 'lead' and p.record_id = l.id) or p.from_lead_id = l.id) and l.converted_on >= agency_day($1, p.added_at)))`;
@@ -130,7 +130,7 @@ defineAction({
     }
     const cost = campaign.actual_cost === null || campaign.actual_cost === undefined ? null : Number(campaign.actual_cost);
     return {
-      people: people.length, responses, response_rate: people.length ? Math.round((responses / people.length) * 100) : null, leads, converted, partners: partners?.n ?? 0, referrals: careCount(referrals?.n ?? 0, ctx.can('referral.view')), opportunities,
+      people: people.length, reached, responses, response_rate: people.length ? Math.round((responses / people.length) * 100) : null, leads, converted, partners: partners?.n ?? 0, referrals: careCount(referrals?.n ?? 0, ctx.can('referral.view')), opportunities,
       cost, budget: campaign.budget === null || campaign.budget === undefined ? null : Number(campaign.budget), cost_per_response: cost !== null && responses ? Math.round((cost / responses) * 100) / 100 : null, cost_per_lead: cost !== null && leads ? Math.round((cost / leads) * 100) / 100 : null,
     };
   },
