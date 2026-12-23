@@ -243,3 +243,8 @@
 
 .tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }
 .tk-waiting { color: var(--ant-color-warning-text); }
+
+.tk-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ant-margin); }
+.tk-create-grid .ant-picker { width: 100%; }
+.tk-create-foot { width: 100%; justify-content: flex-end; }
+@media (max-width: 767px) { .tk-create-grid { grid-template-columns: minmax(0, 1fr); } }

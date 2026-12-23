@@ -2,7 +2,7 @@
 // category, the agency's own status, a person or a team queue, and the member it is about. Asana's "start from a task
 // template" (TASK-074). A task put in a queue waits there unassigned.
 import { useQuery } from '@tanstack/react-query';
-import { App, AutoComplete, Form, Input, Modal, Select } from 'antd';
+import { App, AutoComplete, Button, Drawer, Form, Input, Select, Space } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ interface Template { id: string; name: string; subject: string; type: string | n
 
 export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; memberId?: string | null; queueId?: string | null; due?: string | null }) {
   const { meta, picklist } = useMeta();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const today = agencyToday();
@@ -55,8 +55,14 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
       form.resetFields(); onCreated(created.id); onClose();
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add task.'); } finally { setBusy(false); }
   };
+  // Words already typed are not thrown away by a press outside.
+  const leave = () => {
+    if (!form.isFieldsTouched()) { onClose(); return; }
+    modal.confirm({ title: 'Discard this task?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { form.resetFields(); onClose(); } });
+  };
   return (
-    <Modal open={open} title="New task" okText="Add task" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden width={560}>
+    <Drawer open={open} title="New task" onClose={leave} destroyOnHidden size={640} rootClassName="ss-form-drawer"
+      footer={<Space className="tk-create-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ priority: 'normal', status: 'open', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
           <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
@@ -78,6 +84,6 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         <Form.Item label="Description" name="description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={5000} /></Form.Item>
         <Form.Item name="_checklist" hidden><Input /></Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   );
 }
