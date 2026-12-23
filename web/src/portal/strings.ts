@@ -2,7 +2,7 @@
 export type Lang = 'en' | 'es';
 
 const en = {
-  openForm: 'Open form', appName: 'My care', quickExit: 'Leave quickly', signOut: 'Sign out', back: 'Back', loading: 'Loading…', tryAgain: 'Try again', save: 'Save', saved: 'Saved.', send: 'Send', cancel: 'Cancel', close: 'Close', yes: 'Yes', no: 'No',
+  openForm: 'Open form', appName: 'My care', quickExit: 'Leave quickly', signOut: 'Sign out', back: 'Back', loading: 'Loading…', tryAgain: 'Try again', save: 'Save', saved: 'Saved.', send: 'Send', cancel: 'Cancel', close: 'Close', keepOffline: 'Keep on this phone', removeOffline: 'Remove from this phone', keepWhat: 'You can keep this plan on this phone, to read it with no signal. Anyone who has your phone could read it.', keepSure: 'Keep it on this phone? You chose private notices.', keptNow: 'Kept on this phone. You can read it with no signal. Signing out removes it.', cannotKeep: 'This phone cannot keep it. Write down 988 and the steps of your plan.', offlineNow: 'You have no signal. This is the plan you kept on this phone.', yes: 'Yes', no: 'No',
   problem: 'Something went wrong. Please try again.', offline: 'We could not reach the server. Check your connection and try again.',
   home: 'Home', messages: 'Messages', appointments: 'Visits', documents: 'Documents', carePlan: 'Care plan', more: 'More', tabDocuments: 'Documents', tabPlan: 'Care plan',
   hello: (name: string) => `Hello, ${name}`, helping: (name: string) => `You are helping ${name}`, switchPerson: 'Who are you helping?',
@@ -54,7 +54,7 @@ const en = {
 type Strings = typeof en;
 
 const es: Strings = {
-  openForm: 'Abrir formulario', appName: 'Mi cuidado', quickExit: 'Salir rápido', signOut: 'Cerrar sesión', back: 'Atrás', loading: 'Cargando…', tryAgain: 'Intentar de nuevo', save: 'Guardar', saved: 'Guardado.', send: 'Enviar', cancel: 'Cancelar', close: 'Cerrar', yes: 'Sí', no: 'No',
+  openForm: 'Abrir formulario', appName: 'Mi cuidado', quickExit: 'Salir rápido', signOut: 'Cerrar sesión', back: 'Atrás', loading: 'Cargando…', tryAgain: 'Intentar de nuevo', save: 'Guardar', saved: 'Guardado.', send: 'Enviar', cancel: 'Cancelar', close: 'Cerrar', keepOffline: 'Guardar en este teléfono', removeOffline: 'Quitar de este teléfono', keepWhat: 'Puede guardar este plan en este teléfono para leerlo sin señal. Quien tenga su teléfono podría leerlo.', keepSure: '¿Guardarlo en este teléfono? Usted eligió avisos privados.', keptNow: 'Guardado en este teléfono. Puede leerlo sin señal. Al cerrar sesión se borra.', cannotKeep: 'Este teléfono no puede guardarlo. Anote el 988 y los pasos de su plan.', offlineNow: 'No tiene señal. Este es el plan que guardó en este teléfono.', yes: 'Sí', no: 'No',
   problem: 'Algo salió mal. Inténtelo de nuevo.', offline: 'No pudimos conectar con el servidor. Revise su conexión e inténtelo de nuevo.',
   home: 'Inicio', messages: 'Mensajes', appointments: 'Citas', documents: 'Documentos', carePlan: 'Plan de cuidado', more: 'Más', tabDocuments: 'Archivos', tabPlan: 'Mi plan',
   hello: (name) => `Hola, ${name}`, helping: (name) => `Usted está ayudando a ${name}`, switchPerson: '¿A quién está ayudando?',

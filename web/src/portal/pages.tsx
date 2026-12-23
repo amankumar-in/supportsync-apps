@@ -9,6 +9,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
+import { forgetPlan } from './offline';
 import { BackLink, Card, Typed } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
@@ -338,7 +339,7 @@ function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object)
       </table>
       <ul className="pt-switches">
         {([['calls_voicemail', t.voicemail], ['mail', t.mail]] as const).map(([key, label]) => <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>)}
-        <li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li>
+        <li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => { if (discreet) void forgetPlan(); void save({ discreet }); }} /></li>
       </ul>
     </Card>
   );
