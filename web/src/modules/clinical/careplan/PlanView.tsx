@@ -1,501 +1,154 @@
-// One care plan version: needs, goals, objectives, actions, care team, member participation and signature,
-// approval, review cycle and versions. Used by the full page (/care-plans/:id) and inside the member chart.
-import { CarePlanDraft, useDrafts } from '../../ai/Drafts';
-import {
-  ArrowDownOutlined, ArrowUpOutlined, BookOutlined, CheckCircleFilled, CheckOutlined, DeleteOutlined, DiffOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, LockOutlined,
-  MinusCircleOutlined, PlusOutlined, PrinterOutlined, RiseOutlined, RollbackOutlined, SendOutlined,
-} from '@ant-design/icons';
-import { Alert, App, Button, Card, Collapse, Dropdown, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Select, Tag, Tooltip, Typography } from 'antd';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
-import { formatDate, formatDateTime, formatPhone, agencyToday } from '../../../lib/format';
+// One care plan version, read and written as a document (/care-plans/:id and the member's Care plan tab). The words are edited on the page; goals,
+// objectives and actions stay records, with their status, person and date in the text. An approved plan is locked: progress and comments go on, the
+// words need a new version. AI proposals stand in the text with their source beside them. The owner approved the pictures of this page on 2026-12-23.
+import type { Editor as Core } from '@tiptap/react';
+import { Alert, App, Button, Modal, Segmented } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { formatClock, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { DateInput, UserInput } from '../../../platform/FieldInput';
+import { UserInput } from '../../../platform/FieldInput';
+import { DocumentEditor } from '../../../ui/document/Editor';
+import { PenNotice, useKeptWords, usePen } from '../../../ui/document/pen';
+import { Icon } from '../../../ui/Icon';
+import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
+import { act } from '../../cards/data';
+import { MemberFacts } from '../../members/Head';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
-import { Blank, Facts, Loadable, MemberLink, PageHead, PickTag, StatLine, useAsk, usePickLabel } from '../shared';
 import { NewReferralDrawer } from '../referrals/NewReferral';
+import { Loadable, MemberLink, useAsk, usePickLabel } from '../shared';
+import { useProposals } from './ai';
 import { CompareDrawer, TemplateDrawer } from './Compare';
-import { ActionDrawer, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
-import { OBJECTIVE_STATUS, overdue, removeRow, responsibleText, saveRow, usePlan, type ActionRow, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
+import { ActionDrawer, DatesModal, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
+import { removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
+import { planDoc, plainParts, splitKey } from './plan-doc';
+import { PlanFoot, PlanHead } from './PlanFoot';
+import { PlanNext, PlanRest } from './PlanSide';
+import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
+import { useWords } from './useWords';
+import '../../../styles/careplan.css';
 
-type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
+const TONE: Record<string, Tone> = { active: 'good', in_review: 'info', returned: 'warn', draft: 'none', superseded: 'none', closed: 'none' };
+const SLOT = [PlanSlot];
 
-function StatusLine({ plan }: { plan: PlanRow }) {
-  const { personName } = useMeta();
-  if (plan.status === 'returned') return <Alert type="warning" showIcon title="Returned" description={<><div className="cl-pre">{plan.return_comment}</div><div className="cl-muted cl-small">{formatDateTime(plan.returned_at)}</div></>} />;
-  if (plan.status === 'in_review') return <Alert type="info" showIcon icon={<LockOutlined />} title="Pending approval" description={`Submitted ${formatDateTime(plan.submitted_at)} · ${personName(plan.submitted_by)}${plan.reviewer_id ? ` · Approver: ${personName(plan.reviewer_id)}` : ''}. The plan is locked until it is approved or returned.`} />;
-  if (plan.status === 'active') return <Alert type="success" showIcon icon={<LockOutlined />} title={`Approved by ${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''} on ${formatDateTime(plan.approved_at)}`} description={<>{plan.approval_comment && <div className="cl-pre">{plan.approval_comment}</div>}<div>Version locked. Goal and intervention progress can still be recorded. Other changes need a new version.</div></>} />;
-  if (plan.status === 'superseded') return <Alert type="warning" showIcon icon={<LockOutlined />} title={`Superseded${plan.superseded_on ? ` ${formatDate(plan.superseded_on)}` : ''}`} description="This version is locked. Open the current version to edit the plan." />;
-  if (plan.status === 'closed') return <Alert type="info" showIcon icon={<LockOutlined />} title="Plan closed" />;
-  return null;
-}
-
-// ----- Plan summary -----
-function AboutCard({ view, run }: { view: PlanView; run: Run }) {
-  const { plan } = view;
-  const [editing, setEditing] = useState(false);
-  const [form] = Form.useForm();
-  const open = () => { form.setFieldsValue({ summary: plan.summary, member_words: plan.member_words, strengths: plan.strengths, barriers: plan.barriers, start_date: plan.start_date, review_cycle_months: plan.review_cycle_months }); setEditing(true); };
-  const save = async () => { const values = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, values), 'Saved')) setEditing(false); };
-  const empty = !plan.summary && !plan.member_words && !plan.strengths && !plan.barriers;
-  return (
-    <Card className="cl-card" title="Summary" extra={view.can.edit && !editing ? <Button size="small" icon={<EditOutlined />} onClick={open}>Edit</Button> : null}>
-      {editing ? (
-        <Form form={form} layout="vertical" requiredMark="optional">
-          <Form.Item name="member_words" label="Member’s words"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} autoComplete="off" /></Form.Item>
-          <Form.Item name="summary" label="Summary"><Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} /></Form.Item>
-          <div className="clp-form-grid">
-            <Form.Item name="strengths" label="Strengths"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
-            <Form.Item name="barriers" label="Barriers"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
-            <Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item>
-            <Form.Item name="review_cycle_months" label="Review every (months)" rules={[{ type: 'number', min: 1, max: 36, message: 'Enter a number from 1 to 36.' }]}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
-          </div>
-          <div className="cl-row"><Button type="primary" onClick={() => void save()}>Save</Button><Button onClick={() => setEditing(false)}>Cancel</Button></div>
-        </Form>
-      ) : (
-        <div className="cl-stack">
-          {plan.member_words && <blockquote className="clp-quote">“{plan.member_words}”</blockquote>}
-          {empty && <Typography.Text type="secondary">No summary</Typography.Text>}
-          {plan.summary && <div><div className="clp-cap">Summary</div><div className="cl-pre">{plan.summary}</div></div>}
-          {(plan.strengths || plan.barriers) && (
-            <div className="clp-two">
-              <div><div className="clp-cap">Strengths</div><div className="cl-pre">{plan.strengths || <span className="ss-empty">None</span>}</div></div>
-              <div><div className="clp-cap">Barriers</div><div className="cl-pre">{plan.barriers || <span className="ss-empty">None</span>}</div></div>
-            </div>
-          )}
-          <Facts columns={4} items={[{ label: 'Plan start', value: formatDate(plan.start_date) }, { label: 'Review cycle', value: plan.review_cycle_months ? `${plan.review_cycle_months} ${plan.review_cycle_months === 1 ? 'month' : 'months'}` : '' }, { label: 'Next review', value: formatDate(plan.review_due) }, { label: 'Last reviewed', value: formatDate(plan.last_reviewed_on) }]} />
-        </div>
-      )}
-    </Card>
-  );
-}
-
-// ----- Care domain coverage -----
-function Coverage({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal: (domain: string) => void }) {
-  const { plan } = view;
-  const setNoNeed = (key: string, on: boolean) => {
-    const domains = { ...(plan.domains ?? {}) };
-    if (on) domains[key] = 'no_need'; else delete domains[key];
-    void run(() => saveRow('care_plan', plan.id, { domains }));
-  };
-  const missing = view.domainCoverage.filter((d) => d.state === 'missing').length;
-  return (
-    <Card className="cl-card" title="Care domains" extra={<Typography.Text type={missing ? 'warning' : 'success'}>{missing ? `${missing} not covered` : 'All covered'}</Typography.Text>}>
-      <ul className="clp-coverage">
-        {view.domainCoverage.map((d) => (
-          <li key={d.key} className={`clp-cover clp-cover-${d.state}`}>
-            <span className="clp-cover-icon" aria-hidden>{d.state === 'goal' ? <CheckCircleFilled /> : d.state === 'no_need' ? <MinusCircleOutlined /> : <ExclamationCircleFilled />}</span>
-            <span className="clp-cover-text"><span className="clp-cover-label">{d.label}</span><span className="clp-cover-state">{d.state === 'goal' ? 'Goal added' : d.state === 'no_need' ? 'No need identified' : 'Not covered'}</span></span>
-            {view.can.edit && d.state === 'missing' && <span className="clp-cover-actions"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" onClick={() => setNoNeed(d.key, true)} aria-label={`No need identified for ${d.label}`}>No need</Button></span>}
-            {view.can.edit && d.state === 'no_need' && <span className="clp-cover-actions"><Button size="small" type="link" onClick={() => setNoNeed(d.key, false)} aria-label={`Undo no need identified for ${d.label}`}>Undo</Button></span>}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-// ----- Goals -----
-function ActionLine({ action, view, run, onEdit }: { action: ActionRow; view: PlanView; run: Run; onEdit: (action: ActionRow) => void }) {
-  const { can, personName } = useMeta();
-  const { modal } = App.useApp();
-  const label = usePickLabel();
-  const today = useToday();
-  const open = !['done', 'cancelled'].includes(action.status);
-  const progressable = view.plan.status === 'active' && can('care_plan_intervention.edit');
-  const late = open && overdue(action.due_date, today);
-  return (
-    <li className="clp-action">
-      <div className="cl-grow">
-        <div className="cl-pre">{action.description}</div>
-        <div className="clp-meta">
-          <span>{responsibleText(action, personName, (v) => label('responsible_type', v))}</span>
-          {action.frequency && <span>{action.frequency}</span>}
-          {action.due_date && <span className={late ? 'clp-late' : undefined}>Due {formatDate(action.due_date)}{late ? ' (overdue)' : ''}</span>}
-          {action.completed_on && <span>Done {formatDate(action.completed_on)}</span>}
-          {action.task_id && <Link to={`/o/task/${action.task_id}`}>Open task</Link>}
-        </div>
-        {action.notes && <div className="cl-muted cl-small cl-pre">{action.notes}</div>}
-      </div>
-      <div className="clp-action-side">
-        <PickTag list="intervention_status" value={action.status} />
-        {!action.task_id && open && action.responsible_type === 'staff' && can('task.create') && <Button size="small" onClick={() => void run(() => cPost(`/interventions/${action.id}/task`), 'Task created')}>Create task</Button>}
-        {(view.can.edit || progressable) && <Tooltip title={view.can.edit ? 'Edit intervention' : 'Update status'}><Button size="small" type="text" icon={<EditOutlined />} aria-label="Edit intervention" onClick={() => onEdit(action)} /></Tooltip>}
-        {view.can.edit && <Tooltip title="Remove intervention"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Remove intervention" onClick={() => modal.confirm({ title: 'Remove intervention?', content: action.description, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => removeRow('care_plan_intervention', action.id), 'Intervention removed') })} /></Tooltip>}
-      </div>
-    </li>
-  );
-}
-
-function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddAction, onEditAction }: { goal: GoalRow; index: number; siblings: GoalRow[]; view: PlanView; run: Run; onEdit: (goal: GoalRow) => void; onProgress: (goal: GoalRow) => void; onAddAction: (goalId: string) => void; onEditAction: (action: ActionRow) => void }) {
-  const [referring, setReferring] = useState(false);
-  const { can } = useMeta();
-  const { modal } = App.useApp();
-  const label = usePickLabel();
-  const today = useToday();
-  const openGoal = !['met', 'discontinued'].includes(goal.status);
-  const late = openGoal && overdue(goal.target_date, today);
-  const canProgress = ['draft', 'returned', 'active'].includes(view.plan.status) && can('care_plan_goal.edit') && view.plan.status !== 'in_review';
-  const objectives = goal.objectives ?? [];
-  const log = [...(goal.progress_log ?? [])].reverse();
-  const move = (direction: -1 | 1) => {
-    const other = siblings[index + direction];
-    if (!other) return;
-    const order = siblings.map((g) => g.id);
-    [order[index], order[index + direction]] = [order[index + direction]!, order[index]!];
-    void run(() => Promise.all(order.map((id, position) => (siblings.find((g) => g.id === id)?.position === position ? null : saveRow('care_plan_goal', id, { position })))));
-  };
-  const setObjective = (i: number, status: string) => void run(() => saveRow('care_plan_goal', goal.id, { objectives: objectives.map((o, j) => (j === i ? { ...o, status } : o)) }));
-  const details: Array<[string, string | null]> = [['Specific', goal.specific], ['Measurable', goal.measurable], ['Achievable', goal.achievable], ['Relevant', goal.relevant], ['Time-bound', goal.time_bound], ['Strengths', goal.strengths], ['Barriers', goal.barriers]];
-  const more: Array<{ key: string; label: ReactNode; children: ReactNode }> = [];
-  if (details.some(([, v]) => v)) more.push({ key: 'details', label: 'SMART details', children: <Facts columns={2} items={details.filter(([, v]) => v).map(([l, v]) => ({ label: l, value: <span className="cl-pre">{v}</span> }))} /> });
-  if (log.length) {
-    more.push({
-      key: 'log', label: `Progress history (${log.length})`,
-      children: <ul className="clp-log">{log.map((entry, i) => <li key={`${entry.at}-${i}`}><div className="clp-meta"><strong>{formatDateTime(entry.at)}</strong><span>{entry.by_name}</span>{entry.progress_pct !== null && entry.progress_pct !== undefined && <span>{entry.progress_pct}%</span>}{entry.status && <span>{label('goal_status', entry.status)}</span>}{entry.note_id && <Link to={`/notes/${entry.note_id}`}>Note</Link>}</div>{entry.progress_note && <div className="cl-pre">{entry.progress_note}</div>}</li>)}</ul>,
-    });
-  }
-  return (
-    <article className="clp-goal" aria-label={`Goal: ${goal.goal}`}>
-      {/* A need found in the care plan: the referral starts here and stays linked to this goal. */}
-      {referring && <NewReferralDrawer open onClose={() => setReferring(false)} member={{ id: String(view.plan.member_id), name: String(view.plan._labels?.member_id ?? '') }} from={{ goalId: goal.id, episodeId: String(view.plan.episode_id ?? '') || null, reason: [goal.problem, goal.goal].filter(Boolean).join('\n') }} />}
-      <header className="clp-goal-head">
-        <div className="cl-grow">
-          <Typography.Title level={5} className="clp-goal-title">{goal.goal}</Typography.Title>
-          <div className="clp-meta">
-            <PickTag list="goal_status" value={goal.status} />
-            {goal.priority && goal.priority !== 'normal' && <PickTag list="priority" value={goal.priority} />}
-            {goal.target_date && <span className={late ? 'clp-late' : undefined}>Target {formatDate(goal.target_date)}{late ? ' (overdue)' : ''}</span>}
-            {goal.met_on && <span>Met {formatDate(goal.met_on)}</span>}
-          </div>
-        </div>
-        <div className="clp-goal-actions">
-          {canProgress && <Button size="small" icon={<RiseOutlined />} onClick={() => onProgress(goal)}>Record progress</Button>}
-          {can('referral_out.create') && !['met', 'discontinued'].includes(String(goal.status)) && <Button size="small" icon={<SendOutlined />} onClick={() => setReferring(true)}>Refer out</Button>}
-          {view.can.edit && (
-            <>
-              <Tooltip title="Move up"><Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label="Move goal up" disabled={index === 0} onClick={() => move(-1)} /></Tooltip>
-              <Tooltip title="Move down"><Button size="small" type="text" icon={<ArrowDownOutlined />} aria-label="Move goal down" disabled={index === siblings.length - 1} onClick={() => move(1)} /></Tooltip>
-              <Tooltip title="Edit goal"><Button size="small" type="text" icon={<EditOutlined />} aria-label="Edit goal" onClick={() => onEdit(goal)} /></Tooltip>
-              <Tooltip title="Remove goal"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Remove goal" onClick={() => modal.confirm({ title: 'Remove goal and its interventions?', content: goal.goal, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(async () => { for (const a of goal.interventions) await removeRow('care_plan_intervention', a.id); await removeRow('care_plan_goal', goal.id); }, 'Goal removed') })} /></Tooltip>
-            </>
-          )}
-        </div>
-      </header>
-      <Progress percent={Math.round(Number(goal.progress_pct ?? 0))} size="small" status={goal.status === 'met' ? 'success' : goal.status === 'discontinued' ? 'exception' : 'normal'} aria-label={`Progress ${Math.round(Number(goal.progress_pct ?? 0))} percent`} />
-      {goal.member_words && <blockquote className="clp-quote">“{goal.member_words}”</blockquote>}
-      {goal.problem && <div><span className="clp-cap">Problem</span><div className="cl-pre">{goal.problem}</div></div>}
-      {(goal.core_services ?? []).length > 0 && <div className="clp-meta"><span className="clp-cap">ECM core services</span>{(goal.core_services ?? []).map((s) => <Tag key={s} variant="filled">{label('ecm_core_service', s)}</Tag>)}</div>}
-      {goal.diagnosis_id && <div className="clp-meta"><span className="clp-cap">Diagnosis</span><span>{goal._labels?.diagnosis_id ?? 'On problem list'}</span></div>}
-
-      {(goal.notes ?? []).length > 0 && (
-        <section>
-          <div className="clp-sub">Notes</div>
-          <ul className="clp-notes">{(goal.notes ?? []).slice(0, 8).map((n) => <li key={n.id}><Link to={`/notes/${n.id}`}>{n.number}</Link> · {formatDate(n.service_date)}{n.progress_pct != null ? ` · ${n.progress_pct}%` : ''}{n.progress_note ? ` · ${n.progress_note}` : ''}</li>)}</ul>
-        </section>
-      )}
-      {objectives.length > 0 && (
-        <section>
-          <div className="clp-sub">Objectives</div>
-          <ol className="clp-objectives">
-            {objectives.map((o, i) => (
-              <li key={i}>
-                <div className="cl-grow">
-                  <div className="cl-pre">{o.text}</div>
-                  <div className="clp-meta">{o.baseline && <span>Baseline: {o.baseline}</span>}{o.target && <span>Target: {o.target}</span>}{o.measure && <span>Measure: {o.measure}</span>}{o.target_date && <span>Target date: {formatDate(o.target_date)}</span>}</div>
-                </div>
-                {canProgress
-                  ? <Select size="small" className="clp-objective-status" aria-label={`Status of objective ${i + 1}`} value={o.status ?? 'not_started'} options={OBJECTIVE_STATUS} onChange={(v) => setObjective(i, v)} />
-                  : <Tag variant="outlined">{OBJECTIVE_STATUS.find((s) => s.value === (o.status ?? 'not_started'))?.label}</Tag>}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      <section>
-        <div className="clp-sub">Interventions</div>
-        {goal.interventions.length ? <ul className="clp-actions">{goal.interventions.map((a) => <ActionLine key={a.id} action={a} view={view} run={run} onEdit={onEditAction} />)}</ul> : <Typography.Text type={openGoal && view.can.edit ? 'warning' : 'secondary'}>No interventions</Typography.Text>}
-        {view.can.edit && <div className="clp-add"><Button size="small" icon={<PlusOutlined />} onClick={() => onAddAction(goal.id)}>Add intervention</Button></div>}
-      </section>
-      {more.length > 0 && <Collapse ghost size="small" className="clp-goal-more" items={more} />}
-    </article>
-  );
-}
-
-// ----- Care team -----
-function TeamCard({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: (person: TeamRow) => void; onAdd: () => void }) {
-  const { can } = useMeta();
-  const { modal } = App.useApp();
-  const canEdit = can('care_team_member.edit');
-  const group = (kind: string) => view.team.filter((t) => t.kind === kind);
-  const person = (t: TeamRow) => (
-    <li key={t.id} className="clp-person">
-      <div className="cl-grow">
-        <div className="cl-row"><Typography.Text strong>{t.name}</Typography.Text><Tag variant="filled">{t.role}</Tag>{t.is_primary && <Tag color="blue" variant="outlined">Primary</Tag>}</div>
-        <div className="clp-meta">
-          {(t.organization_name || t._labels?.organization_id) && <span>{t.organization_name || t._labels?.organization_id}</span>}
-          {t.phone && <a href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>}
-          {t.fax && <span>Fax {formatPhone(t.fax)}</span>}
-          {t.email && <a href={`mailto:${t.email}`}>{t.email}</a>}
-        </div>
-        <div className="clp-meta">
-          <span className="clp-cap">Sharing basis</span><PickTag list="sharing_basis" value={t.sharing_basis} />
-          {t.consent_status && <span>Consent: <PickTag list="consent_status" value={t.consent_status} />{t.consent_expires_on ? ` · expires ${formatDate(t.consent_expires_on)}` : ''}</span>}
-        </div>
-        {t.sharing_note && <div className="cl-small cl-pre">Sharing note: {t.sharing_note}</div>}
-      </div>
-      {canEdit && (
-        <div className="clp-action-side">
-          <Tooltip title="Edit"><Button size="small" type="text" icon={<EditOutlined />} aria-label={`Edit ${t.name}`} onClick={() => onEdit(t)} /></Tooltip>
-          <Tooltip title="Remove from care team"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Remove ${t.name} from care team`} onClick={() => modal.confirm({ title: `Remove ${t.name} from care team?`, content: 'The history is kept.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: agencyToday() }), 'Removed from care team') })} /></Tooltip>
-        </div>
-      )}
-    </li>
-  );
-  return (
-    <Card className="cl-card" title="Care team" extra={can('care_team_member.create') ? <Button size="small" icon={<PlusOutlined />} onClick={onAdd}>Add</Button> : null}>
-      {!view.team.length ? <Blank>No care team members</Blank> : (
-        <div className="cl-stack">
-          {group('internal').length > 0 && <div><div className="clp-sub">Agency staff</div><ul className="clp-people">{group('internal').map(person)}</ul></div>}
-          {group('outside').length > 0 && <div><div className="clp-sub">External providers and supports</div><ul className="clp-people">{group('outside').map(person)}</ul></div>}
-        </div>
-      )}
-    </Card>
-  );
-}
-
-// ----- Member participation and signature -----
-const SHARED_WAYS = ['Reviewed in person', 'Reviewed by phone', 'Reviewed by video', 'Printed copy given', 'Printed copy mailed'];
-function ParticipationCard({ view, run, onSign }: { view: PlanView; run: Run; onSign: () => void }) {
-  const { plan } = view;
-  const { can } = useMeta();
-  const label = usePickLabel();
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
-  const took = Form.useWatch('member_participated', form);
-  const edit = () => { form.resetFields(); form.setFieldsValue({ member_participated: plan.member_participated, participation_method: plan.participation_method, participation_date: plan.participation_date, participants: plan.participants }); setOpen(true); };
-  const save = async () => {
-    const v = await form.validateFields();
-    if (await run(() => saveRow('care_plan', plan.id, { ...v, ...(v.member_participated === false ? { participation_method: 'not_present' } : {}) }), 'Saved')) setOpen(false);
-  };
-  const current = !['superseded', 'closed'].includes(plan.status);
-  const maySign = current && can('care_plan.edit') && !plan.member_signed_at;
-  return (
-    <Card className="cl-card" title="Member participation and signature">
-      <div className="cl-stack">
-        <div className="cl-row-between">
-          <div>
-            <div className="clp-sub">Participation</div>
-            {plan.member_participated === null || plan.member_participated === undefined
-              ? <Typography.Text type="warning">Not recorded</Typography.Text>
-              : <div>{plan.member_participated ? `Member participated${plan.participation_method && plan.participation_method !== 'not_present' ? ` · ${label('participation_method', plan.participation_method)}` : ''}${plan.participation_date ? ` · ${formatDate(plan.participation_date)}` : ''}` : 'Member did not participate'}{plan.participants ? ` · Others present: ${plan.participants}` : ''}</div>}
-          </div>
-          {view.can.edit && <Button size="small" icon={<EditOutlined />} onClick={edit}>{plan.member_participated === null || plan.member_participated === undefined ? 'Record' : 'Change'}</Button>}
-        </div>
-        <div className="cl-row-between">
-          <div>
-            <div className="clp-sub">Signature</div>
-            {plan.member_signed_at
-              ? <div><CheckOutlined /> Signed by {plan.member_signer_name}{plan.member_signer_relationship ? ` (${label('relationship', plan.member_signer_relationship)})` : ''} · {label('consent_method', plan.member_signature_method)} · {formatDateTime(plan.member_signed_at)}</div>
-              : plan.member_declined_signature ? <div>Member declined to sign</div> : <Typography.Text type="secondary">Not signed</Typography.Text>}
-            {plan.member_signature_note && <div className="cl-muted cl-small cl-pre">{plan.member_signature_note}</div>}
-          </div>
-          {maySign && <Button size="small" onClick={onSign}>{plan.member_declined_signature ? 'Record signature' : 'Record signature'}</Button>}
-        </div>
-        <div className="cl-row-between">
-          <div>
-            <div className="clp-sub">Copy given to member</div>
-            {plan.summary_shared_at ? <div>{plan.summary_shared_how} · {formatDateTime(plan.summary_shared_at)}</div> : <Typography.Text type="secondary">Not recorded</Typography.Text>}
-          </div>
-          <div className="cl-row">
-            <Link to={`/care-plans/${plan.id}/print`}><Button size="small" icon={<PrinterOutlined />}>Print member copy</Button></Link>
-            {current && can('care_plan.edit') && (
-              <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}>
-                <Button size="small">Record delivery <DownOutlined /></Button>
-              </Dropdown>
-            )}
-          </div>
-        </div>
-      </div>
-      <Modal open={open} onCancel={() => setOpen(false)} title="Member participation" okText="Save" onOk={() => void save()} destroyOnHidden>
-        <Form form={form} layout="vertical" requiredMark="optional">
-          <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
-          {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
-          <Form.Item name="participation_date" label="Date"><DateInput /></Form.Item>
-          <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
-        </Form>
-      </Modal>
-    </Card>
-  );
-}
-
-// ----- The whole plan -----
 export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string; embedded?: boolean; onOpenPlan: (id: string) => void }) {
   const query = usePlan(planId);
-  return <Loadable query={query} rows={10}>{(view) => <PlanBody view={view} embedded={embedded} onOpenPlan={onOpenPlan} reload={() => void query.refetch()} />}</Loadable>;
+  const body = <Loadable query={query} rows={10}>{(view) => <PlanBody view={view} embedded={embedded} onOpenPlan={onOpenPlan} reload={() => void query.refetch()} />}</Loadable>;
+  return embedded ? body : <Page>{body}</Page>;
 }
 
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
-  const { plan } = view;
-  const { can, picklist, meta } = useMeta();
-  const { message, modal } = App.useApp();
-  const refresh = useRefreshClinical();
-  const ask = useAsk();
-  const today = useToday();
-  const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null);
-  const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null);
-  const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
-  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null);
-  const [signOpen, setSignOpen] = useState(false);
-  const [compareOpen, setCompareOpen] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [submitOpen, setSubmitOpen] = useState(false);
-  const [reviewer, setReviewer] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setReviewer(plan.reviewer_id ?? null); }, [plan.id, plan.reviewer_id]);
+  const { plan } = view; const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
+  const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null); const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null); const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
+  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
+  const [reviewer, setReviewer] = useState<string | null>(plan.reviewer_id ?? null); const [busy, setBusy] = useState(false); const [suggesting, setSuggesting] = useState(false); const [added, setAdded] = useState<Array<{ after: string; id: string; kind: 'objective' | 'action'; record?: string }>>([]); const [wanted, setWanted] = useState<string | null>(null); const [core, setCore] = useState<Core | null>(null);
 
+  // One person writes at a time; the others read along.
+  const pen = usePen('care_plan', plan.id, view.can.edit); const edit = view.can.edit && pen.state === 'mine';
+  useEffect(() => { if (pen.state !== 'other') return undefined; const t = setInterval(reload, 10_000); return () => clearInterval(t); }, [pen.state, reload]);
+  const words = useWords({ view, tab: pen.tab, on: edit, refresh: reload, onNew: (id, record) => setAdded((was) => was.map((a) => (a.id === id ? { ...a, record } : a))) });
+  const [hadPen, setHadPen] = useState(false); if (edit && !hadPen) setHadPen(true);
+  const lost = hadPen && pen.state === 'other'; const { unsaved, forget } = words;
+  useEffect(() => { if (lost) kept(unsaved(), forget); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lost]);
+
+  const proposals = useProposals(view, (id) => { refresh(); onOpenPlan(id); });
   const done = () => { reload(); refresh(); };
-  const run: Run = async (work, text) => {
+  const run = async (work: () => Promise<unknown>, text?: string) => {
     setBusy(true);
-    try { await work(); if (text) message.success(text); done(); return true; }
-    catch (e) { if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(errorText(e)); return false; }
-    finally { setBusy(false); }
+    try { await words.flush(); await work(); if (text) message.success(text); done(); return true; }
+    catch (e) { if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(errorText(e)); return false; } finally { setBusy(false); }
+  };
+  // A new line stays until its record is on the page.
+  const fresh = useMemo(() => { const there = plainParts(view); return added.filter((a) => !a.record || !there.has(a.record)); }, [view, added]);
+  const value = useMemo(() => planDoc(view, edit, { rows: proposals.rows, goals: proposals.goals }, fresh), [view, edit, fresh, proposals.rows, proposals.goals]);
+  useEffect(() => { if (wanted && core) toPart(core, wanted); // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the new line has come onto the page
+  }, [wanted]);
+
+  /** A new line stands ready for its words. It becomes a record with the first of them, and goes again when it stays empty. */
+  const add = (kind: 'objective' | 'action', goalId: string) => { const waiting = added.find((a) => a.after === goalId && a.kind === kind && !a.record); const id = waiting?.id ?? crypto.randomUUID(); if (!waiting) setAdded([...added, { after: goalId, id, kind }]); setWanted(`new:${id}:${kind}/${goalId}`); if (waiting) toPart(core, `new:${id}:${kind}/${goalId}`); };
+  const drop = (id: string) => { words.drop(id); setAdded((was) => was.filter((a) => a.id !== id)); };
+  const lineEnd = (key: string): boolean => {
+    const { id, field } = splitKey(key); const goal = view.goals.find((g) => g.interventions.some((a) => a.id === id)); if (field === 'description' && goal?.interventions.at(-1)?.id === id) { add('action', goal.id); return true; }
+    if (field.startsWith('action/')) { void words.flush().then(() => add('action', field.split('/')[1]!)); return true; } return false;
+  };
+  const tools: PlanTools = {
+    view, edit, progress: plan.status === 'active' && can('care_plan_goal.edit'), proposals, run, goalForm: (goal) => setGoalEdit(goal ? { goal } : {}), actionForm: (action, goalId) => setActionEdit({ action, goalId }), record: setProgressGoal, refer: setReferGoal, add, drop, library: () => setLibraryOpen(true),
+    move: (goal, by) => { const order = view.goals.map((g) => g.id); const i = order.indexOf(goal.id); [order[i], order[i + by]] = [order[i + by]!, order[i]!]; void run(() => Promise.all(order.map((id, position) => (view.goals.find((g) => g.id === id)?.position === position ? null : saveRow('care_plan_goal', id, { position }))))); },
+    task: (action) => void run(() => cPost(`/interventions/${action.id}/task`), 'Task created'),
+    remove: (what) => {
+      if ('action' in what) modal.confirm({ title: 'Remove this action?', content: what.action.description, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => removeRow('care_plan_intervention', what.action.id), 'Action removed') });
+      else if ('objective' in what) { const list = what.goal.objectives ?? []; modal.confirm({ title: 'Remove this objective?', content: list[what.objective]?.text, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_plan_goal', what.goal.id, { objectives: list.filter((_, i) => i !== what.objective) }), 'Objective removed') }); }
+      else modal.confirm({ title: 'Remove this goal and its actions?', content: what.goal.goal, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(async () => { for (const a of what.goal.interventions) await removeRow('care_plan_intervention', a.id); await removeRow('care_plan_goal', what.goal.id); }, 'Goal removed') });
+    },
   };
 
-  const domains = picklist('care_domain')?.options ?? [];
-  const order = new Map(domains.map((d, i) => [d.value, i]));
-  const groups = [...new Set(view.goals.map((g) => g.domain))].sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99));
-  const participationMissing = plan.member_participated === null || plan.member_participated === undefined;
-  const blockers = [...view.problems, ...(participationMissing ? ['Member participation is required.'] : [])];
-  const openGoals = view.goals.filter((g) => !['met', 'discontinued'].includes(g.status));
-  const average = view.goals.length ? Math.round(view.goals.reduce((sum, g) => sum + Number(g.progress_pct ?? 0), 0) / view.goals.length) : 0;
-  const reviewSoon = plan.status === 'active' && view.review.due && !view.review.overdue && view.review.due <= new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
-
+  const participationMissing = plan.member_participated === null || plan.member_participated === undefined; const blockers = [...view.problems, ...(participationMissing ? ['Member participation is required.'] : [])];
+  const soon = plan.status === 'active' && Boolean(view.review.due) && !view.review.overdue && view.review.due! <= new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
   const submit = async () => { if (await run(() => cPost(`/care-plans/${plan.id}/submit`, { reviewerId: reviewer }), 'Submitted for approval')) setSubmitOpen(false); };
+  const openSubmit = async () => { if (await words.flush()) { reload(); setSubmitOpen(true); } else message.error('Some words are not saved yet. See the notice over the page.'); };
   const approve = async () => {
-    const comment = await ask({ title: 'Approve care plan', label: 'Comment', okText: 'Approve', intro: <Typography.Paragraph>Approving locks this version. It is not the member’s signature.</Typography.Paragraph> });
-    if (comment === null) return;
-    setBusy(true);
-    try { const result = await cPost<PlanView>(`/care-plans/${plan.id}/review`, { decision: 'approved', comment: comment || null }); message.success(`Care plan approved${result.tasksCreated ? ` · ${result.tasksCreated} ${result.tasksCreated === 1 ? 'task' : 'tasks'} created` : ''}`); done(); }
-    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+    const comment = await ask({ title: 'Approve care plan', label: 'Comment', okText: 'Approve', intro: <p>Approving locks this version. It is not the member’s signature.</p> }); if (comment === null) return; setBusy(true);
+    try { const r = await cPost<PlanView>(`/care-plans/${plan.id}/review`, { decision: 'approved', comment: comment || null }); message.success(`Care plan approved${r.tasksCreated ? `. ${r.tasksCreated} ${r.tasksCreated === 1 ? 'task' : 'tasks'} created` : ''}`); done(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const sendBack = async () => {
-    const comment = await ask({ title: 'Return care plan', label: 'Comments', okText: 'Return', required: true });
-    if (comment) void run(() => cPost(`/care-plans/${plan.id}/review`, { decision: 'returned', comment }), 'Returned');
-  };
+  const sendBack = async () => { const comment = await ask({ title: 'Return care plan', label: 'What needs to change', okText: 'Return', required: true }); if (comment) void run(() => cPost(`/care-plans/${plan.id}/review`, { decision: 'returned', comment }), 'Returned'); };
   const newVersion = async () => {
-    const reason = await ask({ title: 'Create new version', label: 'Change reason', okText: 'Create version', required: true, rows: 3 });
-    if (!reason) return;
-    setBusy(true);
-    try { const next = await cPost<PlanView>(`/care-plans/${plan.id}/new-version`, { reason }); message.success(`Version ${next.plan.version} created`); refresh(); onOpenPlan(next.plan.id); }
-    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+    const reason = await ask({ title: 'Create new version', label: 'Change reason', okText: 'Create version', required: true, rows: 3 }); if (!reason) return; setBusy(true);
+    try { const next = await cPost<PlanView>(`/care-plans/${plan.id}/new-version`, { reason }); message.success(`Version ${next.plan.version} created`); refresh(); onOpenPlan(next.plan.id); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const reviewed = async () => {
-    const note = await ask({ title: 'Record review', label: 'Note', okText: 'Record review', rows: 3 });
-    if (note !== null) void run(() => cPost(`/care-plans/${plan.id}/reviewed`, { note: note || null }), 'Review recorded');
-  };
-  const discard = () => modal.confirm({
-    title: 'Delete draft?', content: 'The draft and its goals are removed.', okText: 'Delete draft', okButtonProps: { danger: true },
-    onOk: async () => { try { await removeRow('care_plan', plan.id); message.success('Draft deleted'); refresh(); const other = view.versions.find((v) => v.id !== plan.id); onOpenPlan(other?.id ?? ''); } catch (e) { message.error(errorText(e)); } },
-  });
+  const reviewed = async () => { const note = await ask({ title: 'Record review', label: 'Note', okText: 'Record review', rows: 3 }); if (note !== null) void run(() => cPost(`/care-plans/${plan.id}/reviewed`, { note: note || null }), 'Review recorded'); };
+  const discard = () => modal.confirm({ title: 'Delete draft?', content: 'The draft and its goals are removed.', okText: 'Delete draft', okButtonProps: { danger: true }, onOk: async () => { try { words.forget(); await removeRow('care_plan', plan.id); message.success('Draft deleted'); refresh(); const other = view.versions.find((v) => v.id !== plan.id); onOpenPlan(other?.id ?? ''); } catch (e) { message.error(errorText(e)); } } });
 
-  const waiting = Boolean(useDrafts({ type: 'care_plan', id: plan.id }).data?.drafts.length);
+  const active = plan.status === 'active'; const mayVersion = active && can('care_plan.create'); const template = `/care-plans/start?episode=${plan.episode_id}&plan=${plan.id}`;
+  // The one solid button is the real next step of this version, for this person.
+  const main = view.can.edit ? <Button type="primary" disabled={!edit} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={busy} onClick={() => void approve()}>Approve</Button>
+    : proposals.accepted > 0 ? <Button type="primary" loading={proposals.starting} onClick={proposals.start}>Start version {plan.version + 1} with {proposals.accepted === 1 ? '1 change' : `${proposals.accepted} changes`}</Button>
+    : active && can('care_plan.edit') ? (view.review.overdue || soon ? <Button type="primary" onClick={() => void reviewed()}>Record review</Button> : !plan.member_signed_at && !plan.member_declined_signature ? <Button type="primary" onClick={() => setSignOpen(true)}>Record signature</Button> : mayVersion ? <Button type="primary" loading={busy} onClick={() => void newVersion()}>Create new version</Button> : null) : null;
   const actions = (
     <>
-      {view.can.edit && <Button icon={<BookOutlined />} onClick={() => setLibraryOpen(true)}>Add from library</Button>}
-      {view.can.edit && <Link to={`/care-plans/start?episode=${plan.episode_id}&plan=${plan.id}`}><Button icon={<BookOutlined />}>Add from template</Button></Link>}
-      {view.can.edit && <Button icon={<PlusOutlined />} onClick={() => setGoalEdit({})}>Add goal</Button>}
-      {view.can.edit && <Button type="primary" icon={<SendOutlined />} onClick={() => setSubmitOpen(true)}>Submit for approval</Button>}
-      {view.can.approve && <Button icon={<RollbackOutlined />} loading={busy} onClick={() => void sendBack()}>Return</Button>}
-      {view.can.approve && <Button type="primary" icon={<CheckOutlined />} loading={busy} onClick={() => void approve()}>Approve</Button>}
-      {plan.status === 'active' && can('care_plan.edit') && <Button onClick={() => void reviewed()}>Record review</Button>}
-      {plan.status === 'active' && can('care_plan.create') && <Button type={waiting ? 'default' : 'primary'} loading={busy} onClick={() => void newVersion()}>Create new version</Button>}
-      <Dropdown
-        trigger={['click']}
-        menu={{
-          items: [
-            { key: 'compare', icon: <DiffOutlined />, label: 'Compare versions', onClick: () => setCompareOpen(true) },
-            { key: 'print', icon: <PrinterOutlined />, label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> },
-            ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
-            ...(view.can.edit && can('care_plan.delete') && ['draft', 'returned'].includes(plan.status) ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete draft', onClick: discard }] : []),
-          ],
-        }}
-      >
-        <Button aria-label="More actions">More <DownOutlined /></Button>
-      </Dropdown>
+      <MoreActions items={[
+        ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),
+        ...(active && can('care_plan.edit') ? [{ key: 'review', label: 'Record review', onClick: () => void reviewed() }] : []), ...(mayVersion ? [{ key: 'version', label: 'Create new version', onClick: () => void newVersion() }] : []),
+        ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), { key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }, ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
+        ...(view.can.edit && can('care_plan.delete') ? [{ type: 'divider' as const }, { key: 'delete', danger: true, label: 'Delete draft', onClick: discard }] : []),
+      ]}>{view.can.approve && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
+      {main}
     </>
   );
-
+  const [dates, setDates] = useState(false);
+  const s = words.saving; const failed = s.state === 'failed'; const state = s.state === 'saving' || s.state === 'waiting' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : s.at ? `Saved ${formatClock(s.at)}` : `Saved ${formatDateTime(plan.updated_at)}`;
+  const nameOfPart = (key: string) => { const { object, id, field } = splitKey(key); if (object === 'care_plan') return ({ member_words: 'In my own words', summary: 'Summary', strengths: 'Strengths', barriers: 'Barriers' } as Record<string, string>)[field] ?? 'Plan'; const i = view.goals.findIndex((g) => g.id === id || g.interventions.some((a) => a.id === id)); return i < 0 ? 'A goal' : `Goal ${i + 1}`; };
+  const lock = plan.status === 'in_review' ? 'Locked until it is approved or returned.' : plan.status === 'active' ? `Locked when it was approved on ${formatDateTime(plan.approved_at)}. Progress can still be recorded.` : plan.status === 'superseded' ? 'This is an earlier version. It cannot be changed.' : plan.status === 'closed' ? 'This plan is closed.' : null;
+  const comments = view.words.comments.map((c) => ({ id: c.id, by: c.by, at: formatDateTime(c.at), text: c.words, mayResolve: c.mayResolve, replies: c.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) })); const root = { object: 'care_plan', record_id: plan.id };
   return (
-    <div className="cl-stack clp-plan">
-      {embedded ? (
-        <div className="cl-row-between">
-          <div className="cl-row"><Typography.Title level={4} className="ss-page-title">Care plan {plan.number}, v{plan.version}</Typography.Title><PickTag list="care_plan_status" value={plan.status} /></div>
-          <div className="cl-head-actions">{actions}</div>
-        </div>
-      ) : (
-        <PageHead
-          kind="Care plan" back={`/o/member/${plan.member_id}`} title={`${plan.number}, v${plan.version}`} tags={<PickTag list="care_plan_status" value={plan.status} />}
-          sub={<><MemberLink id={plan.member_id} name={plan._labels?.member_id} /> · Episode <Link to={`/o/episode/${plan.episode_id}`}>{plan._labels?.episode_id ?? 'open'}</Link> · Author: {meta.people.find((p) => p.id === plan.author_id)?.name ?? 'Unknown'}</>}
-          extra={actions}
+    <div className="pl">
+      {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status></h2><div className="pg-actions">{actions}</div></div>
+        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={{ to: `/o/member/${plan.member_id}?group=care`, label: 'Member' }} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
+
+      {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
+      {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Approver’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
+      <PenNotice pen={pen} me={meta.user.id} />
+      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span>{mayVersion && !proposals.accepted && <Button type="text" size="small" loading={busy} onClick={() => void newVersion()}>New version</Button>}</p>}
+      {failed && <Alert className="ss-gap-bottom" type="warning" showIcon title={s.error ?? (s.problems.length === 1 ? '1 change is not saved' : `${s.problems.length} changes are not saved`)} description={s.problems.length ? <ul className="pl-todo">{s.problems.map((p) => <li key={p.key}><b>{nameOfPart(p.key)}:</b> {p.message}</li>)}</ul> : 'Your words are still on this page.'} action={<span className="dc-do">{s.problems.some((p) => p.stale) ? <Button size="small" onClick={() => kept(words.unsaved(), words.forget)}>Show saved version</Button> : <Button size="small" onClick={() => void words.flush()}>Try again</Button>}</span>} />}
+
+      <PlanToolsContext value={tools}>
+        <DocumentEditor
+          label="Care plan" value={value} editable={edit} suggesting={edit && suggesting} me={meta.user.name} lang="en" state={state} onChange={words.onChange} bar={proposals.bar} notes={proposals.cards}
+          parts={{ slot: SLOT, mine: words.mine, was: words.was, brought: words.start, ready: setCore, onLineEnd: lineEnd, insert: [{ key: 'goal', label: 'Goal', onClick: () => setGoalEdit({}) }, ...(view.goals.length ? [{ key: 'action', label: 'Action', onClick: () => { const g = goalHere(core, view) ?? view.goals.at(-1)!; add('action', g.id); } }, { key: 'objective', label: 'Objective', onClick: () => { const g = goalHere(core, view) ?? view.goals.at(-1)!; add('objective', g.id); } }] : []), { key: 'library', label: 'From library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'From template', onClick: () => void navigate(template) }] }}
+          tools={<Segmented size="small" className="pl-mode" value={suggesting ? 'suggest' : 'edit'} onChange={(v) => setSuggesting(v === 'suggest')} options={[{ value: 'edit', label: 'Editing' }, { value: 'suggest', label: 'Suggesting' }]} aria-label="How changes are made" />}
+          suggestions={view.words.suggestions.map((x) => ({ id: x.id, by: x.by, why: x.why ?? undefined, at: formatDateTime(x.at) }))}
+          onSuggested={(x) => void act('keep_suggestion', { ...root, ids: [String(x.id)] }).catch((e: unknown) => message.error(errorText(e)))} onReason={async (id, why) => { await act('keep_suggestion', { ...root, ids: [String(id)], why }); }}
+          onSettled={(ids, taken) => void act('keep_suggestion', { ...root, ids: ids.map(String), settled: taken ? 'accepted' : 'rejected' }).catch((e: unknown) => message.error(errorText(e)))}
+          comments={comments} onReply={async (id, text) => { await act('comment_on_document', { ...root, words: text, reply_to: id }); reload(); }} onResolve={async (id) => { await act('resolve_comment', { ...root, id }); reload(); }}
+          onComment={can('care_plan.view') ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
+          head={<PlanHead view={view} />} foot={<PlanFoot view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => setSignOpen(true)} onTeam={(person) => setTeamEdit(person ? { person } : {})} />}
+          about={<PlanNext view={view} blockers={blockers} soon={soon} asks={proposals.asks} />}
+          rest={<PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} />}
         />
-      )}
+      </PlanToolsContext>
 
-      <StatusLine plan={plan} />
-      {plan.status === 'active' && <CarePlanDraft planId={plan.id} onVersion={(id) => { refresh(); onOpenPlan(id); }} />}
-      {plan.change_reason && <Alert type="info" showIcon title={`Change reason (v${plan.version})`} description={<span className="cl-pre">{plan.change_reason}</span>} action={view.versions.length > 1 ? <Button size="small" onClick={() => setCompareOpen(true)}>Compare versions</Button> : undefined} />}
-      {view.review.overdue && <Alert type="error" showIcon title={`Plan review overdue (due ${formatDate(view.review.due)})`} action={can('care_plan.edit') ? <Button size="small" onClick={() => void reviewed()}>Record a review</Button> : undefined} />}
-      {reviewSoon && <Alert type="warning" showIcon title={`Plan review due ${formatDate(view.review.due)}`} action={can('care_plan.edit') ? <Button size="small" onClick={() => void reviewed()}>Record review</Button> : undefined} />}
-      {view.can.edit && blockers.length > 0 && (
-        <Alert type="warning" showIcon title="Resolve before submitting for approval" description={<ul className="clp-problems">{blockers.map((p) => <li key={p}>{p}</li>)}</ul>} />
-      )}
-
-      <StatLine items={[
-        { label: `${view.goals.length === 1 ? 'goal' : 'goals'} (${openGoals.length} open)`, value: view.goals.length },
-        { label: 'average progress', value: `${average}%` },
-        { label: 'goals past target date', value: openGoals.filter((g) => overdue(g.target_date, today)).length, tone: openGoals.some((g) => overdue(g.target_date, today)) ? 'bad' : undefined },
-        { label: view.review.overdue ? 'next review (overdue)' : 'next review', value: view.review.due ? formatDate(view.review.due) : 'No date', tone: view.review.overdue ? 'bad' : undefined },
-      ]} />
-
-      <AboutCard view={view} run={run} />
-      <Coverage view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} />
-
-      <Card className="cl-card" title="Goals and interventions" extra={view.can.edit ? <div className="cl-row"><Button size="small" icon={<BookOutlined />} onClick={() => setLibraryOpen(true)}>Library</Button><Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => setGoalEdit({})}>Add goal</Button></div> : null}>
-        {!view.goals.length ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No goals">
-            {view.can.edit && <div className="cl-row clp-center"><Button type="primary" icon={<PlusOutlined />} onClick={() => setGoalEdit({})}>Add goal</Button><Button icon={<BookOutlined />} onClick={() => setLibraryOpen(true)}>Add from library</Button></div>}
-          </Empty>
-        ) : (
-          <div className="cl-stack">
-            {groups.map((domain) => (
-              <section key={domain} className="clp-domain">
-                <Typography.Title level={5} className="clp-domain-title">{domains.find((d) => d.value === domain)?.label ?? domain}</Typography.Title>
-                {view.goals.filter((g) => g.domain === domain).map((goal) => (
-                  <GoalCard key={goal.id} goal={goal} index={view.goals.indexOf(goal)} siblings={view.goals} view={view} run={run} onEdit={(g) => setGoalEdit({ goal: g })} onProgress={setProgressGoal} onAddAction={(goalId) => setActionEdit({ goalId })} onEditAction={(action) => setActionEdit({ action })} />
-                ))}
-              </section>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      <TeamCard view={view} run={run} onAdd={() => setTeamEdit({})} onEdit={(person) => setTeamEdit({ person })} />
-      <ParticipationCard view={view} run={run} onSign={() => setSignOpen(true)} />
-
-      <Card className="cl-card" title="Versions" extra={view.versions.length > 1 ? <Button size="small" icon={<DiffOutlined />} onClick={() => setCompareOpen(true)}>Compare</Button> : null}>
-        <ul className="clp-versions">
-          {view.versions.map((v) => (
-            <li key={v.id} className={v.id === plan.id ? 'clp-version clp-version-current' : 'clp-version'}>
-              <div className="cl-grow">
-                <div className="cl-row">{v.id === plan.id ? <Typography.Text strong>Version {v.version} (current view)</Typography.Text> : <Button type="link" className="clp-link" onClick={() => onOpenPlan(v.id)}>Version {v.version}</Button>}<PickTag list="care_plan_status" value={v.status} /></div>
-                <div className="clp-meta">{v.approved_at && <span>Approved {formatDate(v.approved_at)}</span>}{v.superseded_on && <span>Superseded {formatDate(v.superseded_on)}</span>}{v.change_reason && <span>Reason: {v.change_reason}</span>}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
+      {proposals.dialog}
+      {referGoal && <NewReferralDrawer open onClose={() => setReferGoal(null)} member={{ id: String(plan.member_id), name: String(plan._labels?.member_id ?? '') }} from={{ goalId: referGoal.id, episodeId: String(plan.episode_id ?? '') || null, reason: [referGoal.problem, referGoal.goal].filter(Boolean).join('\n') }} />}
       <GoalDrawer open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: view.goals.length } : { position: view.goals.length }} />
       <ActionDrawer open={Boolean(actionEdit)} onClose={() => setActionEdit(null)} onSaved={done} plan={plan} goals={view.goals} team={view.team} action={actionEdit?.action} goalId={actionEdit?.goalId} progressOnly={!view.can.edit} />
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
@@ -503,14 +156,13 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <SignatureModal open={signOpen} onClose={() => setSignOpen(false)} onSaved={done} planId={plan.id} />
       <CompareDrawer open={compareOpen} onClose={() => setCompareOpen(false)} planId={plan.id} versions={view.versions} />
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
+      <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} run={run} />
       <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ disabled: blockers.length > 0, loading: busy }} onOk={() => void submit()} destroyOnHidden>
-        {blockers.length > 0 ? (
-          <Alert type="warning" showIcon title="Resolve before submitting" description={<ul className="clp-problems">{blockers.map((p) => <li key={p}>{p}</li>)}</ul>} />
-        ) : (
+        {blockers.length > 0 ? <><p>Finish these first:</p><ul className="pl-todo">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></> : (
           <div className="cl-stack-sm">
             <label htmlFor="clp-reviewer" className="cl-ask-label">Approver (optional)</label>
             <UserInput id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
-            <Typography.Text type="secondary">If empty, the episode supervisor approves.</Typography.Text>
+            <span className="pl-none">If empty, the episode supervisor approves.</span>
             {!plan.member_signed_at && !plan.member_declined_signature && <Alert type="info" showIcon title="Member signature is not recorded." />}
           </div>
         )}
@@ -518,3 +170,6 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
     </div>
   );
 }
+
+const goalHere = (core: Core | null, view: PlanView): GoalRow | undefined => { const $from = core?.state.selection.$from; const node = $from && $from.depth > 0 ? $from.node(1) : null; const key = node?.type.name === 'part' ? splitKey(node.attrs.key as string) : null; return key ? view.goals.find((g) => g.id === key.id || g.interventions.some((a) => a.id === key.id) || key.field.endsWith(`/${g.id}`)) : undefined; };
+function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }

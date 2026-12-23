@@ -1,0 +1,100 @@
+// The closing sections of the care plan's page: the care domains, the care team, how the member took part, and the signatures. They are facts from records,
+// so they are filled in and not typed. A signature is shown as what the record proves: who, how and when. No drawn handwriting stands in for one.
+import { App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
+import { useState } from 'react';
+import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { DateInput } from '../../../platform/FieldInput';
+import { Icon } from '../../../ui/Icon';
+import { usePickLabel } from '../shared';
+import { saveRow, type PlanView, type TeamRow } from './data';
+
+type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
+const inWords = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+const small = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+export function PlanHead({ view }: { view: PlanView }) {
+  const h = view.head; const label = usePickLabel(); const spoken = h.language ? `${label('language', h.language)}${h.interpreter ? ', with interpreter' : ''}` : null; const facts: Array<[string, string | null]> = [['Date of birth', h.born ? formatDate(h.born) : null], ['Medi-Cal ID (CIN)', h.cin], ['Health plan', h.payer], ['Allergies', h.allergies], ['Language', spoken], ['Lead care manager', h.lead]];
+  return (
+    <header className="pl-letter">
+      <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
+      <p className="pl-title">Care plan{h.member ? ` for ${h.member}` : ''}</p>
+      <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}<div><dt>Plan start</dt><dd>{view.plan.start_date ? formatDate(view.plan.start_date) : 'Not set'}</dd></div></dl>
+    </header>
+  );
+}
+
+function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal: (domain: string) => void }) {
+  const { plan } = view; const of = (state: string) => view.domainCoverage.filter((d) => d.state === state); const goals = of('goal'); const none = of('no_need'); const missing = of('missing'); if (!view.domainCoverage.length) return null;
+  const set = (key: string, on: boolean) => { const domains = { ...(plan.domains ?? {}) }; if (on) domains[key] = 'no_need'; else delete domains[key]; void run(() => saveRow('care_plan', plan.id, { domains })); };
+  return (
+    <section>
+      <h2>Care domains reviewed</h2>
+      {goals.length > 0 && <p>Goals were set for {inWords(goals.map((d) => small(d.label)))}.</p>}
+      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Take back: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
+      {missing.length > 0 && !view.can.edit && <p>Not covered in this version: {inWords(missing.map((d) => small(d.label)))}.</p>}
+      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need</Button></span></li>)}</ul>}
+    </section>
+  );
+}
+
+function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: (p: TeamRow) => void; onAdd: () => void }) {
+  const { can, meta } = useMeta(); const { modal } = App.useApp(); const label = usePickLabel(); const edit = can('care_team_member.edit');
+  const remove = (t: TeamRow) => modal.confirm({ title: `Remove ${t.name} from care team?`, content: 'The history is kept.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: agencyToday() }), 'Removed from care team') });
+  return (
+    <section>
+      <h2>Care team</h2>
+      {!view.team.length && <p className="pl-none">No care team members</p>}
+      <ul className="pl-team">{[...view.team].sort((a, b) => Number(b.kind === 'internal') - Number(a.kind === 'internal')).map((t) => (
+        <li key={t.id}>
+          <div><b>{t.name}</b><span>{[label('care_team_role', t.role), t.is_primary && 'primary', t.kind === 'internal' ? meta.agency.name : t.organization_name || t._labels?.organization_id].filter(Boolean).join(', ')}</span></div>
+          <div>{t.phone && <a href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>}{t.fax && <span>Fax {formatPhone(t.fax)}</span>}{t.email && <a href={`mailto:${t.email}`}>{t.email}</a>}</div>
+          <div className="pl-share"><span>{label('sharing_basis', t.sharing_basis) || 'No sharing basis'}{t.consent_status && `, consent ${label('consent_status', t.consent_status).toLowerCase()}${t.consent_expires_on ? ` until ${formatDate(t.consent_expires_on)}` : ''}`}</span>{t.sharing_note && <span>{t.sharing_note}</span>}</div>
+          {edit && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More for ${t.name}`} /></Dropdown>}
+        </li>
+      ))}</ul>
+      {can('care_team_member.create') && <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={onAdd}>Care team member</Button></div>}
+    </section>
+  );
+}
+
+function Participation({ view, run }: { view: PlanView; run: Run }) {
+  const { plan } = view; const label = usePickLabel(); const [open, setOpen] = useState(false); const [form] = Form.useForm(); const took = Form.useWatch('member_participated', form); const known = plan.member_participated !== null && plan.member_participated !== undefined;
+  const edit = () => { form.resetFields(); form.setFieldsValue({ member_participated: plan.member_participated, participation_method: plan.participation_method, participation_date: plan.participation_date, participants: plan.participants }); setOpen(true); };
+  const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, { ...v, ...(v.member_participated === false ? { participation_method: 'not_present' } : {}) }), 'Saved')) setOpen(false); };
+  const words = !known ? null : plan.member_participated ? `The member took part${plan.participation_method && plan.participation_method !== 'not_present' ? ` (${label('participation_method', plan.participation_method).toLowerCase()})` : ''}${plan.participation_date ? ` on ${formatDate(plan.participation_date)}` : ''}` : 'The member did not take part';
+  return (
+    <section>
+      <h2>Participation</h2>
+      <p>{words ? `${words}${plan.participants ? `, with ${plan.participants}` : ''}.` : <span className={view.can.edit ? 'pl-open' : 'pl-none'}>{view.can.edit && <Icon name="warning" />}Not recorded</span>}{view.can.edit && <> <Button size="small" type={known ? 'text' : 'default'} onClick={edit}>{known ? 'Change' : 'Record participation'}</Button></>}</p>
+      <Modal open={open} onCancel={() => setOpen(false)} title="Member participation" okText="Save" onOk={() => void save()} destroyOnHidden>
+        <Form form={form} layout="vertical" requiredMark="optional">
+          <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
+          {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
+          <Form.Item name="participation_date" label="Date"><DateInput /></Form.Item>
+          <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
+        </Form>
+      </Modal>
+    </section>
+  );
+}
+
+function Signatures({ view, onSign }: { view: PlanView; onSign: () => void }) {
+  const { plan, head } = view; const { can, personName } = useMeta(); const label = usePickLabel(); const maySign = !['superseded', 'closed'].includes(plan.status) && can('care_plan.edit') && !plan.member_signed_at;
+  const box = (name: string | null, role: string, how: string | null, extra?: React.ReactNode) => <div className={how ? 'is-signed' : undefined}><b>{name}</b><span>{role}</span>{how && <span>{how}</span>}{extra}</div>;
+  return (
+    <section className="pl-signatures">
+      <h2>Signatures</h2>
+      <div>
+        {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${formatDateTime(plan.member_signed_at)}, ${label('consent_method', plan.member_signature_method).toLowerCase()}`, plan.member_signature_note && <span>{plan.member_signature_note}</span>)
+          : box(head.member, 'Member', plan.member_declined_signature ? 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && <Button size="small" onClick={onSign}>Record signature</Button>}</>)}
+        {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}
+        {plan.approved_at ? box(`${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''}`, 'Approved by', `Approved ${formatDateTime(plan.approved_at)}`) : box(plan.reviewer_id ? personName(plan.reviewer_id) : 'Supervisor', 'Approver', null, <span>Not approved</span>)}
+      </div>
+    </section>
+  );
+}
+
+export function PlanFoot(p: { view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; onTeam: (person?: TeamRow) => void }) {
+  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} /></div>;
+}

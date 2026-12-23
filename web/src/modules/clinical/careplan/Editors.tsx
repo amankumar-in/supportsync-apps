@@ -288,3 +288,16 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
     </Modal>
   );
 }
+
+// ----- Plan dates -----
+export function DatesModal({ open, onClose, plan, run }: { open: boolean; onClose: () => void; plan: PlanRow; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
+  const [form] = Form.useForm(); const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, v), 'Saved')) onClose(); };
+  return (
+    <Modal open={open} onCancel={onClose} title="Plan start and review cycle" okText="Save" onOk={() => void save()} destroyOnHidden>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ start_date: plan.start_date, review_cycle_months: plan.review_cycle_months }}>
+        <Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item>
+        <Form.Item name="review_cycle_months" label="Review every (months)" rules={[{ type: 'number', min: 1, max: 36, message: 'Enter a number from 1 to 36.' }]}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}

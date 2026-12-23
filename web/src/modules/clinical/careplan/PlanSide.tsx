@@ -1,0 +1,47 @@
+// Beside the care plan: the one next step, whom the plan was given to, its versions and how far the goals are. Under the page on a small screen.
+import { Button, Dropdown, Progress } from 'antd';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { formatDate, formatDateTime } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { Icon } from '../../../ui/Icon';
+import { Side } from '../../../ui/Page';
+import { cPost, useToday } from '../api';
+import { usePickLabel } from '../shared';
+import { isOpenGoal, overdue, type GoalRow, type PlanView } from './data';
+
+const SHARED_WAYS = ['Reviewed in person', 'Reviewed by phone', 'Reviewed by video', 'Printed copy given', 'Printed copy mailed'];
+type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
+const step = (title: ReactNode, detail?: ReactNode, tone?: 'late' | 'warn') => <p className={`pl-step${tone ? ` is-${tone}` : ''}`}>{tone && <Icon name={tone === 'late' ? 'late' : 'warning'} />}<span><b>{title}</b>{detail && <span>{detail}</span>}</span></p>;
+
+/** What this version needs now, and what only the member can clear up. */
+export function PlanNext({ view, blockers, soon, asks }: { view: PlanView; blockers: string[]; soon: boolean; asks: ReactNode[] }) {
+  const { plan, review } = view; const { personName } = useMeta(); const today = useToday();
+  const late = view.goals.filter((g) => isOpenGoal(g) && overdue(g.target_date, today)).length;
+  const next = view.can.edit ? (blockers.length ? <>{step(blockers.length === 1 ? 'Finish 1 thing, then submit' : `Finish ${blockers.length} things, then submit`, undefined, 'warn')}<ul className="pl-todo">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></> : step('Submit for approval', plan.member_signed_at || plan.member_declined_signature ? 'The plan is complete' : 'The member has not signed yet. That can follow later.'))
+    : plan.status === 'in_review' ? (view.can.approve ? step('Read the plan, then approve or return it', `Submitted by ${personName(plan.submitted_by)} on ${formatDateTime(plan.submitted_at)}`) : step(plan.reviewer_id ? `${personName(plan.reviewer_id)} approves or returns it` : 'A supervisor approves or returns it', `Submitted ${formatDateTime(plan.submitted_at)}`))
+    : plan.status === 'active' ? (review.overdue ? step('Review the plan with the member', `Was due ${formatDate(review.due)}`, 'late') : soon ? step('Review the plan with the member', `Due ${formatDate(review.due)}`, 'warn') : !plan.member_signed_at && !plan.member_declined_signature ? step('Get the member’s signature', 'The plan is approved. The member has not signed it.') : step(review.due ? `Review the plan by ${formatDate(review.due)}` : 'No review date', review.due ? undefined : 'Record a review to set one'))
+    : plan.status === 'superseded' ? step('A newer version is in effect', plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}` : undefined) : null;
+  return (
+    <>
+      {next && <Side title="Next step">{next}{late > 0 && step(late === 1 ? '1 goal is past its target date' : `${late} goals are past their target date`, undefined, 'late')}</Side>}
+      {asks.length > 0 && <Side title="Ask the member">{asks.map((a, i) => <div key={i} className="pl-ask">{a}</div>)}</Side>}
+    </>
+  );
+}
+
+export function PlanRest({ view, run, onOpenPlan, onCompare, onRecord }: { view: PlanView; run: Run; onOpenPlan: (id: string) => void; onCompare: () => void; onRecord: (g: GoalRow) => void }) {
+  const { plan } = view; const { can } = useMeta(); const label = usePickLabel(); const current = !['superseded', 'closed'].includes(plan.status);
+  return (
+    <>
+      {view.goals.length > 0 && <Side title="Progress"><ul className="pl-progress">{view.goals.map((g, i) => { const pct = Math.round(Number(g.progress_pct ?? 0)); const words = <><span>Goal {i + 1}</span><span>{g.status === 'met' ? 'Met' : `${pct}%`}</span><Progress percent={pct} size="small" showInfo={false} aria-label={`Goal ${i + 1}: ${pct} percent`} /></>; return <li key={g.id}>{plan.status === 'active' && can('care_plan_goal.edit') ? <button type="button" title={`Record progress: ${g.goal}`} onClick={() => onRecord(g)}>{words}</button> : <div title={g.goal}>{words}</div>}</li>; })}</ul></Side>}
+      <Side title="Member copy" extra={<Link to={`/care-plans/${plan.id}/print`}>Print</Link>}>
+        {plan.summary_shared_at ? step(String(plan.summary_shared_how), formatDateTime(plan.summary_shared_at)) : step('Not given yet')}
+        {current && can('care_plan.edit') && <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}><Button size="small">Record delivery<Icon name="down" size={12} /></Button></Dropdown>}
+      </Side>
+      <Side title="Versions" extra={view.versions.length > 1 && <Button type="link" size="small" onClick={onCompare}>Compare</Button>}>
+        <ul className="pl-versions">{view.versions.map((v) => <li key={v.id} aria-current={v.id === plan.id ? 'true' : undefined}>{v.id === plan.id ? <b>Version {v.version}</b> : <button type="button" onClick={() => onOpenPlan(v.id)}>Version {v.version}</button>}<span>{v.approved_at ? `Approved ${formatDate(v.approved_at)}${v.superseded_on ? `, replaced ${formatDate(v.superseded_on)}` : ''}` : label('care_plan_status', v.status)}</span>{v.change_reason && <span>{v.change_reason}</span>}</li>)}</ul>
+      </Side>
+    </>
+  );
+}

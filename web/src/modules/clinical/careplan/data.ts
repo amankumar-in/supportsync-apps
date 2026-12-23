@@ -1,4 +1,5 @@
 // Care plan shapes (docs/api/clinical.md, "Care plans") and the calls the care plan screens share.
+import type { JSONContent } from '@tiptap/core';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import type { RecordRow } from '../../../lib/types';
@@ -31,6 +32,8 @@ export interface PlanRow extends RecordRow {
 export interface PlanVersion { id: string; number: string; version: number; status: string; approved_at: string | null; superseded_on: string | null; change_reason: string | null }
 export interface PlanView {
   plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'missing' }>; problems: string[];
+  words: { parts: Record<string, JSONContent[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> };
+  head: { agency: string; program: string | null; member: string | null; born: string | null; cin: string | null; payer: string | null; language: string | null; interpreter: boolean; lead: string | null; allergies: string | null };
   review: { due: string | null; overdue: boolean }; locked: boolean; can: { edit: boolean; approve: boolean }; tasksCreated?: number;
 }
 export interface EpisodePlans { plans: Array<PlanVersion & { start_date: string | null; review_due: string | null; author_id: string | null; member_signed_at: string | null; member_declined_signature: boolean | null }>; current: { id: string } | null; draft: { id: string } | null }
