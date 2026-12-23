@@ -1,6 +1,7 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
+import { heldPermissions } from '../platform-console/holdings.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -318,14 +319,14 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
   const row = rows[0];
   if (!row) return null;
   const agency = row.agency as AgencyRow;
-  if (agency.status === 'suspended') return null;
-  const permissions = new Set(row.permissions as string[]);
+  if (agency.status !== 'active') return null;
+  const { permissions, withheld } = heldPermissions(agency, row.permissions as string[]);
   return {
     user: { id: row.u_id as string, name: row.u_name as string, email: row.u_email as string },
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
     role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
-    permissions,
+    permissions, withheld,
     can: (permission) => permissions.has(permission),
     ip: 'scheduled',
     userAgent: 'SupportSync scheduled reports',

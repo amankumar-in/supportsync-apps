@@ -1,6 +1,7 @@
 // Drafts prepared before anyone asks (Admin › Assistant decides which kinds). A draft is made only when there is new material, once per piece of
 // material, with the access of the person it is for, and it is kept apart from the record until that person accepts it. Precedent: Epic's drafted
 // replies and Salesforce's suggested next steps, where the work starts from the draft and the sources stand beside it.
+import { moduleOn } from '../platform-console/holdings.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -52,7 +53,7 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   return made;
 }
 /** Every agency that has the assistant and at least one kind of draft on. */
-export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where status = 'active'`)) await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }
+export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where ${moduleOn('id', 'assistant')}`)) await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }
 
 /** A draft this person may decide: their own, still waiting, and about a record they can open. */
 export async function draftFor(ctx: Ctx, id: string, kind?: DraftKind): Promise<Draft> {

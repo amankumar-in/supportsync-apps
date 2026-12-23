@@ -9,11 +9,11 @@ export interface CatalogEntry { key: string; name: string; description: string; 
 
 /** The module catalog. Keys are lower case; "module.capability" for finer keys. */
 export const MODULE_CATALOG: CatalogEntry[] = [
-  { key: 'core', name: 'Members, referrals and care records', description: 'Member records, referrals, episodes, tasks, roles, the audit trail and setup.', neverGated: true, scope: 'tenant' },
-  { key: 'safety', name: 'Safety and privacy protections', description: 'Safety hold, confidential address, sensitive-record separation, consent recording and revocation, records requests, the disclosure log and the staff-assisted path for every member action.', neverGated: true, scope: 'tenant' },
-  { key: 'export', name: 'Full export of the agency’s own data', description: 'The agency can always take a full copy of its own records.', neverGated: true, scope: 'tenant' },
+  { key: 'core', name: 'Members, referrals and care records', description: 'Member records, referrals, episodes, organizations, contacts, tasks, roles, the audit trail and setup.', neverGated: true, scope: 'tenant' },
+  { key: 'safety', name: 'Safety and privacy protections', description: 'Safety hold, confidential address, sensitive-record separation, consent recording and revocation, records requests, incidents, grievances, corrective actions, compliance duties, legal holds, the disclosure log and the staff-assisted path for every member action.', neverGated: true, scope: 'tenant' },
+  { key: 'export', name: 'Full export of the agency’s own data', description: 'The agency can always take a copy of its records and documents. Not in it yet: conversations, workflow runs, roles, settings and saved reports.', neverGated: true, scope: 'tenant' },
   { key: 'language_es', name: 'Spanish for staff and members', description: 'Spanish fixed text for staff and members.', neverGated: true, scope: 'tenant' },
-  { key: 'crm', name: 'Relationships and outreach (CRM)', description: 'Leads, organizations, contacts, opportunities, campaigns and lead forms.', scope: 'tenant' },
+  { key: 'crm', name: 'Relationships and outreach (CRM)', description: 'Leads, opportunities, campaigns and lead forms.', scope: 'tenant' },
   { key: 'scheduling', name: 'Calendar and scheduling', description: 'Calendars, appointments, availability, booking pages and reminders.', scope: 'tenant' },
   { key: 'clinical', name: 'Clinical documentation', description: 'Notes, assessments, screening tools, care plans and supervision.', scope: 'tenant' },
   { key: 'documents', name: 'Forms, documents and e-signature', description: 'Document library, templates, form filling, electronic signature and fax.', scope: 'tenant' },
@@ -23,11 +23,13 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'exchange', name: 'Plan data exchange', description: 'Member files, return files and outreach trackers exchanged with health plans.', scope: 'tenant' },
   { key: 'workflow', name: 'Workflows and automation', description: 'Workflow builder, deadlines, approvals and automation rules.', scope: 'tenant' },
   { key: 'reports', name: 'Reports and dashboards', description: 'Report builder, dashboards and scheduled reports.', scope: 'tenant' },
-  { key: 'portal', name: 'Member app', description: 'The member-facing app: to-dos, messages, appointments, documents and records requests.', scope: 'tenant' },
-  { key: 'compliance', name: 'Compliance tools', description: 'Incident register, training tracking and policy attestations.', scope: 'tenant' },
+  { key: 'portal', name: 'Member website', description: 'The website for members: to-dos, messages, appointments, documents and records requests.', scope: 'tenant' },
+  { key: 'compliance', name: 'Compliance tools', description: 'Policies, their versions and staff signatures.', scope: 'tenant' },
   { key: 'workforce', name: 'Workforce and grants', description: 'Credentials, training, time cards and grants.', scope: 'tenant' },
-  { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Stays off until the recording and AI consent conditions are met.', scope: 'tenant' },
-  { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts (readiness level 1).', scope: 'tenant' },
+  { key: 'foster', name: 'Foster care', description: 'Homes, placements, court dates, visits, home training and placement statements.', scope: 'tenant' },
+  { key: 'assistant', name: 'Assistant and AI writing', description: 'The chat beside every page, writing help and prepared drafts. Nothing it writes counts until a person accepts it.', scope: 'tenant' },
+  { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Recording starts only with everyone’s consent.', scope: 'tenant' },
+  { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts.', scope: 'tenant' },
   { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only at readiness level 2 or higher.', scope: 'cell' },
   { key: 'route.electronic', name: 'Electronic submission route', description: 'Electronic sending for one health plan and program. Needs readiness level 3 and the production switch.', scope: 'cell' },
 ];
@@ -35,13 +37,13 @@ export const MODULE_CATALOG: CatalogEntry[] = [
 export const NEVER_GATED = MODULE_CATALOG.filter((m) => m.neverGated).map((m) => m.key);
 export const catalogEntry = (key: string) => MODULE_CATALOG.find((m) => m.key === key);
 
-export interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: 'package' | 'manual'; packageVersion?: string | null; reason?: string | null }
-export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant> }
+export interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: 'package' | 'manual'; packageVersion?: string | null; reason?: string | null; /** Day the work left open at the end was finished. Until then an ended module stays open for it. */ closed?: string | null }
+export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant>; /** A change that takes effect on a later day. Until then the agency keeps what it has. */ next?: (Omit<Entitlements, 'next'> & { from: string }) | null }
 
 interface AgencyLike { settings?: Record<string, unknown> | null; status?: string }
 
-export function entitlementsOf(agency: AgencyLike): Entitlements | null {
-  const raw = agency.settings?.entitlements as Entitlements | undefined;
+export function entitlementsOf(agency: AgencyLike, today: string = dayIn((agency as { timezone?: string | null }).timezone)): Entitlements | null {
+  let raw = agency.settings?.entitlements as Entitlements | undefined; if (raw?.next && raw.next.from <= today) raw = raw.next;
   return raw && typeof raw === 'object' && raw.modules && typeof raw.modules === 'object' ? raw : null;
 }
 
@@ -57,9 +59,10 @@ export function checkEntitlement(agency: AgencyLike, key: string, today: string 
   const entry = catalogEntry(key);
   if (!entry) return { allowed: false, reason: 'unknown_key' };
   if (entry.neverGated) return { allowed: true, reason: 'never_gated' };
-  const entitlements = entitlementsOf(agency);
+  const entitlements = entitlementsOf(agency, today);
   if (!entitlements) return { allowed: true, reason: 'legacy' };
   const grant = entitlements.modules[key];
+  if (grant && !grant.on && grant.to) return { allowed: false, reason: 'ended' };
   if (!grant || !grant.on) return { allowed: false, reason: 'not_in_package' };
   if (grant.from && grant.from > today) return { allowed: false, reason: 'not_started' };
   if (grant.to && grant.to < today) return { allowed: false, reason: 'ended' };

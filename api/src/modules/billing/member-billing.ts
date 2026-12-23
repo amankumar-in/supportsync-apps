@@ -4,6 +4,7 @@
 // receipt against a charge is made while the member has Medi-Cal on the date of service, or for a Medi-Cal program
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
+import { priorBalances } from '../migration/project.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -121,8 +122,9 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
   const open = owed.filter((l) => l.owes > 0.005);
   const aging = Object.fromEntries(AGING_BUCKETS.map((b) => [b, round2(open.filter((l) => l.bucket === b).reduce((s, l) => s + l.owes, 0))])) as Record<AgingBucket, number>;
   const owes = round2(open.reduce((s, l) => s + l.owes, 0));
-  const unapplied = round2(credit?.total ?? 0);
+  const unapplied = round2(credit?.total ?? 0); const prior = await priorBalances(ctx.agency.id, memberId);
   return {
+    prior_balances: prior, prior_total: round2(prior.reduce((s, p) => s + p.amount, 0)),
     member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
     settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, balance: round2(owes - unapplied), aging,
     lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
@@ -137,13 +139,14 @@ export async function memberAccounts(ctx: Ctx) {
   if (!settings.on) return { on: false, can_take: canTake(ctx), can_set_up: canSetUp(ctx), accounts: [], totals: { owes: 0, unapplied: 0 } };
   const ids = await query<{ member_id: string }>(
     `select distinct member_id from o_service_line where agency_id = $1 and deleted_at is null and status <> 'non_billable' and (self_pay = true or coalesce(patient_responsibility, 0) <> 0 or coalesce(copay_due, 0) <> 0)
-     union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'member_credit' and member_id is not null`, [ctx.agency.id]);
+     union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'member_credit' and member_id is not null
+     union select distinct member_id from o_legacy_open_item where agency_id = $1 and deleted_at is null and type = 'balance' and status <> 'resolved' and payer_id is null and legacy_claim_id is null and member_id is not null`, [ctx.agency.id]);
   const accounts = [];
   for (const { member_id } of ids) {
     const a = await memberAccount(ctx, member_id);
-    if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005) continue;
+    if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005 && !a.prior_balances.length) continue;
     const oldest = a.lines.filter((l) => l.owes > 0.005).reduce((m, l) => Math.max(m, l.age_days), 0);
-    accounts.push({ member_id, number: a.member.number, name: a.member.name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
+    accounts.push({ member_id, number: a.member.number, name: a.member.name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, prior_total: a.prior_total, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
   }
   accounts.sort((x, y) => y.balance - x.balance);
   return { on: true, can_take: canTake(ctx), can_set_up: canSetUp(ctx), accounts, totals: { owes: round2(accounts.reduce((s, a) => s + a.owes, 0)), unapplied: round2(accounts.reduce((s, a) => s + a.unapplied_credit, 0)) } };

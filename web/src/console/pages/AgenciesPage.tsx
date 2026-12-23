@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { useConsole, useOperator, useOptions } from '../api';
 import { PageHead, QueryState } from '../bits';
+import { STATUS } from '../status';
 
 export interface Tenant { id: string; name: string; slug: string; status: string; created_at: string; staff: number; members: number; last_seen: string | null; cells: number; live: number; kind: string; company: boolean; baa: boolean; ends_on: string | null; package: string | null }
 
@@ -29,12 +30,12 @@ export function AgenciesPage() {
               <Space wrap className="ss-gap-bottom">
                 <Input.Search allowClear placeholder="Search agencies" aria-label="Search agencies" value={text} onChange={(e) => setText(e.target.value)} />
                 <Select allowClear placeholder="Type" aria-label="Type" className="pc-filter" value={kind} onChange={(v) => setKind(v ?? null)} options={options?.kinds} />
-                <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={[{ value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }]} />
+                <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} />
               </Space>
               <DataTable<Tenant> rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
                 { title: 'Agency', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, a) => <><strong>{a.name}</strong><br /><Typography.Text type="secondary">{a.slug}</Typography.Text></> },
                 { title: 'Type', render: (_, a) => <Space size={4}><Tag color={a.kind === 'production' ? 'blue' : undefined}>{kindName(a.kind)}</Tag>{a.kind === 'production' && !a.baa && <Tag color="gold">No BAA</Tag>}</Space> },
-                { title: 'Status', render: (_, a) => <Tag color={a.status === 'active' ? 'green' : 'red'}>{a.status === 'active' ? 'Active' : 'Suspended'}</Tag> },
+                { title: 'Status', render: (_, a) => <Tag color={STATUS[a.status]?.[1]}>{STATUS[a.status]?.[0] ?? a.status}</Tag> },
                 { title: 'Package', render: (_, a) => options?.packages.find((p) => p.key === a.package)?.name ?? '' },
                 { title: 'Staff', dataIndex: 'staff', align: 'right', sorter: (a, b) => a.staff - b.staff }, { title: 'Members', dataIndex: 'members', align: 'right', sorter: (a, b) => a.members - b.members },
                 { title: 'Live health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },

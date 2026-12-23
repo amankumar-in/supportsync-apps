@@ -120,7 +120,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.` };
     for (let turn = 0; ; turn++) {
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
-      const past = trim(await history(conversationId)); const reply = await complete({ messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
+      const past = trim(await history(conversationId)); const reply = await complete({ agencyId: ctx.agency.id, messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.

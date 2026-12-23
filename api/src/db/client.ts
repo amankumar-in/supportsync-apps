@@ -16,9 +16,9 @@ export const db = drizzle(pool, { schema, casing: 'snake_case' });
 export type Database = typeof db;
 
 /** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
-interface Rehearsal { client: Pick<pg.PoolClient, 'query'>; depth: number }
+interface Rehearsal { client: Pick<pg.PoolClient, 'query'>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
 const rehearsal = new AsyncLocalStorage<Rehearsal>();
-export const rehearsing = () => rehearsal.getStore() !== undefined;
+export const rehearsing = () => rehearsal.getStore()?.trial === true;
 
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
@@ -51,13 +51,16 @@ async function savepoint<T>(at: Rehearsal, run: () => Promise<T>, keep: (result:
   catch (error) { await at.client.query(`rollback to savepoint ${name}`); throw error; }
 }
 /** Runs work whose changes are never kept. Records of its result must be written after it, or with `outside`. */
-export async function rehearse<T>(run: () => Promise<T>): Promise<T> {
-  if (rehearsing()) throw new Error('A rehearsal is already running');
+export const rehearse = <T>(run: () => Promise<T>): Promise<T> => onOneConnection(run, true);
+/** Several saves that belong together: all of them are kept, or none. Inside a rehearsal it is one step of it. */
+export const atOnce = <T>(run: () => Promise<T>): Promise<T> => { const at = rehearsal.getStore(); return at ? savepoint(at, run) : onOneConnection(run, false); };
+async function onOneConnection<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
+  if (rehearsal.getStore()) throw new Error('A rehearsal is already running');
   const client = await pool.connect();
   // One connection answers one question at a time, so questions asked together wait for each other.
   let line: Promise<unknown> = Promise.resolve();
   const inTurn = { query: (...args: [string, unknown[]?]) => { const next = line.then(() => client.query(...args)); line = next.catch(() => undefined); return next; } } as unknown as Rehearsal['client'];
-  try { await client.query('begin'); return await rehearsal.run({ client: inTurn, depth: 0 }, run); }
+  try { await client.query('begin'); const result = await rehearsal.run({ client: inTurn, depth: 0, trial }, run); if (!trial) await client.query('commit'); return result; }
   finally { await client.query('rollback').catch(() => undefined); client.release(); }
 }
 /** One step of a rehearsal. Unless its result is worth keeping for the next steps it is taken back at once, which also frees the rows it locked. */

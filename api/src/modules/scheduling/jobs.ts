@@ -119,7 +119,7 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
 }
 
 async function activeAgencies(): Promise<AgencyRow[]> {
-  return query<AgencyRow>(`select * from agency where status <> 'suspended'`);
+  return query<AgencyRow>(`select * from agency where status in ('active', 'read_only')`);
 }
 
 export async function runMinuteJobs(at: Date = now()): Promise<void> {

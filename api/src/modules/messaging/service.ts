@@ -38,7 +38,7 @@ export interface MessageRow {
   id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: string; author_kind: string; author_user_id: string | null; author_name: string | null; on_behalf_of: string | null;
   recipient_participant_id: string | null; to_address: string | null; from_address: string | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: string | null;
   urgent_reason: string | null; reasons: string[]; outbox_id: string | null; template_id: string | null; attachments: Array<{ id: string; name: string; mime?: string; size?: number }>; mentions: string[];
-  meta: Record<string, unknown>; scheduled_at: Date | null; sent_at: Date | null; delivered_at: Date | null; created_at: Date;
+  meta: Record<string, unknown>; scheduled_at: Date | null; sent_at: Date | null; delivered_at: Date | null; read_at: Date | null; created_at: Date;
 }
 
 const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim().slice(0, 140);
@@ -566,12 +566,12 @@ export function missingText(missing: string[]): string {
 
 export interface SendInputBody {
   channel: Channel; body?: string; subject?: string | null; templateId?: string | null; purpose?: Purpose; participantId?: string | null; urgentReason?: string | null;
-  attachments?: MessageRow['attachments']; scheduledAt?: string | null; thenStatus?: 'open' | 'pending' | 'closed' | null; promptBy?: 'sms' | 'email' | null; dryRun?: boolean;
+  attachments?: MessageRow['attachments']; scheduledAt?: string | null; thenStatus?: 'open' | 'pending' | 'closed' | null; /** Tells the person that a secure message waits. 'auto' uses what they agreed to: a text, else an email. */ promptBy?: 'auto' | 'sms' | 'email' | null; dryRun?: boolean;
 }
 
 export interface SendResult {
   outcome: 'sent' | 'queued' | 'held' | 'blocked' | 'preview'; message: MessageRow | null; reasons: string[]; checks: SendDecision['checks'];
-  outside: { subject: string | null; body: string } | null; sendAt: Date | null; simulated: boolean; missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null;
+  outside: { subject: string | null; body: string } | null; sendAt: Date | null; simulated: boolean; missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; /** Why nobody was told by text or email (promptBy 'auto'). */ noNotice?: string[];
 }
 
 export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBody): Promise<SendResult> {
@@ -671,12 +671,30 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
   await markRead(ctx, threadId);
 
-  let prompt: SendResult | null = null;
+  let prompt: SendResult | null = null; let noNotice: string[] | undefined;
   if (input.channel === 'secure' && input.promptBy) {
-    prompt = await sendMessage(ctx, threadId, { channel: input.promptBy, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
+    const by = input.promptBy === 'auto' ? await noticeChannel(ctx.agency, thread, participant!, person, message.id, at) : { channel: input.promptBy, reasons: [] };
+    if (!by.channel) noNotice = by.reasons;
+    else prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
   }
   const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
-  return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, simulated, missing, usedFallbackLanguage, prompt };
+  return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, simulated, missing, usedFallbackLanguage, prompt, noNotice };
+}
+
+/** How to tell the person that a secure message waits: a text if they agreed to texts, else an email. Nothing when they were told in the last day and have not opened the app since. */
+async function noticeChannel(agency: AgencyRow, thread: ThreadRow, participant: ParticipantRow, person: Person | null, messageId: string, at: Date): Promise<{ channel: 'sms' | 'email' | null; reasons: string[] }> {
+  const told = await query(
+    `select 1 from msg_message n where n.thread_id = $1 and n.recipient_participant_id = $2 and n.channel in ('sms', 'email') and n.purpose in ('secure_prompt', 'sensitive') and n.status not in ('blocked', 'failed', 'cancelled') and n.created_at > $4
+        and exists (select 1 from msg_message m where m.thread_id = $1 and m.recipient_participant_id = $2 and m.channel = 'secure' and m.direction = 'out' and m.read_at is null and m.id <> $3 and m.created_at <= n.created_at) limit 1`,
+    [thread.id, participant.id, messageId, new Date(at.getTime() - 86_400_000)]);
+  if (told.length) return { channel: null, reasons: [] };
+  const reasons: string[] = [];
+  for (const channel of ['sms', 'email'] as const) {
+    const { decision, connectionReason } = await decide(agency, { person, participant, channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', fromApprovedTemplate: false, at });
+    if (decision.outcome !== 'block' && !connectionReason) return { channel, reasons: [] };
+    reasons.push(...decision.checks.filter((c) => !c.passed && c.effect === 'block').map((c) => c.message!), ...(connectionReason ? [connectionReason] : []));
+  }
+  return { channel: null, reasons: [...new Set(reasons)] };
 }
 
 /** Cancels a message that is still waiting (scheduled, or held for quiet hours). */
@@ -784,6 +802,8 @@ export async function mergeThreads(ctx: Ctx, targetId: string, sourceIds: string
   await transaction(async (q) => {
     for (const source of sources) {
       await q(`update msg_message set thread_id = $2 where thread_id = $1`, [source.id, targetId]);
+      // A message stays addressed to its reader: their row in the kept conversation takes over.
+      await q(`update msg_message m set recipient_participant_id = k.id from msg_participant p join msg_participant k on k.thread_id = $2 and k.ref_id = p.ref_id and k.ref_object = p.ref_object where p.thread_id = $1 and m.recipient_participant_id = p.id`, [source.id, targetId]);
       await q(`delete from msg_participant p where p.thread_id = $1 and exists (select 1 from msg_participant k where k.thread_id = $2 and ((k.user_id is not null and k.user_id = p.user_id) or (k.ref_id is not null and k.ref_id = p.ref_id and k.ref_object = p.ref_object)))`, [source.id, targetId]);
       await q(`update msg_participant set thread_id = $2, is_primary = false where thread_id = $1`, [source.id, targetId]);
       await q(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) select agency_id, $2, object, record_id, name, created_by, created_at from msg_thread_link where thread_id = $1 on conflict do nothing`, [source.id, targetId]);

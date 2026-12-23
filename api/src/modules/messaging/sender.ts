@@ -5,6 +5,7 @@
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { switchedOff } from '../platform-console/switches.js';
 import { mustBeFictional, platformInfo } from '../platform-console/tenant-info.js';
 import { adapterFor, simulators } from './adapters.js';
 import { recount, tickBroadcasts } from './broadcast.js';
@@ -62,6 +63,10 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
   // Nothing goes to, or about, a member who is recorded as deceased, whichever part of the product queued it.
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
+  // An off switch holds what is waiting; it goes out when the switch is turned back. Emails that let people sign in, and the answer to STOP or HELP, always go.
+  const urgent = row.meta.staff === true || ['optout_confirmation', 'help_reply', 'password_reset', 'invitation', 'staff_invitation', 'portal_invite', 'safety'].includes(row.kind ?? '');
+  const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
+  if (off) { await query(`update outbox_message set next_attempt_at = $2, error = $3, attempts = greatest(attempts - 1, 0) where id = $1`, [row.id, new Date(now().getTime() + 5 * 60_000), off.message]); return; }
   const system = row.kind === 'optout_confirmation' || row.kind === 'help_reply' || row.meta.staff === true;
   let body = row.body; let subject = row.subject;
 

@@ -942,6 +942,7 @@ defineObject({
       const today = dayIn(timezone, now());
       const sent = toDay(value('sent_on'));
       if (sent && sent > today) throw badRequest('The sent date cannot be in the future.');
+      if (!existing && sent && !ctx.system && !String(value('reason') ?? '').trim()) throw badRequest('Referral reason is required.');
       if (!existing && next.follow_up_date === undefined && sent) next.follow_up_date = addDays(sent, settings.referralFollowUpDays);
       if (next.outcome && !value('outcome_date')) next.outcome_date = today;
       const outcomeDate = toDay(value('outcome_date'));

@@ -28,6 +28,7 @@ const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'Rea
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
+const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
 const MENU: Array<{ path: string; label: string; icon: IconName; needs?: string }> = [
@@ -40,6 +41,7 @@ const MENU: Array<{ path: string; label: string; icon: IconName; needs?: string 
   { path: '/console/packages', label: 'Packages', icon: 'tag' },
   { path: '/console/setup/onboarding', label: 'Onboarding template', icon: 'assessment', needs: 'readiness.manage' },
   { path: '/console/setup/readiness', label: 'Readiness setup', icon: 'settings', needs: 'readiness.manage' },
+  { path: '/console/controls', label: 'Controls', icon: 'admin' },
   { path: '/console/operators', label: 'Operators', icon: 'members', needs: 'operators.manage' },
   { path: '/console/audit', label: 'Audit trail', icon: 'history', needs: 'audit.view' },
 ];
@@ -96,6 +98,7 @@ export function ConsoleApp() {
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
+              <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/console"><Button type="primary">Agencies</Button></Link>} />} />

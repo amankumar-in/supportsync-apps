@@ -3,11 +3,10 @@
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, LockOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Badge, Button, Drawer, Dropdown, Empty, Form, Grid, Input, List, Mentions, Modal, Popover, Result, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
-import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { initials } from '../../lib/format';
+import { initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Attachments, BodyText } from './Bits';
@@ -63,7 +62,7 @@ function MessageRow({ m, me, onChanged, onThread, inThread }: { m: ChatMessage; 
     <li className="chat-message">
       <Avatar size={32} className="msg-avatar">{initials(name)}</Avatar>
       <div className="chat-message-main">
-        <div className="chat-message-head"><strong>{name}</strong><time dateTime={m.created_at} title={fullWhen(m.created_at)}>{dayjs(m.created_at).format('h:mm A')}</time>{m.edited_at ? <span className="msg-quiet">(edited)</span> : null}</div>
+        <div className="chat-message-head"><strong>{name}</strong><time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time>{m.edited_at ? <span className="msg-quiet">(edited)</span> : null}</div>
         {editing !== null
           ? <Space.Compact className="ss-full"><Input value={editing} onChange={(e) => setEditing(e.target.value)} onPressEnter={() => { void patch({ body: editing }); setEditing(null); }} aria-label="Edit message" autoFocus /><Button type="primary" onClick={() => { void patch({ body: editing }); setEditing(null); }}>Save</Button><Button onClick={() => setEditing(null)}>Cancel</Button></Space.Compact>
           : <div className="chat-message-body"><BodyText text={m.body} /><Attachments items={m.attachments} /></div>}
@@ -95,7 +94,7 @@ function Stream({ channelId, parentId, me, onThread }: { channelId: string; pare
   useEffect(() => { if (lastId && !parentId) void api(`/api/chat/channels/${channelId}/read`, { json: {} }).then(() => client.invalidateQueries({ queryKey: ['chat', 'channels'] })).catch(() => undefined); }, [lastId, channelId, parentId, client]);
   const days = useMemo(() => {
     const out: Array<{ day: string; items: ChatMessage[] }> = [];
-    for (const m of messages) { const d = dayjs(m.created_at).format('YYYY-MM-DD'); if (out[out.length - 1]?.day !== d) out.push({ day: d, items: [] }); out[out.length - 1]!.items.push(m); }
+    for (const m of messages) { const d = zoned(m.created_at).format('YYYY-MM-DD'); if (out[out.length - 1]?.day !== d) out.push({ day: d, items: [] }); out[out.length - 1]!.items.push(m); }
     return out;
   }, [messages]);
   return (
@@ -209,7 +208,7 @@ export function ChatPage() {
         <Input.Search autoFocus allowClear placeholder="Search messages" onSearch={setTerm} onChange={(e) => { if (!e.target.value) setTerm(''); }} aria-label="Search messages" />
         <List className="ss-gap-top msg-pick-list" loading={search.isFetching} dataSource={search.data?.results ?? []} locale={{ emptyText: term.length > 1 ? 'No results' : 'Enter a word to search' }} renderItem={(r) => (
           <List.Item className="msg-pick-item" onClick={() => { setDialog(null); open(r.channel_id); }}>
-            <span className="msg-pick-main"><Typography.Text strong>{personName(r.user_id)} <span className="msg-quiet">in {r.kind === 'dm' ? 'a direct message' : `#${r.name}`} · {dayjs(r.created_at).format('MMM D, h:mm A')}</span></Typography.Text><Typography.Text ellipsis><BodyText text={r.body} /></Typography.Text></span>
+            <span className="msg-pick-main"><Typography.Text strong>{personName(r.user_id)} <span className="msg-quiet">in {r.kind === 'dm' ? 'a direct message' : `#${r.name}`} · {zoned(r.created_at).format('MMM D, h:mm A')}</span></Typography.Text><Typography.Text ellipsis><BodyText text={r.body} /></Typography.Text></span>
           </List.Item>
         )} />
       </Modal>

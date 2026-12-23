@@ -55,7 +55,7 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
     <div className="ss-page">
       <header className="ss-page-head">
         <div className="cl-row"><Back label="Back" onBack={() => (proposal ? setProposal(null) : navigate(-1))} /><div><Typography.Title level={3} className="ss-page-title">{planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'}</Typography.Title><Link to={`/o/member/${memberId}`}>{name}</Link>{proposal && <Typography.Text type="secondary"> · From {proposal.made_from}</Typography.Text>}</div></div>
-        {proposal && <Button type="primary" loading={busy} onClick={() => void finish()}>{planId ? 'Add' : 'Create draft with'} {keep.length} {keep.length === 1 ? 'goal' : 'goals'}</Button>}
+        {proposal && (keep.length > 0 || !planId) && <Button type="primary" loading={busy} onClick={() => void finish()}>{keep.length ? `${planId ? 'Add' : 'Create draft with'} ${keep.length} ${keep.length === 1 ? 'goal' : 'goals'}` : 'Create blank plan'}</Button>}
       </header>
       {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}
       <Card className="cl-card" hidden={Boolean(proposal)}>
@@ -70,7 +70,7 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
         </Form>}
       </Card>
       {proposal && <Card className="cl-card">
-        {!goals.length && <Typography.Text type="secondary">No goals were found.</Typography.Text>}
+        {!goals.length && <Typography.Text type="secondary">No goals found</Typography.Text>}
         <ul className="ai-changes">{goals.map((g) => (
           <li key={g.key}>
             <span className="ai-tick"><Checkbox aria-label={`Keep: ${g.text}`} checked={keep.includes(g.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, g.key] : keep.filter((k) => k !== g.key))} /></span>

@@ -112,7 +112,8 @@ export async function recordReferralFollowUp(ctx: Ctx, id: string, input: { note
 export async function reReferral(ctx: Ctx, id: string) {
   const earlier = await getRecord(ctx, 'referral_out', id);
   if (open(earlier)) throw badRequest('The earlier referral is still open.');
-  return createReferralOut(ctx, { member_id: earlier.member_id, episode_id: earlier.episode_id, service: earlier.service, service_detail: earlier.service_detail, organization_id: earlier.organization_id, organization_name: earlier.organization_name, plan_tracked: earlier.plan_tracked, prior_referral_id: id, consent_basis: earlier.consent_basis, consent_id: earlier.consent_id, goal_id: earlier.goal_id });
+  return createReferralOut(ctx, { member_id: earlier.member_id, episode_id: earlier.episode_id, service: earlier.service, service_detail: earlier.service_detail, organization_id: earlier.organization_id, organization_name: earlier.organization_name, contact_id: earlier.contact_id, contact_name: earlier.contact_name, contact_phone: earlier.contact_phone, priority: earlier.priority,
+    reason: earlier.reason || `Referred again. Earlier referral: ${String(earlier.number)}.`, plan_tracked: earlier.plan_tracked, prior_referral_id: id, consent_basis: earlier.consent_basis, consent_id: earlier.consent_id, goal_id: earlier.goal_id });
 }
 
 export async function referralWorklist(ctx: Ctx, options: { mine?: boolean; memberId?: string } = {}) {

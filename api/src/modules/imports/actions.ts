@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { notFound } from '../../lib/errors.js';
+import { HttpError, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { agencyObjects, invalidateAgencySetup } from '../../platform/engine.js';
@@ -23,7 +23,7 @@ const brief = ({ mapping: _m, headers: _h, lease_until: _l, ...b }: Batch) => b;
 /** Every record type this person may import, for the picker on the Imports page. */
 export async function importTypes(ctx: Ctx): Promise<Array<{ key: string; plural: string; group: string }>> {
   const out: Array<{ key: string; plural: string; group: string }> = [];
-  for (const o of await agencyObjects(ctx.agency.id)) { const t = await importType(ctx, o.key).catch(() => null); if (t && mayImport(ctx, t)) out.push({ key: t.key, plural: t.plural, group: o.group }); }
+  for (const o of await agencyObjects(ctx.agency.id)) { const t = await importType(ctx, o.key).catch((e: unknown) => { if (e instanceof HttpError) return null; throw e; }); if (t && mayImport(ctx, t)) out.push({ key: t.key, plural: t.plural, group: o.group }); }
   const staff = await importType(ctx, 'staff'); if (mayImport(ctx, staff)) out.push({ key: 'staff', plural: staff.plural, group: 'workforce' }); return out.sort((a, b) => a.plural.localeCompare(b.plural));
 }
 

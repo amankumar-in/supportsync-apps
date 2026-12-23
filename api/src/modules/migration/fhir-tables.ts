@@ -1,5 +1,6 @@
 // Health records in bulk (FHIR US Core, one resource on a line, or a bundle) laid out as tables, so that they go through the
 // same manifest, mapping, review and reconciliation as a spreadsheet. Precedent: HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { badRequest } from '../../lib/errors.js';
 import type { Table } from '../exchange/table.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- outside data of any shape, read defensively */
@@ -15,8 +16,13 @@ const SHEETS: Record<string, Record<string, (r: R) => unknown>> = {
 };
 const name = (r: R) => (r.name ?? []).find((n: any) => n.use === 'official') ?? r.name?.[0];
 export const FHIR_KINDS = Object.keys(SHEETS);
-export function fhirTables(_file: string, data: Buffer): Table[] {
+function resources(data: Buffer): R[] {
   const text = data.toString('utf8').replace(/^\uFEFF/, '').trim(); let list: R[] = [];
-  try { const whole = JSON.parse(text) as R; list = whole.resourceType === 'Bundle' ? (whole.entry ?? []).map((e: any) => e.resource) : [whole]; } catch { for (const line of text.split('\n')) if (line.trim()) try { list.push(JSON.parse(line) as R); } catch { /* a line that is not a resource is counted by the row total of the file */ } }
+  try { const whole = JSON.parse(text) as R; list = whole.resourceType === 'Bundle' ? (whole.entry ?? []).map((e: any) => e.resource) : [whole]; } catch { for (const [i, line] of text.split('\n').entries()) if (line.trim()) try { list.push(JSON.parse(line) as R); } catch { throw badRequest(`Line ${i + 1} cannot be read, so the file was not taken.`); } } return list;
+}
+/** Kinds of records in the file that this import has no place for, with how many. They are said, not dropped in silence. */
+export function fhirLeftOut(data: Buffer): Record<string, number> { const out: Record<string, number> = {}; for (const r of resources(data)) if (!FHIR_KINDS.includes(r?.resourceType)) out[String(r?.resourceType ?? 'unknown')] = (out[String(r?.resourceType ?? 'unknown')] ?? 0) + 1; return out; }
+export function fhirTables(_file: string, data: Buffer): Table[] {
+  const list = resources(data);
   return FHIR_KINDS.flatMap((kind) => { const mine = list.filter((r) => r?.resourceType === kind); if (!mine.length) return []; const cols = SHEETS[kind]!; const headers = Object.keys(cols); return [{ headers, rows: mine.map((r) => headers.map((h) => { const v = cols[h]!(r); return v === undefined || v === null ? '' : String(v); })), sheet: kind, sheetNames: [] }]; });
 }

@@ -1,6 +1,7 @@
 // Billing and revenue cycle. Importing this file switches on automatic charge capture: when a
 // billable note is signed its charge is created, and held charges are checked again when the fact
 // that blocked them changes.
+import { moduleOn } from '../platform-console/holdings.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { onBillingRecordEvent } from './lines.js';
 
@@ -23,7 +24,7 @@ async function runBillingJobs(): Promise<void> {
     await transaction(async (q) => {
       const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [81611]);
       if (!got?.ok) return;
-      const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off'`);
+      const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off' and ${moduleOn('id', 'eligibility')}`);
       for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
       // Last days on follow-up items, late payers and overpayments close to their return date.
       await (await import('./denials.js')).runAlertsEverywhere();

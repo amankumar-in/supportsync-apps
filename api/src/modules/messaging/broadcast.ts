@@ -2,6 +2,7 @@
 // from the record engine's filters (so the sender only reaches records their role can see), every
 // person is checked against the sending rules, and the report before sending says how many will be
 // skipped and why. Sending is throttled and each person's result is kept.
+import { moduleOn } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -110,9 +111,9 @@ export async function recount(broadcastId: string): Promise<void> {
 /** Called by the background loop. Sends the next few messages of every running broadcast, at each broadcast's own pace. */
 export async function tickBroadcasts(tickSeconds: number): Promise<number> {
   const at = now();
-  await query(`update o_broadcast set status = 'sending', started_at = $1 where status = 'scheduled' and scheduled_at <= $1 and deleted_at is null`, [at]);
+  await query(`update o_broadcast set status = 'sending', started_at = $1 where status = 'scheduled' and scheduled_at <= $1 and deleted_at is null and ${moduleOn('agency_id', 'messaging')}`, [at]);
   const running = await query<{ id: string; agency_id: string; audience: PersonObject; channel: 'sms' | 'email'; template_id: string; throttle_per_minute: number | null; total_count: number | null; created_by: string | null; name: string }>(
-    `select id, agency_id, audience, channel, template_id, throttle_per_minute, total_count, created_by, name from o_broadcast where status = 'sending' and deleted_at is null limit 20`);
+    `select id, agency_id, audience, channel, template_id, throttle_per_minute, total_count, created_by, name from o_broadcast where status = 'sending' and deleted_at is null and ${moduleOn('agency_id', 'messaging')} limit 20`);
   let queued = 0;
   for (const b of running) {
     const agency = await loadAgency(b.agency_id);

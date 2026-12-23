@@ -94,7 +94,7 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/verify-source', async (request) => people.verifyRequirementSource(await requireMember(request), idParam.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/workforce/training/requirements/:id/gate', async (request) =>
     people.approveGate(await requireMember(request), idParam.parse(request.params).id, z.object({ approve: z.boolean() }).parse(request.body).approve));
-  app.get('/api/workforce/training/packs', async () => ({ packs: people.TRAINING_PACKS }));
+  app.get('/api/workforce/training/packs', async (request) => { await requireMember(request); return { packs: people.TRAINING_PACKS }; });
   app.post<{ Params: { key: string } }>('/api/workforce/training/packs/:key', async (request) => people.installPack(await requireMember(request), z.object({ key: z.string().max(60) }).parse(request.params).key));
   app.get<{ Params: { userId: string }; Querystring: { format?: string } }>('/api/workforce/training/transcript/:userId', async (request, reply) => {
     const ctx = await requireMember(request);

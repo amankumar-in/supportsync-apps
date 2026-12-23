@@ -1,6 +1,8 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { usDay } from '../../../lib/words.js';
+import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
@@ -85,7 +87,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   const id = made.id;
   try {
     await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
-    await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null }, operator);
+    await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
@@ -135,7 +137,7 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
   if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
 }
 
-async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
+export async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
   const { members } = await loadDemoRecords({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids);
@@ -155,7 +157,7 @@ export async function resetDemo(agencyId: string, confirmName: string, operator:
   await consoleAudit(operator, { action: 'tenant.reset', area: 'tenants', agencyId, summary: `The fictional records of "${agency.name}" were reset${left?.stuck ? ` (${left.stuck} tables kept rows)` : ''}.`, agencySummary: 'SupportSync reset the fictional records.' });
 }
 
-export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: 'active' | 'suspended'; reason?: string | null; name?: string }, operator: Operator): Promise<void> {
+export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const reason = patch.reason?.trim() || null;
@@ -176,15 +178,15 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   if (patch.orderReference !== undefined && (patch.orderReference?.trim() || null) !== info.orderReference) said.push(`order reference ${patch.orderReference?.trim() || 'removed'}`);
   if (patch.endsOn !== undefined && patch.endsOn !== info.trialEndsOn) said.push(patch.endsOn ? `end date set to ${patch.endsOn}` : 'end date removed');
   if (patch.status && patch.status !== agency.status) {
-    if (patch.status === 'suspended' && !reason) throw badRequest('Reason is required.');
-    said.push(patch.status === 'suspended' ? 'access paused' : 'access restored');
+    if (patch.status !== 'active' && !reason) throw badRequest('Reason is required.');
+    said.push(patch.status === 'active' ? 'access restored' : `status set to ${STATUSES[patch.status].toLowerCase()}`);
   }
   if (patch.name && patch.name.trim() !== agency.name) said.push(`renamed to ${patch.name.trim()}`);
   if (!said.length) return;
   await patchPlatformInfo(agencyId, {
     ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}),
     ...(patch.baaReference !== undefined ? { baaReference: patch.baaReference?.trim() || null, baaRecordedBy: patch.baaReference?.trim() ? operator.user.name : null, baaRecordedAt: patch.baaReference?.trim() ? now().toISOString() : null } : {}),
-    ...(patch.status ? { suspendedReason: patch.status === 'suspended' ? reason : null } : {}),
+    ...(patch.status ? { suspendedReason: patch.status === 'active' ? null : reason } : {}),
   });
   if (patch.status || patch.name) await query(`update agency set status = $2, name = $3, updated_at = $4 where id = $1`, [agencyId, patch.status ?? agency.status, patch.name?.trim() || agency.name, now()]);
   await consoleAudit(operator, { action: 'tenant.change', area: 'tenants', agencyId, summary: `${agency.name}: ${said.join(', ')}.`, reason, agencySummary: `SupportSync changed this agency: ${said.join(', ')}.` });
@@ -209,7 +211,7 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
   for (const agency of rows) {
     const info = platformInfo(agency);
     if (info.trialEndsOn! < today) {
-      await patchPlatformInfo(agency.id, { suspendedReason: `The ${info.kind} ended on ${info.trialEndsOn}.` });
+      await patchPlatformInfo(agency.id, { suspendedReason: `The ${info.kind} ended on ${usDay(info.trialEndsOn!)}.` });
       await query(`update agency set status = 'suspended', updated_at = $2 where id = $1`, [agency.id, at]);
       await consoleAudit(null, { action: 'tenant.ended', area: 'tenants', agencyId: agency.id, summary: `Access to "${agency.name}" was paused because its end date passed.`, agencySummary: 'Access was paused because the end date passed.' });
       paused++;

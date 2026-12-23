@@ -14,8 +14,9 @@ import { readTable, type Table } from '../exchange/table.js';
 import { officerFor } from '../compliance/settings.js';
 import { guessFields, isCredential, profile } from '../imports/detect.js';
 import { agencyKey, seal, unseal } from './agency-key.js';
-import { fhirTables } from './fhir-tables.js';
+import { fhirLeftOut, fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
+import { OWN_EXPORT, ownKind } from './own-export.js';
 import { LEFT_OUT, TARGETS, targetFields } from './targets.js';
 import { looksLikeZip, readZip } from './unzip.js';
 
@@ -30,7 +31,8 @@ export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha
   try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
   if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file no longer matches its fingerprint. Stop and tell the privacy approver.'); return data;
 }
-export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch(() => undefined);
+/** A copy counts as destroyed only when it is gone. */
+export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });
 
 /** Tables are read again for every step of a run, so the last few stay in memory. They are never written anywhere in the clear. */
 const recent = new Map<string, Table>();
@@ -66,9 +68,9 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
     if (!r) why = 'The file could not be checked for viruses. Upload it again.'; else if (!r.clean) { why = 'The file did not pass the virus check.'; await warnPrivacy(ctx, p, `A file did not pass the virus check: ${name}`); } else scan = 'clean';
   }
   if (!why && data) try {
-    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch(() => null) : t; if (x?.rows.length) sheets.push(describe(x, name)); } if (!sheets.length) why = 'The file has no rows.'; }
+    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch((e: Error) => e) : t; if (x instanceof Error) sheets.push({ kind: 'unreadable', sheet: s, problem: `The sheet “${s}” could not be read.` }); else if (x.rows.length) sheets.push(describe(x, name)); } if (!sheets.length) why = 'The file has no rows.'; }
     else if (type === 'xls') why = 'Old Excel files (.xls) cannot be read. Save the file as .xlsx and upload it again.';
-    else if (type === 'ndjson' || (type === 'json' && /"resourceType"/.test(data.subarray(0, 4000).toString('utf8')))) { for (const t of fhirTables(name, data)) sheets.push({ ...describe(t), mime: 'application/fhir+ndjson' }); if (!sheets.length) why = 'The file has no health records of a type that can be imported.'; }
+    else if (type === 'ndjson' || (type === 'json' && /"resourceType"/.test(data.subarray(0, 4000).toString('utf8')))) { for (const t of fhirTables(name, data)) sheets.push({ ...describe(t), mime: 'application/fhir+ndjson' }); for (const [kind, n] of Object.entries(fhirLeftOut(data))) await raise(p.id, `fhir:${sha}:${kind}`, `${n} ${kind} ${n === 1 ? 'record' : 'records'} in ${name}: not imported`, true); if (!sheets.length) why = 'The file has no health records of a type that can be imported.'; }
     else if (DOCS[type]) sheets.push(await describeDocument(data, type)); else why = `Files of the type .${type || '?'} cannot be imported.`;
   } catch (e) { why = e instanceof HttpError ? e.message : 'The file could not be read.'; }
   if (why) { sheets.length = 0; sheets.push({ kind: 'unreadable', problem: why, category: folder ? 'attachments' : null }); out.unreadable++; } else out.added++;
@@ -80,8 +82,8 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
   }
 }
 function describe(t: Table, name = ''): Partial<FileRow> {
-  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; // Our own full export names each file by its record type.
-  const own = headers.includes('Record ID') && headers.includes('Created by ID') ? name.replace(/\.csv$/i, '') : headers.join() === 'File,What it holds,Rows' || headers[0] === 'Entry ID' ? LEFT_OUT : null; const object = own ? (TARGETS[own] ? own : LEFT_OUT) : best && best.n >= 2 ? best.k : null;
+  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; // Our own full export needs no mapping.
+  const own = ownKind(name, headers); const object = own ? OWN_EXPORT : best && best.n >= 2 ? best.k : null;
   return { kind: 'table', mime: 'text/csv', sheet: t.sheet ?? null, rows: t.rows.length, headers, profile: Object.fromEntries(headers.map((h, i) => [h, profile(t.rows.map((r) => (isCredential(h) ? '' : r[i] ?? '')))])), object, category: TARGETS[object ?? '']?.category ?? null };
 }
 async function describeDocument(data: Buffer, type: string): Promise<Partial<FileRow>> {
@@ -110,12 +112,12 @@ export async function refreshCategories(projectId: string): Promise<void> {
 export const raise = (projectId: string, key: string, title: string, critical = false) => query(`insert into mig_exception (project_id, key, title, critical, created_at) values ($1,$2,$3,$4,$5) on conflict (project_id, key) do update set state = case when mig_exception.decided_by_name is null then 'open' else mig_exception.state end`, [projectId, key, title, critical, now()]);
 export const settle = (projectId: string, key: string, decision: string) => query(`update mig_exception set state = 'closed', decision = coalesce(decision, $3) where project_id = $1 and key = $2 and state = 'open'`, [projectId, key, decision]);
 export async function setCategory(ctx: Ctx, projectId: string, category: Category, input: { state: 'na' | 'needed'; reason?: string | null }): Promise<void> {
-  const p = await openProject(ctx, projectId, { lead: true }); if (input.state === 'na' && !input.reason?.trim()) throw badRequest('Reason is required.'); const [has] = await query<{ state: string }>(`select state from mig_category where project_id = $1 and category = $2`, [p.id, category]); if (has?.state === 'present' && input.state === 'na') throw conflict('The export holds files of this category.');
+  const p = await openProject(ctx, projectId); if (input.state === 'na' && !input.reason?.trim()) throw badRequest('Reason is required.'); const [has] = await query<{ state: string }>(`select state from mig_category where project_id = $1 and category = $2`, [p.id, category]); if (has?.state === 'present' && input.state === 'na') throw conflict('The export holds files of this category.'); if (input.state === 'na') { const { mustDecide } = await import('./project.js'); mustDecide(p, ctx.user.id, `category:${category}`); }
   await query(`insert into mig_category (project_id, category, state, reason, decided_by_name, decided_at) values ($1,$2,$3,$4,$5,$6) on conflict (project_id, category) do update set state = excluded.state, reason = excluded.reason, decided_by_name = excluded.decided_by_name, decided_at = excluded.decided_at`, [p.id, category, input.state === 'na' ? 'na' : 'missing', input.reason?.trim() || null, ctx.user.name, now()]);
   if (input.state === 'na') await query(`update mig_exception set state = 'closed', decision = $3, decided_by_name = $4, decided_at = $5 where project_id = $1 and key = $2`, [p.id, `category:${category}`, `Not applicable: ${input.reason!.trim()}`, ctx.user.name, now()]); else { await query(`update mig_exception set state = 'open', decision = null, decided_by_name = null where project_id = $1 and key = $2`, [p.id, `category:${category}`]); await refreshCategories(p.id); }
   await log(ctx, p.id, 'category', `${CATEGORIES[category]}: ${input.state === 'na' ? 'not applicable' : 'needed'}`);
 }
 export async function setFile(ctx: Ctx, projectId: string, id: string, patch: { category?: Category | null; object?: string | null; wave_id?: string | null }): Promise<void> {
-  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object] && patch.object !== LEFT_OUT) throw badRequest('Record type: choose one from the list.');
+  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object] && patch.object !== LEFT_OUT && !(patch.object === OWN_EXPORT && ownKind(f.name, f.headers))) throw badRequest('Record type: choose one from the list.');
   await query(`update mig_file set category = $2, object = $3, wave_id = $4 where id = $1`, [f.id, patch.category === undefined ? (patch.object && patch.object !== f.object ? TARGETS[patch.object]?.category ?? (patch.object === LEFT_OUT ? null : f.category) : f.category) : patch.category, patch.object === undefined ? f.object : patch.object, patch.wave_id === undefined ? f.wave_id : patch.wave_id]); await refreshCategories(p.id);
 }

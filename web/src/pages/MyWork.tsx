@@ -11,6 +11,7 @@ import { api } from '../lib/api';
 import { Icon } from '../ui/Icon';
 import { Count, Section, Status } from '../ui/Page';
 import '../styles/home.css';
+import { zoned } from '../lib/format';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
@@ -48,11 +49,11 @@ export function MyWeek() {
   return (
     <ul className="hm-lines">
       {Array.from({ length: 7 }, (_, n) => dayjs(w.weekStart).add(n, 'day')).map((d) => {
-        const list = w.week.filter((e) => dayjs(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
+        const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
         return (
           <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
             <Link to={`/calendar?date=${day}`}>{d.format('ddd D')}</Link>
-            <span>{list.slice(0, 3).map((e) => `${dayjs(String(e.start_at)).format('h:mm')} ${name(e, false)?.split(',')[0] ?? String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
+            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${name(e, false)?.split(',')[0] ?? String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
           </li>
         );
       })}

@@ -8,7 +8,7 @@ import { query, rehearsing, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
-import { isUuid, personId } from '../lib/context.js';
+import { isUuid, personId, refusal } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
@@ -355,7 +355,7 @@ function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
-  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
+  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw refusal(ctx, ctx.can(`${object.key}.${action}`) ? object.base.writePermission! : `${object.key}.${action}`, `Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
 }
 
 // ---------- Reading ----------
@@ -492,14 +492,16 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
 }
 
 /** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
-export async function visibleIds(ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> {
-  if (!ids.length) return new Set();
+export const visibleIds = async (ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> => new Set((await visibleNames(ctx, key, ids)).keys());
+/** The same, with the name of each record. */
+export async function visibleNames(ctx: Ctx, key: string, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
   const object = await resolveObject(ctx.agency.id, key);
-  if (!ctx.can(`${object.key}.view`)) return new Set();
+  if (!ctx.can(`${object.key}.view`)) return new Map();
   const sql = new Sql();
   const where = whereSql(ctx, object, {}, sql);
-  const rows = await query<{ id: string }>(`select t.id from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
-  return new Set(rows.map((r) => r.id));
+  const rows = await query<{ id: string; _name: string | null }>(`select t.id, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
+  return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
 export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {
@@ -749,6 +751,24 @@ export interface WriteOptions {
 /** Everything a save does, taken back at the last moment. Thrown inside the transaction, so nothing is kept. */
 class OnlyChecked extends Error { constructor(readonly changes: Record<string, { from: unknown; to: unknown }>) { super('checked'); } }
 
+/**
+ * A record about one member links only to records of that member: a note to their case, a charge to their authorization, a claim to their coverage.
+ * Checked on every save, by whomever, so that no screen, import or automation can put one member's facts on another member's record.
+ */
+async function sameMember(object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, existing: RecordRow | null, issues: FieldIssue[], q: typeof query): Promise<void> {
+  const own = object.fieldMap.get('member_id'); if (own?.ref !== 'member') return;
+  const memberId = columns.member_id !== undefined ? columns.member_id : existing?.member_id; if (!memberId) return;
+  const moved = existing !== null && columns.member_id !== undefined;
+  for (const field of object.fields) {
+    // A payer's own line may name the wrong person; moving it to the right charge keeps the link to where it came from.
+    if (field.type !== 'lookup' || !field.ref || ['member', 'remittance_line'].includes(field.ref)) continue;
+    const target = getObject(field.ref); if (target?.fields.find((f) => f.key === 'member_id')?.ref !== 'member') continue;
+    const set = field.custom ? custom[field.key] : columns[field.key]; const value = set !== undefined ? set : moved ? existing[field.key] : null; if (!value) continue;
+    const [row] = await q<{ member_id: string | null }>(`select member_id from ${tableOf(target)} where id = $1`, [value]);
+    if (row?.member_id && row.member_id !== memberId) issues.push({ path: field.key, message: `${field.label} belongs to another member.` });
+  }
+}
+
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
@@ -774,8 +794,9 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     const existingCustom = (existing?.custom ?? {}) as Record<string, unknown>;
     const currentValue = (field: FieldDef) => (field.custom ? existingCustom[field.key] : existing?.[field.key]);
 
-    // Defaults apply on create only.
+    // Defaults apply on create only. A value sent for a field that only the system sets is dropped first, so that the field still gets its default.
     const next: Record<string, unknown> = { ...input };
+    if (!options.system) for (const field of object.fields) if (field.readOnly) delete next[field.key];
     if (!existing) {
       for (const field of object.fields) {
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
@@ -799,7 +820,6 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
-      if (field.readOnly && !options.system && !(def.hooks?.beforeSave && input[field.key] === undefined)) continue;
       if (field.sensitive && !canSensitive) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
@@ -826,6 +846,9 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       }
       if ((existing?.owner_id ?? null) !== owner) { columns.owner_id = owner; changes.owner_id = { from: existing?.owner_id ?? null, to: owner }; }
     } else if (!existing) columns.owner_id = personId(ctx);
+
+    await sameMember(object, columns, custom, existing, issues, q);
+    if (columns.member_words !== undefined && assistantScope()) await (await import('../modules/assistant/quotes.js')).refuseSummaries(ctx.agency.id, columns.member_id ?? existing?.member_id, [{ label: object.fieldMap.get('member_words')?.label ?? 'Member’s words', text: columns.member_words }]);
 
     if (issues.length) {
       const error = new HttpError(400, 'invalid_input', issues.length === 1 ? issues[0]!.message : `Some fields need attention: ${issues.map((i) => i.message).join(' ')}`);

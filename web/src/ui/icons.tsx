@@ -3,7 +3,7 @@
    product comes from one family. New code uses <Icon name="…"/> (ui/Icon.tsx); a name leaves this file when no screen uses it. */
 import type { Icon as PhosphorIcon, IconWeight } from '@phosphor-icons/react';
 import {
-  AppleLogo, ArrowBendUpLeft, ArrowClockwise, ArrowCounterClockwise, ArrowDown, ArrowElbowDownLeft, ArrowLeft, ArrowLineUp, ArrowRight, ArrowUUpLeft, ArrowUUpRight, ArrowUp, ArrowsClockwise, ArrowsIn, ArrowsLeftRight, ArrowsMerge, ArrowsOut, ArrowsOutCardinal, ArrowsVertical, Article, Bell, BookOpen, BookOpenText, Broom, Buildings, CalendarBlank, CalendarCheck, Camera, Car, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, ChatText, Check, CheckCircle, CheckSquare, CircleNotch, Clipboard, ClipboardText, Clock, ClockCounterClockwise, CloudArrowDown, CloudArrowUp, CloudCheck, Coffee, Copy, CornersIn, CornersOut, CurrencyCircleDollar, Database, DeviceMobile, DeviceTablet, DotsSixVertical, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, File, FileDoc, FileImage, FileLock, FileMagnifyingGlass, FilePdf, FilePlus, FilePpt, FileText, FileXls, Flag, Flask, FloppyDisk, FolderOpen, FolderSimple, FolderSimplePlus, Function, FunnelSimple, Gauge, GearSix, Gift, GitBranch, GitDiff, Globe, GoogleLogo, Handshake, Hash, Heart, Hourglass, House, IdentificationCard, Image, Info, Lightning, LinkBreak, LinkSimple, List, ListBullets, ListMagnifyingGlass, ListNumbers, Lock, LockOpen, MagnifyingGlass, MagnifyingGlassMinus, MagnifyingGlassPlus, MapPin, Microphone, MicrophoneSlash, Minus, MinusCircle, MinusSquare, Monitor, Moon, NotePencil, Palette, PaperPlaneTilt, Paperclip, Pause, PauseCircle, PencilSimple, Phone, PlayCircle, Plugs, Plus, PlusSquare, Printer, Prohibit, PushPin, Question, Repeat, RocketLaunch, SealCheck, ShareNetwork, ShieldCheck, SidebarSimple, SignIn, SignOut, Signature, SlidersHorizontal, Smiley, SpeakerHigh, SquaresFour, Stack, Star, Stethoscope, Storefront, Table, Tag, TextAa, TextB, TextItalic, TextStrikethrough, TextUnderline, ThumbsUp, Timer, Translate, Trash, Tray, TreeStructure, TrendUp, UploadSimple, User, UserMinus, UserPlus, UserSwitch, UsersFour, UsersThree, VideoCamera, Warning, WarningCircle, WifiHigh, WindowsLogo, Wrench, X, XCircle,
+  AppleLogo, ArrowBendUpLeft, ArrowClockwise, ArrowCounterClockwise, ArrowDown, ArrowElbowDownLeft, ArrowLeft, ArrowLineUp, ArrowRight, ArrowUUpLeft, ArrowUUpRight, ArrowUp, ArrowsClockwise, ArrowsIn, ArrowsLeftRight, ArrowsMerge, ArrowsOut, ArrowsOutCardinal, Bell, BookOpenText, Broom, Buildings, CalendarBlank, CalendarCheck, Camera, Car, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, ChatText, Check, CheckCircle, CheckSquare, CircleNotch, Clipboard, ClipboardText, Clock, ClockCounterClockwise, CloudArrowDown, CloudArrowUp, CloudCheck, Coffee, Copy, CornersIn, CornersOut, CurrencyCircleDollar, DeviceMobile, DeviceTablet, DotsSixVertical, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, File, FileDoc, FileImage, FileLock, FileMagnifyingGlass, FilePdf, FilePlus, FilePpt, FileText, FileXls, Flag, Flask, FloppyDisk, FolderOpen, FolderSimple, FolderSimplePlus, Function, FunnelSimple, Gauge, GearSix, GitBranch, GitDiff, Globe, GoogleLogo, Hash, Heart, Hourglass, House, IdentificationCard, Image, Info, Lightning, LinkBreak, LinkSimple, List, ListBullets, ListMagnifyingGlass, ListNumbers, Lock, LockOpen, MagnifyingGlass, MagnifyingGlassMinus, MagnifyingGlassPlus, MapPin, Microphone, MicrophoneSlash, Minus, MinusCircle, MinusSquare, Monitor, NotePencil, Palette, PaperPlaneTilt, Paperclip, Pause, PauseCircle, PencilSimple, Phone, PlayCircle, Plus, PlusSquare, Printer, Prohibit, PushPin, Question, Repeat, RocketLaunch, SealCheck, ShareNetwork, ShieldCheck, SidebarSimple, SignIn, SignOut, Signature, Siren, SlidersHorizontal, Smiley, SpeakerHigh, SquaresFour, Stack, Star, Stethoscope, Table, Tag, TextAa, TextB, TextItalic, TextStrikethrough, TextUnderline, ThumbsUp, Timer, Trash, Tray, TreeStructure, TrendUp, UploadSimple, User, UserMinus, UserPlus, UserSwitch, UsersThree, VideoCamera, Warning, WarningCircle, WifiHigh, WindowsLogo, Wrench, X, XCircle,
 } from '@phosphor-icons/react';
 import type { HTMLAttributes, Ref } from 'react';
 
@@ -21,9 +21,8 @@ function bridge(name: string, Glyph: PhosphorIcon, weight: IconWeight = 'bold') 
   };
 }
 
-export const AlertOutlined = bridge('alert', Warning);
+export const AlertOutlined = bridge('alert', Siren);
 export const ApartmentOutlined = bridge('apartment', TreeStructure);
-export const ApiOutlined = bridge('api', Plugs);
 export const AppleOutlined = bridge('apple', AppleLogo);
 export const AppstoreAddOutlined = bridge('appstore-add', SquaresFour);
 export const AppstoreOutlined = bridge('appstore', SquaresFour);
@@ -42,7 +41,6 @@ export const BgColorsOutlined = bridge('bg-colors', Palette);
 export const BoldOutlined = bridge('bold', TextB);
 export const BookOutlined = bridge('book', BookOpenText);
 export const BranchesOutlined = bridge('branches', GitBranch);
-export const BulbOutlined = bridge('bulb', Moon);
 export const CalendarOutlined = bridge('calendar', CalendarBlank);
 export const CameraOutlined = bridge('camera', Camera);
 export const CarOutlined = bridge('car', Car);
@@ -65,14 +63,11 @@ export const CloudDownloadOutlined = bridge('cloud-download', CloudArrowDown);
 export const CloudSyncOutlined = bridge('cloud-sync', CloudCheck);
 export const CloudUploadOutlined = bridge('cloud-upload', CloudArrowUp);
 export const CoffeeOutlined = bridge('coffee', Coffee);
-export const ColumnHeightOutlined = bridge('column-height', ArrowsVertical);
 export const CommentOutlined = bridge('comment', ChatText);
 export const CompressOutlined = bridge('compress', ArrowsIn);
-export const ContactsOutlined = bridge('contacts', Handshake);
 export const ControlOutlined = bridge('control', SlidersHorizontal);
 export const CopyOutlined = bridge('copy', Copy);
 export const DashboardOutlined = bridge('dashboard', Gauge);
-export const DatabaseOutlined = bridge('database', Database);
 export const DeleteOutlined = bridge('delete', Trash);
 export const DesktopOutlined = bridge('desktop', Monitor);
 export const DiffOutlined = bridge('diff', GitDiff);
@@ -118,7 +113,6 @@ export const FormOutlined = bridge('form', NotePencil);
 export const FullscreenExitOutlined = bridge('fullscreen-exit', CornersIn);
 export const FullscreenOutlined = bridge('fullscreen', CornersOut);
 export const FunctionOutlined = bridge('function', Function);
-export const GiftOutlined = bridge('gift', Gift);
 export const GlobalOutlined = bridge('global', Globe);
 export const GoogleOutlined = bridge('google', GoogleLogo);
 export const HeartOutlined = bridge('heart', Heart);
@@ -142,7 +136,6 @@ export const LogoutOutlined = bridge('logout', SignOut);
 export const MailOutlined = bridge('mail', EnvelopeSimple);
 export const MedicineBoxOutlined = bridge('medicine-box', Stethoscope);
 export const MenuFoldOutlined = bridge('menu-fold', SidebarSimple);
-export const MenuOutlined = bridge('menu', List);
 export const MenuUnfoldOutlined = bridge('menu-unfold', SidebarSimple);
 export const MergeCellsOutlined = bridge('merge-cells', ArrowsMerge);
 export const MessageOutlined = bridge('message', ChatCircle);
@@ -164,12 +157,10 @@ export const PlayCircleOutlined = bridge('play-circle', PlayCircle);
 export const PlusOutlined = bridge('plus', Plus);
 export const PlusSquareOutlined = bridge('plus-square', PlusSquare);
 export const PrinterOutlined = bridge('printer', Printer);
-export const ProfileOutlined = bridge('profile', Article);
 export const PushpinFilled = bridge('pushpin', PushPin, 'fill');
 export const PushpinOutlined = bridge('pushpin', PushPin);
 export const QuestionCircleFilled = bridge('question-circle', Question, 'fill');
 export const QuestionCircleOutlined = bridge('question-circle', Question);
-export const ReadOutlined = bridge('read', BookOpen);
 export const RedoOutlined = bridge('redo', ArrowUUpRight);
 export const ReloadOutlined = bridge('reload', ArrowClockwise);
 export const RetweetOutlined = bridge('retweet', Repeat);
@@ -187,7 +178,6 @@ export const SearchOutlined = bridge('search', MagnifyingGlass);
 export const SendOutlined = bridge('send', PaperPlaneTilt);
 export const SettingOutlined = bridge('setting', GearSix);
 export const ShareAltOutlined = bridge('share-alt', ShareNetwork);
-export const ShopOutlined = bridge('shop', Storefront);
 export const SignatureOutlined = bridge('signature', Signature);
 export const SmileOutlined = bridge('smile', Smiley);
 export const SnippetsOutlined = bridge('snippets', Clipboard);
@@ -207,7 +197,6 @@ export const TagsOutlined = bridge('tags', Tag);
 export const TeamOutlined = bridge('team', UsersThree);
 export const ThunderboltOutlined = bridge('thunderbolt', Lightning);
 export const ToolOutlined = bridge('tool', Wrench);
-export const TranslationOutlined = bridge('translation', Translate);
 export const UnderlineOutlined = bridge('underline', TextUnderline);
 export const UndoOutlined = bridge('undo', ArrowUUpLeft);
 export const UnlockOutlined = bridge('unlock', LockOpen);
@@ -218,7 +207,6 @@ export const UserAddOutlined = bridge('user-add', UserPlus);
 export const UserDeleteOutlined = bridge('user-delete', UserMinus);
 export const UserOutlined = bridge('user', User);
 export const UserSwitchOutlined = bridge('user-switch', UserSwitch);
-export const UsergroupAddOutlined = bridge('usergroup-add', UsersFour);
 export const VerticalAlignTopOutlined = bridge('vertical-align-top', ArrowLineUp);
 export const VideoCameraAddOutlined = bridge('video-camera-add', VideoCamera);
 export const VideoCameraOutlined = bridge('video-camera', VideoCamera);

@@ -77,6 +77,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Today" is the agency's day: `agencyToday(ctx)`, `dayIn(zone, at)`, `addDays` in `lib/agency-date.ts`; in SQL `agency_day(…)`;
   on the web `agencyToday()` in `lib/format.ts`. A test refuses UTC shortcuts.
 - Business days and holidays come from the agency's one calendar (`addBusinessDays`, `agencySetup(id).calendar`).
+- A moment is shown in the agency's time zone, on the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
 - A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`; `console/DayInput` outside an agency). Never a native date input.
 - A deadline that counts from a decision needs that decision's date on file. Without it the date stays empty; it is not guessed.
 - Counted words: `count(n, 'day')` in `lib/words.ts`.
@@ -89,6 +90,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
 - A failed question to the database is never read as "nothing found" where something depends on the answer (sending, billing, collecting files, consent): no `.catch(() => [])` there.
+- A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
+  `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
@@ -125,6 +128,15 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A write by an import passes `quiet` (no automations, tasks or messages) and `incomplete` (what is missing is listed, never guessed).
 - Records from a prior system (`legacy_record`, `legacy_claim`, `legacy_open_item`) are kept as they were: no edit, no signature, shown with "Signed in prior system".
   IDs of the prior system are in `import_external_id`; `byPriorId` finds a record by one. Staged data is never shown to the assistant, and a password column is never shown to anybody.
+
+## Packages, off switches and sending
+- What an agency bought is applied once per request (`platform-console/holdings.ts`): a permission of a module it does not hold is taken out of the person's access. Each new record type, named
+  permission and route area belongs to one module there, or to the floor that is never taken away (records requests, incidents, grievances, holds, the audit trail, the export). A test checks each.
+- A module that ends has two states. While work that the agency must finish by law or contract is open (`duty` in `endings.ts`), it can be finished and nothing new starts (`closing`); after that its
+  records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
+- A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
+- Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
+- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
@@ -178,8 +190,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
+- **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
+  A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
+- **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
-  `documents/record-copies.ts` and its permission to `copy-access.ts`.
+  `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
@@ -211,7 +226,7 @@ permissions and agency. The audit trail names the person with "(assistant)".
 - AI in the screens (`api/src/modules/ai`, `web/src/modules/ai`): a long staff text field gets `ai={…}` or `WriteWithAi`; work prepared ahead is a `draftKind`, made with its
   owner's access, kept in `ai_draft` and shown beside the work it is for. `generate` checks every number, quote and pronoun before anything is shown. AI text about care reads
   the member's plan through `planOf`. "Write with AI" is only for a text field where rough words become full text, never for a list, checkbox, number or choice: for a list
-  (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields are never written.
+  (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields (`ai/own-words.ts`) are never written; the assistant may put only a real quote there (`assistant/quotes.ts` looks it up).
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
 ## Out of scope

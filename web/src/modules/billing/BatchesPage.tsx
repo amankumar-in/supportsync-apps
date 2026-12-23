@@ -23,7 +23,7 @@ const PRESET: Record<Show, Filter[]> = {
   prepared: [{ field: 'status', op: 'eq', value: 'prepared' }],
   waiting: [{ field: 'status', op: 'eq', value: 'transmitted' }],
   acknowledged: [{ field: 'status', op: 'eq', value: 'acknowledged' }],
-  problems: [{ field: 'status', op: 'in', value: ['failed', 'rejected'] }],
+  problems: [{ field: 'status', op: 'in', value: ['failed', 'stopped', 'rejected'] }],
   all: [],
 };
 const EMPTY: Record<Show, string> = {

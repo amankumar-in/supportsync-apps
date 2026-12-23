@@ -39,6 +39,8 @@ export const formatDateTime = (value: unknown) => {
   if (Number.isNaN(d.getTime())) return '';
   return dateTimeFormat().format(d).replace(/, (\d{1,2}:\d{2})/, ' $1').replace(' at ', ' ');
 };
+/** A moment in the agency's time zone, for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
+export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return displayZone && d.isValid() ? d.tz(displayZone) : d; };
 /** The time of day alone, in the same zone as every other time on the screen. */
 export const formatClock = (value: unknown) => {
   if (!value) return '';

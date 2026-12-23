@@ -1,5 +1,6 @@
 // The one place that talks to an AI model (PLAT-251). To use another provider, change this file and its settings only.
 // DeepSeek: OpenAI-style chat completions with tools; the reasoning of earlier turns must be sent back with them.
+import { assertNotOff } from '../platform-console/switches.js';
 import { env } from '../../env.js';
 
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
@@ -21,7 +22,8 @@ type Fetch = typeof fetch; let send: Fetch = (...a) => fetch(...a);
 /** Tests put their own model here. */
 export const setProviderFetch = (f: Fetch | null): void => { send = f ?? ((...a) => fetch(...a)); };
 
-export async function complete(input: { messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void }): Promise<Reply> {
+export async function complete(input: { agencyId: string; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void }): Promise<Reply> {
+  await assertNotOff('ai', input.agencyId);
   for (let attempt = 0; ; attempt++) {
     let started = false;
     try { return await once({ ...input, onText: (d) => { started = true; input.onText?.(d); } }); }

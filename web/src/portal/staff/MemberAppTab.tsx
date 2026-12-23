@@ -2,7 +2,7 @@
 // inviting them (a link by email, or set-up together on the spot after checking who they are), what each helper may
 // see, the things the member was asked to do and what they answered, the messages between them and the team, and a
 // look at what the member sees. Taking access back is here too.
-import { CopyOutlined, EyeOutlined, MailOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CopyOutlined, EyeOutlined, MailOutlined, PaperClipOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Descriptions, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { fileUrl } from '../../modules/messaging/Bits';
 import type { RecordRow } from '../../lib/types';
 import { dateFormats } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
@@ -21,9 +22,9 @@ interface Overview {
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null } }>;
   todos: Array<{ id: string; kind: string; title: string; question: string | null; due_on: string | null; status: string; response: { text?: string; choice?: string; file?: { name: string } } | null; responded_at: string | null; responded_name: string | null; return_reason: string | null; created_by_name: string; created_at: string }>;
-  threads: Array<{ thread: string; unread: number; total: number; last_at: string }>;
+  threads: Array<{ thread: string; name: string; unread: number; total: number; last_at: string }>;
 }
-interface Thread { messages?: Array<{ id: string; direction: 'in' | 'out'; author_name: string; body: string; created_at: string }> }
+interface Thread { messages?: Array<{ id: string; conversation_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; created_at: string; read_at: string | null; files: Array<{ id: string; name: string }> }> }
 
 const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance' };
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator_or_court: 'Conservator or court order', member_choice: 'Member’s choice' };
@@ -146,16 +147,15 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </section>
 
-      <section className="ps-card" aria-label="Messages">
+      {can('conversation.view') && <section className="ps-card" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
           <ul className="ps-list">{d.threads.map((t) => {
-            const helper = t.thread.startsWith('helper:') ? d.helpers.find((h) => h.grant && t.thread.endsWith(String((h.grant as { account_id?: string }).account_id ?? '#'))) : null;
-            const name = t.thread === 'member' ? d.member.name : helper?.contact.name ?? 'A helper';
+            const name = t.name;
             return <li key={t.thread}><span><strong>{name}</strong>{t.thread !== 'member' ? ' (helper)' : ''} · {t.total} {t.total === 1 ? 'message' : 'messages'} · Last {formatDateTime(t.last_at)}</span><span className="ps-actions">{t.unread > 0 && <Tag color="red" variant="filled">{t.unread} unread</Tag>}<Button size="small" onClick={() => { setReply(''); open({ kind: 'thread', thread: t.thread, name }); }}>Open</Button></span></li>;
           })}</ul>
         )}
-      </section>
+      </section>}
 
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {
@@ -230,9 +230,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         {thread.isLoading ? <Skeleton active /> : (
           <>
             {messages.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
-              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}</div><Typography.Text type="secondary" className="ps-meta">{m.author_name} · {formatDateTime(m.created_at)}</Typography.Text></li>)}</ol>
+              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}{m.files.map((f) => <div key={f.id}><a href={fileUrl(f.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> {f.name}</a></div>)}</div><Typography.Text type="secondary" className="ps-meta">{m.author_name} · {formatDateTime(m.created_at)}{m.direction === 'out' ? (m.read_at ? ` · Read ${formatDateTime(m.read_at)}` : ' · Not read') : ''}</Typography.Text></li>)}</ol>
             )}
-            {editable && (
+            {editable && can('conversation.edit') && (
               <div className="ps-reply">
                 <Input.TextArea value={reply} onChange={(e) => setReply(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder="Message" aria-label="Reply" />
                 <Button type="primary" loading={busy} disabled={!reply.trim()} onClick={() => void run(() => api(`/api/members/${id}/portal/messages`, { json: { thread: (dialog as { thread: string }).thread, body: reply.trim() } }), 'Sent', true).then((ok) => { if (ok) { setReply(''); void thread.refetch(); } })}>Send</Button>
