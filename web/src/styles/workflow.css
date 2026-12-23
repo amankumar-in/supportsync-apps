@@ -211,7 +211,7 @@ button.wf-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 .wfb-node-meta { display: flex; align-items: center; gap: 6px; color: var(--ant-color-text-tertiary); font-size: 11px; }
 .wfb-node-role { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wfb-node-flag { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ant-color-warning-bg); color: var(--ant-color-warning-text); border: 1px solid var(--ant-color-warning-border); font-size: 11px; font-weight: 700; flex: none; }
-.wfb-node-exit { color: var(--ant-color-primary); }
+.wfb-node-exit { color: var(--ant-color-link); }
 .wfb-flow .react-flow__handle.wfb-handle { width: 9px; height: 9px; border: 2px solid var(--ant-color-bg-elevated); }
 .wfb-flow .react-flow__node.wfb-lane-node, .wfb-flow .react-flow__node.wfb-phase-node { cursor: default; pointer-events: none; }
 .wfb-lane { box-sizing: border-box; width: 100%; height: 100%; border-radius: 8px; background: var(--ant-color-fill-quaternary); border: 1px solid var(--ant-color-border-secondary); padding: 8px 10px; }
@@ -374,7 +374,7 @@ button.wf-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 .au-rule-drawer .ant-drawer-body { background: var(--ant-color-bg-layout); }
 .au-rule-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .au-sentence { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--ant-border-radius-lg); background: var(--ant-color-primary-bg); border: 1px solid var(--ant-color-primary-border); color: var(--ant-color-text); line-height: 1.5; overflow-wrap: anywhere; }
-.au-sentence .anticon { color: var(--ant-color-primary); margin-top: 4px; }
+.au-sentence .anticon { color: var(--ant-color-link); margin-top: 4px; }
 .au-sections.ant-collapse { background: transparent; border: 0; display: grid; gap: 12px; }
 .au-sections.ant-collapse > .ant-collapse-item { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow: hidden; }
 .au-sections.ant-collapse .ant-collapse-content { border-top-color: var(--ant-color-border-secondary); }

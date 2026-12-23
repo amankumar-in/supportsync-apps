@@ -41,11 +41,12 @@
 .pt-returned { background: var(--ss-warn-bg); border-radius: 8px; padding: 8px 10px; }
 .pt-ok { color: var(--ss-good); font-weight: 600; }
 .pt-when { font-size: var(--ss-text-lead); font-weight: 600; }
-.pt-link, .pt-card .pt-link.ant-btn { padding: 0; height: auto; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-primary); }
+.pt-link, .pt-card .pt-link.ant-btn { padding: 0; height: auto; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-link); }
 .pt-meta { display: block; font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); font-weight: 400; }
 .pt-sub { margin: 6px 0 0; font-size: var(--ss-text-section); font-weight: 600; }
 .pt-choices { display: grid; gap: 8px; }
 .pt-choices .ant-radio-wrapper { font-size: var(--ss-text-section); }
+.pt-ask-us.ant-btn { justify-self: start; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
@@ -96,7 +97,7 @@
 
 /* Consents and the member's own details. */
 .pt-more { width: 100%; }
-.pt-more summary { cursor: pointer; font-weight: 600; color: var(--ant-color-primary); }
+.pt-more summary { cursor: pointer; font-weight: 600; color: var(--ant-color-link); }
 .pt-answers { display: grid; gap: 12px; margin: 12px 0 0; }
 .pt-answers dt { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .pt-answers dd { margin: 2px 0 0; font-weight: 600; }

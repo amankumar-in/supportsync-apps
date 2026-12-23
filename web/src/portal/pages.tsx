@@ -246,20 +246,22 @@ export function AppointmentsPage() {
   const choices = useChoices();
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
+  const books = Boolean(choices.data && (choices.data.on || choices.data.groups.length > 0));
   return (
     <>
       <h1 className="pt-hello">{t.appointments}</h1>
+      {/* One way to get a visit: choose an open time. Asking the care team is for when no time fits, or when booking is off. */}
+      {books && <div className="pt-actions"><Link to="/my/appointments/book"><Button size="large" block>{t.bookVisit}</Button></Link></div>}
+      {q.data.available && <AskForVisit after={books} />}
       <h2 className="pt-section">{t.upcoming}</h2>
       {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.map((a) => <VisitCard key={a.id} a={a} onDone={() => void q.refetch()} />)}
-      {choices.data && (choices.data.on || choices.data.groups.length > 0) && <div className="pt-actions"><Link to="/my/appointments/book"><Button size="large" block>{t.bookVisit}</Button></Link></div>}
-      {q.data.available && <AskForVisit />}
       {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>)}</>}
     </>
   );
 }
 
 /** Asking for an appointment: the care team sets the time. Nothing is put on the calendar from here. */
-function AskForVisit() {
+function AskForVisit({ after }: { after: boolean }) {
   const { t } = usePortal();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
@@ -274,7 +276,7 @@ function AskForVisit() {
     finally { setBusy(false); }
   };
   if (done) return <Card><p className="pt-ok"><CheckCircleFilled /> {t.askVisitDone}</p></Card>;
-  if (!open) return <div className="pt-actions"><Button size="large" block onClick={() => setOpen(true)}>{t.askVisit}</Button></div>;
+  if (!open) return after ? <Button type="link" className="pt-link pt-ask-us" onClick={() => setOpen(true)}>{t.askVisitInstead}</Button> : <div className="pt-actions"><Button size="large" block onClick={() => setOpen(true)}>{t.askVisit}</Button></div>;
   return (
     <Card>
       <h2 className="pt-section">{t.askVisit}</h2>

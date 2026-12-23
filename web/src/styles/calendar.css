@@ -470,7 +470,7 @@
 .calf-who { display: inline-flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
 .calf-quiet { opacity: 0.7; }
 .calf-linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start; }
-.calf-linklike:hover strong, .calf-linklike:focus-visible strong { color: var(--ant-color-primary); text-decoration: underline; }
+.calf-linklike:hover strong, .calf-linklike:focus-visible strong { color: var(--ant-color-link); text-decoration: underline; }
 .calf-staff-select.ant-select { min-width: 200px; }
 .calf-status-select.ant-select { min-width: 220px; }
 .calf-search.ant-input-search { width: 280px; }
@@ -628,7 +628,7 @@
 @media (max-width: 767px) { .cals-own-status { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); } }
 
 /* Free times drawn behind the entries, and the time chosen with the arrow keys. */
-.cal-open-slot, .cal-key-slot { position: absolute; left: 2px; right: 6px; top: calc(var(--t) * var(--hh) * 1px / 60); height: calc(var(--d) * var(--hh) * 1px / 60 - 2px); padding: 1px 6px; border-radius: 4px; border: 1px dashed var(--ant-color-primary-border); background: var(--ant-color-primary-bg); color: var(--ant-color-primary); font: inherit; font-size: 12px; text-align: start; display: flex; align-items: flex-start; overflow: hidden; cursor: pointer; }
+.cal-open-slot, .cal-key-slot { position: absolute; left: 2px; right: 6px; top: calc(var(--t) * var(--hh) * 1px / 60); height: calc(var(--d) * var(--hh) * 1px / 60 - 2px); padding: 1px 6px; border-radius: 4px; border: 1px dashed var(--ant-color-primary-border); background: var(--ant-color-primary-bg); color: var(--ant-color-link); font: inherit; font-size: 12px; text-align: start; display: flex; align-items: flex-start; overflow: hidden; cursor: pointer; }
 .cal-open-slot:hover { background: var(--ant-color-primary-bg-hover); }
 .cal-key-slot { border: 2px solid var(--ant-color-primary); z-index: 32; }
 .cal-tg-cols:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }

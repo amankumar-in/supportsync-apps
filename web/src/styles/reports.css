@@ -36,7 +36,7 @@
 .ss-rt tbody tr:hover > td { background: var(--ant-color-fill-tertiary); }
 .ss-rt-hidden { color: var(--ant-color-text-quaternary); }
 .ss-rt-drill { font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; margin: 0 -2px; cursor: pointer; border-radius: 3px; font-variant-numeric: tabular-nums; }
-.ss-rt-drill:hover { color: var(--ant-color-primary); text-decoration: underline; }
+.ss-rt-drill:hover { color: var(--ant-color-link); text-decoration: underline; }
 .ss-rt-drill:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
 
 /* Conditional highlighting */
@@ -83,7 +83,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-widget > .ant-card-body { flex: 1; min-height: 0; padding: 0; display: flex; flex-direction: column; }
 .ss-widget-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: var(--ss-text-body); min-width: 0; }
 .ss-widget-title a { color: inherit; overflow: hidden; text-overflow: ellipsis; }
-.ss-widget-title a:hover { color: var(--ant-color-primary); }
+.ss-widget-title a:hover { color: var(--ant-color-link); }
 .ss-widget-handle { color: var(--ant-color-text-quaternary); }
 .ss-widget-body { flex: 1; min-height: 0; display: flex; flex-direction: column; transition: opacity 0.2s; }
 .ss-widget-loading { opacity: 0.6; }

@@ -299,7 +299,7 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-step-count { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 .bl-step-title { font-weight: 600; }
 .bl-step-foot { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 4px; }
-.bl-step-action { color: var(--ant-color-primary); white-space: nowrap; }
+.bl-step-action { color: var(--ant-color-link); white-space: nowrap; }
 .bl-step-done .bl-step-action { color: var(--ant-color-text-tertiary); }
 
 @media (max-width: 575px) {

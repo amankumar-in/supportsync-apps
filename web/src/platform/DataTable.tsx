@@ -100,18 +100,28 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
   const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
-  const table = useRef<TableRef>(null); const [away, setAway] = useState(0); const [all, setAll] = useState(false); const width = useRef(0);
+  const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
   const drawn = fits && props.columns ? fitted(props.columns) : props.columns;
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => (mayFold(c, i) ? i : -1)).filter((i) => i >= 0) : [];
-  const put = new Set(all || away === 0 ? [] : foldable.slice(-Math.min(away, foldable.length)));
+  const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
+  const titles = (drawn ?? []).map((c) => (typeof c.title === 'string' ? c.title : '')).join('|');
   useLayoutEffect(() => {
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || all) return;
-    if (Math.abs(box.clientWidth - width.current) > 24) { const first = width.current === 0; width.current = box.clientWidth; if (!first && away) { setAway(0); return; } }
-    if (box.scrollWidth > box.clientWidth + 2 && away < foldable.length) setAway(away + 1);
+    const changed = Math.abs(box.clientWidth - width.current) > 24 || titles !== drawnAs.current;
+    if (changed) { width.current = box.clientWidth; drawnAs.current = titles; if (away.length) { setAway([]); return; } }
+    const over = box.scrollWidth - box.clientWidth; const left = foldable.filter((i) => !put.has(i));
+    if (over <= 2 || !left.length) return;
+    // From the right until it fits, then back in whatever still fits: one long text goes before three short columns do.
+    const heads = [...box.querySelectorAll<HTMLElement>('thead th')]; const lead = heads.length - (columns?.length ?? 0);
+    const wide = new Map(left.map((i) => [i, heads[lead + i - [...put].filter((p) => p < i).length]?.offsetWidth ?? 0]));
+    let saved = 0; const go: number[] = [];
+    for (const i of [...left].reverse()) { if (saved >= over) break; go.push(i); saved += wide.get(i)!; }
+    for (const i of [...go]) { const w = wide.get(i)!; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } }
+    setAway([...away, ...go]);
   });
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
-  const hidden = [...put].map((i) => String(drawn![i]!.title));
+  const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
       <Table<T>
@@ -124,7 +134,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
           return { ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
         }}
       />
-      {(hidden.length > 0 || (all && away > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
+      {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
     </>
   );
 }

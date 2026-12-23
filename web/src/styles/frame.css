@@ -89,7 +89,7 @@
   .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); }
   .fr-top-mark { display: flex; flex: none; }
   .fr-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-back) .fr-top-mark { display: none; }
-  .fr-back { max-width: 48vw; }
+  .fr-back { flex: 0 1 auto; max-width: 48vw; }
   .fr-where, .is-rail .fr-where { display: inline-flex; color: var(--ss-ink); font-weight: 600; max-width: 44vw; }
   .fr-look { display: inline-flex; }
   .fr-tools { gap: 0; }
