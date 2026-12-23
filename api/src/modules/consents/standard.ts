@@ -172,29 +172,6 @@ export const STARTER_FORMS: StarterForm[] = [
     },
   },
   {
-    name: 'Text messages', consent_type: 'text_messaging', source: OURS,
-    summary: 'You choose if we may text you about appointments and your care.', what_it_means: 'Saying no does not change your services. You can stop the texts at any time by replying STOP.',
-    check_question: 'How can you stop the texts?', check_options: ['Reply STOP', 'They cannot be stopped', 'Only by letter'], check_answer: 'Reply STOP',
-    body: [
-      '{{agency.name}} asks for your permission to send text messages to the mobile number in your record.', '',
-      '- What about: appointments, reminders, forms to complete, and messages from your care team.', '- Some texts are sent automatically. How many you get depends on your care.', '- Your phone company may charge for messages and data.',
-      '- Texts are not fully private. Someone who can see your phone may read them, so we keep health details out of them.', '- You do not have to agree. Your services do not depend on it.',
-      '- To stop, reply STOP to any text. For help, reply HELP or call {{agency.phone | phone}}. Tell us if your number changes.',
-    ].join('\n'),
-    questions: [{ key: 'text', text: 'May we send you text messages?', answers: YES_NO, yes: 0, consent_type: 'text_messaging' }],
-    spanish: {
-      title: 'Mensajes de texto', summary: 'Usted elige si podemos enviarle mensajes de texto sobre sus citas y su atención.', what_it_means: 'Decir que no no cambia sus servicios. Puede detener los mensajes en cualquier momento respondiendo STOP.',
-      check_question: '¿Cómo puede detener los mensajes?', check_option_0: 'Responder STOP', check_option_1: 'No se pueden detener', check_option_2: 'Solo por carta',
-      body: [
-        '{{agency.name}} le pide permiso para enviar mensajes de texto al número de celular que está en su expediente.', '',
-        '- Sobre qué: citas, recordatorios, formularios por completar y mensajes de su equipo de cuidado.', '- Algunos mensajes se envían automáticamente. La cantidad depende de su atención.', '- Su compañía telefónica puede cobrarle por mensajes y datos.',
-        '- Los mensajes de texto no son totalmente privados. Quien pueda ver su teléfono podría leerlos, por eso no incluimos detalles de salud.', '- No tiene que aceptar. Sus servicios no dependen de esto.',
-        '- Para detenerlos, responda STOP a cualquier mensaje. Para obtener ayuda, responda HELP o llame al {{agency.phone | phone}}. Avísenos si cambia su número.',
-      ].join('\n'),
-      question_text: '¿Podemos enviarle mensajes de texto?', answer_text_0: 'Sí', answer_text_1: 'No',
-    },
-  },
-  {
     name: 'Recording and AI note-taking', consent_type: 'recording', source: OURS,
     summary: 'You choose if we may record visits and use an AI tool to help write notes.', what_it_means: 'Saying no does not change your services. You can change your mind at any time.',
     check_question: 'If you say no, do your services change?', check_options: ['No', 'Yes'], check_answer: 'No',

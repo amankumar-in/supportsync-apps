@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
@@ -231,8 +231,6 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...covers });
     // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.
     for (const q of typed) await save({ type: q.consent_type, ...(q.consent_type === 'release_of_information' ? covers : {}), ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
-    // The answer about texts is the member's permission to be texted: one place, read by every message.
-    const texts = typed.find((q) => q.consent_type === 'text_messaging'); if (texts) await updateRecord(ctx, 'member', request.member_id, { ok_text: answers.get(texts.key) === texts.yes }, { system: true, reason: `Signed form ${request.number}` });
   }
   await closeTask(ctx, `consent_offer:${request.member_id}`);
 }

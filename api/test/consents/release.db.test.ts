@@ -1,4 +1,4 @@
-// The release of information and the text message form: what the paper says, how long a release may last, and what signing it changes. Fictional people.
+// The release of information: what the paper says, how long it may last, and who signs. Fictional people.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); });
 
@@ -22,7 +22,7 @@ describe.skipIf(!url)('release of information', () => {
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-release-${Date.now()}`; const a = await createAgency({ name: 'ZZTEST Release Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = a.id; await db.query(`update agency set phone = '8055550100' where id = $1`, [agencyId]);
     const { ctxForUser } = await import('../../src/modules/reports/store.js'); ana = await ctxForUser(agencyId, await addUserToAgency({ agencyId, roleId: a.roles.supervisor!, name: 'Ana Ortiz', email: `ana@${slug}.test`, password: 'violet-Harbor-lamp-42' })); ctx = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
-    today = (await import('../../src/modules/clinical/common.js')).todayOf(ana); await forms.ensureStarterConsentForms(agencyId); expect(await forms.ensureStarterConsentForms(agencyId)).toBe(0); for (const f of await forms.allForms(agencyId)) if (['release_of_information', 'text_messaging'].includes(f.consent_type)) key[f.consent_type === 'text_messaging' ? 'text' : 'release'] = f.key;
+    today = (await import('../../src/modules/clinical/common.js')).todayOf(ana); await forms.ensureStarterConsentForms(agencyId); expect(await forms.ensureStarterConsentForms(agencyId)).toBe(0); for (const f of await forms.allForms(agencyId)) if (f.consent_type === 'release_of_information') key.release = f.key;
     m = await engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: 'Release', date_of_birth: '1980-01-01', status: 'active', phone: '8055550142' }, { system: true });
   }, 120_000);
   afterAll(async () => { await db?.pool.end().catch(() => undefined); });
@@ -52,9 +52,5 @@ describe.skipIf(!url)('release of information', () => {
     const parent = await engine.createRecord(ctx, 'member_contact', { member_id: child.id, first_name: 'ZZTEST', last_name: 'Parent', relationship: 'parent', may_sign: true, authority_basis: 'Parent of a minor', authority_verified_on: today }, { system: true });
     const r = await send.sendConsents(ana, { member_id: child.id, forms: [key.release], delivery: 'paper', signers: [{ kind: 'helper', contact_id: parent.id }], release: release() }); const text = await words(r.requests[0].id);
     expect(text).toMatch(/Signs for the member ZZTEST Parent/); expect(text).toContain('Authority to sign Parent of a minor');
-  });
-  it('a signed answer about texts becomes the permission every message reads', async () => {
-    const [q] = (await forms.getForm(agencyId, key.text!)).questions; const texting = async () => (await db.query(`select ok_text from o_member where id = $1`, [m.id]))[0].ok_text;
-    for (const [answer, on] of [['Yes', true], ['No', false]] as const) { const r = await send.sendConsents(ana, { member_id: m.id, forms: [key.text], delivery: 'paper' }); await signPaper(r.requests[0].id, { [q.text]: answer }); expect(await texting()).toBe(on); }
   });
 });
