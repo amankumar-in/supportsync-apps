@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { activeAgency } from '../lib/api';
-import { initials } from '../lib/format';
+import { initials, setDisplayTimeZone } from '../lib/format';
 import { Frame } from '../ui/Frame';
 import { Icon, type IconName } from '../ui/Icon';
 import { BrandLogo, BrandMark } from '../shell/Brand';
@@ -29,21 +29,28 @@ const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
 const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
+const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
+const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
+const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
+const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
+const PricesPage = page(() => import('./pages/PricesPage'), 'PricesPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
-const MENU: Array<{ path: string; label: string; icon: IconName; needs?: string }> = [
-  { path: '/console/agencies', label: 'Agencies', icon: 'office' },
-  { path: '/console/requests', label: 'Requests', icon: 'inbox', needs: 'tenants.manage' },
-  { path: '/console/onboarding', label: 'Onboarding', icon: 'flag' },
-  { path: '/console/readiness', label: 'Go-live', icon: 'ok' },
-  { path: '/console/migrations', label: 'Migrations', icon: 'swap', needs: 'imports.manage' },
-  { path: '/console/guidance', label: 'Guidance', icon: 'note' },
-  { path: '/console/packages', label: 'Packages', icon: 'tag' },
-  { path: '/console/setup/onboarding', label: 'Onboarding template', icon: 'assessment', needs: 'readiness.manage' },
-  { path: '/console/setup/readiness', label: 'Readiness setup', icon: 'settings', needs: 'readiness.manage' },
-  { path: '/console/controls', label: 'Controls', icon: 'admin' },
-  { path: '/console/operators', label: 'Operators', icon: 'members', needs: 'operators.manage' },
-  { path: '/console/audit', label: 'Audit trail', icon: 'history', needs: 'audit.view' },
+type Item = { path: string; label: string; needs?: string };
+/** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
+const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
+  { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
+    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+  ] },
+  { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
+    { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' },
+  ] },
+  { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/release-notes', label: 'Release notes' },
+  ] },
+  { key: 'setup', label: 'Setup', icon: 'settings', pages: [
+    { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
+  ] },
 ];
 
 export function ConsoleApp() {
@@ -51,13 +58,15 @@ export function ConsoleApp() {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
+  if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
   const { save, busy, problem } = useSave();
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
   const can = (key?: string) => !key || operator.keys.includes(key);
-  const items = MENU.filter((m) => can(m.needs));
-  const current = [...items].sort((a, b) => b.path.length - a.path.length).find((m) => pathname.startsWith(m.path));
+  const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs)).map((p) => ({ key: p.path, label: p.label, path: p.path })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path }));
+  const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
   const openSales = async () => {
     const company = operator.company ?? await save<{ id: string }>('/api/console/company', 'POST', {}, '');
     if (!company) return;
@@ -66,12 +75,11 @@ export function ConsoleApp() {
     navigate('/o/opportunity');
   };
   const signOut = async () => { await capi('/api/auth/sign-out', { json: {} }).catch(() => undefined); client.clear(); navigate('/sign-in?next=%2Fconsole'); };
-  const areas = items.map((m) => ({ key: m.path, label: m.label, icon: m.icon, path: m.path, pages: [] }));
   const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
     <Frame
       mainId="pc-main"
-      menu={{ label: 'Console', area: current?.path, areas }}
+      menu={{ label: 'Console', area: area?.key, page: page?.path, areas }}
       brand={{ to: '/console', label: 'Console home', full: <BrandLogo tone="auto" />, mark: <BrandMark />, place: <div><span>Console</span></div> }}
       phone={areas.slice(0, 4)} phoneMore={sales} create={sales}
       tools={(
@@ -98,6 +106,11 @@ export function ConsoleApp() {
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
+              <Route path="health" element={<HealthPage />} />
+              <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="release-notes" element={<ReleaseNotesPage />} />
+              <Route path="packs" element={<PacksPage />} />
+              <Route path="prices" element={<PricesPage />} />
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />

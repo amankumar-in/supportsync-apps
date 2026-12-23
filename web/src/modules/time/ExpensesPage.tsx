@@ -2,7 +2,8 @@
 // a time; the approver's list; and the file of approved ones. Mileage starts from the person's own appointments.
 import { DownloadOutlined, PaperClipOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
+import { Alert, App, Badge, Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';

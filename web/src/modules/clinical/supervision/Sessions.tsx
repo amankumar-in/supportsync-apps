@@ -1,6 +1,7 @@
 // Supervision session notes: write, sign (supervisor), acknowledge (staff member), and each person's log with hours counted.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';

@@ -1,4 +1,5 @@
 import { registerPens } from './modules/clinical/pen.js';
+import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
 import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -43,6 +44,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // The live room of a video visit. Messages are small: they only help two devices find each other.
   await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
+  watchTraffic(app);
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       const fields = (error as HttpError & { fields?: unknown }).fields;
@@ -57,7 +59,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     }
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
-    request.log.error(error);
+    request.log.error(error); void noteServerError(request, error);
     if (env.NODE_ENV === 'test') console.error(error);
     return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.') });
   });
@@ -68,8 +70,9 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return wantsSpanish(request.headers) && (payload as { ok?: unknown }).ok === true && typeof sentence === 'string' ? { ...(payload as object), message: spanishFor(sentence) ?? sentence } : payload;
   });
 
+  // The host asks here whether this server may take traffic: the database answers and files can be written.
   app.get('/health', async () => {
-    await query('select 1');
+    await query('select 1'); const { access, mkdir, constants } = await import('node:fs/promises'); await mkdir(env.UPLOAD_DIR, { recursive: true }); await access(env.UPLOAD_DIR, constants.W_OK);
     return { status: 'ok' };
   });
 

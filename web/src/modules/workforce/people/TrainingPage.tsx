@@ -2,7 +2,8 @@
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
 import { DownloadOutlined, PlusOutlined, SyncOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { Alert, Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';

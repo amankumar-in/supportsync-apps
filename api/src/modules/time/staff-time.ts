@@ -23,7 +23,7 @@ const lockedDays = async (ctx: Ctx, userId: string, days: string[]) => { const s
 /** Hours from the person's own notes of the week, by program and plan: a start for the grid that they check and save. */
 async function fromNotes(ctx: Ctx, userId: string, from: string, to: string): Promise<GridRow[]> {
   const rows = await query<{ day: string; program_id: string | null; payer_id: string | null; minutes: number }>(
-    `select n.service_date::text as day, e.program_id, e.payer_id, sum(n.duration_minutes)::int as minutes from o_note n left join o_episode e on e.id = n.episode_id where n.agency_id = $1 and n.author_id = $2 and n.deleted_at is null and n.status not in ('superseded', 'entered_in_error') and n.duration_minutes > 0 and n.service_date between $3::date and $4::date group by 1, 2, 3`, [ctx.agency.id, userId, from, to]);
+    `select n.service_date::text as day, e.program_id, e.payer_id, sum(n.duration_minutes)::int as minutes from o_note n left join o_episode e on e.id = n.episode_id where n.agency_id = $1 and n.author_id = $2 and n.deleted_at is null and n.status not in ('superseded', 'entered_in_error', 'closed_unsigned') and n.duration_minutes > 0 and n.service_date between $3::date and $4::date group by 1, 2, 3`, [ctx.agency.id, userId, from, to]);
   const all = (await sources(ctx)).filter((s) => s.active); const out = new Map<string, GridRow>();
   for (const r of rows) {
     const source = all.find((s) => s.type === 'medi_cal_plan' && s.payer_id === r.payer_id); if (!source) continue;

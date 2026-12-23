@@ -2,7 +2,8 @@
 // agency's sending rules, team inboxes with their reply targets, who gets new conversations, and opt-outs.
 import { CheckCircleFilled, CopyOutlined, DeleteOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Tabs, Tag, TimePicker, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';

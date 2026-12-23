@@ -2,7 +2,8 @@
 // category, the agency's own status, a person or a team queue, and the member it is about. Asana's "start from a task
 // template" (TASK-074). A task put in a queue waits there unassigned.
 import { useQuery } from '@tanstack/react-query';
-import { App, AutoComplete, DatePicker, Form, Input, Modal, Select } from 'antd';
+import { App, AutoComplete, Form, Input, Modal, Select } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';

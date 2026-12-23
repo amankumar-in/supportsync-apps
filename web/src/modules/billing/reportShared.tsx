@@ -1,7 +1,8 @@
 // Pieces shared by the billing reports: the period in the address bar, the report frame, numbers and bars.
 import { agencyDay } from '../../lib/format';
 import { DownloadOutlined } from '@ant-design/icons';
-import { Button, Card, DatePicker, Select, Typography } from 'antd';
+import { Button, Card, Select, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';

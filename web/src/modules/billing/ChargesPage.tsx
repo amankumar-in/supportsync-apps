@@ -1,6 +1,7 @@
 // Charges: the charge review queue. Ready, held, reported-only and the rest, with filters, bulk actions and claim building.
 import { DownloadOutlined, FileAddOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, DatePicker, Input, Modal, Select, Space, Tabs, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Input, Modal, Select, Space, Tabs, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';

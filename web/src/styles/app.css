@@ -241,7 +241,9 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
   .ss-filter-field, .ss-filter-op { width: 100%; }
   .ss-breakdown-row { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+/* No movement for people who ask for none. A transition with a short duration is not the same: it moved each menu's place while it was measured, and the menu
+   never came into view. The library's own motion is off in theme.ts. */
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition: none !important; } }
 
 /* ------------------------------------------------------------------
    The library's parts in our standard. Numbers in tokens.css, colors in theme.ts.
@@ -532,6 +534,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
 }
 
+/* A cell with several lines keeps them under each other. */
+.ss-list .ss-card-cell { min-width: 0; }
+.ss-list td[data-label]:not(.ss-cell-primary) > .ss-card-cell { text-align: end; }
 .ss-card-title { display: none; }
 @media (max-width: 600px) {
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title { flex-wrap: wrap; font-size: 13px; padding-bottom: 2px !important; }

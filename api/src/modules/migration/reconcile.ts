@@ -1,6 +1,7 @@
 // The proof that what left the old system arrived: counts by record type and by member, originals against their fingerprints,
 // money by payer, units already used, and samples looked at by people. Each report is a numbered snapshot nobody can change.
 // Precedents: Salesforce data load reconciliation; close checklists in FloQast; research PL-227, MIG-04, BL-094.
+import { PARTS_MORE, partKey } from '../export/setup-tables.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -16,10 +17,11 @@ import { OWN_EXPORT, ownKind } from './own-export.js';
 import { shownRow, TARGETS, targetOf } from './targets.js';
 
 export interface TypeLine { object: string; label: string; source: number; states: Record<ResultState, number>; here: number; gap: number }
-export interface MemberLine { member: string; name: string | null; counts: Record<string, { source: number; here: number }> }
+export interface MemberLine { member: string; name: string | null; /** Records name this ID, and no member of the export has it. */ stranger?: boolean; counts: Record<string, { source: number; here: number }> }
 export interface MoneyLine { payer: string; bucket: string; source_count: number; source_balance: number; count: number; balance: number; difference: number; explanation: string | null }
 export interface Report { runs: number[]; mapping_version: number | null; types: TypeLine[]; members_checked: number; member_differences: MemberLine[]; originals: { checked: number; missing: Array<{ id: string; title: string }>; changed: Array<{ id: string; title: string }> }; money: MoneyLine[]; units: { authorizations: number; authorized: number; used: number; source_used: number }; incomplete: { active: number; historical: number }; samples: Record<string, { open: number; passed: number; failed: number }>; review: { open: number; critical: number }; ok: boolean }
-const PER_MEMBER = ['legacy_record', 'calendar_event', 'authorization', 'legacy_claim'];
+/** Counted for each member of the export, the member first: a person who waits for review is a difference too. */
+const PER_MEMBER = ['member', 'episode', 'coverage', 'authorization', 'calendar_event', 'task', 'legacy_record', 'legacy_claim'];
 
 /** Runs that stand: finished, not a trial and not rolled back. */
 const standing = (projectId: string, waveId: string | null) => query<Run>(`select * from mig_run where project_id = $1 and mode <> 'dry' and status in ('done', 'cancelled') and ($2::uuid is null or wave_id = $2) order by number`, [projectId, waveId]);
@@ -30,9 +32,9 @@ export async function reconcile(p: Project, waveId: string | null = null): Promi
   const last = `(select distinct on (r.object, r.external_id) r.* from mig_result r join mig_run u on u.id = r.run_id where r.run_id = any($1::uuid[]) and r.external_id is not null order by r.object, r.external_id, u.number desc, (r.reason = 'duplicate_row'))`;
   const states = await query<{ object: string; state: ResultState; n: number }>(`select object, state, count(*)::int as n from ${last} x group by 1, 2`, [ids]); const source = new Map<string, Set<string>>(); const perMember = new Map<string, Map<string, number>>();
   for (const f of files) {
-    if (f.kind === 'table' && f.object === OWN_EXPORT) { const kind = ownKind(f.name, f.headers)!; if (kind === 'index') continue; const set = source.get(kind) ?? new Set<string>(); source.set(kind, set); for (const r of (await stagedTable(p.agency_id, f)).rows) if (r[0]) set.add(r[0].trim()); continue; }
+    if (f.kind === 'table' && f.object === OWN_EXPORT) { const kind = ownKind(f.name, f.headers)!; if (kind === 'index') continue; const set = source.get(kind) ?? new Set<string>(); source.set(kind, set); const part = PARTS_MORE.find((x) => kind === `part_${x.table}`); for (const r of (await stagedTable(p.agency_id, f)).rows) { const key = part ? partKey(part, f.headers, r) : r[0]?.trim(); if (key) set.add(key); } continue; }
     if (f.kind !== 'table') continue; const s = m?.content.sheets.find((x) => x.file_name === sheetKey(f)); if (!s?.special.external_id) continue; const t = await stagedTable(p.agency_id, f); const id = f.headers.indexOf(s.special.external_id); const mm = s.columns.find((c) => c.field === 'member_id'); const mi = mm ? f.headers.indexOf(mm.column) : -1; const set = source.get(s.object) ?? new Set<string>(); source.set(s.object, set);
-    for (const r of t.rows) { const ext = (r[id] ?? '').trim(); if (!ext || set.has(ext)) continue; set.add(ext); if (PER_MEMBER.includes(s.object) && mi >= 0) { const k = (r[mi] ?? '').trim(); const c = perMember.get(k) ?? new Map<string, number>(); c.set(s.object, (c.get(s.object) ?? 0) + 1); perMember.set(k, c); } }
+    for (const r of t.rows) { const ext = (r[id] ?? '').trim(); if (!ext || set.has(ext)) continue; set.add(ext); if (PER_MEMBER.includes(s.object) && (mi >= 0 || s.object === 'member')) { const k = s.object === 'member' ? ext : (r[mi] ?? '').trim(); if (!k) continue; const c = perMember.get(k) ?? new Map<string, number>(); c.set(s.object, (c.get(s.object) ?? 0) + 1); perMember.set(k, c); } }
   }
   const loose = states.filter((x) => x.object === 'legacy_record').reduce((n, x) => n + x.n, 0) - (source.get('legacy_record')?.size ?? 0);
   const here = new Map((await query<{ object: string; n: number }>(`select object, count(*)::int as n from mig_record where project_id = $1 and ($2 or run_id = any($3::uuid[])) group by object`, [p.id, !waveId, ids])).map((r) => [r.object, r.n]));
@@ -41,7 +43,7 @@ export async function reconcile(p: Project, waveId: string | null = null): Promi
   });
   const got = new Map<string, Map<string, number>>(); for (const r of await query<{ member: string; object: string; n: number }>(`select x.member_key as member, x.object, count(*)::int as n from ${last} x where x.member_key is not null and x.object = any($2) and x.state in ('created', 'updated', 'unchanged') and x.external_id not like 'file:%' group by 1, 2`, [ids, PER_MEMBER])) { const c = got.get(r.member) ?? new Map<string, number>(); c.set(r.object, r.n); got.set(r.member, c); }
   const names = new Map((await query<{ external_id: string; name: string }>(`select r.external_id, concat_ws(' ', o.first_name, o.last_name) as name from mig_record r join o_member o on o.id = r.record_id where r.project_id = $1 and r.object = 'member'`, [p.id])).map((r) => [r.external_id, r.name]));
-  const differences: MemberLine[] = []; for (const [member, want] of perMember) { const have = got.get(member) ?? new Map<string, number>(); if ([...want].some(([o, n]) => (have.get(o) ?? 0) !== n)) differences.push({ member, name: names.get(member) ?? null, counts: Object.fromEntries([...want].map(([o, n]) => [o, { source: n, here: have.get(o) ?? 0 }])) }); }
+  const differences: MemberLine[] = []; for (const [member, want] of perMember) { const have = got.get(member) ?? new Map<string, number>(); if ([...want].some(([o, n]) => (have.get(o) ?? 0) !== n)) differences.push({ member, name: names.get(member) ?? null, ...(want.has('member') || !source.get('member')?.size ? {} : { stranger: true }), counts: Object.fromEntries([...want].map(([o, n]) => [o, { source: n, here: have.get(o) ?? 0 }])) }); }
 
   const originals: Report['originals'] = { checked: 0, missing: [], changed: [] };
   for (const r of await query<{ id: string; title: string; sha256: string; manifest: string | null }>(`select l.id, l.title, l.sha256, f.sha256 as manifest from mig_record m join o_legacy_record l on l.id = m.record_id and l.deleted_at is null left join lateral (select sha256 from mig_file f where f.project_id = m.project_id and f.sha256 = l.sha256 limit 1) f on true where m.project_id = $1 and m.object = 'legacy_record'`, [p.id])) { originals.checked++; if (!r.sha256 || !(await blobExists(p.agency_id, r.sha256))) originals.missing.push({ id: r.id, title: r.title }); else if (!r.manifest || !(await readBlob(p.agency_id, r.sha256).then(() => true, () => false))) originals.changed.push({ id: r.id, title: r.title }); }
@@ -53,7 +55,7 @@ export async function reconcile(p: Project, waveId: string | null = null): Promi
   const samples: Report['samples'] = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((s) => [s, { open: 0, passed: 0, failed: 0 }])); for (const r of await query<{ slot: string; result: string | null; n: number }>(`select slot, result, count(*)::int as n from mig_sample where project_id = $1 group by 1, 2`, [p.id])) samples[r.slot]![r.result === 'pass' ? 'passed' : r.result === 'fail' ? 'failed' : 'open'] = r.n;
   const [q] = await query<{ open: number; critical: number }>(`select count(*)::int as open, count(*) filter (where critical)::int as critical from mig_item where project_id = $1 and (state = 'open' or (state = 'decided' and decision->>'do' = 'export'))`, [p.id]);
   const ok = runs.length > 0 && types.every((t) => t.gap === 0 && !t.states.failed && !t.states.held && !t.states.quarantined) && !originals.missing.length && !originals.changed.length && money.every((x) => !x.difference || x.explanation) && units.used === units.source_used;
-  return { runs: runs.map((r) => r.number), mapping_version: m?.version ?? null, types, members_checked: perMember.size, member_differences: differences.slice(0, 2000), originals, money, units, incomplete: gaps!, samples, review: q!, ok };
+  return { runs: runs.map((r) => r.number), mapping_version: m?.version ?? null, types, members_checked: source.get('member')?.size || perMember.size, member_differences: differences.slice(0, 2000), originals, money, units, incomplete: gaps!, samples, review: q!, ok };
 }
 const ACTIVE = `(m.object = 'member' and b.status = 'active') or (m.object = 'episode' and coalesce(e.stage, 'referral') <> 'closed') or m.object in ('coverage', 'authorization', 'task')`;
 function moneyLines(b: Billing, claims: Array<{ payer: string; bucket: string; count: number; balance: number }>): MoneyLine[] {

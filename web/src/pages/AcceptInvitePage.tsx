@@ -1,14 +1,15 @@
 import { Alert, Button, Card, Form, Input, Result, Spin, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
+import { signIn } from '../lib/sign-in';
 
 interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean }
 
 export function AcceptInvitePage() {
   const { token } = useParams();
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const client = useQueryClient();
   const { data, error, isLoading } = useQuery({ queryKey: ['invite', token], queryFn: () => api<Invite>(`/api/invitations/${token}`), retry: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,10 @@ export function AcceptInvitePage() {
     setProblem(null);
     try {
       await api(`/api/invitations/${token}/accept`, { json: values });
-      navigate('/sign-in', { replace: true });
+      // An existing account signs in with its own password, which was not asked for here.
+      if (data.hasAccount || !values.password) { navigate('/sign-in', { replace: true, state: { email: data.email } }); return; }
+      // The same sign-in as every other: the server asks for the second step where one is set, and an agency that requires one asks to set it up before anything opens.
+      navigate(await signIn(client, data.email, values.password), { replace: true });
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : 'Could not accept invitation.');
     } finally {

@@ -12,6 +12,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | --- | --- |
 | What happens to a member, step by step, and what is still missing | `docs/ehr-flow.md` |
 | Record engine, routes, tests, web building blocks | `docs/engineering.md` |
+| How a screen is laid out: layouts, notices, dialogs, choices, phones | `docs/design-rules.md` |
 | Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
 | Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
 | Requirements by area | `docs/requirements/` |
@@ -28,7 +29,7 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
-- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read "Design standard" in
+- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read `docs/design-rules.md` and "Design standard" in
   `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
   `ss-page` and `ss-page-head`, which stand in the same frame.
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
@@ -48,6 +49,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - A button beside "New" on a generic list is added with `registerListAction(object, …)` (`modules/registry.tsx`).
 - Plain record lists use the generic list (`ObjectListPage`): search, filters, saved views, columns, import and export.
   Write a page of its own only for a work queue or when the precedent has a different shape.
+- A list that people read on a phone sets `cards={[…]}` on its `DataTable`: each row becomes a card, with the columns named there first.
 - A date is a column; "overdue" is a red tag on the row, never a tile. An empty list says "No <plural noun>".
 
 ## Records, forms and panels
@@ -78,7 +80,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   on the web `agencyToday()` in `lib/format.ts`. A test refuses UTC shortcuts.
 - Business days and holidays come from the agency's one calendar (`addBusinessDays`, `agencySetup(id).calendar`).
 - A moment is shown in the agency's time zone, on the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
-- A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`; `console/DayInput` outside an agency). Never a native date input.
+- A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`, with `showTime` for a moment; `console/DayInput` outside an agency). Other pickers come from `platform/pickers.tsx`: lint refuses Ant's own, with which a typed date can be lost. Never a native date input, a two-digit year or a time without AM or PM in a format list.
 - A deadline that counts from a decision needs that decision's date on file. Without it the date stays empty; it is not guessed.
 - Counted words: `count(n, 'day')` in `lib/words.ts`.
 
@@ -126,6 +128,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Do not add another upload path for records.
 - A trial run does the real work inside `rehearse` (`db/client.ts`) and takes it back; `outside(…)` keeps a line such as a log entry. Code that runs in it must
   not reach anything the database cannot take back (mail, files): check `rehearsing()`.
+- Work about a person waits until the person is settled (`held`), and a record known by its prior ID is linked, never added again.
 - A write by an import passes `quiet` (no automations, tasks or messages) and `incomplete` (what is missing is listed, never guessed).
 - Records from a prior system (`legacy_record`, `legacy_claim`, `legacy_open_item`) are kept as they were: no edit, no signature, shown with "Signed in prior system".
   IDs of the prior system are in `import_external_id`; `byPriorId` finds a record by one. Staged data is never shown to the assistant, and a password column is never shown to anybody.
@@ -140,6 +143,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
   sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. A demo's own staff still get their sign-in emails.
 - When no Operator can sign in, `OPERATOR_GRANT` in the server's configuration adds one with named permissions, once (`server-operator.ts`). Never write an Operator into the database.
+- Each staff account holds one seat (`usage.ts`); a released seat keeps the person out (`no_seat`). Limits are soft: they are shown and told, and stop nothing. A meter is counted from the records and names
+  nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
+- The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
+- Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
+  A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
+- System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
+  `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next

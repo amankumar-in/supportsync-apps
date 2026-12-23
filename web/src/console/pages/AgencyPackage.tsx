@@ -1,15 +1,16 @@
 // What one agency holds: its package, a change that is planned, and single modules added or ended for it alone.
 // Precedents: Salesforce company licenses; Stripe subscription schedules (what changes, from when, shown before it is confirmed).
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Col, Form, Input, Modal, Radio, Row, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Col, Form, Input, Modal, Radio, Row, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDate, formatNumber } from '../../lib/format';
-import { Section } from '../../ui/Page';
+import { Section, Status as Tag } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
 import { capi, useOptions, type Module } from '../api';
 import { Problem } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
+import { toneOf } from '../../ui/tone';
 
 interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: string; reason?: string | null; closed?: string | null }
 export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant>; next?: { from: string; packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant> } | null }
@@ -26,7 +27,7 @@ export function PackageTab({ id, held, manage }: { id: string; held: Entitlement
       {next && <Alert type="info" showIcon className="ss-gap-bottom" title={`${nextPack?.name ?? next.packageKey} from ${formatDate(next.from)}`} action={manage && <Button size="small" loading={busy} onClick={() => void save(`/api/console/agencies/${id}/package/scheduled`, 'DELETE', undefined, 'Change canceled')}>Cancel change</Button>} />}
       <Section title={pack ? `${pack.name}, version ${held?.packageVersion ?? ''}` : 'No package assigned'} extra={manage && <Button size="small" onClick={() => { clear(); setOpen(true); }}>Change package</Button>}><p><Typography.Text type="secondary">{pack && String(pack.version) !== held?.packageVersion ? `Version ${pack.version} is available` : held ? 'Current version' : 'All modules are available'}</Typography.Text></p></Section>
       <DataTable<Row_> rowKey="key" size="small" pagination={false} opens={manage && held ? { run: (r) => { clear(); setOne(r); }, when: (r) => !r.neverGated } : null} dataSource={rows} scroll={{ x: 'max-content' }} columns={[
-        { title: 'Module', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Status', render: (_, r) => { const [t, c] = stateOf(r, held); return <Tag color={c}>{t}</Tag>; } }, { title: 'Starts', render: (_, r) => formatDate(r.grant?.on ? r.grant.from : null) }, { title: 'Ends', render: (_, r) => formatDate(r.grant?.to) }, { title: 'Source', render: (_, r) => (r.grant?.source === 'manual' ? 'Added for this agency' : r.grant?.on ? 'Package' : '') }, { title: 'Order or reason', render: (_, r) => r.grant?.orderRef ?? r.grant?.reason ?? '' },
+        { title: 'Module', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Status', render: (_, r) => { const [t, c] = stateOf(r, held); return <Tag tone={toneOf(c)}>{t}</Tag>; } }, { title: 'Starts', render: (_, r) => formatDate(r.grant?.on ? r.grant.from : null) }, { title: 'Ends', render: (_, r) => formatDate(r.grant?.to) }, { title: 'Source', render: (_, r) => (r.grant?.source === 'manual' ? 'Added for this agency' : r.grant?.on ? 'Package' : '') }, { title: 'Order or reason', render: (_, r) => r.grant?.orderRef ?? r.grant?.reason ?? '' },
       ]} />
       {open && <ChangePackage id={id} held={held} onClose={() => setOpen(false)} />}{one && <ModuleDialog id={id} row={one} onClose={() => setOne(null)} />}
     </>
@@ -46,7 +47,7 @@ function ChangePackage({ id, held, onClose }: { id: string; held: Entitlements |
       </Form>
       {preview.data && <Typography.Paragraph>New package starts <strong>{formatDate(preview.data.from)}</strong>{preview.data.lost.length > 0 && <>. Last day of the modules below: <strong>{formatDate(preview.data.last_day)}</strong></>}</Typography.Paragraph>}
       {preview.data && preview.data.gained.length > 0 && <Typography.Paragraph>Added: {preview.data.gained.join(', ')}</Typography.Paragraph>}
-      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <><strong>{l.name}</strong><div><Typography.Text type="secondary">{l.stays} {l.stops}</Typography.Text></div></> }, { title: 'Open work', render: (_, l) => (l.open.length ? l.open.map((o) => <div key={o.label}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}{o.duty && <> <Tag>Must be finished</Tag></>}</div>) : 'None') }]} />}
+      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <><strong>{l.name}</strong><div><Typography.Text type="secondary">{l.stays} {l.stops}</Typography.Text></div></> }, { title: 'Open work', render: (_, l) => (l.open.length ? l.open.map((o) => <div key={o.label}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}{o.duty && <> <Tag tone="none">Must be finished</Tag></>}</div>) : 'None') }]} />}
     </Modal>
   );
 }

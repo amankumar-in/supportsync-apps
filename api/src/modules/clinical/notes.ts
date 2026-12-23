@@ -48,7 +48,7 @@ export async function overlapWarnings(ctx: Ctx, note: Record<string, unknown>): 
   if (!day || !note.start_time) return [];
   const rows = await query<Record<string, unknown>>(
     `select id, number, member_id, author_id, service_date, start_time, end_time, duration_minutes, group_session_id from o_note
-      where agency_id = $1 and deleted_at is null and service_date = $2::date and start_time is not null and id <> $3 and status not in ('superseded', 'entered_in_error') and id is distinct from $6
+      where agency_id = $1 and deleted_at is null and service_date = $2::date and start_time is not null and id <> $3 and status not in ('superseded', 'entered_in_error', 'closed_unsigned') and id is distinct from $6
         and (author_id = $4 or member_id = $5) and coalesce(encounter_status, 'completed') = 'completed'`,
     [ctx.agency.id, day, note.id ?? '00000000-0000-0000-0000-000000000000', note.author_id ?? ctx.user.id, note.member_id, note.corrects_id ?? null],
   );
@@ -89,6 +89,7 @@ export async function getNote(ctx: Ctx, id: string) {
       sign: note.status === 'draft' && note.author_id === ctx.user.id,
       cosign: note.status === 'pending_cosign' && ctx.can('notes.cosign') && note.author_id !== ctx.user.id,
       amend: ['signed', 'amended'].includes(String(note.status)) && ctx.can('notes.amend_signed'),
+      close: note.status === 'draft' && note.author_id !== ctx.user.id && ctx.can('notes.cosign') && (await (await import('./note-corrections.js')).authorGone(ctx.agency.id, note.author_id as string | null)),
       correct: ['signed', 'amended', 'pending_cosign'].includes(String(note.status)) && ctx.can('notes.amend_signed') && (note.author_id === ctx.user.id || ctx.can('notes.cosign')),
     },
   };

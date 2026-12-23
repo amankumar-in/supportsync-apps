@@ -1,7 +1,8 @@
 // Scheduled delivery: the dialog that sets a schedule up, the list of schedules with their run
 // history, and the page a delivery notice links to.
 import { ClockCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PauseCircleOutlined, PlayCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Grid, Input, InputNumber, List, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Grid, Input, InputNumber, List, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';

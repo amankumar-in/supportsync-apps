@@ -1,6 +1,7 @@
 // Every eligibility check the agency has made: find one by member, payer, result, date or person.
 import { ClearOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Empty, Input, Select, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Input, Select, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';

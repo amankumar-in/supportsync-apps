@@ -1,11 +1,12 @@
 // Draft notices and consents the agency's lawyer approves before staff use them with members.
-import { Alert, App, Button, Descriptions, Drawer, Form, Input, Tag, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Form, Input, Typography } from 'antd';
 import { useState } from 'react';
 import { errorText } from '../console/api';
 import { formatDate } from '../lib/format';
 import { DataTable } from '../platform/DataTable';
 import type { LegalTemplate } from './types';
 import { DayInput } from '../console/DayInput';
+import { Status as Tag } from '../ui/Page';
 
 export function LegalList({ templates, onRecord }: { templates: LegalTemplate[]; onRecord?: (key: string, input: Record<string, unknown>) => Promise<unknown> }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -14,7 +15,7 @@ export function LegalList({ templates, onRecord }: { templates: LegalTemplate[];
     <>
       <DataTable<LegalTemplate> rowKey="key" size="middle" pagination={false} dataSource={templates} opens={{ run: (t) => setOpen(t.key) }} columns={[
         { title: 'Document', dataIndex: 'title' }, { title: 'Version', dataIndex: 'version', width: 90 },
-        { title: 'Lawyer approval', width: 180, render: (_, t) => (t.approval ? <Tag color="green">Approved {formatDate(t.approval.approvedOn)}</Tag> : <Tag>Not approved</Tag>) },
+        { title: 'Lawyer approval', width: 180, render: (_, t) => (t.approval ? <Tag tone="good">Approved {formatDate(t.approval.approvedOn)}</Tag> : <Tag tone="none">Not approved</Tag>) },
         { title: 'Approved by', width: 200, responsive: ['md'], render: (_, t) => t.approval?.lawyerName ?? '' },
       ]} />
       {chosen && <LegalDrawer key={chosen.key} template={chosen} onRecord={onRecord} onClose={() => setOpen(null)} />}

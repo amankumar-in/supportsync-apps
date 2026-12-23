@@ -1,6 +1,7 @@
 // The Access tab of a staff record. Follows the BambooHR "Access level" setting on an employee record and the user
 // page in Google Admin: sign-in email, role, team, the open invitation, password reset, and whether the person may
 // sign in. Shown only to people allowed to manage users.
+import { LeavingDialog } from '../../package/LeavingDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Descriptions, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -42,6 +43,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const access = useWorkforce<Access>(`staff/${userId}/access`);
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
   if (access.error) return <Alert type="error" showIcon title="Could not load access" description={(access.error as Error).message} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
@@ -50,7 +52,6 @@ export function AccessTab({ userId }: { userId: string }) {
     try { await work(); void message.success(done); await refresh(); return true; } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); return false; } finally { setBusy(null); }
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
-  const deactivate = () => modal.confirm({ title: `Deactivate ${a.name}?`, content: 'This signs the person out now and blocks sign-in. Records and history stay.', okText: 'Deactivate', okButtonProps: { danger: true }, onOk: () => save('status', { status: 'deactivated' }, 'Access deactivated') });
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
   const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => run('reset', () => api(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } }), 'Password reset link sent') });
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
@@ -62,7 +63,7 @@ export function AccessTab({ userId }: { userId: string }) {
         { key: 'status', label: 'Access', children: (
           <Space wrap>
             <Tag variant="filled" color={STATUS[a.status].color}>{STATUS[a.status].label}</Tag>
-            {a.status === 'active' && !a.self && <Button size="small" danger loading={busy === 'status'} onClick={deactivate}>Deactivate</Button>}
+            {a.status === 'active' && !a.self && <Button size="small" danger loading={busy === 'status'} onClick={() => setLeaving(true)}>Deactivate</Button>}{leaving && <LeavingDialog ids={[a.user_id]} how="access" membershipId={a.membership_id} onClose={() => setLeaving(false)} onDone={() => { setLeaving(false); void refresh(); }} />}
             {a.status === 'deactivated' && !a.never_joined && <Button size="small" loading={busy === 'status'} onClick={activate}>Activate</Button>}
           </Space>
         ) },

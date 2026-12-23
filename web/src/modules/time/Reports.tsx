@@ -1,7 +1,8 @@
 // Attendance and staff time for any range of dates, and the payroll files.
 import { DownloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, DatePicker, Segmented, Select, Typography } from 'antd';
+import { Alert, Button, Segmented, Select, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';

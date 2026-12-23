@@ -1,5 +1,6 @@
 // The record types an old system's export can fill, in the order they are loaded: a parent is always there before its child.
 // Research: PL-223 (dependency order), PL-225 (originals), PL-226 (restrictions and accounts), BL-094 (billing history).
+import { PARTS_MORE } from '../export/setup-tables.js';
 import { isCredential } from '../imports/detect.js';
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef } from '../../platform/types.js';
@@ -30,7 +31,8 @@ export const TARGETS = new Proxy({} as Record<string, Target>, { get: (_t, k) =>
 /** A file somebody decided to leave out. It stays on the manifest and needs no field mapping. */
 export const LEFT_OUT = 'none';
 /** The target of any record type: one of ours, or a plain entry for a type that only a full export brings. Those go last when a run is taken back first. */
-export const targetOf = (key: string): Target => TARGETS[key] ?? { key, label: getObject(key)?.label ?? 'Entry on a record', plural: getObject(key)?.plural ?? 'Entries on records', order: 50, category: 'people', parents: [], specials: [] };
+const MESSAGES: Record<string, [string, string]> = { msg_messages: ['Message', 'Messages'], msg_people: ['Person in a conversation', 'People in conversations'], settings: ['Setting', 'Settings'], msg_links: ['Record linked to a conversation', 'Records linked to conversations'] };
+export const targetOf = (key: string): Target => TARGETS[key] ?? { key, label: MESSAGES[key]?.[0] ?? getObject(key)?.label ?? 'Entry on a record', plural: MESSAGES[key]?.[1] ?? PARTS_MORE.find((p) => `part_${p.table}` === key)?.title ?? getObject(key)?.plural ?? 'Entries on records', order: 50, category: 'people', parents: [], specials: [] };
 const PLAIN = new Set(['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'picklist', 'multipicklist', 'tags', 'lookup', 'user', 'email', 'phone', 'url']);
 const LEGACY = new Set(['legacy_record', 'legacy_claim', 'legacy_open_item']);
 /** Written by the import itself, from the file or from the special columns. */

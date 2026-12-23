@@ -39,6 +39,8 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     // Monday 1 March 2027, 10 am Pacific.
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    // The first ECM program brings its workflow. This agency works without one, so that the tasks counted below are the case's own.
+    await db.query(`delete from wf_definition where agency_id = $1`, [agency.id]);
     payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
   });
   afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });

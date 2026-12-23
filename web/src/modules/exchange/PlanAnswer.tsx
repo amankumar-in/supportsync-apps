@@ -1,6 +1,7 @@
 // What the plan answered to a file it received: accepted, rejected or to be corrected, with its report. A rejection leads to a
 // corrected version. Precedent: the payer response history of a claims clearinghouse (Waystar).
-import { App, Button, DatePicker, Form, Input, Modal, Select, Tag, Typography, Upload } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Tag, Typography, Upload } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import { UploadOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';

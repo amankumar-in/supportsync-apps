@@ -2,6 +2,7 @@
 // supervision assignments, hours entries, emergency contacts, check-in notes, checklist templates) are added and
 // edited through the generic record routes; the routes here carry the overviews and the actions with rules of
 // their own (verifying, screening, completions, hours approval, time off, checklists).
+import './handover.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';

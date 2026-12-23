@@ -1,20 +1,21 @@
 // One health plan and program: what is confirmed, the go-live checklist with its evidence, and the two approvals.
 // The agency and SupportSync use the same view; the server decides who may do each step.
-import { CheckCircleFilled, CloseCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Modal, Space, Spin, Steps, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Modal, Space, Spin, Steps, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorText } from '../console/api';
 import { formatDateTime } from '../lib/format';
 import { DataTable } from '../platform/DataTable';
 import type { Call, Cell, CellDetail, FactKey, Side } from './types';
+import { Section, Status as Tag } from '../ui/Page';
+import { Icon } from '../ui/Icon';
 
 export const FACTS: Record<FactKey, string> = { contract: 'Signed contract', route: 'Approved sending method', users: 'Named portal users' };
 const OWNER = (owner: string, agency: string) => (owner === 'agency' ? agency : owner === 'supportsync' ? 'SupportSync' : 'Both');
 type Ask = { kind: 'fact'; key: FactKey } | { kind: 'check'; id: string; title: string; hint: string } | { kind: 'approve' } | { kind: 'production' } | { kind: 'reopen' };
 
-export const LevelTag = ({ cell }: { cell: Pick<Cell, 'level' | 'levelName'> }) => <Tag color={cell.level === 3 ? 'green' : cell.level === 0 ? undefined : 'blue'}>{cell.level} · {cell.levelName}</Tag>;
-export const GoLiveTag = ({ cell }: { cell: Cell }) => (cell.goLive.live ? <Tag color="green">Live</Tag> : <Tag color={cell.goLive.status === 'reopened' ? 'gold' : cell.goLive.status === 'approved' ? 'blue' : undefined}>{cell.goLive.statusLabel}</Tag>);
+export const LevelTag = ({ cell }: { cell: Pick<Cell, 'level' | 'levelName'> }) => <Tag tone={cell.level === 3 ? 'good' : cell.level === 0 ? 'none' : 'info'}>{cell.level} · {cell.levelName}</Tag>;
+export const GoLiveTag = ({ cell }: { cell: Cell }) => (cell.goLive.live ? <Tag tone="good">Live</Tag> : <Tag tone={cell.goLive.status === 'reopened' ? 'warn' : cell.goLive.status === 'approved' ? 'info' : 'none'}>{cell.goLive.statusLabel}</Tag>);
 
 export function CellDrawer({ id, base, call, side, can, onClose }: { id: string; base: string; call: Call; side: Side; can: (key: string) => boolean; onClose: () => void }) {
   const client = useQueryClient();
@@ -35,25 +36,25 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
           {!d.intact && <Alert type="error" showIcon className="ss-gap-bottom" title="The approval record was changed outside the product" />}
           {cell.capped && <Alert type="info" showIcon className="ss-gap-bottom" title={cell.capped} />}
           <Steps size="small" className="ss-gap-bottom" current={cell.level} items={[{ title: 'By hand' }, ...cell.steps.map((s) => ({ title: s.name }))]} />
-          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Card key={s.level} size="small" title={`To reach ${s.name}`} className="ss-gap-bottom"><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Card>)}
-          <Card size="small" title="Confirmations" className="ss-gap-bottom ob-flush">
+          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`To reach ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
+          <Section title="Confirmations" >
             <DataTable<{ key: FactKey }> size="small" pagination={false} rowKey="key" opens={frozen ? null : { run: (r) => setAsk({ kind: 'fact', key: r.key }) }} dataSource={(Object.keys(FACTS) as FactKey[]).map((key) => ({ key }))}
               columns={[
-                { title: 'Item', render: (_, r) => <Space>{cell.facts[r.key].status === 'confirmed' && cell.facts[r.key].documentRef ? <CheckCircleFilled className="ob-auto-done" aria-label="Confirmed" /> : <MinusCircleOutlined aria-label="Not confirmed" />}{FACTS[r.key]}</Space> },
+                { title: 'Item', render: (_, r) => <Space>{cell.facts[r.key].status === 'confirmed' && cell.facts[r.key].documentRef ? <Icon name="ok" on className="ob-auto-done" label="Confirmed" /> : <Icon name="clock" label="Not confirmed" />}{FACTS[r.key]}</Space> },
                 { title: 'Document reference', render: (_, r) => cell.facts[r.key].documentRef ?? '' },
                 { title: 'Confirmed by', responsive: ['md'], render: (_, r) => (cell.facts[r.key].status === 'confirmed' ? cell.facts[r.key].by ?? '' : '') },
               ]} />
-          </Card>
-          <Card size="small" title={`Go-live checklist (${cell.goLive.checked} of ${cell.goLive.total})`} className="ss-gap-bottom ob-flush">
+          </Section>
+          <Section title={`Go-live checklist (${cell.goLive.checked} of ${cell.goLive.total})`} >
             <DataTable<CellDetail['items'][number]> size="small" pagination={false} rowKey="id" dataSource={d.items} opens={frozen ? null : { run: (r) => setAsk({ kind: 'check', id: r.id, title: r.item, hint: r.evidence }) }}
               columns={[
-                { key: 'c', width: 40, render: (_, r) => (r.check ? <CheckCircleFilled className="ob-auto-done" aria-label="Done" /> : <CloseCircleOutlined className="ob-open" aria-label="Open" />) },
+                { key: 'c', width: 40, render: (_, r) => (r.check ? <Icon name="ok" on className="ob-auto-done" label="Done" /> : <Icon name="clock" className="ob-open" label="Open" />) },
                 { title: 'Item', dataIndex: 'item' },
                 { title: 'Owner', width: 150, responsive: ['md'], render: (_, r) => OWNER(r.owner, cell.agencyName) },
                 { title: 'Evidence', width: 210, responsive: ['sm'], render: (_, r) => (r.check ? <span>{r.check.evidenceRef}<br /><Typography.Text type="secondary">{r.check.by}, {formatDateTime(r.check.at)}</Typography.Text></span> : null) },
               ]} />
-          </Card>
-          <Card size="small" title="Approval" className="ss-gap-bottom">
+          </Section>
+          <Section title="Approval" >
             {(['agency', 'supportsync'] as const).map((who) => {
               const a = cell.goLive.approvals[who];
               const mine = who === 'agency' ? side === 'client' : side === 'supportsync' && can('golive.approve');
@@ -70,8 +71,8 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
                 {frozen && can('readiness.manage') && <Button onClick={() => setAsk({ kind: 'reopen' })}>Reopen</Button>}
               </Space>
             )}
-          </Card>
-          {d.levels.length > 0 && <Card size="small" title="History">{d.levels.map((l, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{formatDateTime(l.at)} · {l.by_name}</Typography.Text><div>Level {l.from_level} to {l.to_level}. {l.reason}</div></div>)}</Card>}
+          </Section>
+          {d.levels.length > 0 && <Section title="History">{d.levels.map((l, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{formatDateTime(l.at)} · {l.by_name}</Typography.Text><div>Level {l.from_level} to {l.to_level}. {l.reason}</div></div>)}</Section>}
           {ask && <AskModal ask={ask} detail={d} onClose={() => setAsk(null)} onSend={async (path, method, json) => { const done = await call<{ alreadyLive?: boolean }>(`${base}/${id}/${path}`, { method, json }); await refresh(); void message.success('Saved'); return done; }} />}
         </>
       )}

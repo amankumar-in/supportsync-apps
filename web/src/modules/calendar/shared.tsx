@@ -1,7 +1,8 @@
 // Small building blocks used across the calendar screens.
 import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { AutoComplete, Avatar, Button, DatePicker, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { AutoComplete, Avatar, Button, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { initials } from '../../lib/format';
@@ -104,7 +105,7 @@ export function RecordSelect({ canAdd, object, value, onChange, label, placehold
 /** A date as 'YYYY-MM-DD'. */
 export function DayPicker({ value, onChange, id, disabled, allowClear = false, className, placeholder, min, ariaLabel }: { value?: Day | null; onChange?: (day: Day | null) => void; id?: string; disabled?: boolean; allowClear?: boolean; className?: string; placeholder?: string; min?: Day; ariaLabel?: string }) {
   // The first format is how dates are shown; the others are accepted when typed ("2/11/2027", "Feb 11 2027", "2027-02-11").
-  return <DatePicker id={id} aria-label={ariaLabel ?? placeholder ?? 'Date'} disabled={disabled} allowClear={allowClear} className={className} placeholder={placeholder ?? 'Date'} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'M/D/YY', 'MMM D, YYYY', 'MMM D YYYY', 'MMMM D, YYYY', 'MMMM D YYYY', 'YYYY-MM-DD']} needConfirm={false} value={value ? dayjs(value) : null} minDate={min ? dayjs(min) : undefined} onChange={(d) => onChange?.(d ? d.format('YYYY-MM-DD') : null)} />;
+  return <DatePicker id={id} aria-label={ariaLabel ?? placeholder ?? 'Date'} disabled={disabled} allowClear={allowClear} className={className} placeholder={placeholder ?? 'Date'} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'MMM D, YYYY', 'MMM D YYYY', 'MMMM D, YYYY', 'MMMM D YYYY', 'YYYY-MM-DD']} needConfirm={false} value={value ? dayjs(value) : null} minDate={min ? dayjs(min) : undefined} onChange={(d) => onChange?.(d ? d.format('YYYY-MM-DD') : null)} />;
 }
 
 const parseClock = (text: string): number | null => {

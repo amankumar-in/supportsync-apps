@@ -4,7 +4,8 @@
 // look at what the member sees. Taking access back is here too.
 import { CopyOutlined, EyeOutlined, MailOutlined, PaperClipOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, DatePicker, Descriptions, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Descriptions, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';

@@ -1,6 +1,5 @@
 // Who approved the move, who is let into staging, who signs, and the settings that stay with people to decide.
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -9,6 +8,8 @@ import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Facts } from '../clinical/shared';
 import { Section, zoneLabel, ZoneSelect } from './bits';
 import { useMigration, type Detail, type View } from './data';
+import { Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 
 type Dialog = 'approval' | 'approvers' | 'details' | 'settings' | 'person' | 'wave' | null; type Wave = Detail['waves'][number];
 const KEYS = [{ value: 'cin', label: 'Medi-Cal ID (CIN)' }, { value: 'mbi', label: 'Medicare ID (MBI)' }, { value: 'ssn', label: 'Social Security number' }, { value: 'plan_member_id', label: 'Health plan member ID' }, { value: 'date_of_birth', label: 'Date of birth' }, { value: 'last_name', label: 'Last name' }, { value: 'first_name', label: 'First name' }];
@@ -31,12 +32,12 @@ export function SetupTab({ view }: { view: View }) {
         <Col xs={24} xl={12}><Section title="Approvers" extra={edit && <Button size="small" onClick={() => open('approvers')}>Edit</Button>}><Facts columns={2} items={view.slots.map((x) => ({ label: x.label, value: x.name }))} /></Section></Col>
         <Col xs={24} xl={12}><Section title="Settings" extra={edit && <Button size="small" onClick={() => open('settings')}>Edit</Button>}><Facts columns={2} items={[{ label: 'Values not matched', value: s.unmatched === 'quarantine' ? 'To review' : 'Row fails' }, { label: 'Automatic match', value: s.strong_key.length ? s.strong_key.map(keyLabel).join(' and ') : 'Off' }, { label: 'Sample size', value: s.sample_size }, { label: 'Destroy staging copies', value: `${s.disposal_days} days after approval` }, { label: 'Years to keep records', value: s.retention_years ? `${s.retention_years}${s.retention_confirmed ? '' : ' (not confirmed)'}` : null }, { label: 'Parallel run', value: s.parallel_days ? `${s.parallel_days} days` : 'Off' }]} /></Section></Col>
       </Row>
-      <Section title="People" extra={(view.lead || view.my_slots.includes('owner')) && !p.closed_at && <Button size="small" icon={<PlusOutlined />} onClick={() => open('person')}>Add person</Button>}>
-        <DataTable<View['people'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={view.people} locale={{ emptyText: 'No people' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Name', render: (_, x) => <strong>{x.name}</strong> }, { title: 'Access', render: (_, x) => (x.state === 'approved' ? <Tag color="green">Approved</Tag> : <Tag color="gold">Pending approval</Tag>) }, { title: 'Requested by', dataIndex: 'asked_by_name', responsive: ['md'] }, { title: 'Decided by', dataIndex: 'decided_by_name', responsive: ['md'] },
+      <Section title="People" extra={(view.lead || view.my_slots.includes('owner')) && !p.closed_at && <Button size="small" icon={<Icon name="plus" />} onClick={() => open('person')}>Add person</Button>}>
+        <DataTable<View['people'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={view.people} locale={{ emptyText: 'No people' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Name', render: (_, x) => <strong>{x.name}</strong> }, { title: 'Access', render: (_, x) => (x.state === 'approved' ? <Tag tone="good">Approved</Tag> : <Tag tone="warn">Pending approval</Tag>) }, { title: 'Requested by', dataIndex: 'asked_by_name', responsive: ['md'] }, { title: 'Decided by', dataIndex: 'decided_by_name', responsive: ['md'] },
           { title: 'Role', render: (_, x) => [x.user_id === p.lead_id ? 'Lead' : null, ...view.slots.filter((y) => y.user_id === x.user_id).map((y) => `${y.label} approver`)].filter(Boolean).join(', ') },
           ...(view.my_slots.includes('privacy') ? [{ title: '', key: 'do', render: (_: unknown, x: View['people'][number]) => <Space>{x.state === 'asked' && <Button size="small" type="primary" loading={busy === 'decide_migration_access'} onClick={() => void step('decide_migration_access', { user_id: x.user_id, allow: true })}>Approve</Button>}<Button size="small" onClick={() => void step('decide_migration_access', { user_id: x.user_id, allow: false })}>{x.state === 'asked' ? 'Decline' : 'Remove'}</Button></Space> }] : [])]} />
       </Section>
-      {view.detail && (view.lead || view.detail.waves.length > 0) && <Section title="Waves" extra={view.lead && !p.closed_at && <Button size="small" icon={<PlusOutlined />} onClick={() => { setWave(null); open('wave'); }}>Add wave</Button>}><DataTable<Wave> rowKey="id" size="small" pagination={false} opens={view.lead && !p.closed_at ? { run: (w) => { setWave(w); open('wave'); } } : null} dataSource={view.detail.waves} locale={{ emptyText: 'No waves' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Name', render: (_, w) => <strong>{w.name}</strong> }, { title: 'Cutover date', render: (_, w) => formatDate(w.cutover_on) }]} /></Section>}
+      {view.detail && (view.lead || view.detail.waves.length > 0) && <Section title="Waves" extra={view.lead && !p.closed_at && <Button size="small" icon={<Icon name="plus" />} onClick={() => { setWave(null); open('wave'); }}>Add wave</Button>}><DataTable<Wave> rowKey="id" size="small" pagination={false} opens={view.lead && !p.closed_at ? { run: (w) => { setWave(w); open('wave'); } } : null} dataSource={view.detail.waves} locale={{ emptyText: 'No waves' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Name', render: (_, w) => <strong>{w.name}</strong> }, { title: 'Cutover date', render: (_, w) => formatDate(w.cutover_on) }]} /></Section>}
       <Modal open={Boolean(dialog)} title={dialog ? TITLE[dialog] : ''} okText={dialog === 'person' ? 'Request access' : 'Save'} confirmLoading={busy !== null} onOk={() => form.submit()} onCancel={() => setDialog(null)} width={560} destroyOnHidden>
         {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
         <Form key={dialog} form={form} layout="vertical" preserve={false} initialValues={values} onFinish={(v) => void submit(v)}>

@@ -1,6 +1,7 @@
 // The lines of one remittance, grouped by claim: what the payer decided, in plain words, and posting them.
 import { CheckOutlined, LinkOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Form, Modal, Select, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Form, Modal, Select, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';

@@ -1,6 +1,7 @@
 // Report release requests: approval to export a report outside the agency, and the decisions. Shown as a tab of Approvals.
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, List, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Form, Input, List, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router';
