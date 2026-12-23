@@ -200,8 +200,8 @@ defineObject({
 });
 
 defineObject({
-  key: 'campaign', label: 'Campaign', plural: 'Campaigns', group: 'crm', icon: 'notification',
-  description: 'Outreach events and communications',
+  key: 'campaign', label: 'Outreach campaign', plural: 'Outreach campaigns', group: 'crm', icon: 'notification',
+  description: 'Outreach to organizations, contacts and leads',
   nameField: 'name', stageField: 'status', dateField: 'start_date',
   fields: [
     text('name', 'Campaign name', { required: true, searchable: true }),

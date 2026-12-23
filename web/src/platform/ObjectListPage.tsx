@@ -5,7 +5,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, bulkActionFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
@@ -25,6 +25,8 @@ const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.field
 const NAMES: Array<[string, string]> = [['last_name', 'first_name'], ['person_last_name', 'person_first_name']];
 const noValues = () => null;
 
+/** What a group can be of (modules/members/GroupsPage, loaded only when used). */
+const GROUPED = ['member', 'contact', 'lead', 'organization'];
 const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
 
 /** Built-in views every list has, before any saved ones. */
@@ -368,7 +370,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const bulkBar = selected.length > 0 && (
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
       <b>{selected.length} selected</b>
-      {object === 'member' && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {GROUPED.includes(object) && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {bulkActionFor(object)?.({ ids: selected, done: () => setSelected([]) })}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="swap" />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="edit" />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
       {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<Icon name="trash" />} onClick={() => confirmDelete(selected)}>Delete</Button>}
@@ -406,7 +409,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
-          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
+          rowSelection={embedded || (!can('data.bulk_edit') && !GROUPED.includes(object)) ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
@@ -422,7 +425,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!embedded && listFootFor(object)}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
-      {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
+      {grouping && <Suspense fallback={null}><AddToGroup of={object} ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>

@@ -63,6 +63,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
+- `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
+  clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -96,6 +98,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
+- A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
+  Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
+  A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as three limited roles. A masked field answers no filter, sort or total.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
@@ -150,7 +155,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
 - The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
 - Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
-  A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
+  Test copies of an agency and the quote document are not offered. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
 - System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
@@ -304,6 +309,8 @@ longer than its English one: look at each member screen in Spanish at 390 pixels
 
 ## Agencies shape it
 Labels, fields, drop-down values, layouts, stages, workflows, forms, message templates and roles are configuration.
+A change of setup is written with `recordSetupChange` (`platform/setup-history.ts`: item, before, after; secrets are left out by itself), and `registerSetupItem` lets it be put back. A place that uses a record
+field by its key (a rule, a report, a template) names itself with `registerFieldUses` (`modules/setup/field-uses.ts`), so that a field in use is not deleted.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
 
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.

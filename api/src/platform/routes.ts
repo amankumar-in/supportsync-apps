@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
 import { holding } from '../modules/platform-console/holdings.js';
@@ -12,8 +13,9 @@ import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
 import { audit } from './audit.js';
+import { changeLines, structureWords } from './readable.js';
 import {
-  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+  aggregate, agencyPicklists, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
 } from './engine.js';
 import { permissionCatalog } from './permissions.js';
@@ -58,7 +60,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.get('/api/meta', async (request) => {
     const ctx = await requireMember(request);
     const [objects, picklists, people, teams, agencies] = await Promise.all([
-      agencyObjects(ctx.agency.id),
+      objectsFor(ctx),
       agencyPicklists(ctx.agency.id),
       query(
         `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
@@ -74,7 +76,7 @@ export async function platformRoutes(app: FastifyInstance) {
       membership: ctx.membership,
       role: ctx.role,
       permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => o),
+      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       people,
       teams,
@@ -95,11 +97,19 @@ export async function platformRoutes(app: FastifyInstance) {
     const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
   });
 
-  app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string } }>('/api/o/:object/lookup', async (request) => {
-    const ctx = await requireMember(request);
-    const filters = request.query.filters ? z.array(filterSchema).parse(JSON.parse(request.query.filters)) : [];
-    return { options: await lookupSearch(ctx, request.params.object, request.query.q ?? '', Number(request.query.limit ?? 20), filters as ListOptions['filters']) };
+  // Pickers. The words can be a member's name, so the web app sends them in the body, never in the address (which servers log).
+  const lookupSchema = z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(50).default(20), filters: z.array(filterSchema).default([]), ids: z.array(z.string()).max(100).optional(), purpose: z.enum(PURPOSE_KEYS).optional() });
+  const lookup = async (ctx: Ctx, object: string, i: z.infer<typeof lookupSchema>) => {
+    if (i.ids) return { options: await lookupNamed(ctx, object, i.ids) };
+    const options = await lookupSearch(ctx, object, i.q, i.limit, i.filters as ListOptions['filters']);
+    const more = object === 'member' && i.purpose && options.length < i.limit ? await findBeyond(ctx, i.purpose, i.q, new Set(options.map((o) => o.id))) : [];
+    return { options: [...options, ...more], ...(object === 'member' && i.purpose ? { hint: beyondHint(ctx, i.purpose) } : {}) };
+  };
+  app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string; ids?: string; purpose?: string } }>('/api/o/:object/lookup', async (request) => {
+    const { filters, ids, ...rest } = request.query;
+    return lookup(await requireMember(request), request.params.object, lookupSchema.parse({ ...rest, ...(filters ? { filters: JSON.parse(filters) } : {}), ...(ids ? { ids: ids.split(',') } : {}) }));
   });
+  app.post<{ Params: { object: string } }>('/api/o/:object/lookup', async (request) => lookup(await requireMember(request), request.params.object, lookupSchema.parse(request.body ?? {})));
 
   app.post<{ Params: { object: string } }>('/api/o/:object/aggregate', async (request) => {
     const ctx = await requireMember(request);
@@ -111,7 +121,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
-    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const object = await objectFor(ctx, request.params.object);
     const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
@@ -126,7 +136,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
-        return r[k];
+        return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -197,14 +207,15 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const entries = await recordHistory(ctx, request.params.object, request.params.id); const hidden = ownScreenFields(ctx, request.params.object);
-    return { entries: hidden.length ? entries.map((e) => { const changes = { ...((e as { changes?: Record<string, unknown> | null }).changes ?? {}) }; for (const k of hidden) delete changes[k]; return { ...e, changes }; }) : entries };
+    const entries = await recordHistory(ctx, request.params.object, request.params.id);
+    const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, changes: e.changes })));
+    return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };
   });
 
   /** Counts of related records, for the tabs on a record page. */
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/related-counts', async (request) => {
     const ctx = await requireMember(request);
-    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const object = await objectFor(ctx, request.params.object);
     await getRecord(ctx, object.key, request.params.id);
     const counts: Record<string, number> = {};
     for (const rel of object.related ?? []) {

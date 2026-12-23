@@ -154,8 +154,8 @@ p.vv-late { margin: 0; }
 .vv-check-line .is-bad { color: var(--ss-bad); }
 .vv-check-line .is-open { color: var(--ss-none); }
 .vv-steps { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-16); }
-.vv-devices { display: grid; gap: var(--ss-12); min-width: 0; }
-.vv-field { display: grid; gap: var(--ss-4); min-width: 0; }
+.vv-devices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); min-width: 0; }
+.vv-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); min-width: 0; }
 
 /* The room */
 :root { --vv-black: #0b0d10; --vv-bg: #111418; --vv-tile: #1b2027; --vv-raised: #2c333d; --vv-text: #f2f4f7; --vv-dim: #b4bcc8; --vv-red: #ff8f8a; --vv-red-fill: #c62828; --vv-green: #63d471; --vv-shade: rgb(0 0 0 / 65%); }
@@ -331,9 +331,6 @@ p.vv-late { margin: 0; }
 .vv-switch .cals-row { border-top: 0; }
 .vv-picks { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .vv-line { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-touch); }
-/* Reminders that pop up during a visit stand over the left of the picture, above the controls: menus, the side panel, "Leave" and "Safety" stay free. */
-body:has(.vv-room) .ant-notification-bottomRight { margin-bottom: calc(var(--ss-48) * 2); }
-@media (min-width: 992px) { body:has(.vv-room) .ant-notification-bottomRight { inset-inline: var(--ss-menu) auto; } }
 /* A document over the picture: the whole room on a phone, the right part on a computer, so that the other person stays in sight. */
 .vv-paper { position: absolute; z-index: 3; inset: 0 0 0 auto; width: min(100%, var(--ss-panel)); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--ss-surface); color: var(--ss-ink); }
 .vv-paper header { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-8) var(--ss-16); border-bottom: 1px solid var(--ss-line); }
