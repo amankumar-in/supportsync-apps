@@ -104,7 +104,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     editable && !locked && !lock && { key: 'lock', label: 'Lock', onClick: () => setLocking(true) },
     editable && !locked && !lock && { key: 'checkout', label: 'Check out', onClick: () => void setLock('checkout', null) },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
-    { key: 'verify', label: 'Check against hash', onClick: () => void verify() },
+    { key: 'verify', label: 'Verify file integrity', onClick: () => void verify() },
   ].filter((x): x is { key: string; label: string; onClick: () => void } => Boolean(x));
 
   const details = !d ? null : (
@@ -129,7 +129,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         <Form.Item name="sensitive" label="Sensitive" valuePropName="checked" extra="A reason is required to open a sensitive document, and it is recorded."><Switch disabled={!editable || !can('phi.sensitive')} /></Form.Item>
         {editable && <Button type="primary" htmlType="submit" loading={busy}>Save</Button>}
       </Form>
-      <Facts items={[
+      <div className="dx-facts"><Facts items={[
         ['Number', d.number],
         ['Type', `${fileTypeLabel(d)} · ${formatBytes(d.size)}${d.pages ? ` · ${count(d.pages, 'page')}` : ''}`],
         ['Version', String(d.version)],
@@ -139,7 +139,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         ['Date modified', formatDateTime(d.updated_at)],
         d.signature_status && ['Signature', option('signature_status', d.signature_status)?.label ?? d.signature_status],
         ['SHA-256 hash', <Typography.Text code copyable className="dx-hash">{d.sha256}</Typography.Text>],
-      ]} />
+      ]} /></div>
       {!d.deleted_at && can('signature_request.create') && isPdf && !locked && <div className="dx-row-end"><StartSigningButton documentId={id} memberId={d.member_id} /></div>}
     </>
   );
@@ -232,7 +232,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         </>
       )}
       {sharing && d && <ShareDialog target={{ type: 'file', id, name: d.name }} onClose={() => { setSharing(false); void reload(); }} />}
-      {sending && d && <SendDialog doc={d} mode={sending} onClose={() => { setSending(null); void reload(); }} />}
+      {sending && d && <SendDialog key={sending} doc={d} mode={sending} onRecord={() => setSending('record')} onClose={() => { setSending(null); void reload(); }} />}
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>
         <label className="dx-field">Ends after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>

@@ -1,7 +1,7 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
+import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
@@ -16,10 +16,11 @@ import { contentPath, errorText, fetchBytes } from '../api';
 import { MergeEditor } from '../merge/MergeEditor';
 import type { Group } from '../merge/model';
 import { PdfPages } from '../PdfPages';
+import { SendManyDrawer } from '../sign/SigningDialogs';
 import { KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; check_question: string | null; check_options: string[] | null; check_answer: string | null }
+interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; check_question: string | null; check_options: string[] | null; check_answer: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'A person types it' }, { value: 'attested', label: 'A reviewer ticks it' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
@@ -33,6 +34,8 @@ export function TemplatePage() {
   const fields = useQuery({ queryKey: ['merge-fields'], queryFn: () => api<{ groups: Group[] }>('/api/documents/merge-fields').then((r) => r.groups) });
   const [draft, setDraft] = useState<Partial<Template>>({});
   const [member, setMember] = useState<string | null>(null);
+  const [many, setMany] = useState(false);
+  const [made, setMade] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -54,6 +57,7 @@ export function TemplatePage() {
     queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member } }),
   });
 
+  const link = useQuery({ queryKey: ['template-open-link', id], enabled: t?.status === 'active' && editable && t.kind !== 'pdf_form', queryFn: () => api<{ active: boolean; used: number }>(`/api/esign/templates/${id}/link`) });
   // The same page that is printed, sent or signed.
   const paper = useQuery({
     queryKey: ['template-paper', id, shown, member, t?.font_size], retry: false, gcTime: 0, placeholderData: keepPreviousData, enabled: Boolean(shown.trim()) && t?.kind !== 'pdf_form' && preview.isSuccess,
@@ -77,14 +81,23 @@ export function TemplatePage() {
   if (q.error || !t) return <Page><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const set = (patch: Partial<Template>) => setDraft((d) => ({ ...d, ...patch }));
   const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status };
+  const signable = t.kind === 'signable'; const sends = t.status === 'active' && !dirty && ['signable', 'letter'].includes(t.kind);
+  // An open link is for people we do not know yet, so its text can name no member.
+  const forAnyone = !/\{\{[^}]*\b(member|episode|record|staff)\./.test(t.body ?? '');
+  const openLink = async (method: 'POST' | 'DELETE') => {
+    setProblem(null);
+    try { const r = await api<{ path?: string }>(`/api/esign/templates/${id}/link`, { method }); if (r.path) setMade(`${window.location.origin}${r.path}`); else void message.success('Open link turned off'); await link.refetch(); } catch (error) { setProblem(errorText(error)); }
+  };
   const setStatus = (next: string, done: string) => void save({ status: next }, done);
 
   return (
     <Page>
-      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<Status tone={status.tone}>{status.label}</Status>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}`}
+      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<Status tone={status.tone}>{status.label}</Status>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${t.placed_fields.length} fields placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [
+              ...(sends && can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setMany(true) }] : []),
+              ...(sends ? [link.data?.active ? { key: 'unlink', label: 'Turn off open link', onClick: () => modal.confirm({ title: 'Turn off open link?', content: `Signed ${link.data!.used} times. The link stops working at once.`, okText: 'Turn off', onOk: () => openLink('DELETE') }) } : { key: 'link', label: 'Make open link', disabled: !forAnyone, title: forAnyone ? undefined : 'The text uses member information', onClick: () => void openLink('POST') }, { type: 'divider' as const }] : []),
               ...(t.status === 'active' ? [{ key: 'draft', label: 'Return to draft', onClick: () => setStatus('draft', 'Template returned to draft') }] : []),
               ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: 'New documents can’t be made from it. Documents already made stay.', okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
             ] }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
@@ -109,18 +122,26 @@ export function TemplatePage() {
             <Form.Item label="Name"><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             <Form.Item label="Text"><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
-            {t.kind === 'signable' && (
+            <Form.Item label="Font size"><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
+            {signable && (
               <>
                 <Form.Item label="Summary for the signer"><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="What signing means"><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
+                <Form.Item label="Signing meaning"><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
                 <Form.Item label="Comprehension question"><Input value={t.check_question ?? ''} onChange={(e) => set({ check_question: e.target.value })} /></Form.Item>
                 {t.check_question && <Form.Item label="Answers"><Select mode="tags" value={t.check_options ?? []} onChange={(v) => set({ check_options: v })} open={false} suffixIcon={null} /></Form.Item>}
                 {t.check_question && <Form.Item label="Correct answer"><Select value={t.check_answer ?? undefined} onChange={(v) => set({ check_answer: v })} options={(t.check_options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>}
+                <Form.Item label="Verbal consent allowed"><Switch checked={t.verbal_allowed === true} onChange={(v) => set({ verbal_allowed: v })} /></Form.Item>
+                {t.verbal_allowed && <Form.Item label="Verbal consent script"><Input.TextArea value={t.verbal_script ?? ''} onChange={(e) => set({ verbal_script: e.target.value })} autoSize={{ minRows: 2 }} /></Form.Item>}
+                <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>
+                <Form.Item label="Lawyer approval reference"><Input value={t.lawyer_approval ?? ''} maxLength={300} onChange={(e) => set({ lawyer_approval: e.target.value })} /></Form.Item>
+                <Form.Item label="Translator review"><Input value={t.translator_review ?? ''} maxLength={300} onChange={(e) => set({ translator_review: e.target.value })} /></Form.Item>
               </>
             )}
           </Form>
         </Columns>
       )}
+      {many && <SendManyDrawer templateId={t.id} onClose={() => setMany(false)} />}
+      <Modal open={Boolean(made)} title="Open link" footer={<Button onClick={() => setMade(null)}>Close</Button>} onCancel={() => setMade(null)}><p>Shown once. Copy it now.</p><Typography.Text copyable>{made}</Typography.Text></Modal>
       <Modal open={large} title="Preview" width={900} footer={null} onCancel={() => setLarge(false)} destroyOnHidden><PdfPages data={paper.data ?? null} /></Modal>
     </Page>
   );

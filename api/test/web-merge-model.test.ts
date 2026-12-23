@@ -1,6 +1,6 @@
 // The template editor: what is opened and not changed is saved letter for letter, and half a condition is found.
 import { describe, expect, it } from 'vitest';
-import { labelOf, readCondition, readField, toDoc, toText, unpaired, writeCondition, writeField } from '../../../web/src/modules/documents/merge/model.js';
+import { labelOf, readCondition, readField, toDoc, toText, unpaired, writeCondition, writeField } from '../../web/src/modules/documents/merge/model.js';
 
 const LETTER = `# Welcome to {{agency.name}}
 

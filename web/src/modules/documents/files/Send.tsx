@@ -1,17 +1,19 @@
 // Recording a document that leaves the agency, or faxing it. A member's document needs its recipient, purpose, and the
 // kinds of information in it: the sharing check runs and the disclosure is logged.
 import { App, Button, Form, Input, Modal, Select } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMeta } from '../../../lib/meta';
+import { listRecords } from '../../../lib/records';
 import { LookupInput } from '../../../platform/FieldInput';
 import { act, errorText, type DocumentRow } from '../api';
 import { useOverview, useRefreshDocuments } from './data';
 
 const ROUTES = [{ value: 'portal', label: 'Uploaded to a portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'mail', label: 'Mail' }, { value: 'sftp', label: 'Secure file transfer' }, { value: 'hand', label: 'Hand delivery' }, { value: 'fax', label: 'Fax, sent from another machine' }, { value: 'other', label: 'Another way' }];
 
-export function SendDialog({ doc, mode, onClose }: { doc: DocumentRow; mode: 'record' | 'fax'; onClose: () => void }) {
+export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow; mode: 'record' | 'fax'; onRecord: () => void; onClose: () => void }) {
   const { message } = App.useApp();
-  const { picklist } = useMeta();
+  const { picklist, can } = useMeta();
   const fax = useOverview().data?.fax;
   const refresh = useRefreshDocuments();
   const [form] = Form.useForm();
@@ -19,6 +21,7 @@ export function SendDialog({ doc, mode, onClose }: { doc: DocumentRow; mode: 're
   const [problem, setProblem] = useState<string | null>(null);
   const member = Boolean(doc.member_id);
   const off = mode === 'fax' && fax && !fax.connected;
+  const before = useQuery({ queryKey: ['records', 'document_send', 'of', doc.id], enabled: can('document_send.view') && !off, queryFn: () => listRecords('document_send', { filters: [{ field: 'document_id', op: 'eq', value: doc.id }], pageSize: 1 }) });
   const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
 
   const save = async (values: Record<string, unknown>) => {
@@ -33,9 +36,9 @@ export function SendDialog({ doc, mode, onClose }: { doc: DocumentRow; mode: 're
   };
   return (
     <Modal open title={mode === 'fax' ? 'Send by fax' : 'Record a send'} width={640} onCancel={onClose} destroyOnHidden
-      footer={off ? <Button onClick={onClose}>Close</Button> : [<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="s" type="primary" loading={busy} onClick={() => form.submit()}>{mode === 'fax' ? 'Send fax' : 'Record send'}</Button>]}>
-      {off ? <p>Fax is not connected. Send it from your fax machine, then record the send.</p> : (
-        <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v as Record<string, unknown>)}>
+      footer={off ? [<Button key="c" onClick={onClose}>Close</Button>, <Button key="r" type="primary" onClick={onRecord}>Record a send</Button>] : [<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="s" type="primary" loading={busy} onClick={() => form.submit()}>{mode === 'fax' ? 'Send fax' : 'Record send'}</Button>]}>
+      {off ? <p>Fax is not connected. Send it from your fax machine and record it here.</p> : (
+        <Form form={form} layout="vertical" onFinish={(v) => void save(v as Record<string, unknown>)}>
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
           <Form.Item name="recipient" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
           {mode === 'fax' ? (
@@ -56,7 +59,7 @@ export function SendDialog({ doc, mode, onClose }: { doc: DocumentRow; mode: 're
               <Form.Item name="required_by_law" label="Required by law" extra="The law or order, only when no consent applies."><Input maxLength={300} /></Form.Item>
             </>
           )}
-          <Form.Item name="retry_reason" label="Reason for sending again"><Input maxLength={500} /></Form.Item>
+          {(before.data?.total ?? 0) > 0 && <Form.Item name="retry_reason" label="Reason for sending again"><Input maxLength={500} /></Form.Item>}
         </Form>
       )}
     </Modal>
