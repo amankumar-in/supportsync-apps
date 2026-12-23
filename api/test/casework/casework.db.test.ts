@@ -198,7 +198,7 @@ describe.skipIf(!url)('case engine', () => {
 
     const one = await open('Declines');
     await expect(engine.createRecord(admin, 'episode', { member_id: one.m.id, program_id: ccm.id, stage: 'referral' })).rejects.toThrow(/can’t have both/);
-    await expect(runAction(admin, 'confirm_enrollment', { episode_id: one.e.id })).rejects.toThrow(/No ECM service is signed/);
+    await expect(runAction(admin, 'confirm_enrollment', { episode_id: one.e.id })).rejects.toThrow(/No billable ECM service/);
     await expect(logContact(admin, one.m.id, { method: 'phone', outcome: 'declined' })).rejects.toThrow(/reason the member gave/);
     const said = await logContact(admin, one.m.id, { method: 'phone', outcome: 'declined', comment: 'My daughter already helps me.' });
     expect(said.next.map((n) => n.path)).toContain(`/closing/${one.e.id}`);

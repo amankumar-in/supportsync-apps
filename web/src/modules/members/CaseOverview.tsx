@@ -5,6 +5,7 @@ import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
@@ -51,7 +52,7 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
+  const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
   const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
   const holds = useHolds(member);
@@ -61,10 +62,13 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const ep = d.episode;
   if (!ep) return <Nothing title="No open case" action={<Link to="/referrals"><Button>Referral inbox</Button></Link>} />;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
-  const enroll = async () => {
+  const enroll = async (without_service?: boolean) => {
     setBusy(true);
-    try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: ep.id }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.'); } finally { setBusy(false); }
+    try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: ep.id, without_service }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }
+    catch (e) {
+      if (e instanceof ApiError && e.code === 'no_billable_service') modal.confirm({ title: 'No billable ECM service yet', content: 'Only outreach is signed for this case. Enroll the member anyway?', okText: 'Enroll anyway', onOk: () => enroll(true) });
+      else void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.');
+    } finally { setBusy(false); }
   };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.

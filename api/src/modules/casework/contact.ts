@@ -98,7 +98,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     },
     notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { agreed: hasAgreed(episode), id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
-    referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
+    referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), cadence: episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null, today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };
 }
 
@@ -130,9 +130,11 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
   if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
+  // The program's spacing between attempts gives the next date when the person names none (MEMB-193).
+  const cadence = episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null;
   const attempt = await createRecord(ctx, 'outreach_attempt', {
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
-    duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? null,
+    duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
     consent_exception: gap ? input.consentException!.trim() : null,
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
     declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
