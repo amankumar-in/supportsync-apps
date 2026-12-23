@@ -91,6 +91,7 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - The right column goes under the main one. Only the next step stays above.
 - Never hidden, at any size: allergies, risk alerts, errors, deadlines, "Leave quickly" on the member website.
 - Nothing works only by hovering.
+- The one grid that scrolls sideways on a phone is a month of one member's medication record, inside its own box with the medication held in view.
 
 ## 11. Words
 `docs/ui-text-brief.md` has the terms. In short: sentence case, no long dash, "Label" without a colon, one date form (Dec 22, 2026), names instead of codes, no "please", no "successfully". A button is a verb.

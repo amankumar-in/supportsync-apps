@@ -1,6 +1,7 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { isEcmSql } from './program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -70,7 +71,7 @@ export async function authUse(ctx: Ctx, id: string) {
   return {
     id, state, units: { approved, used, booked, left: approved === null ? null : Math.max(0, approved - used - (booked ?? 0)), type: a.unit_type ?? null }, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) : null, runs_out: runsOut(approved, used, start, today),
     overlaps: overlaps.map((o) => ({ id: o.id, number: o.number })), number_warning: a.plan_reference ? numberWarning(payer?.name ?? '', String(a.type ?? ''), String(a.plan_reference)) : null, coverage_ended_on: day(a.coverage_ended_on),
-    services, visits, flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and p.type = 'ecm'`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
+    services, visits, flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
   };
 }
 

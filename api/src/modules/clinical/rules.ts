@@ -57,6 +57,10 @@ export interface ClinicalSettings {
   referralStaleDays: number;
   /** Default days until the first follow-up on a referral out. */
   referralFollowUpDays: number;
+  /** The parts of the health record each program uses, by program. A program without a line uses all of them (CLIN-212). */
+  healthSections: Record<string, string[]>;
+  /** The agency's own normal ranges. Null: the shipped list with its sources (vital-ranges.ts). */
+  vitalRanges: unknown[] | null;
   /** The plan has designated the agency in writing to use the DHCS screening tools for real referrals. */
   screeningDesignated: boolean;
   crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
@@ -69,7 +73,7 @@ export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
 export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
-  noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
+  healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
@@ -83,6 +87,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   cosignDays: { label: 'Days a note may wait for a co-signature', confirmed: false, source: 'Agency policy. No standard was found.' },
   noteSignDueHours: { label: 'Hours after a service by which the note should be signed', confirmed: false, source: 'Agency policy. Not confirmed.' },
   noteFreezeDays: { label: 'Days after a service before an unsigned note is frozen', confirmed: false, source: 'Agency policy. Not confirmed. Freezing is never a signature.' },
+  healthSections: { label: 'Parts of the health record by program', confirmed: false, source: 'Agency policy.' },
+  vitalRanges: { label: 'Normal ranges of vital signs', confirmed: false, source: 'MedlinePlus (adults) and PALS 2015 (children to 15 years). A clinician of the agency confirms them.' },
   templatesNeedApproval: { label: 'Note templates need an administrator’s approval before staff use them', confirmed: false, source: 'Agency policy.' },
   requireNoteTimes: { label: 'Start and end time are required to sign', confirmed: false, source: 'Research default for units of time. Not confirmed with the plan.' },
   logNoteTimes: { label: 'Start and end time are logged', confirmed: false, source: 'Agency policy.' },

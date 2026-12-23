@@ -1,6 +1,7 @@
 // Coverage changes: one open item per member and payer, worked by a person. Precedents: athenahealth and Availity coverage
 // discovery (differences side by side, accepted one at a time) and the research rules for a change of plan: the payer on the case is
 // never switched by the product, nothing is authorized, and charges after the change wait.
+import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -145,7 +146,7 @@ export const changeSteps: Step<S>[] = [
       const [episode] = r.episode_id ? [await getRecord(ctx, 'episode', String(r.episode_id), { system: true, audit: false })] : [];
       if (episode && v.move_case === true) await updateRecord(ctx, 'episode', episode.id, { payer_id: payer.id }, { reason: `Coverage change ${String(r.number)}` });
       await sysCreate(ctx, 'transition_event', { member_id: r.member_id, episode_id: episode?.id ?? null, type: 'plan_change', admit_date: from <= agencyToday(ctx) ? from : agencyToday(ctx), source: 'plan', source_detail: `Coverage change ${String(r.number)}`.slice(0, 200), owner_user_id: r.owner_user_id ?? null });
-      const [recent] = await query<{ on: string }>(`select to_char(max(n.service_date), 'YYYY-MM-DD') as "on" from o_note n join o_program p on p.id = n.program_id where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and p.type = 'ecm' and n.signed_at is not null and n.status not in ('superseded', 'entered_in_error', 'closed_unsigned') and n.service_date >= $3::date - 90`, [ctx.agency.id, r.member_id, from]);
+      const [recent] = await query<{ on: string }>(`select to_char(max(n.service_date), 'YYYY-MM-DD') as "on" from o_note n join o_program p on p.id = n.program_id where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and ${isEcmSql('p')} and n.signed_at is not null and n.status not in ('superseded', 'entered_in_error', 'closed_unsigned') and n.service_date >= $3::date - 90`, [ctx.agency.id, r.member_id, from]);
       await createTask(ctx, { subject: `Ask ${String(payer.short_name ?? payer.name)} for the ECM authorization`, assignee_id: (r.owner_user_id as string | null) ?? ctx.user.id, member_id: String(r.member_id), episode_id: episode?.id ?? null, due_date: agencyToday(ctx), priority: 'high', type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${r.id}:authorization`,
         description: `${recent?.on ? `The member received ECM on ${recent.on}. ` : ''}State guidance: a new plan must automatically authorize ECM for a member who received ECM in the last 90 days with the previous plan, under the conditions in the ECM Policy Guide. Record the plan’s own authorization when it arrives.` });
       const { recaptureForPlan } = await import('../billing/lines.js'); await recaptureForPlan(ctx, String(r.member_id), String(r.payer_id), payer.id, made.id, from);

@@ -690,7 +690,7 @@ defineObject({
     user('cosigner_id', 'Co-signer'), datetime('cosigned_at', 'Co-signed date', { readOnly: true }), datetime('entered_late_at', 'Late entry date', { readOnly: true }),
     { key: 'amendments', label: 'Amendments', type: 'json', readOnly: true },
     ref('service_line_id', 'Charge', 'service_line', { readOnly: true }),
-    text('visit_id', 'Video visit', { readOnly: true }), { key: 'visit_facts', label: 'Video visit details', type: 'json', readOnly: true },
+    /* An ID in words: a shared appointment names its first member, and this note may be about another one of them. */ text('appointment_id', 'Appointment ID', { readOnly: true }), text('visit_id', 'Video visit', { readOnly: true }), { key: 'visit_facts', label: 'Video visit details', type: 'json', readOnly: true },
     // Clinical documentation workflow (modules/clinical/notes.ts).
     pick('encounter_status', 'Encounter status', 'encounter_status', { default: 'completed' }),
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
@@ -712,7 +712,7 @@ defineObject({
     multi('interventions', 'Interventions used', 'clinical_intervention'), multi('responses', 'Response', 'member_response_type'), ref('funding_source_id', 'Funding source', 'funding_source'),
     { key: 'billing_diagnosis_codes', label: 'Billing diagnosis codes', type: 'tags', readOnly: true }, { key: 'social_need_codes', label: 'Social need codes', type: 'tags', readOnly: true },
     datetime('coded_at', 'Coded on', { readOnly: true }), user('coded_by', 'Coded by', { readOnly: true }), datetime('units_confirmed_at', 'Units confirmed on', { readOnly: true }), user('units_confirmed_by', 'Units confirmed by', { readOnly: true }),
-    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }), pick('portal_withheld_reason', 'Not shared because', 'note_withhold_reason', { readOnly: true }),
+    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },

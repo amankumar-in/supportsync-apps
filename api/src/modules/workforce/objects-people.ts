@@ -35,8 +35,8 @@ list('wf_credential_type', 'Credential type', [
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
   c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
 ]);
-// The license types the state lists as able to override a mental health screening result (APL 25-010), and the standings it counts with them.
-list('wf_override_license', 'License type', [c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('psych_pa', 'Psychiatric Physician Assistant'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('physician', 'Licensed Physician'), c('other', 'Other')], true);
+// The license types a decision can ask for, and the standings. Which of them count is said where the decision is made (license.ts).
+list('wf_override_license', 'License type', [c('physician', 'Licensed Physician'), c('np', 'Nurse Practitioner'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('pa', 'Physician Assistant'), c('psych_pa', 'Psychiatric Physician Assistant'), c('rn', 'Registered Nurse'), c('lvn', 'Licensed Vocational Nurse'), c('pharmacist', 'Licensed Pharmacist'), c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('lep', 'Licensed Educational Psychologist'), c('other', 'Other')], true);
 list('wf_license_standing', 'Standing', [c('licensed', 'Licensed'), c('waivered', 'Waivered'), c('registered', 'Registered'), c('clinical_trainee', 'Clinical Trainee')], true);
 list('wf_credential_subject', 'Subject', [c('staff', 'Staff member'), c('agency', 'Agency'), c('site', 'Site')], true);
 list('wf_verification_status', 'Verification', [c('not_verified', 'Not verified', 'default'), c('pending', 'Pending verification', 'gold'), c('verified', 'Verified', 'green')], true);

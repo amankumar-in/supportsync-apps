@@ -3,6 +3,7 @@
 // medication reconciliations and a reviewed closing. A pregnancy has its own record and clocks (section F.5).
 // Precedents: PointClickCare Care Transitions and Epic Compass Rose (one page per transition, outreach log, deadline per contact);
 // research TCS steps TC01 to TC15 and maternal steps MT01 to MT10. No payment is inferred from any of this.
+import { isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -58,7 +59,7 @@ async function shown(ctx: Ctx, memberId: string, r: Record<string, unknown> | nu
     query<{ number: string; type: string; populations: string[] | null }>(`select e.number, p.type, e.populations from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed'`, [ctx.agency.id, memberId]),
     query<{ number: string; ended_on: string | null }>(`select number, to_char(ended_on, 'YYYY-MM-DD') as ended_on from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open'`, [ctx.agency.id, memberId]),
   ]);
-  const managed = cases.find((c) => ['ecm', 'ccm'].includes(c.type)); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${managed.type === 'ecm' ? 'ECM' : 'Complex Care Management'}.`;
+  const managed = cases.find((c) => (isEcmType(c.type) || c.type === 'ccm')); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${isEcmType(managed.type) ? 'ECM' : 'Complex Care Management'}.`;
   const has = (...keys: string[]) => cases.find((c) => (c.populations ?? []).some((p) => keys.includes(p)));
   if (has('smi_sud_adult', 'smi_sud_child')) out.bh_need = `Case ${has('smi_sud_adult', 'smi_sud_child')!.number} names serious mental health or substance use needs.`;
   if (has('nf_transition')) out.snf = `Case ${has('nf_transition')!.number} names a nursing facility transition.`;

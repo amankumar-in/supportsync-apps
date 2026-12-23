@@ -37,6 +37,7 @@ export const StatusTag = ({ status }: { status: string | null | undefined }) => 
 
 export const CREDENTIAL_STATE: Record<string, { label: string; color?: string }> = {
   expired: { label: 'Expired', color: 'red' }, due_30: { label: 'Expires within 30 days', color: 'volcano' }, due_60: { label: 'Expires within 60 days', color: 'orange' }, due_90: { label: 'Expires within 90 days', color: 'gold' },
+  missing_expiry: { label: 'Expiration date missing', color: 'orange' }, not_verified: { label: 'Not verified', color: 'orange' }, missing_type: { label: 'License type missing', color: 'orange' }, missing_standing: { label: 'Standing missing', color: 'orange' },
   missing_evidence: { label: 'Missing proof', color: 'magenta' }, pending_verification: { label: 'Pending verification', color: 'blue' }, current: { label: 'Current', color: 'green' }, no_expiry: { label: 'No expiration', color: 'green' },
 };
 export const CredentialTag = ({ state }: { state: string | null | undefined }) => { const s = CREDENTIAL_STATE[state ?? ''] ?? { label: state ?? '' }; return <Status tone={toneOf(s.color)}>{s.label}</Status>; };

@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { isEcmSql } from './program-rules.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -29,7 +30,7 @@ const subtractBusinessDays = (date: string, days: number, calendar: BusinessCale
 async function caseOf(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const [episode] = await query<RecordRow>(
-    `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm' and coalesce(e.stage, '') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId]);
+    `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')} and coalesce(e.stage, '') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId]);
   const payer = episode?.payer_id ? (await query<RecordRow>(`select * from o_payer where id = $1 and agency_id = $2`, [episode.payer_id, ctx.agency.id]))[0] ?? null : null;
   const auths = episode ? await query<RecordRow>(`select * from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and (episode_id = $3 or episode_id is null) order by created_at desc`, [ctx.agency.id, memberId, episode.id]) : [];
   return { member, episode: episode ?? null, payer, auths };

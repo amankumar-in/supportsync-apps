@@ -1,12 +1,15 @@
 // The only date and time pickers in the product. They take the same settings as Ant Design's, and add one thing: what a person typed
 // counts as soon as the field is left. Ant's own hand the typed value over a moment later, so somebody who typed a date and selected
 // Save at once was told that it is missing, or lost an optional date without a word. A half-typed date never counts, and a year
-// always has four digits (lib/dates-input.ts). Ant's own are not to be imported anywhere else (eslint.config.js).
+// always has four digits (lib/dates-input.ts). Leaving a field with an unfinished date empties it and says so: Ant's own puts the date
+// back that stood there before, so that somebody who typed over it saved the old one unseen. Ant's own are not to be imported anywhere else (eslint.config.js).
 import { DatePicker as AntDate, TimePicker as AntTime, type DatePickerProps, type TimePickerProps } from 'antd';
 import type { RangePickerProps } from 'antd/es/date-picker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useRef, type FocusEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { DATE_FORMATS, DATETIME_FORMATS, TIME_FORMATS, typedDate } from '../lib/dates-input';
+import { Icon } from '../ui/Icon';
+import { useSize } from '../ui/size';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
@@ -20,19 +23,40 @@ function useOnce<T>(equal: (a: T, b: T) => boolean) {
   return { tell: (value: T) => { told.current = { value }; }, repeated: (value: T) => { const was = told.current; told.current = null; return Boolean(was && equal(was.value, value)); }, clear: () => { told.current = null; } };
 }
 
+/** What stood in a field that was left unfinished. */
+const unfinished = (e: FocusEvent<HTMLElement>, typed: Dayjs | null): string | null => { const text = e.target instanceof HTMLInputElement ? e.target.value.trim() : ''; return text && !typed ? text : null; };
+/** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. */
+const chooseAll = (e: FocusEvent<HTMLElement>) => { const box = e.target; if (box instanceof HTMLInputElement && !box.readOnly) window.setTimeout(() => { if (document.activeElement === box) box.select(); }, 0); };
+/** On a phone the calendar covers the field, and the tap that opened it could land on a day. So a tap on the field is for typing, and the calendar opens from its
+ *  own button. Precedent: the date field of Material Design on phones. */
+function usePhoneCalendar(first = false) {
+  const phone = useSize() === 'phone'; const [shown, setShown] = useState(first);
+  useEffect(() => {
+    if (!shown) return undefined; const away = (e: PointerEvent) => { const at = e.target as Element; if (!at.closest('.ant-picker-panel-container')) { e.preventDefault(); setShown(false); } };
+    const later = window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0); return () => { window.clearTimeout(later); document.removeEventListener('pointerdown', away, true); };
+  }, [shown]);
+  const button = <button type="button" className="ss-date-open" aria-label="Open calendar" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setShown(true); }}><Icon name="calendar" size={20} /></button>;
+  return { phone, close: () => setShown(false), props: phone ? { open: shown, suffixIcon: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
+}
+const Told = ({ children }: { children: ReactNode }) => <span className="ss-date-told" role="alert"><Icon name="warning" />{children}</span>;
+
 type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void };
-function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, ...rest }: OneDateProps) {
+function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, status, ...rest }: OneDateProps) {
+  const [wrong, setWrong] = useState<string | null>(null); const calendar = usePhoneCalendar(Boolean(rest.defaultOpen));
   const unit = showTime ? 'minute' : 'day'; const formats = ways(format, showTime ? DATETIME_FORMATS : DATE_FORMATS); const once = useOnce<Dayjs | null>((a, b) => same(a, b, unit));
   const plain = !rest.picker || rest.picker === 'date';
   const allowed = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
-  return (
+  return (<>
     <AntDate
-      {...rest} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
-      onFocus={(e, i) => { once.clear(); onFocus?.(e, i); }}
-      onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats) : null; if (typed && allowed(typed) && !same(typed, value, unit)) { once.tell(typed); onChange?.(typed, typed.format(formats[0])); } onBlur?.(e, i); }}
-      onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
+      {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
+      onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
+      onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
+        if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
+        if (typed && allowed(typed) && !same(typed, value, unit)) { once.tell(typed); onChange?.(typed, typed.format(formats[0])); } onBlur?.(e, i); }}
+      onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next) setWrong(null); calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
     />
-  );
+    {wrong && <Told>{wrong}</Told>}
+  </>);
 }
 
 type Pair = [Dayjs | null, Dayjs | null];
@@ -51,14 +75,16 @@ function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, all
 
 export const DatePicker = Object.assign(OneDate, { RangePicker: DateRange });
 
-export function TimePicker({ format, onBlur, onFocus, onChange, value, ...rest }: TimePickerProps) {
+export function TimePicker({ format, onBlur, onFocus, onChange, value, status, ...rest }: TimePickerProps) {
+  const [wrong, setWrong] = useState<string | null>(null);
   const formats = ways(format as Format, TIME_FORMATS); const clock = (d: Dayjs | null | undefined) => d?.format('HH:mm') ?? null; const once = useOnce<Dayjs | null>((a, b) => clock(a) === clock(b));
-  return (
+  return (<>
     <AntTime
-      {...rest} value={value} format={formats as unknown as string}
-      onFocus={(e, i) => { once.clear(); onFocus?.(e, i); }}
-      onBlur={(e, i) => { const typed = typedDate(e.target, formats); if (typed && clock(typed) !== clock(value as Dayjs | null)) { const at = (value as Dayjs | null) ?? dayjs(); const next = at.hour(typed.hour()).minute(typed.minute()).second(0).millisecond(0); once.tell(next); onChange?.(next, next.format(formats[0])); } onBlur?.(e, i); }}
-      onChange={(d, s) => { if (!once.repeated((d as Dayjs | null) ?? null)) onChange?.(d, s); }}
+      {...rest} status={wrong ? 'error' : status} value={value} format={formats as unknown as string}
+      onFocus={(e, i) => { once.clear(); chooseAll(e); onFocus?.(e, i); }}
+      onBlur={(e, i) => { const typed = typedDate(e.target, formats); const half = unfinished(e, typed); setWrong(half ? `“${half}” is not a full time. Type it with AM or PM, such as 9:30 AM.` : null); if (half && value) { once.tell(null); onChange?.(null, ''); } if (typed && clock(typed) !== clock(value as Dayjs | null)) { const at = (value as Dayjs | null) ?? dayjs(); const next = at.hour(typed.hour()).minute(typed.minute()).second(0).millisecond(0); once.tell(next); onChange?.(next, next.format(formats[0])); } onBlur?.(e, i); }}
+      onChange={(d, s) => { if (d) setWrong(null); if (!once.repeated((d as Dayjs | null) ?? null)) onChange?.(d, s); }}
     />
-  );
+    {wrong && <Told>{wrong}</Told>}
+  </>);
 }

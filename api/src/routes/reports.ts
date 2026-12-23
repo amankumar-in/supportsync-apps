@@ -144,7 +144,12 @@ async function fiscal(ctx: Ctx) { return (await getSettings(ctx.agency.id)).fisc
 /** A dashboard as this person can read it: a widget about records their role may not see is left out, not shown as an error. */
 async function forReader(ctx: Ctx, d: DashboardDefinition): Promise<DashboardDefinition> {
   const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, case when audience = 'totals' then null else definition->>'object' end as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
-  return { ...d, widgets: d.widgets.filter((w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || mayRead(ctx, object); }) };
+  return { ...d, widgets: closeUp(d.widgets, (w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || mayRead(ctx, object); }) };
+}
+/** The parts that stay, moved together where one was taken out, so that no hole is left on the page. */
+function closeUp(all: DashboardDefinition['widgets'], stays: (w: DashboardDefinition['widgets'][number]) => boolean): DashboardDefinition['widgets'] {
+  const left = all.filter(stays); if (left.length === all.length) return all; const COLUMNS = 12; let x = 0; let y = 0; let row = 0;
+  return [...left].sort((a, b) => a.y - b.y || a.x - b.x).map((w) => { if (x + w.w > COLUMNS) { x = 0; y += row; row = 0; } const at = { ...w, x, y }; x += w.w; row = Math.max(row, w.h); return at; });
 }
 
 export async function reportRoutes(app: FastifyInstance) {
@@ -407,7 +412,9 @@ export async function reportRoutes(app: FastifyInstance) {
     if (!ctx.can('reports.view')) return { dashboard: null, canBuild: false };
     await ensureLibrary(ctx);
     const board = await homeDashboard(ctx);
-    return { dashboard: board ? { ...board, canChange: canChange(ctx, board) } : null, canBuild: ctx.can('reports.build') };
+    // Home shows only what the person may see, and not their tasks again: those stand above it. It is changed under Reports, where all of it is shown.
+    const seen = board ? await forReader(ctx, board.definition as DashboardDefinition) : null; const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task');
+    return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false } : null, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);

@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../env.js';
 import { sendUpload } from '../modules/messaging/files.js';
+import * as release from '../modules/portal/release.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { query } from '../db/client.js';
@@ -209,6 +210,12 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/care-plan/steps/:id/done', async (request) => wired.reportStepDone(await portal.requireView(request), id.parse(request.params).id));
+  app.get('/api/portal/notes', async (request) => release.memberNotes(await portal.requireView(request)));
+  app.get<{ Params: { id: string } }>('/api/portal/notes/:id/file', async (request, reply) => {
+    const file = await release.memberNoteFile(await portal.requireView(request), id.parse(request.params).id);
+    return reply.header('content-type', file.mime).header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('x-content-type-options', 'nosniff').send(file.data);
+  });
+  app.post<{ Params: { id: string } }>('/api/portal/notes/:id/review', async (request) => release.askNoteReview(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
