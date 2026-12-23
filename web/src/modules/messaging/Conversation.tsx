@@ -200,7 +200,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
-    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> },
+    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> }, { key: 'window', label: 'Open in a new window' },
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
@@ -221,6 +221,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     if (key === 'details' || key === 'link' || key === 'merge' || key === 'simulate') setDialog(key);
     else if (key === 'spam') { setBlockToo(true); setDialog('spam'); }
     else if (key === 'notspam') void patch({ spam: false }, 'Moved to the inbox'); else if (key === 'trash') void patch({ trash: true }, 'Moved to trash'); else if (key === 'restore') void patch({ trash: false }, 'Moved to the inbox');
+    else if (key === 'window') window.open(`/inbox?c=${id}&solo=1`, '_blank', 'popup,width=720,height=820');
     else if (key === 'print') { setWhole(true); void act('record_conversation_print', { thread_id: id }).then(() => setTimeout(() => window.print(), 60)).catch((e: unknown) => message.error(errorText(e))); }
     else if (key === 'task' || key === 'calltask') { setTaskMessage(null); setDialog(key); }
     else if (key === 'todo') setDialog('todo');

@@ -190,7 +190,9 @@ export function InboxPage() {
   if (bootError) return <Result status="warning" title="Could not load the inbox" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Retry</Button>} />;
 
   const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);
-  const showList = !phone || !openId;
+  /** One conversation in a window of its own, to write beside other work (COMM-047). */
+  const solo = params.get('solo') === '1' && Boolean(openId);
+  const showList = !solo && (!phone || !openId);
   const showConversation = Boolean(openId);
 
   const views = (
@@ -238,9 +240,9 @@ export function InboxPage() {
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
 
   return (
-    <div className={`msg-inbox ${wide ? 'msg-inbox-wide' : ''} ${phone ? 'msg-inbox-phone' : ''}`}>
-      {wide && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
-      {wide && views}
+    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''}`}>
+      {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
+      {wide && !solo && views}
       {showList && (
         <section className="msg-list-pane" aria-label="Conversations">
           <header className="msg-list-head">

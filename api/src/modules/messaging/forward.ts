@@ -26,7 +26,7 @@ export function forwardWords(ctx: Ctx, m: MessageRow, note: RichDoc | null): Ric
   return { type: 'doc', content: [...(note?.content ?? []), { type: 'horizontalRule' }, ...textDoc(head).content, ...(m.doc ?? textDoc(m.body)).content] };
 }
 
-export interface ForwardInput { messageId: string; to: CopyInput; subject?: string | null; body?: string | null; doc?: unknown; fileIds?: string[]; purpose?: string | null; purposeDetail?: string | null; categories?: DisclosureCategory[]; dryRun?: boolean }
+export interface ForwardInput { messageId: string; to: CopyInput; subject?: string | null; body?: string | null; doc?: unknown; fileIds?: string[]; purpose?: string | null; purposeDetail?: string | null; categories?: DisclosureCategory[]; asAttachment?: boolean; dryRun?: boolean }
 
 export async function forwardMessage(ctx: Ctx, input: ForwardInput): Promise<SendResult> {
   const { message, thread } = await messageFor(ctx, input.messageId, 'edit');
@@ -44,8 +44,14 @@ export async function forwardMessage(ctx: Ctx, input: ForwardInput): Promise<Sen
     if (!input.dryRun && !input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.dryRun && !input.categories?.length) throw fieldError('categories', 'Information shared is required.');
   }
-  const kept = new Set(message.attachments.map((f) => f.id)); const attachments = (input.fileIds ?? []).map((id) => { const f = message.attachments.find((x) => x.id === id); if (!f || !kept.has(id)) throw badRequest('Choose files of the message.'); return f; });
-  const note = cleanDoc(input.doc) ?? (input.body?.trim() ? textDoc(input.body.trim()) : null); const doc = forwardWords(ctx, message, note);
+  const kept = new Set(message.attachments.map((f) => f.id)); const attachments: MessageFile[] = (input.fileIds ?? []).map((id) => { const f = message.attachments.find((x) => x.id === id); if (!f || !kept.has(id)) throw badRequest('Choose files of the message.'); return f; });
+  const note = cleanDoc(input.doc) ?? (input.body?.trim() ? textDoc(input.body.trim()) : null); const doc = input.asAttachment ? note ?? textDoc('The email is attached.') : forwardWords(ctx, message, note);
+  // As a file: the email itself goes along unchanged, and only the note is in the new message.
+  if (input.asAttachment && !input.dryRun) {
+    if (message.channel !== 'email') throw badRequest('Only an email can be attached as a file.');
+    const eml = await mailFile(ctx, message.id);
+    attachments.push(await keepFile(ctx.agency.id, { name: eml.name, mime: 'message/rfc822', data: eml.data, object: 'conversation', recordId: thread.id, uploadedBy: ctx.user.id, description: null }));
+  }
   const participant = await (input.dryRun ? Promise.resolve(everyone.find((p) => p.ref_object === to.object && p.ref_id === to.id) ?? null) : addParticipant(ctx.agency.id, thread.id, { object: to.object, id: to.id }));
   const send = { channel: 'email' as const, doc, subject: (input.subject?.trim() || `Fwd: ${message.subject ?? 'Message'}`).slice(0, 200), participantId: participant?.id ?? null, attachments, filesChecked: true, keepState: true };
   // The rules are asked first: nothing is written to the disclosure log for an email that may not go.
