@@ -713,7 +713,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; /** Who confirmed, when it was not staff. */ confirmed_via?: string } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   // The agency's own status on the same fixed one: only the label moves.
   const step = action === 'agency_status' ? null : FLOW[action];
@@ -731,7 +731,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   const at = now().toISOString();
   const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
   if (action === 'approve') patch.show_as = 'busy';
-  if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
+  if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: input.confirmed_via ?? 'staff' });
   if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: personOf(ctx), board_cleared_at: null, ...(input.contact_confirmed ? { contact_confirmed_at: at, contact_confirmed_by: ctx.user.id } : {}), ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
   if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: personOf(ctx) }) });
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });

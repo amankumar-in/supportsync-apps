@@ -440,6 +440,9 @@ describe.skipIf(!url)('member app journey', () => {
     expect(listed.length).toBeGreaterThan(1);
     expect(listed.map((a) => a.start)).toEqual(listed.map((a) => a.start).sort());
     for (const a of listed) expect([null, 'care manager', 'backup care manager', 'care team']).toContain(a.with_role);
+    // A ride or an interpreter for one visit is one task for staff, however often it is asked.
+    for (const ask of ['ride', 'interpreter', 'ride']) expect((await call('POST', `/api/portal/appointments/${later}/ask`, member, { ask, note: 'ZZTEST front door' })).statusCode).toBe(200);
+    expect((await db.query<{ subject: string }>(`select subject from o_task where source_key like $1 order by subject`, [`visit_help:${later}:%`])).map((t) => t.subject)).toEqual(['Arrange an interpreter for an appointment', 'Arrange transportation for an appointment']);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
@@ -637,6 +640,22 @@ describe.skipIf(!url)('member app journey', () => {
     expect(overview.todo_notice).toMatchObject({ sent: false });
   });
 
+  it('shows a group visit to each person on its list, who can join but cannot change it for the others', async () => {
+    const made = await call('POST', '/api/o/member', staff, { first_name: 'Otto', last_name: 'Zzothermember', date_of_birth: '1980-01-02' }); expect(made.statusCode, made.body).toBeLessThan(300); const other = made.json().id as string;
+    const at = Date.now(); const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
+    const make = async (location_type: string, from: number) => { const r = await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'ZZTEST group with Otto', is_group: true, capacity: 8, roster: [{ member_id: other, status: 'enrolled' }, { member_id: memberId, status: 'enrolled' }], start_at: iso(from), end_at: iso(from + 30), location_type }, override_reason: 'Test' }); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().event.id as string; };
+    const inPerson = await make('site', 40); const video = await make('telehealth', 8);
+    const body = (await call('GET', '/api/portal/appointments', member)).body; expect(body).not.toMatch(/Otto|Zzothermember/); expect(body).not.toContain(other);
+    const list = JSON.parse(body).upcoming as Array<{ id: string; can_confirm: boolean; can_check_in: boolean; video_here: boolean; arrived: boolean }>;
+    expect(list.find((a) => a.id === inPerson)).toMatchObject({ can_confirm: false, can_check_in: false, arrived: false });
+    expect(list.find((a) => a.id === video)!.video_here).toBe(true);
+    for (const step of ['arrive', 'confirm']) expect((await call('POST', `/api/portal/appointments/${inPerson}/${step}`, member, {})).statusCode).toBe(409);
+    expect((await call('POST', `/api/portal/appointments/${inPerson}/ask`, member, { ask: 'cancel' })).json()).toMatchObject({ done: false });
+    expect((await db.query<{ status: string }>(`select status from o_calendar_event where id = $1`, [inPerson]))[0]!.status).toBe('scheduled');
+    expect((await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json()).toMatchObject({ role: 'member' });
+    await db.query(`update o_calendar_event set deleted_at = now() where id = any($1::uuid[])`, [[inPerson, video]]);
+  });
+
   it('sends a standard to-do in Spanish, files an Episode to-do, and shows staff the file before they accept it', async () => {
     const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
@@ -783,6 +802,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(listed).toContain('Read the open one'); expect(listed).not.toContain('Read the private one');
     expect(JSON.stringify((await call('GET', '/api/portal/home', member)).json())).toContain('Read the private one');
     // Limited to another Episode: the open one goes too.
+    // A form marked restricted is named to the member only.
+    for (const [name, sensitive] of [['ZZTEST open form', false], ['ZZTEST restricted form', true]] as const) await db.query(`insert into o_form_response (agency_id, member_id, form_id, form_name, version, status, fill_source, sensitive) values ($1, $2, gen_random_uuid(), $3, 1, 'draft', 'member', $4)`, [a!.agency_id, memberId, name, sensitive]);
+    const forms = async (who: Record<string, string>) => JSON.stringify((await call('GET', '/api/portal/home', who)).json());
+    expect(await forms(nora)).toContain('ZZTEST open form'); expect(await forms(nora)).not.toContain('ZZTEST restricted form');
+    expect(await forms(member)).toContain('ZZTEST restricted form');
     await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
     expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
   });
@@ -836,6 +860,9 @@ describe.skipIf(!url)('member app journey', () => {
     for (let n = 0; n < 2; n += 1) expect((await call('POST', `/api/portal/care-plan/steps/${step.id}/done`, member, {})).statusCode).toBe(200);
     expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
     expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
+    // A referral shows once it was sent, with where it stands in plain words.
+    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' });
+    expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([expect.objectContaining({ id: referral.id, service: 'food_assistance', organization: 'ZZTEST Food Bank', status: 'sent' })]);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
@@ -864,6 +891,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
     expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
     });
+  it('never shows a confidential home address back to the member website', async () => {
+    await db.query(`update o_member set confidential_address = true, street = '12 ZZTEST Home Rd', mailing_street = 'PO Box 7' where id = $1`, [memberId]);
+    const shown = (await call('GET', '/api/portal/profile', member)).json();
+    expect(shown).toMatchObject({ address_private: true, street: null, mailing_street: 'PO Box 7' });
+    expect(JSON.stringify(shown)).not.toContain('ZZTEST Home Rd');
+    await db.query(`update o_member set confidential_address = false where id = $1`, [memberId]);
+  });
+
   it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
     const list = (await call('GET', '/api/portal/security', member)).json();
     expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
@@ -904,9 +939,11 @@ describe.skipIf(!url)('member app journey', () => {
       // Reading is never asked for; a new phone number is.
       expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
       expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      expect((await call('POST', `/api/portal/helpers/${memberId}/stop`, member, {})).json().code).toBe('prove_again');
       // Sending records out asks too; reading what was asked for does not.
       expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).toBe('prove_again');
-      expect((await call('POST', '/api/portal/releases', member, {})).json().code).not.toBe(undefined);
+      const release = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical'], until_on: '2030-01-01' };
+      expect((await call('POST', '/api/portal/releases', member, release)).json().code).toBe('prove_again');
       expect((await call('GET', '/api/portal/releases', member)).statusCode).toBe(200);
       // Refusing an app is never asked for; allowing it is.
       const connect = async (allow: boolean) => (await call('POST', '/api/connect/00000000-0000-4000-8000-000000000000/member', member, { allow, resources: [] })).json().code;

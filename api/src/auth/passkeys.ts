@@ -3,7 +3,7 @@
 // a passkey would skip the agency's two-step verification.
 import { passkey } from '@better-auth/passkey';
 import { APIError, getSessionFromCtx } from 'better-auth/api';
-import { query } from '../db/client.js';
+import { queryAs } from '../db/client.js';
 import { env } from '../env.js';
 import { recordSignIn } from './events.js';
 
@@ -17,7 +17,7 @@ export const passkeyPlugin = () => passkey({
   authentication: {
     // Checked again at sign-in: a member who has since become staff keeps no way around the second step.
     afterVerification: async ({ clientData }) => {
-      const [own] = await query<{ user_id: string }>(`select user_id from passkey where credential_id = $1`, [clientData.id]);
+      const [own] = await queryAs<{ user_id: string }>('sign-in', `select user_id from passkey where credential_id = $1`, [clientData.id]);
       if (!own || !(await mayUsePasskey(own.user_id))) throw new APIError('FORBIDDEN', { code: 'PASSKEY_NOT_OFFERED', message: 'Sign in with your email and password.' });
     },
   },
@@ -25,8 +25,7 @@ export const passkeyPlugin = () => passkey({
 
 /** A member or a helper with an open account, and nobody who also works here. */
 export async function mayUsePasskey(userId: string): Promise<boolean> {
-  const [row] = await query<{ ok: boolean }>(
-    `select exists (select 1 from portal_account where user_id = $1 and status = 'active')
+  const [row] = await queryAs<{ ok: boolean }>('sign-in', `select exists (select 1 from portal_account where user_id = $1 and status = 'active')
        and not exists (select 1 from membership where user_id = $1 and status = 'active') and not exists (select 1 from pc_operator where user_id = $1) as ok`, [userId]);
   return row?.ok === true;
 }

@@ -9,6 +9,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   session_activity: ['ways', 'Last use of a sign-in'],
   two_factor: ['ways', 'Second step of a person'],
   verification: ['ways', 'Links to set a password'],
+  passkey: ['ways', 'Passkeys of a person'],
+  portal_step_up: ['ways', 'When a sign-in last proved who is there'],
   password_history: ['ways', 'Earlier passwords of a person'],
   auth_event: ['ways', 'Sign-in attempts, also of people who do not exist'],
   signing_ok: ['ways', 'Signing check of a sign-in'],

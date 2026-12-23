@@ -65,7 +65,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
   const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
-  const first = ['/my', '/my/messages', '/my/appointments', '/my/care-plan'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
+  const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   const out = <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button>;
   const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
@@ -73,7 +73,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     <div className="pt-app">
       {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
-        keep={() => papi('/api/portal/me')} ended={() => window.location.assign('/my/sign-in?reason=session_idle')} />
+        keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
       <ProveGate />
       <header className="pt-head">
         <div className="pt-head-in">
@@ -107,6 +107,13 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   );
 }
 
+/** The sign-in page, told where the person was headed. Only a path of the member website is kept. */
+const signInFor = (at: { pathname: string; search: string }, reason?: string) => {
+  const ask = new URLSearchParams(); if (at.pathname !== '/my') ask.set('next', `${at.pathname}${at.search}`); if (reason) ask.set('reason', reason);
+  const agency = new URLSearchParams(at.search).get('agency'); if (agency) ask.set('agency', agency);
+  return `/my/sign-in${ask.size ? `?${ask}` : ''}`;
+};
+
 function SignedIn() {
   const { t, setLang } = usePortal();
   const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
@@ -114,7 +121,8 @@ function SignedIn() {
   if (me.isLoading) return <div className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></div>;
   if (me.error) {
     const error = me.error as PortalError;
-    if (error.status === 401) return <Navigate to="/my/sign-in" replace />;
+    // Signing in comes back to the page the link was for (PORT-029).
+    if (error.status === 401) return <Navigate to={signInFor(window.location)} replace />;
     return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
   }
   const data = me.data!;

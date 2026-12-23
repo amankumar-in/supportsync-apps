@@ -1,7 +1,8 @@
 // The member's own sign-ins (PORT-032) and asking to stop a service (PORT-043). Precedent: MyChart's Security settings:
 // where you are signed in, and one button that signs out everywhere.
 import { endAllSessions, liveSessions } from '../../auth/sessions.js';
-import { query } from '../../db/client.js';
+import { queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { conflict, logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
 import { followUp, logEvent, neutral, type View } from './service.js';
@@ -47,17 +48,16 @@ export async function askToStop(view: View) {
 /** A way to sign in was added or removed: recorded at each agency where the person has an account, and a new one is told to them
  *  (PORT-023), and so is a removed one, by the messaging rules, which hold safe contact. */
 export async function passkeyChanged(userId: string, what: 'added' | 'removed'): Promise<void> {
-  const accounts = await query<{ id: string; agency_id: string; kind: string; member_id: string | null; grant_contact: string | null }>(
-    `select pa.id, pa.agency_id, pa.kind, pa.member_id, (select g.contact_id from portal_grant g where g.account_id = pa.id limit 1) as grant_contact
+  const accounts = await queryAs<{ id: string; agency_id: string; kind: string; member_id: string | null; grant_contact: string | null }>('member-website', `select pa.id, pa.agency_id, pa.kind, pa.member_id, (select g.contact_id from portal_grant g where g.account_id = pa.id limit 1) as grant_contact
        from portal_account pa where pa.user_id = $1 and pa.status = 'active'`, [userId]);
   for (const a of accounts) {
-    await logEvent({ agencyId: a.agency_id, memberId: a.member_id, accountId: a.id, actorKind: a.kind === 'member' ? 'member' : 'helper', actorName: a.kind === 'member' ? 'Member' : 'Helper', action: `passkey_${what}` });
+    await inAgency(a.agency_id, () => logEvent({ agencyId: a.agency_id, memberId: a.member_id, accountId: a.id, actorKind: a.kind === 'member' ? 'member' : 'helper', actorName: a.kind === 'member' ? 'Member' : 'Helper', action: `passkey_${what}` }));
     const to = a.kind === 'member' && a.member_id ? { memberId: a.member_id } : a.grant_contact ? { helperId: a.grant_contact } : null;
     if (!to) continue;
-    await sendToPerson({ agencyId: a.agency_id, userId: null, to, channel: 'either', use: 'security_notice',
+    await inAgency(a.agency_id, () => sendToPerson({ agencyId: a.agency_id, userId: null, to, channel: 'either', use: 'security_notice',
       subject: what === 'added' ? { en: 'New way to sign in', es: 'Nueva forma de iniciar sesión' } : { en: 'A way to sign in was removed', es: 'Se quitó una forma de iniciar sesión' },
       words: what === 'added' ? { en: 'A new way to sign in was added to your account. If this was not you, call us.', es: 'Se agregó una nueva forma de iniciar sesión en su cuenta. Si no fue usted, llámenos.' }
-        : { en: 'A way to sign in was removed from your account. If this was not you, call us.', es: 'Se quitó una forma de iniciar sesión de su cuenta. Si no fue usted, llámenos.' } })
+        : { en: 'A way to sign in was removed from your account. If this was not you, call us.', es: 'Se quitó una forma de iniciar sesión de su cuenta. Si no fue usted, llámenos.' } }))
       .catch(logFailure('Passkey notice'));
     break;
   }

@@ -13,7 +13,7 @@ import { auth } from '../../auth/auth.js';
 import { recordSignIn } from '../../auth/events.js';
 import { lockedUntil, lockMessage } from '../../auth/passwords.js';
 import { fromServerClock } from '../../auth/sessions.js';
-import { query } from '../../db/client.js';
+import { queryAs } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
@@ -28,7 +28,7 @@ async function sessionOf(request: FastifyRequest) {
 
 /** `createdAt` null: signing in does not count, the person must have shown it again. `strong`: a texted code does not count. */
 export async function recentlyProven(sessionId: string, createdAt: Date | string | null, strong = false): Promise<boolean> {
-  const [row] = await query<{ proven_at: Date | null; method: string | null }>(`select proven_at, method from portal_step_up where session_id = $1`, [sessionId]);
+  const [row] = await queryAs<{ proven_at: Date | null; method: string | null }>('member-website', `select proven_at, method from portal_step_up where session_id = $1`, [sessionId]);
   const shown = row?.proven_at && !(strong && row.method === 'text') ? new Date(row.proven_at).getTime() : 0;
   const last = Math.max(createdAt ? fromServerClock(createdAt).getTime() : 0, shown);
   return now().getTime() - last <= env.STEP_UP_MINUTES * 60_000;
@@ -41,8 +41,8 @@ export async function requireProof(request: FastifyRequest, view: View, { strong
   if (!(await recentlyProven(session.id, session.createdAt, strong))) throw new HttpError(403, strong ? 'prove_again_strong' : 'prove_again', view.lang === 'es' ? 'Confirme que es usted.' : 'Confirm it is you.');
 }
 
-const proven = (sessionId: string, method: 'passkey' | 'password' | 'text') => query(`insert into portal_step_up (session_id, proven_at, method) values ($1, $2, $3) on conflict (session_id) do update set proven_at = $2, method = $3, challenge = null`, [sessionId, now(), method]);
-const passkeysOf = (userId: string) => query<{ id: string; credential_id: string; public_key: string; counter: number; transports: string | null }>(`select id, credential_id, public_key, counter, transports from passkey where user_id = $1`, [userId]);
+const proven = (sessionId: string, method: 'passkey' | 'password' | 'text') => queryAs('member-website', `insert into portal_step_up (session_id, proven_at, method) values ($1, $2, $3) on conflict (session_id) do update set proven_at = $2, method = $3, challenge = null`, [sessionId, now(), method]);
+const passkeysOf = (userId: string) => queryAs<{ id: string; credential_id: string; public_key: string; counter: number; transports: string | null }>('member-website', `select id, credential_id, public_key, counter, transports from passkey where user_id = $1`, [userId]);
 const transportsOf = (t: string | null) => (t ? t.split(',') as AuthenticatorTransportFuture[] : undefined);
 const site = () => new URL(env.WEB_ORIGINS[0]!).hostname;
 
@@ -53,7 +53,7 @@ export async function proofWays(request: FastifyRequest) {
   let passkey = null;
   if (keys.length) {
     passkey = await generateAuthenticationOptions({ rpID: site(), allowCredentials: keys.map((k) => ({ id: k.credential_id, transports: transportsOf(k.transports) })), userVerification: 'required' });
-    await query(`insert into portal_step_up (session_id, challenge) values ($1, $2) on conflict (session_id) do update set challenge = $2`, [session.id, passkey.challenge]);
+    await queryAs('member-website', `insert into portal_step_up (session_id, challenge) values ($1, $2) on conflict (session_id) do update set challenge = $2`, [session.id, passkey.challenge]);
   }
   return { passkey, can_text: Boolean(await textCodeFor(user.id, { dry: true })) };
 }
@@ -73,22 +73,22 @@ export async function prove(request: FastifyRequest, input: { passkey?: unknown;
   let ok = false;
   if (input.password) {
     const context = await auth.$context;
-    const [account] = await query<{ password: string | null }>(`select password from account where user_id = $1 and provider_id = 'credential'`, [user.id]);
+    const [account] = await queryAs<{ password: string | null }>('member-website', `select password from account where user_id = $1 and provider_id = 'credential'`, [user.id]);
     ok = Boolean(account?.password) && await context.password.verify({ hash: account!.password!, password: input.password });
     // A wrong password counts toward the same lock as at sign-in.
     if (!ok) await recordSignIn({ email: user.email, userId: user.id, ...from, outcome: 'failed', method: 'password' });
   } else if (input.code) {
     const found = await checkCode(user.id, input.code, ['step']);
-    if (found) { ok = true; await query(`update portal_recovery set used_at = $2 where id = $1`, [found.id, now()]); }
+    if (found) { ok = true; await queryAs('member-website', `update portal_recovery set used_at = $2 where id = $1`, [found.id, now()]); }
   } else if (input.passkey) {
     const answer = input.passkey as AuthenticationResponseJSON;
-    const [row] = await query<{ challenge: string | null }>(`select challenge from portal_step_up where session_id = $1`, [session.id]);
+    const [row] = await queryAs<{ challenge: string | null }>('member-website', `select challenge from portal_step_up where session_id = $1`, [session.id]);
     const key = (await passkeysOf(user.id)).find((k) => k.credential_id === answer.id);
     if (row?.challenge && key) {
       const result = await verifyAuthenticationResponse({ response: answer, expectedChallenge: row.challenge, expectedOrigin: env.WEB_ORIGINS, expectedRPID: site(), requireUserVerification: true,
         credential: { id: key.credential_id, publicKey: new Uint8Array(Buffer.from(key.public_key, 'base64')), counter: key.counter, transports: transportsOf(key.transports) } }).catch(() => null);
       ok = result?.verified === true;
-      if (ok) await query(`update passkey set counter = $2 where id = $1`, [key.id, result!.authenticationInfo.newCounter]);
+      if (ok) await queryAs('member-website', `update passkey set counter = $2 where id = $1`, [key.id, result!.authenticationInfo.newCounter]);
     }
   }
   if (!ok) throw refused();
