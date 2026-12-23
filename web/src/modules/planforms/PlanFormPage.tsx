@@ -6,7 +6,7 @@
 import { useAssistantAnswers } from '../assistant/filled';
 import { CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Descriptions, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,15 +18,18 @@ import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, rejectForm, setBillingReadiness, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 import { dateFormats } from '../../lib/dates-input';
 import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
 import { Back } from '../../ui/Page';
 
-type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
+type Dialog = null | 'finalize' | 'send' | 'confirm' | 'reject' | 'billing' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
 const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatment information', HOUSING: 'housing information' };
-const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, cancelled: 0 } as const;
+const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, cancelled: 0, rejected: 3 } as const;
+const CLINICAL = { pending: 'Pending review', approved: 'Approved', returned: 'Returned' } as const;
+const BILLING = { ready: 'Ready', not_ready: 'Not ready' } as const;
+const ACCEPTANCE = { not_submitted: 'Not submitted', submitted: 'Submitted, no answer recorded', received: 'Received by the plan', rejected: 'Rejected by the plan' } as const;
 
 export function PlanFormPage() {
   const { id = '' } = useParams();
@@ -110,6 +113,9 @@ export function PlanFormPage() {
   const review = () => { const next = toCheck[(toCheck.indexOf(focus ?? '') + 1) % toCheck.length]; if (next) goTo(next); };
   const reviewing = useRef(false); const [searchParams] = useSearchParams(); const asked = searchParams.get('review') === '1' && toCheck.length > 0 && Boolean(blank.data);
   useEffect(() => { if (!asked || reviewing.current) return undefined; reviewing.current = true; const t = setTimeout(() => goTo(toCheck[0]!), 900); return () => clearTimeout(t); }); // Once, when the pages are drawn.
+  // A task for blank required answers opens its page.
+  const jumped = useRef(false); const atPage = Number(searchParams.get('page')) || 0; const drawn = Boolean(blank.data);
+  useEffect(() => { if (jumped.current || !atPage || !drawn || !v) return undefined; const first = v.todo.find((t) => t.page === atPage)?.control ?? v.controls.find((c) => c.page === atPage)?.key; if (!first) return undefined; jumped.current = true; const t = setTimeout(() => goTo(first), 900); return () => clearTimeout(t); });
   const overlay = useCallback((page: PageInfo) => (byPage.get(page.number) ?? []).map((c) => {
     const box = { x: c.x, y: page.height - c.y - c.h, width: c.w, height: c.h };
     const name = clean(c.label) || c.name;
@@ -234,7 +240,8 @@ export function PlanFormPage() {
           {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={penReason(pen.pen, meta.user.id) ?? v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={pen.reading || Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
           {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record submission</Button>}
           {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record plan acknowledgment</Button>}
-          {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Correct form</Button>}
+          {['sent', 'acknowledged'].includes(v.status) && v.can.act && !onFile && <Button onClick={() => void open('reject')}>Record plan rejection</Button>}
+          {['finalized', 'sent', 'acknowledged', 'rejected'].includes(v.status) && v.can.act && <Button type={v.status === 'rejected' ? 'primary' : 'default'} onClick={() => void open('correct')}>Correct form</Button>}
         </Space>
       </header>
       {v.memberLanguage && v.status === 'draft' && <Alert className="pf-alert" type="warning" showIcon title={`Member’s written language is ${v.memberLanguage}. This form is in ${v.form.language}.`} />}
@@ -276,6 +283,18 @@ export function PlanFormPage() {
             ]} />
             {v.final && <Typography.Paragraph type="secondary" className="pf-hash">Final copy SHA-256: <Typography.Text code copyable>{v.final.sha256}</Typography.Text></Typography.Paragraph>}
           </section>
+
+          {v.statuses && (
+            <section className="pf-card">
+              <Typography.Title level={5}>Status</Typography.Title>
+              <Descriptions size="small" column={1} items={[
+                { key: 'clinical', label: 'Clinical approval', children: v.statuses.clinical ? CLINICAL[v.statuses.clinical] : 'Not submitted' },
+                { key: 'billing', label: 'Billing readiness', children: <>{v.statuses.billing.status ? `${BILLING[v.statuses.billing.status]}${v.statuses.billing.by ? `, ${v.statuses.billing.by}` : ''}` : 'Not reviewed'}{v.statuses.billing.note && <div>{v.statuses.billing.note}</div>}</> },
+                { key: 'plan', label: 'Plan acceptance', children: <>{ACCEPTANCE[v.statuses.plan]}{v.statuses.rejected && <div>{v.statuses.rejected.reason} ({formatDate(v.statuses.rejected.at)}{v.statuses.rejected.by ? `, recorded by ${v.statuses.rejected.by}` : ''})</div>}</> },
+              ]} />
+              {v.can.billing && <Button size="small" onClick={() => void open('billing')}>Record billing readiness</Button>}
+            </section>
+          )}
 
           {questions > 0 && (
             <section className="pf-card">
@@ -404,6 +423,25 @@ export function PlanFormPage() {
           <Form.Item name="via" label="Submission method" initialValue="portal" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
           <Form.Item name="sentAt" label="Date submitted" initialValue={dayjs().toISOString()} rules={[{ required: true, message: 'Date submitted is required.' }]}><DateInput showTime disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal open={dialog === 'reject'} title="Record plan rejection" okText="Record rejection" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reason: string; at?: string }) => run('Rejection recorded.', async () => set(await rejectForm(id, { reason: values.reason, at: values.at ? values.at : null }))))}>
+        {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
+        <Typography.Paragraph>Version {v.version} cannot be sent again. A correction makes the version to send.</Typography.Paragraph>
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="reason" label="Plan’s reason" rules={[{ required: true, whitespace: true, message: 'Plan’s reason is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="at" label="Rejection date" initialValue={dayjs().toISOString()} rules={[{ required: true, message: 'Rejection date is required.' }]}><DateInput showTime disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal open={dialog === 'billing'} title="Record billing readiness" okText="Record billing readiness" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { status: 'ready' | 'not_ready'; note?: string }) => run('Billing readiness recorded.', async () => set(await setBillingReadiness(id, { status: values.status, note: values.note ?? null }))))}>
+        {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="status" label="Billing readiness" rules={[{ required: true, message: 'Billing readiness is required.' }]}><Radio.Group optionType="button" options={[{ value: 'ready', label: 'Ready' }, { value: 'not_ready', label: 'Not ready' }]} /></Form.Item>
+          <Form.Item name="note" label="Comments"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>
         </Form>
       </Modal>
 

@@ -37,10 +37,11 @@ const keepDefaults = () => {};
 list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')], true);
 list('form_status', 'Form status', [c('draft', 'Draft', 'default'), c('published', 'Published', 'green'), c('retired', 'Retired', 'default', true)], true);
 list('form_filler', 'Completed by', [c('staff', 'Staff'), c('member', 'Member (through a link)')], true);
-list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form')], true);
+list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form'), c('not_recorded', 'License not recorded', 'red')], true);
 list('form_response_status', 'Response status', [c('draft', 'In progress', 'default'), c('completed', 'Completed', 'blue'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan')], true);
 list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Member'), c('staff_assisted', 'Staff with the member')], true);
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
+list('form_delivery', 'How it was given', [c('in_person', 'In person'), c('telephone', 'Telephone'), c('video', 'Video'), c('member_online', 'Member online'), c('offline_field', 'Offline in the field')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
@@ -197,7 +198,7 @@ defineObject({
     text('form_key', 'Form key', { readOnly: true }), text('form_name', 'Form', { readOnly: true, searchable: true }), pick('category', 'Category', 'form_category', { readOnly: true }),
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
     pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 5 }),
-    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
+    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('given_by_method', 'How it was given', 'form_delivery'), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
@@ -207,12 +208,12 @@ defineObject({
     datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
-    json('override', 'Score override', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
+    json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
   sections: [
-    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
+    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'given_by_method', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
     { key: 'result', label: 'Result', columns: 3, fields: ['total_score', 'score_band', 'outcome', 'stop_reason', 'flags', 'practice_mode'] },
     { key: 'sign', label: 'Signature', columns: 3, fields: ['completed_at', 'completed_by', 'verified', 'verified_by', 'verified_at', 'signed_at', 'signed_by', 'signer_name', 'signer_credentials', 'review_status', 'reviewed_by', 'reviewed_at', 'review_comment'] },
   ],
@@ -963,11 +964,12 @@ defineObject({
     pick('loop_status', 'Referral status', 'referral_loop_status', { default: 'pending', readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
     pick('closure_reason', 'Loop closure reason', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), date('first_service_on', 'First service date'),
+    ref('screening_response_id', 'Screening', 'form_response', { readOnly: true }), area('screening_summary', 'Screening result', { readOnly: true }),
     date('follow_up_date', 'Next follow-up date'), user('follow_up_owner_id', 'Follow-up owner', { default: '$me' }), ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), num('follow_up_count', 'Follow-up count', { readOnly: true, default: 0 }),
     ref('prior_referral_id', 'Prior referral', 'referral_out'), ref('goal_id', 'Care plan goal', 'care_plan_goal'), ref('note_id', 'From note', 'note'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
     { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'route', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
     { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['plan_tracked', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },

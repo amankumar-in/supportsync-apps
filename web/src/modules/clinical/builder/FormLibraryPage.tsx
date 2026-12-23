@@ -11,6 +11,8 @@ import { CATEGORY_LABELS } from './defs';
 import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
 import { DataTable } from '../../../platform/DataTable';
 
+const LICENSE_WORDS: Record<string, string> = { public_domain: 'Public domain', free_with_attribution: 'Free to use with credit', permission_needed: 'Permission needed', government_form: 'Government form', agency_owned: 'Our own form', not_recorded: 'License not recorded' };
+
 export function FormLibraryPage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
@@ -60,14 +62,16 @@ export function FormLibraryPage() {
                 {f.standard && <Tag>Standard</Tag>}{f.locked_content && <Tag>Fixed wording</Tag>}
                 {f.wording_pending && <Tag color="orange">Wording not loaded</Tag>}{f.license_confirm_needed && !f.license_confirmed_at && <Tag color="orange">License unconfirmed</Tag>}
               </Space> },
+              { title: 'License', key: 'license', render: (_, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'License not recorded' },
+              { title: 'Source', key: 'source', render: (_, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') },
               { title: 'Languages', key: 'lang', render: (_, f: FormRow) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
               { title: 'Date published', key: 'pub', render: (_, f: FormRow) => formatDate(f.published_at) },
               { title: '', key: 'act', width: 120, render: (_, f: FormRow) => (
                 <Space>
                   <Dropdown trigger={['click']} menu={{ items: [
-                    { key: 'copy', icon: <CopyOutlined />, label: 'Clone' },
+                    ...(f.license_status === 'not_recorded' ? [] : [{ key: 'copy', icon: <CopyOutlined />, label: 'Clone' }]),
                     ...(f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', icon: <SafetyCertificateOutlined />, label: 'Confirm license' }] : []),
-                    ...(f.wording_pending ? [{ key: 'wording', label: 'Load licensed wording' }] : []),
+                    ...(f.wording_pending && f.locked_content ? [{ key: 'wording', label: 'Load licensed wording' }] : []),
                     { key: 'retire', icon: <StopOutlined />, label: f.status === 'retired' ? 'Reactivate' : 'Retire', danger: f.status !== 'retired' },
                   ], onClick: ({ key }) => { if (key === 'copy') { setCopyFrom(f); setNewOpen(true); } else if (key === 'license') setLicense(f); else if (key === 'wording') setWording(f); else if (key === 'retire') retire(f, f.status !== 'retired'); } }}>
                     <Button size="small">More</Button>

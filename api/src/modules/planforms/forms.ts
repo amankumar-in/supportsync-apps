@@ -23,6 +23,7 @@ import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
+import { blankTasks } from '../clinical/assessment-tasks.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
@@ -328,10 +329,16 @@ export async function view(ctx: Ctx, id: string) {
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
     review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null, unansweredReason: (record.unanswered_reason as string | null) ?? null } : null,
+    statuses: record.form_kind === 'assessment' ? {
+      clinical: (record.review_status as string | null) ?? null,
+      billing: { status: (record.billing_status as string | null) ?? null, at: record.billing_at ?? null, note: (record.billing_note as string | null) ?? null, by: record.billing_by ? (await query<{ name: string }>(`select name from "user" where id = $1`, [record.billing_by]))[0]?.name ?? null : null },
+      plan: record.answer === 'rejected' ? 'rejected' : record.acknowledged_at ? 'received' : record.sent_at ? 'submitted' : 'not_submitted',
+      rejected: record.answer === 'rejected' ? { at: record.answered_on, reason: record.answer_note, by: (await query<{ name: string }>(`select name from "user" where id = $1`, [record.answered_by]))[0]?.name ?? null } : null,
+    } : null,
     holds: (await openHolds(String(record.id))).map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), billing: ctx.can('billing.submit') && record.form_kind === 'assessment' && !['superseded', 'cancelled'].includes(String(record.status)), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
   };
 }
 
@@ -374,6 +381,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
   await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict')));
+  if (needsReview(form)) await blankTasks(ctx, record, form.title, blankRequired(compute(form, subject, next)), form.pages, false);
   return view(ctx, id);
 }
 
@@ -397,6 +405,8 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
 
 /** The plan's assessment form is the member's assessment, so a second person reviews it before it is signed. */
 const needsReview = (form: FormDef) => form.kind === 'assessment';
+/** The answers the form marks as required that are still blank. */
+const blankRequired = (state: ReturnType<typeof compute>) => state.todo.filter((t) => t.kind === 'entry' || t.kind === 'record').filter((t) => state.controls.some((c) => c.key === t.control && c.required));
 
 /** Sends a draft assessment form to a reviewer. It cannot be changed while it waits. */
 export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null, unansweredReason?: string | null) {
@@ -417,6 +427,7 @@ export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | 
   if (open && !why) throw badRequest(`${count(open, 'question is', 'questions are')} unanswered. Answer them, or say why they are left blank.`);
   await openReview(ctx, { type: 'assessment', object: 'plan_form', record_id: id, summary: `${form.title} ${String(record.number)}`, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, reviewer_id: reviewerId });
   await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, unanswered_reason: open ? why : null, ...ties(subject, record) }), { reason: open ? `Sent for review with ${count(open, 'unanswered question')}: ${why}` : 'Sent for review' });
+  await blankTasks(ctx, { ...record, ...ties(subject, record), review_requested_by: ctx.user.id }, form.title, blankRequired(state), form.pages, true);
   return view(ctx, id);
 }
 
@@ -678,7 +689,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
 export async function correct(ctx: Ctx, id: string, reason: string) {
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
-  if (!['finalized', 'sent', 'acknowledged'].includes(String(record.status))) throw conflict(record.status === 'draft' ? 'A draft can simply be changed.' : 'This version has already been replaced.');
+  if (!['finalized', 'sent', 'acknowledged', 'rejected'].includes(String(record.status))) throw conflict(record.status === 'draft' ? 'A draft can simply be changed.' : 'This version has already been replaced.');
   if (!reason.trim()) throw badRequest('Say what is being corrected and why.');
   const [open] = await query<{ id: string }>(`select id from o_plan_form where agency_id = $1 and deleted_at is null and correction_of_id = $2 and status = 'draft'`, [ctx.agency.id, id]);
   if (open) return { id: open.id, created: false };
@@ -696,6 +707,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   const { record, subject } = await load(ctx, id);
   if (record.status === 'draft') throw conflict('Finalize the form before sending it. Only a final copy is sent.');
   if (record.status === 'superseded' || record.status === 'cancelled') throw conflict('This version was replaced. Send the current version.');
+  if (record.status === 'rejected') throw conflict('The plan rejected this version. Make a correction and send the new version.');
   if (record.sent_at) throw conflict(`This version was already recorded as sent on ${agencyDay(ctx, record.sent_at)}. To send it again after a change, make a correction.`);
   let at = input.sentAt ? new Date(input.sentAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
@@ -721,11 +733,34 @@ export async function acknowledge(ctx: Ctx, id: string, input: { reference: stri
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
   if (!record.sent_at) throw conflict('Record that the form was sent before recording the plan’s confirmation.');
+  if (record.status === 'rejected') throw conflict('The plan rejected this version.');
   if (record.acknowledged_at) throw conflict('The plan’s confirmation is already recorded.');
   if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation number, or say how the plan confirmed it.');
   const at = input.at ? new Date(input.at) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The confirmation time cannot be in the future.');
   await updateRecord(ctx, 'plan_form', id, internal({ status: 'acknowledged', acknowledged_at: at.toISOString(), acknowledged_by: ctx.user.id, ack_reference: input.reference.trim() }));
+  return view(ctx, id);
+}
+
+/** A named person records that the plan rejected the version they were sent. It cannot be sent again. */
+export async function reject(ctx: Ctx, id: string, input: { reason: string; at?: string | null }) {
+  need(ctx, 'edit');
+  const { record } = await load(ctx, id);
+  if (!['sent', 'acknowledged'].includes(String(record.status))) throw conflict(record.status === 'rejected' ? 'The rejection is already recorded.' : 'Record that the form was sent before recording the plan’s rejection.');
+  if (!input.reason.trim()) throw badRequest('Plan’s reason is required.');
+  const at = input.at ? new Date(input.at) : now();
+  if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The rejection time cannot be in the future.');
+  await updateRecord(ctx, 'plan_form', id, internal({ status: 'rejected', answer: 'rejected', answered_on: dayIn(ctx.agency.timezone, at), answered_by: ctx.user.id, answer_note: input.reason.trim() }), { reason: 'The plan rejected it' });
+  await createTask(ctx, { subject: `Correct the form the plan rejected: ${String(record.form_title)}`.slice(0, 200), description: input.reason.trim(), assignee_id: String(record.sent_by ?? ctx.user.id), member_id: record.member_id as string | null, episode_id: record.episode_id as string | null, type: 'follow_up', priority: 'high', due_date: agencyToday(ctx), source: 'Plan form', source_key: `plan_form:${id}:rejected` });
+  return view(ctx, id);
+}
+
+/** Billing readiness of an assessment, recorded by billing. It is its own status: approval and the plan's answer do not set it, and it sets neither. */
+export async function setBillingReadiness(ctx: Ctx, id: string, input: { status: 'ready' | 'not_ready'; note?: string | null }) {
+  if (!ctx.can('billing.submit')) throw forbidden('Your role cannot record billing readiness.');
+  const { record } = await load(ctx, id);
+  if (input.status === 'not_ready' && !(input.note ?? '').trim()) throw badRequest('Comments is required: say what is missing.');
+  await updateRecord(ctx, 'plan_form', id, internal({ billing_status: input.status, billing_by: ctx.user.id, billing_at: now().toISOString(), billing_note: (input.note ?? '').trim() || null }), { reason: 'Billing readiness recorded' });
   return view(ctx, id);
 }
 

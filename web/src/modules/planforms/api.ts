@@ -9,7 +9,8 @@ export interface ControlState {
 export interface Todo { control: string; page: number; label: string; message: string; fix?: Fix; kind: 'conflict' | 'record' | 'entry' | 'print' }
 export interface VersionRow { id: string; number: string; formId: string; title: string; version: number; status: string; finalizedAt: string | null; sentAt: string | null; acknowledgeBy: string | null; acknowledgedAt: string | null }
 export interface PlanFormView {
-  id: string; number: string; version: number; status: 'draft' | 'finalized' | 'sent' | 'acknowledged' | 'superseded' | 'cancelled';
+  id: string; number: string; version: number; status: 'draft' | 'finalized' | 'sent' | 'acknowledged' | 'superseded' | 'cancelled' | 'rejected';
+  statuses: { clinical: 'pending' | 'approved' | 'returned' | null; billing: { status: 'ready' | 'not_ready' | null; at: string | null; note: string | null; by: string | null }; plan: 'not_submitted' | 'submitted' | 'received' | 'rejected'; rejected: { at: string; reason: string | null; by: string | null } | null } | null;
   form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string; consent: { tied: string[] } | null };
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
@@ -22,7 +23,7 @@ export interface PlanFormView {
   versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
   holds: Array<{ id: string; code: string; reason: string; clearsWhen: string; openedAt: string }>;
   review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null; unansweredReason: string | null } | null;
-  can: { edit: boolean; act: boolean; review: boolean; withdraw: boolean };
+  can: { edit: boolean; act: boolean; billing: boolean; review: boolean; withdraw: boolean };
   signing: { requestId: string; status: string; documentId: string | null; documentName: string | null; signers: string | null; signedOn: string | null; current: boolean } | null;
   memberLanguage: string | null;
 }
@@ -59,6 +60,8 @@ export const getCaseHolds = (episodeId: string) => api<{ holds: CaseHold[] }>(`/
 export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
 export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
 export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });
+export const rejectForm = (id: string, body: { reason: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/reject`, { json: body });
+export const setBillingReadiness = (id: string, body: { status: 'ready' | 'not_ready'; note?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/billing-readiness`, { json: body });
 export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`/api/plan-forms/${id}/cancel`, { json: { reason } });
 
 export const STATUS: Record<string, { label: string; color: string }> = {

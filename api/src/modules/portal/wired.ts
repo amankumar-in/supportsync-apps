@@ -27,8 +27,8 @@ async function safely<T>(part: string, fallback: T, work: () => Promise<T>): Pro
   catch (error) { if (error instanceof HttpError) throw error; console.error(`Member website: ${part} is not available`, error); return fallback; }
 }
 
-/** The web page that fills in a form through a link is not built yet, so forms are listed but opened with staff help. */
-export const FORM_PAGE_READY = false;
+/** Forms open on the page a member link leads to. */
+export const FORM_PAGE_READY = true;
 
 async function staffNames(agencyId: string, ids: Array<string | null | undefined>): Promise<Map<string, { first: string; name: string; title: string | null }>> {
   const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
@@ -258,6 +258,17 @@ export async function listForms(view: View) {
       `select id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
     return rows.map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: FORM_PAGE_READY }));
   });
+}
+
+/** Opens one of the member's own waiting forms: a link for this sitting, to the same page a form link leads to. */
+export async function openForm(view: View, id: string) {
+  noPreview(view);
+  const form = (await listForms(view)).find((f) => f.id === id);
+  if (!form) throw neutral();
+  const { token, hash } = newToken();
+  await query(`update o_form_response set link_token_hash = $3, link_expires_at = $4, link_used_at = null where agency_id = $1 and id = $2 and status = 'draft'`, [view.agency.id, id, hash, new Date(now().getTime() + 2 * 3600_000)]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'form_opened', detail: { form: id } });
+  return { path: `/form/${token}` };
 }
 
 export async function callMeAboutForm(view: View, id: string) {
