@@ -45,7 +45,7 @@ async function relationships(ctx: Ctx, memberId: string) {
 const memberId = z.uuid('Member is required.').describe('The member.');
 
 defineAction({
-  name: 'list_relationships', title: 'List a member’s family, helpers and supports', effect: 'read', permission: ['member.view'],
+  name: 'list_member_relationships', title: 'List a member’s family, helpers and supports', effect: 'read', permission: ['member.view'],
   description: 'The people around one member: household, family and helpers with what staff may tell each, outside supports, and members this person is a helper for.',
   input: z.object({ member_id: memberId }),
   run: (ctx, i) => relationships(ctx, i.member_id),

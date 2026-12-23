@@ -24,7 +24,7 @@ interface Around {
   helperFor: Array<{ id: string; memberId: string; name: string; relationship: string | null }>;
 }
 
-const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_relationships', { json: { member_id: memberId } }) });
+const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_member_relationships', { json: { member_id: memberId } }) });
 
 /** A tag or the approval notice already says a grant is waiting, so the line only says what that means. */
 const told = (p: Person) => (p.told!.basis === 'waiting' ? 'Do not share yet.' : p.told!.words.replace(' (grant)', ''));

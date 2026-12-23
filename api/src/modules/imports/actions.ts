@@ -47,8 +47,9 @@ defineAction({
   input: z.object({
     import_id: id, mapping: z.array(columnMap).max(500).optional().describe('One entry per column: column, field (null: not imported), date_order (mdy, dmy, ymd), values (word in the file to list value).'), mode: z.enum(['create', 'update', 'upsert']).optional().describe('create: only add. update: only change existing records. upsert: change those that exist, add the rest.'),
     match_field: z.string().max(80).nullable().optional().describe('The unique field that finds an existing record. Needed for update and upsert.'), automations: z.boolean().optional().describe('Tasks, workflows and automation rules react to the records.'), notify: z.boolean().optional().describe('Appointments: tell members and guests about future ones.'), use_mapping: z.uuid().nullable().optional().describe('A saved mapping to apply.'),
+    same: z.record(z.string().max(80), z.string().max(120)).optional().describe('For required list fields the file has no column for: field to the list value every row gets, for example {"source":"outreach_event"}.'),
   }),
-  run: async (ctx, { import_id, automations, notify, ...i }) => viewBatch(ctx, await setColumns(ctx, import_id, { ...i, options: { ...(automations === undefined ? {} : { automations }), ...(notify === undefined ? {} : { notify }) } })),
+  run: async (ctx, { import_id, automations, notify, same, ...i }) => viewBatch(ctx, await setColumns(ctx, import_id, { ...i, options: { ...(same === undefined ? {} : { same }), ...(automations === undefined ? {} : { automations }), ...(notify === undefined ? {} : { notify }) } })),
 });
 defineAction({ name: 'check_import', title: 'Check an import', effect: 'draft', permission: ['data.import'], description: 'Checks every row with the same rules as a normal save and looks for duplicates. Changes no record. Runs in the background; get_import shows when it is ready.', input: z.object({ import_id: id }), run: async (ctx, i) => brief(await startCheck(ctx, i.import_id)) });
 defineAction({

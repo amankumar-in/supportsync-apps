@@ -119,6 +119,8 @@ export interface ObjectDef {
   related?: RelatedDef[];
   /** Picklist field shown as a progress path on the record and used for board (kanban) columns. */
   stageField?: string;
+  /** The picklist field that says which of the stages apply: the pipeline of an opportunity, the type of a lead. */
+  processField?: string;
   /** Date or datetime field used by the calendar view of the list. */
   dateField?: string;
   /** Prefix for the automatic record number (field "number"), e.g. REF gives REF-000123. */
@@ -160,6 +162,22 @@ export interface PicklistOption {
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
   pipelines?: string[];
+  /** For stage lists: a closed value that was won or lost. */
+  outcome?: 'won' | 'lost' | null;
+  /** Chance of winning in this stage, 0 to 100, and where it counts in the forecast. */
+  probability?: number | null;
+  forecast?: 'pipeline' | 'best_case' | 'commit' | 'omitted' | null;
+  /** Fields that must be filled before a record enters this stage, and the roles (by key) that may move one here. Nobody is left out when empty. */
+  required?: string[];
+  roles?: string[];
+  /** What to do in this stage, shown under the stages on the record. */
+  guidance?: string;
+  /** Days without any activity after which the record is marked. */
+  stale_days?: number | null;
+  /** For relationships: how the other record reads the same link. */
+  reverse?: string;
+  /** For pipelines: records only move to a later stage. */
+  forward_only?: boolean;
 }
 
 export interface Filter {

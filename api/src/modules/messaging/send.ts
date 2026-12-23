@@ -1,4 +1,4 @@
-// The one way to text or email a member or helper from any part of the product. The caller says who, what for and the words; every sending rule is checked here (permission, opt-out,
+// The one way to text or email a member, helper, lead or partner contact from any part of the product. The caller says who, what for and the words; every sending rule is checked here (permission, opt-out,
 // safety hold, a member who died, a closed case, confirmed number, wording, private details, length, limits, quiet hours) and once more at the moment the message leaves (sender.ts).
 // Either it is queued, or the answer says in words why not. Nothing else queues a message to a member: queueOutbox is for staff and for people outside.
 import { query } from '../../db/client.js';
@@ -20,7 +20,7 @@ export interface SendToPerson {
   /** "either": by text when the rules allow it, else by email. */ channel: 'sms' | 'email' | 'either';
   use: SendUse;
   /** For `member_notice`: how many things wait. The words are the product's own ("You have 1 item to review" with the link to the member website) and never say what it is. */ count?: number;
-  /** Fixed wording of the product, without a name, a service or any health detail. The agency's name and the way to opt out are added here. */ words?: Words; subject?: Words;
+  /** Fixed wording of the product, without a name, a service or any health detail. The agency's name and the way to opt out are added here. */ words?: Words; subject?: Words; /** False: the words were typed for this message and nobody approved them. */ approved?: boolean; /** Many people get these words: the rules for lists apply. */ bulk?: boolean;
   /** Instead of words: a message template that somebody approved, with more merge fields when it needs them. */ templateId?: string; data?: MergeData;
   /** The record it is about, shown in the message log. */ about?: { object: string; id: string }; episodeId?: string | null;
   /** Not before this time, and not at all when it could only go after this one. */ notBefore?: Date | null; notAfter?: Date | null;
@@ -50,7 +50,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   return one(input.channel, input.ask === true);
 
   async function one(channel: 'sms' | 'email', ask: boolean): Promise<SendAnswer> {
-    const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = true; let templateId: string | null = null;
+    const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = input.approved !== false; let templateId: string | null = null;
     if (rule.neutral) { const w = itemWords(memberLink(agency!), lang, input.count); body = channel === 'sms' ? w.sms : w.email; subject = w.subject; }
     if (input.templateId) {
       const all = await templatesFor(agency!.id, input.userId); if (!all.some((t) => t.id === input.templateId)) return no('The message template no longer exists.'); const r = await renderFor(agency!, all, input.templateId, person, null, input.data);
@@ -59,14 +59,14 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     }
     const at = now(); const start = input.notBefore && input.notBefore > at ? input.notBefore : at; const use = rule;
     // The rules are read for the moment it would leave, so a message for tomorrow morning is not held for tonight's quiet hours.
-    const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, at: start, use: input.use, episodeId: input.episodeId ?? null, urgentReason: input.urgent ?? null });
+    const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, at: start, use: input.use, ...(input.bulk ? { recipients: 2 } : {}), episodeId: input.episodeId ?? null, urgentReason: input.urgent ?? null });
     const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
     const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId, about: input.about ?? null, templateId };
     if (reasons.length) { if (!ask) { await logBlocked({ ...log, outcome: 'blocked', reasons }); if (!d.connectionReason && input.channel !== 'either') await callInstead(agency!.id, person, input.use, d.decision.checks, reasons, input.about ?? null).catch(logFailure('Task to call the member')); } return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
       [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
-        JSON.stringify({ recheck: true, use: input.use, ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
+        JSON.stringify({ recheck: true, use: input.use, ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };
   }

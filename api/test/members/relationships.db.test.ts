@@ -11,7 +11,7 @@ describe.skipIf(!url)('relationships', () => {
   let ctx: Ctx;
   let first = ''; let second = '';
   type Around = { people: Array<{ name: string; memberId: string | null; household: boolean; told: { basis: string } | null }>; helperFor: Array<{ memberId: string }> };
-  const around = (id: string) => actions.runAction(ctx, 'list_relationships', { member_id: id }) as Promise<Around>;
+  const around = (id: string) => actions.runAction(ctx, 'list_member_relationships', { member_id: id }) as Promise<Around>;
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
