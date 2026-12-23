@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
@@ -528,7 +529,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   // A real claim file is made only for a payer with an approved electronic route on the register (BILL-029). Test files need none.
   if (usageNow === 'P') await requireRoute(ctx, String(claims[0]!.payer_id), 'claims_out', ['direct_edi', 'clearinghouse']);
   const key = input.idempotencyKey?.trim() || sha256(`${usageNow}|${claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|')}`);
-  const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status not in ('failed', 'test_sent')`, [key], 'limit 1');
+  const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status not in ('failed', 'test_sent', 'simulated')`, [key], 'limit 1');
   if (existing[0]) return get(ctx, 'billing_batch', existing[0].id);
   for (const c of claims) {
     if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
@@ -588,6 +589,16 @@ async function noteCorrection(ctx: Ctx, replacement: Row, step: 'started' | 'sen
   }
 }
 
+/** May this batch leave by an electronic route? A batch may hold claims of several payers: the strictest answer counts. */
+async function batchGate(ctx: Ctx, batch: Row, submissions: Row[]): Promise<GateAnswer> {
+  const payers = [...new Set([batch.payer_id, ...submissions.map((s) => s.payer_id)].filter(Boolean).map(String))]; const answers = await Promise.all((payers.length ? payers : [null]).map((payerId) => sendGate(ctx.agency, { what: 'claims', payerId })));
+  return answers.find((a) => a.go === 'stop') ?? answers.find((a) => a.go === 'simulate') ?? answers[0]!;
+}
+/** The batch says that nothing left. Its claims stay approved, with no date sent, and can go in a later batch. */
+async function notSent(ctx: Ctx, batch: Row, submissions: Row[], gate: GateAnswer): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
+  const simulated = gate.go === 'simulate'; const message = gate.message ?? 'Nothing was sent.'; if (simulated) for (const s of submissions) { await update(ctx, 'claim_submission', s.id, { status: 'simulated', errors: null }); await update(ctx, 'claim', s.claim_id, { batch_id: null }, message); }
+  const saved = await update(ctx, 'billing_batch', batch.id, { status: simulated ? 'simulated' : 'stopped', error: message }); await logBilling(ctx, `Batch ${batch.number}: ${message}`, 'billing_batch', batch.id); return { batch: saved, results: [...new Set(submissions.map((s) => String(s.file_name)))].map((file) => ({ file, ok: false, message })) };
+}
 async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}, test = false): Promise<void> {
   const at = now().toISOString();
   for (const s of submissions) {
@@ -618,11 +629,13 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
   const batch = await get(ctx, 'billing_batch', batchId);
   if (batch.status === 'test_sent') throw conflict(`Batch ${batch.number} was a test file and was already sent. Prepare a new batch for production.`);
   if (batch.status === 'transmitted' || batch.status === 'acknowledged') throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
-  if (!['prepared', 'failed'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
+  if (batch.status === 'simulated') throw conflict(`Batch ${batch.number} was simulated. Prepare a new batch to send its claims.`);
+  if (!['prepared', 'failed', 'stopped'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
   if (same[0]) throw conflict(`This exact file was already sent as batch ${same[0].number}.`);
   const submissions = await rows(ctx, 'claim_submission', 't.batch_record_id = $2', [batchId], 'order by t.number asc');
   // "partner": the payer's own trading partner connection decides the route (direct SFTP, Availity mailbox, ...).
+  if (String(batch.transport ?? 'download') !== 'download') { const gate = await batchGate(ctx, batch, submissions); if (gate.go !== 'real') return notSent(ctx, batch, submissions, gate); }
   const transport = batch.transport === 'partner' ? await partnerTransport(ctx, String(batch.payer_id ?? ''), String(batch.file_content).includes(VERSION_837I) ? '837i' : '837p') : transportFor(String(batch.transport ?? 'download'));
   const readiness = transport.ready();
   if (!readiness.ok) throw badRequest(readiness.message);
