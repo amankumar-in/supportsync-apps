@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { badRequest } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -94,8 +95,10 @@ export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'hel
   const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
   // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
   if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
-  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and kind = $3 and status <> 'signed'`, [ctx.agency.id, requestId, kind]);
-  return (await startInPerson(ctx, requestId, signer!.id)).url;
+  // The person asked for, while they still have to sign; after that, whoever is next. A second signer is reached by the same button.
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status <> 'signed' order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
+  if (!signer) throw badRequest('Everyone has signed this form.');
+  return (await startInPerson(ctx, requestId, signer.id)).url;
 }
 
 const ours = (request: RecordRow) => (request.payload as { kind?: string } | null)?.kind === 'form_response' && request.related_id;
