@@ -306,7 +306,14 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* Touch: every control is large enough for a finger, and a switch never stretches to the width of its row. */
 .ant-switch { flex: none; justify-self: start; width: fit-content; }
+/* Nothing pushes the page sideways: a row of choices scrolls by itself, names and codes break, details keep to the page. */
+.ant-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.ant-space, .ant-space-item { max-width: 100%; min-width: 0; }
+@media (max-width: 900px) { .ant-tag { max-width: 100%; white-space: normal; } .ss-tags { max-width: 100%; } .ant-table-wrapper .ant-table-content { overflow-x: auto; } }
+.ant-descriptions .ant-descriptions-view > table { width: 100%; table-layout: fixed; }
+.ant-descriptions .ant-descriptions-item-content { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
+  .ant-space-compact:not(:has(input, .ant-select)) { flex-wrap: wrap; }
   .ss-content .ant-btn:not(.ant-btn-sm, .ant-btn-link, .ant-btn-circle), .ant-drawer .ant-drawer-footer .ant-btn, .ant-modal .ant-modal-footer .ant-btn { min-height: 44px; }
   .ss-page-head, .ss-record-head { flex-wrap: wrap; min-height: 0; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
   .ant-tabs-top > .ant-tabs-nav { margin-bottom: var(--ss-16); }

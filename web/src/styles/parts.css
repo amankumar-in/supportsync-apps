@@ -95,6 +95,6 @@
   .pg-stages li > :is(button, div) { position: static; min-height: 32px; }
   .pg-stages li::before { position: relative; display: block; margin-top: -12px; }
   .pg-stages i, .pg-stages span, .pg-stages small { display: none; }
-  .pg-stages .is-here span { display: block; position: absolute; inset: auto auto 0 0; }
+  .pg-stages :is(.is-here, .is-end) span { display: block; position: absolute; inset: auto auto 0 0; }
 }
 .pg-stage-more { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }

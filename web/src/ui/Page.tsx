@@ -75,7 +75,8 @@ export function Stages({ items, at, label }: { items: Stage[]; at: number; label
   return (
     <ol className="pg-stages" aria-label={label}>
       {items.map((s, i) => {
-        const state = i < at ? 'is-done' : i === at ? 'is-here' : undefined;
+        // All steps behind it: the last one names where it ended.
+        const state = i < at ? `is-done${i === items.length - 1 ? ' is-end' : ''}` : i === at ? 'is-here' : undefined;
         const inside = <><i aria-hidden>{i < at && <Icon name="check" size={12} />}</i><span>{s.label}</span>{s.note && <small>{s.note}</small>}</>;
         return <li key={s.key} className={state} aria-current={i === at ? 'step' : undefined}>{s.onPick ? <button type="button" onClick={s.onPick}>{inside}</button> : <div>{inside}</div>}</li>;
       })}

@@ -93,7 +93,7 @@
 .exch-line > .ant-select { min-width: 150px; }
 .exch-line > .ant-input { flex: 1; min-width: 160px; }
 .exch-line > .ant-input-number { width: 80px; }
-.exch-code { font-family: var(--ant-font-family-code); font-size: 12px; }
+.exch-code { overflow-wrap: anywhere; font-family: var(--ant-font-family-code); font-size: 12px; }
 .exch-json.ant-input { font-family: var(--ant-font-family-code); font-size: 12px; }
 .exch-timeline { margin-top: 8px; }
 
