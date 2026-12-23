@@ -6,6 +6,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { getPicklist } from '../../platform/registry.js';
 import { licenseProblem } from './logic.js';
+import { loadWorkforceSettings } from './settings.js';
 
 /** The values of the list wf_override_license. */
 export const LICENSE_TYPES = ['physician', 'np', 'psych_np', 'pa', 'psych_pa', 'rn', 'lvn', 'pharmacist', 'lcsw', 'lpcc', 'lmft', 'psychologist', 'lep', 'other'] as const;
@@ -45,4 +46,23 @@ export async function licenseOf(ctx: Pick<Ctx, 'agency'>, userId: string, accept
   let best = { passed: -1, problem: '' };
   for (const l of all) { const n = checks.findIndex(([ok]) => !ok(l)); if (n < 0) return { license: l, problem: null }; if (n > best.passed) best = { passed: n, problem: checks[n]![1](l) }; }
   return { license: null, problem: best.problem };
+}
+
+// ---------- Services a license level may give ----------
+
+const CLINICAL_BOARD = ['lcsw', 'lpcc', 'lmft', 'psychologist'] as const;
+/** A license type stands for a full license of it. The same type with ":associate" stands for registered, waivered and trainee clinicians. "none" is everybody without a valid license. */
+export const SCOPE_LEVELS = [...LICENSE_TYPES, ...CLINICAL_BOARD.map((t) => `${t}:associate` as const), 'none'] as const;
+const levelOf = (l: License) => (l.full ? l.type! : `${l.type}:associate`);
+export const levelLabel = (level: string) => (level === 'none' ? 'no license' : `${labelOf('wf_override_license', level.split(':')[0]!)}${level.endsWith(':associate') ? ', registered or in training' : ''}`);
+
+/** Says that a service lies outside what the agency lists for a person's license level, or nothing. A warning for whoever books or charges, never a stop. A person with a level that has no list is not limited. */
+export async function scopeWarning(ctx: Pick<Ctx, 'agency'>, userId: string, code: string | null | undefined, on?: string): Promise<string | null> {
+  if (!code) return null; const { scope } = await loadWorkforceSettings(ctx.agency.id); if (!Object.keys(scope).length) return null; const day = on ?? agencyToday(ctx as Ctx);
+  const valid = (await licensesOf(ctx, userId, day)).filter((l) => !licenseProblem(l, day)); const open = valid.find((l) => !l.type || !l.standing);
+  if (open) return `The ${open.type ? 'standing' : 'license type'} of ${open.name} is not on file, so ${code.toUpperCase()} can’t be checked against it.`;
+  const levels = [...new Set(valid.map(levelOf))]; if (!levels.length) levels.push('none');
+  if (levels.some((l) => !scope[l]?.length || scope[l]!.includes(code.toUpperCase()))) return null;
+  const [who] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
+  return `${code.toUpperCase()} is not among the services listed for ${who?.name ?? 'this person'} (${levels.map(levelLabel).join('; ')}).`;
 }

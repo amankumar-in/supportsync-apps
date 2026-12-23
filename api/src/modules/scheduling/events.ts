@@ -376,7 +376,7 @@ export interface Candidate {
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
-  program_id?: string | null; site_id?: string | null; room_id?: string | null;
+  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null;
 }
 
 export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
@@ -421,15 +421,15 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   if (memberIds.length && ctx.can('member.view')) for (const m of await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, memberIds])) names[m.id] = m.name;
 
   const typeId = first.appointment_type_id ?? null;
-  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null }>(
-    `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null }>(
+    `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials, service_code from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
   const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null; max_per_day: number | null; max_per_week: number | null; max_per_month: number | null }>(
     `select status, start_date, end_date, units_authorized, units_used, service_code, max_per_day::float as max_per_day, max_per_week::float as max_per_week, max_per_month::float as max_per_month from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
   // cannot be overbooked. A visit's units follow the service code's unit rule (one per visit when none is set).
   let unitBudget: { rule: UnitRule; committed: number; booked: number; byDay: Map<string, number> } | null = null;
   const capped = Boolean(auth && [auth.max_per_day, auth.max_per_week, auth.max_per_month].some((x) => x !== null));
-  if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, (first as { service_code?: string | null }).service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
+  if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, first.service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
@@ -540,9 +540,10 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // Workforce: an expired essential credential. The agency's rule for that credential type decides whether it
   // stops the booking or only warns.
   if (first.kind === 'appointment' && first.member_ids.length && staffIds.length) {
-    const { credentialGate } = await import('../workforce/checks.js');
+    const { credentialGate } = await import('../workforce/checks.js'); const { scopeWarning } = await import('../workforce/license.js');
     const day = localDate(first.start, tz);
     for (const staff of first.staff_ids) {
+      const scope = await scopeWarning({ agency: { id: agencyId } as never }, staff, first.service_code ?? type?.service_code, day).catch(ifMissing(null)); if (scope) out.push({ code: 'credential', message: scope, subject_id: staff, subject_name: names[staff] });
       const gate = await credentialGate(agencyId, staff, 'schedule', day).catch(ifMissing(null));
       if (!gate) continue;
       for (const issue of gate.blocks) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'} cannot be scheduled on ${readableDay(day)}: ${issue.name} expired on ${readableDay(issue.expiredOn)}.`, subject_id: staff, subject_name: names[staff], blocking: true });

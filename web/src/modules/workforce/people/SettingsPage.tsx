@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { useRecords } from '../../../lib/records';
 import { Loading, errorText } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { Choose } from '../../../ui/Choose';
@@ -15,7 +16,7 @@ import { Status } from '../../../ui/Page';
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
   reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
-  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; timeOffNeedsApproval: boolean;
+  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; scope: Record<string, string[]>; timeOffNeedsApproval: boolean;
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
 interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean }
@@ -77,6 +78,7 @@ function Body({ data }: { data: Data }) {
           { title: 'When expired', key: 'r', render: (_, t) => <Select aria-label={`${t.label} rule`} className="wf-rule-select" disabled={!canEdit} value={s.credentialRules[t.value] ?? 'warn'} options={RULES} onChange={(v: Rule) => { const next = { ...s.credentialRules }; if (v === 'warn') delete next[t.value]; else next[t.value] = v; void patch({ credentialRules: next }); }} /> },
         ]} />
       </Card>
+      <Scope scope={s.scope} canEdit={canEdit} onSave={(scope) => patch({ scope })} />
       <Card size="small" title="Training">
         {row('Reminder days before due date', <Select mode="tags" aria-label="Reminder days before due date" disabled={!canEdit} value={s.trainingReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('trainingReminderDays', v)} />, 'trainingReminderDays')}
         {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
@@ -109,4 +111,32 @@ function NumberSetting({ value, min, max, step, nullable, disabled, label, onCom
   if (seen !== value) { setSeen(value); setDraft(value); }
   const commit = () => { if (draft === value || (draft === null && !nullable)) { if (draft === null && !nullable) setDraft(value); return; } void onCommit(draft).then((ok) => { if (!ok) setDraft(value); }); };
   return <InputNumber aria-label={label} disabled={disabled} min={min} max={max} step={step} value={draft} onChange={(v) => setDraft(v === null ? null : Number(v))} onBlur={commit} onPressEnter={commit} />;
+}
+
+/** Services by license level. A level without codes is not limited, so it is not in the table. */
+const ASSOCIATE = ['lcsw', 'lpcc', 'lmft', 'psychologist'];
+function Scope({ scope, canEdit, onSave }: { scope: Record<string, string[]>; canEdit: boolean; onSave: (scope: Record<string, string[]>) => Promise<boolean> }) {
+  const { picklist } = useMeta();
+  const [added, setAdded] = useState<string[]>([]);
+  const codes = useRecords('service_code', { filters: [{ field: 'status', op: 'eq', value: 'active' }], sort: [{ field: 'code', dir: 'asc' }], pageSize: 500 });
+  const names = new Map<string, string>(); for (const r of codes.data?.records ?? []) if (!names.has(String(r.code))) names.set(String(r.code), String(r.name ?? ''));
+  const types = picklist('wf_override_license')?.options ?? [];
+  const levels = [...types.flatMap((t) => [{ value: t.value, label: t.label }, ...(ASSOCIATE.includes(t.value) ? [{ value: `${t.value}:associate`, label: `${t.label}, registered or in training` }] : [])]), { value: 'none', label: 'No license' }];
+  const rows = levels.filter((l) => scope[l.value]?.length || added.includes(l.value)); const free = levels.filter((l) => !rows.includes(l));
+  const save = (level: string, list: string[]) => { const next = { ...scope }; if (list.length) next[level] = list; else delete next[level]; void onSave(next).then((ok) => { if (ok) setAdded((a) => a.filter((x) => x !== level)); }); };
+  return (
+    <Card size="small" title="Services by license level" extra={canEdit && <Select aria-label="Add license level" className="wf-level-add" placeholder="Add license level" value={null} options={free} showSearch={{ optionFilterProp: 'label' }} onChange={(v: string | null) => { if (v) setAdded((a) => [...a, v]); }} />}>
+      <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={rows} locale={{ emptyText: 'No limits' }} cards={[]} columns={[
+        { title: 'License level', dataIndex: 'label' },
+        { title: 'Procedure codes', key: 'c', render: (_, l) => <CodesInput label={`Procedure codes, ${l.label}`} value={scope[l.value] ?? []} names={names} disabled={!canEdit} onSave={(list) => save(l.value, list)} /> },
+      ]} />
+    </Card>
+  );
+}
+/** Saved when the list closes, so that choosing ten codes is one change. */
+function CodesInput({ label, value, names, disabled, onSave }: { label: string; value: string[]; names: Map<string, string>; disabled: boolean; onSave: (list: string[]) => void }) {
+  const [draft, setDraft] = useState<string[] | null>(null); const [open, setOpen] = useState(false); const now = draft ?? value;
+  const finish = (list: string[]) => { setDraft(null); if (list.join() !== value.join()) onSave(list); };
+  return <Select mode="multiple" aria-label={label} className="ss-full" disabled={disabled} value={now} optionFilterProp="label" options={[...new Set([...names.keys(), ...now])].map((c) => ({ value: c, label: [c, names.get(c)].filter(Boolean).join(' · ') }))} optionLabelProp="value"
+    onChange={(v: string[]) => { const list = [...v].sort(); if (open) setDraft(list); else finish(list); }} onOpenChange={(o) => { setOpen(o); if (!o && draft) finish(draft); }} />;
 }

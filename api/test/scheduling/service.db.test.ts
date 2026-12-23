@@ -877,5 +877,9 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(codes(refused)).toEqual([['credential', true]]);
     await db.query(`update o_staff_credential set expiry_date = '2029-12-31' where agency_id = $1 and user_id = $2`, [ana.agency.id, ana.user.id]);
     expect(codes(await actions.createEvent(strict, visit, why))).toEqual([]);
+    // A service outside what the agency lists for the license level warns, by the code of the visit.
+    const { saveWorkforceSettings } = await import('../../src/modules/workforce/settings.js'); await db.query(`update o_staff_credential set license_type = 'lvn', license_standing = 'licensed' where agency_id = $1 and user_id = $2`, [ana.agency.id, ana.user.id]); await saveWorkforceSettings(ana.agency.id, { scope: { lvn: ['99211'] } });
+    expect(codes(await actions.createEvent(strict, { ...visit, start_at: at(31, 9), end_at: at(31, 10), service_code: '90837' }).catch((e) => e))).toEqual([['credential', false]]);
+    expect(codes(await actions.createEvent(strict, { ...visit, start_at: at(31, 9), end_at: at(31, 10), service_code: '99211' }).catch((e) => e))).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@ import type { Charge } from './types';
 
 interface Line { key: number; member: string | null; from: string | null; to: string | null; code: string; modifiers: string; diagnoses: string; place: string; units: number | null; charge: number | null; note: string; error?: string; field?: string }
 interface Defaults { episode_id: string | null; program_id: string | null; payer_id: string | null; site_id: string | null; place_of_service: string | null; rendering_user_id: string | null; supervising_user_id: string | null; referring_provider: { id: string } | null; coverages: Array<{ id: string; payer_id: string }>; authorizations: Array<{ id: string; payer_id: string | null; service_code: string | null }>; diagnoses: Array<{ code: string }> }
-interface Preview { code: 'known' | 'unknown_code' | 'unlisted_modifiers'; name: string | null; units: number; charge: number | null; duplicates: Array<{ id: string; number: string }> }
+interface Preview { code: 'known' | 'unknown_code' | 'unlisted_modifiers'; name: string | null; units: number; charge: number | null; duplicates: Array<{ id: string; number: string }>; scope?: string | null }
 const words = (s: string) => s.toUpperCase().split(/[\s,]+/).filter(Boolean); const CODE = /^[A-Z0-9]\d{3}[A-Z0-9]$/; const DX = /^[A-TV-Z][0-9][0-9A-Z](\.?[0-9A-Z]{1,4})?$/;
 const blank = (l: Line) => !l.code.trim() && !l.modifiers.trim() && !l.diagnoses.trim() && l.units === null && l.charge === null && !l.note.trim() && !l.place.trim();
 /** What is wrong with a line before it is sent, with the field it is in. The server checks everything again. */
@@ -65,7 +65,7 @@ export function ChargeGrid() {
       <div ref={box} className="bl-entry" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !busy && filled.length) { e.preventDefault(); void save(); } }}>
         {lines.map((l, i) => {
           const p = asks[i] ? previews[i]?.data : undefined; const cell = (field: string, name: string, input: React.ReactNode) => <div data-cell={`${l.key}-${field}`} className={`bl-entry-cell is-${field}${l.field === field ? ' is-wrong' : ''}`}><label htmlFor={`e${l.key}-${field}`}>{name}</label>{input}</div>; const id = (f: string) => `e${l.key}-${f}`;
-          const say = l.error ?? (p?.duplicates.length ? <>Looks like {p.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>)}. It will be held until a person accepts it.</> : p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : null);
+          const say = l.error ?? (p?.duplicates.length ? <>Looks like {p.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>)}. It will be held until a person accepts it.</> : p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : p?.scope ?? null);
           return (
             <div key={l.key} className="bl-entry-line" role="group" aria-label={`Line ${i + 1}`}>
               {cell('member', 'Member', <LookupInput id={id('member')} object="member" value={l.member ?? undefined} onChange={(v) => { put(l.key, { member: (v as string | null) ?? null }); if (v) focus(l.key, 'from'); }} placeholder="Name or number" />)}
