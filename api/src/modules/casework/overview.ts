@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
+import { rulesFor } from './program-rules.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -16,6 +17,8 @@ const STAGES = [
   { key: 'referral', label: 'Referral' }, { key: 'outreach', label: 'Outreach' }, { key: 'enrolled', label: 'Enrolled' }, { key: 'closing', label: 'Closing' }, { key: 'closed', label: 'Closed' },
 ];
 
+/** A missing item stands on a line of its own here, so it starts like a sentence. */
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().catch(ifMissing(fallback)); /* what the role may not see is left out; a fault is said, not shown as nothing */
 
 export async function caseOverview(ctx: Ctx, memberId: string) {
@@ -29,12 +32,12 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   let next: { stage: string; needs: string[] } | null = null;
   if (episode && (stage === 'referral' || stage === 'outreach')) {
     const needs = [
-      ...(!episode.care_manager_id ? ['a Lead Care Manager'] : []),
+      ...(!episode.care_manager_id ? ['no lead care manager is assigned'] : []),
       ...(await enrollmentGaps(query, ctx.agency.id, episode, today)),
     ];
-    next = { stage: 'enrolled', needs };
-  } else if (episode && stage === 'enrolled') {
-    const needs = [...(!episode.assessment_done ? [`the assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(!episode.care_plan_done ? [`the care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
+    next = { stage: 'enrolled', needs: needs.map(sentence) };
+  } else if (episode && stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode.program_id)).planClocks) {
+    const needs = [...(!episode.assessment_done ? [`Assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(!episode.care_plan_done ? [`Care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
     next = needs.length ? { stage: 'assessed and planned', needs } : null;
   }
 

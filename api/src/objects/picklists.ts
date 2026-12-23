@@ -1,5 +1,6 @@
 // Dropdown lists. Agencies can change any list that is not locked (Setup > Dropdown lists).
 // Locked lists carry values that an outside standard or the software's own logic depends on.
+import { CS_REASONS, OTHER_REASONS } from '../modules/casework/closing-reasons.js';
 import { codesOf } from '../modules/exchange/schema.js';
 import { definePicklist as list } from '../platform/registry.js';
 
@@ -81,12 +82,14 @@ list('auth_evidence', 'Evidence source', [c('portal', 'Plan portal'), c('letter'
 list('auth_flag_state', 'Status', [c('open', 'Open', 'gold'), c('linked', 'Linked', 'green', true), c('cleared', 'Cleared', 'default', true)], true);
 list('auth_flag_why', 'Reason', [c('none', 'No authorization', 'red'), c('dates', 'Outside the dates', 'orange'), c('units', 'Units used up', 'orange'), c('pending', 'Request with the plan', 'blue')], true);
 list('auth_flag_basis', 'Basis', [c('plan_rule', 'Plan rule'), c('plan_answer', 'Plan’s answer'), c('not_billed', 'Not billed')], true);
-list('closure_reason', 'Reason services ended (DHCS)', [
+list('closure_reason', 'Reason services ended', [
   c('1', '1 Member met care plan goals'), c('2', '2 Member is ready to transition to a lower level of care'), c('3', '3 Member no longer wishes to receive services'),
   c('4', '4 Unable to connect after multiple attempts'), c('5', '5 Member is incarcerated'), c('6', '6 Member declined to participate'),
   c('7', '7 Member enrolled in a duplicative program'), c('8', '8 Member lost Medi-Cal coverage'), c('9', '9 Member switched health plans'),
   c('10', '10 Member moved out of the county'), c('11', '11 Member moved out of the country'), c('12', '12 Unsafe behavior or environment'),
   c('13', '13 Member not reauthorized'), c('14', '14 Member is deceased'), c('15', '15 Other'),
+  // Community Supports has its own state codes, and other programs a list of their own (casework/closing-reasons.ts).
+  ...CS_REASONS.map((r) => c(r.code, `${r.code.slice(2)} ${r.label} (Community Supports)`)), ...OTHER_REASONS.map((r) => c(r.code, r.label)),
 ], true);
 
 // ----- Notes and tasks -----

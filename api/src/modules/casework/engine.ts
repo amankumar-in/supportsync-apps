@@ -25,6 +25,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
 import { dueDatePatch } from './due-dates.js';
 import { firstEcmService } from './gates.js';
+import { rulesFor } from './program-rules.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 /** CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E, page 7): at least three attempts, one of them in person; at least four for
@@ -72,6 +73,7 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
  */
 async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
   if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
+  if (!(await rulesFor(query, ctx.agency.id, episode.program_id)).firstService) return; // the first service sets the date in ECM only
   const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
   try {
     // Everything enrollment needs is there. The lead care manager confirms it: the software does not enroll anyone (flow p4 d_enroll).
@@ -106,7 +108,8 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
 }
 
 /** Three attempts, or four for hard-to-reach members (see HARD_TO_REACH_POPULATIONS). */
-async function attemptsRequired(ctx: Ctx, episode: RecordRow): Promise<number> {
+async function attemptsRequired(ctx: Ctx, episode: RecordRow): Promise<number | null> {
+  if ((await rulesFor(query, ctx.agency.id, episode.program_id)).type !== 'ecm') return null; // the plan's minimum is for ECM outreach
   const populations = Array.isArray(episode.populations) ? (episode.populations as string[]) : [];
   let hard = episode.hard_to_reach === true || populations.some((p) => HARD_TO_REACH_POPULATIONS.includes(p));
   if (!hard && typeof episode.member_id === 'string') {
@@ -197,7 +200,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (created || changes.populations || changes.hard_to_reach) {
     const required = await attemptsRequired(ctx, episode);
     patch.outreach_attempts_required = required;
-    patch.outreach_minimum_met = Number(episode.outreach_attempts ?? 0) >= required && Number(episode.outreach_in_person ?? 0) >= 1;
+    patch.outreach_minimum_met = required === null ? null : Number(episode.outreach_attempts ?? 0) >= required && Number(episode.outreach_in_person ?? 0) >= 1;
   }
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
@@ -222,7 +225,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
        from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and corrects_id is null`, [ctx.agency.id, episode.id, ctx.agency.timezone, IN_PERSON_METHODS]);
   const required = await attemptsRequired(ctx, episode);
-  const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_in_person: stats?.in_person ?? 0, outreach_attempts_required: required, outreach_minimum_met: (stats?.n ?? 0) >= required && (stats?.in_person ?? 0) >= 1, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
+  const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_in_person: stats?.in_person ?? 0, outreach_attempts_required: required, outreach_minimum_met: required === null ? null : (stats?.n ?? 0) >= required && (stats?.in_person ?? 0) >= 1, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
   if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';

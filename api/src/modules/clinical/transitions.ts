@@ -90,15 +90,19 @@ onRecordEvent(async (event) => {
   const base = { member_id: String(record.member_id), episode_id: (record.episode_id as string | null) ?? episode?.id ?? null, assignee_id: assignee, source: 'Transition of care' };
   const today = todayOf(ctx);
   const made: string[] = [];
+  // What is said about ECM goes only to a case in ECM.
+  const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = caseProgram?.type === 'ecm';
+  const about = (s: string) => (ecm ? s : s.replace('what happens to their ECM with the new plan', 'what happens to their services with the new plan').replace('which ECM provider now serves', 'who now serves').replace('whether ECM with this agency ends', 'whether the case ends').replace(' If ECM ends, start', ' If it ends, start'));
+  const facts = (INFORMATION[type] ?? []).filter((x) => ecm || !/\bECM\b/.test(x));
   for (const [index, t] of templateFor(ctx, type).entries()) {
     const due = addDays(happened, t.dueDays);
-    const task = await createTask(ctx, { ...base, subject: t.subject, due_date: due < today ? today : due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
+    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due < today ? today : due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));
   }
   // A transition triggers a care plan review. Where the change may end ECM here, a person decides that first.
   if (ENDING_TYPES.includes(type)) {
-    const task = await createTask(ctx, { ...base, subject: type === 'death' ? 'Close the case: the member has died' : 'Decide with your supervisor whether ECM with this agency ends', due_date: today, priority: 'high', type: 'follow_up',
-      description: `${(INFORMATION[type] ?? []).join(' ')} If ECM ends, start the closing steps on the case; if it continues, review the care plan.`.trim(), source_key: `transition:${String(record.id)}:decide` });
+    const task = await createTask(ctx, { ...base, subject: type === 'death' ? 'Close the case: the member has died' : about('Decide with your supervisor whether ECM with this agency ends'), due_date: today, priority: 'high', type: 'follow_up',
+      description: about(`${facts.join(' ')} If ECM ends, start the closing steps on the case; if it continues, review the care plan.`).trim(), source_key: `transition:${String(record.id)}:decide` });
     made.push(String(task.id));
   } else if (base.episode_id) {
     const task = await createTask(ctx, { ...base, subject: 'Review the care plan after the transition', due_date: addDays(today, settingsOf(ctx).transitionFollowUpDays), priority: 'normal', type: 'follow_up', description: `Transition ${String(record.number)}. A transition is a reason to review the care plan with the member. Start a new version if goals or services change; signed versions stay as they are.`, source_key: `transition:${String(record.id)}:care_plan` });
