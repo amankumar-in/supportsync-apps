@@ -61,7 +61,7 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; note_delay_days?: number; note_delay_types?: Record<string, number>;
+  todo_templates_only: boolean; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; note_delay_days?: number; note_delay_programs?: Record<string, number | null>; invite_tries?: number; note_delay_types?: Record<string, number>;
   /** Assessments whose total score members see, with the agency's plain explanation. */
   score_forms?: Array<{ form_id: string; explain_en: string; explain_es?: string }>; /** Why the agency leaves these kinds out. */ notes_off_reason?: string; message_topics?: boolean; /** Days before a visit that the website asks the member to get ready. 0: off. */ prepare_days?: number;
   privacy_notice?: string;
@@ -93,7 +93,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, show_notes: true, notes_off_types: [], notes_off_programs: [], invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, show_notes: true, notes_off_types: [], notes_off_programs: [], note_delay_programs: {}, invite_tries: 5, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
 /** The agency's Spanish words as one string, so that an approval stands only for what was read. */
 export const spanishWords = (s: Pick<PortalSettings, 'labels' | 'welcome_text_es' | 'response_time_text_es' | 'score_forms'>) => JSON.stringify([(s.score_forms ?? []).map((f) => [f.form_id, f.explain_es?.trim() ?? '']).filter(([, v]) => v), Object.entries(s.labels ?? {}).map(([part, l]) => [part, l.es?.trim() ?? '']).filter(([, v]) => v).sort(), s.welcome_text_es?.trim() ?? '', s.response_time_text_es?.trim() ?? '']);
 export const spanishApproved = (s: PortalSettings) => s.spanish_approved?.words === spanishWords(s);
@@ -875,7 +875,7 @@ async function inviteByToken(token: string): Promise<InviteRow & { agency: Agenc
   if (!/^([A-Za-z0-9_-]{30,60}|[A-HJ-NP-Z2-9]{12})$/.test(token)) throw expiredLink();
   const [invite] = await across('public', () => query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]));
   // Expired, used, taken back, locked or unknown: one answer, with no personal detail (PORT-015).
-  if (!invite || !inviteUsable(invite, now()) || invite.agency.status === 'suspended' || !agencyHas(invite.agency, 'portal')) throw expiredLink();
+  if (!invite || !inviteUsable(invite, now(), portalSettings(invite.agency).invite_tries) || invite.agency.status === 'suspended' || !agencyHas(invite.agency, 'portal')) throw expiredLink();
   enterAgency(invite.agency.id);
   return invite;
 }
@@ -915,7 +915,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (askDob || invite.code_hash) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
     // The try is counted before the answer is known, so that many guesses sent at the same moment are many tries.
-    const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 and attempts < $2 returning attempts`, [invite.id, MAX_INVITE_ATTEMPTS]); if (!row) throw expiredLink();
+    const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 and attempts < $2 returning attempts`, [invite.id, portalSettings(invite.agency).invite_tries ?? MAX_INVITE_ATTEMPTS]); if (!row) throw expiredLink();
     const codeOk = !invite.code_hash || hashToken(`${token}.${(input.code ?? '').replace(/\D/g, '')}`) === invite.code_hash;
     if (codeOk && (!askDob || (input.date_of_birth && input.date_of_birth === member.date_of_birth))) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
     else {
@@ -1015,7 +1015,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
   const usable = (key: string) => !rule(key)?.roles?.length || rule(key)!.roles!.includes(ctx.role.id);
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
-    member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
+    member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, account_kind: member.date_of_birth ? (memberMayHaveAccount(member.date_of_birth, today, 18) ? 'adult' : age ? 'teen' : null) : null, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
     account: account ? { id: account.id, status: account.status, email: account.email, lang: account.lang, created_at: account.created_at, last_seen_at: account.last_seen_at, enrolled_channel: account.enrolled_channel, identity_method: account.identity_method, enrolled_by_name: account.enrolled_by_name, closed_at: account.closed_at, closed_reason: account.closed_reason } : null,
     invites: invites.map((i) => ({ ...i, state: i.used_at ? 'used' : i.revoked_at ? 'cancelled' : inviteUsable(i, now()) ? 'waiting' : 'expired' })),
     checkins: await (await import('./checkin.js')).checkInsOf(ctx.agency.id, member.id),
@@ -1400,6 +1400,23 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
 }
 
 /** One follow-up task for each grant that ends soon, with no health detail (MEMB-062). Run with the other daily upkeep. */
+/** An invitation that nobody used in time gets one follow-up (PORT-016). Nothing is sent again by itself: staff send a new one, which runs every check again. */
+export async function followUpUnusedInvites(agencyId?: string): Promise<void> {
+  const agencies = await query<AgencyRow>(`select * from agency where status = 'active' ${agencyId ? 'and id = $1' : ''}`, agencyId ? [agencyId] : []);
+  for (const agency of agencies) {
+    const unused = await query<{ id: string; member_id: string; helper: boolean; lead: string | null; created_by: string | null }>(
+      `select i.id, i.member_id, i.contact_id is not null as helper, m.care_manager_id as lead,
+              (select user_id from membership where agency_id = i.agency_id and user_id = i.created_by) as created_by from portal_invite i join o_member m on m.id = i.member_id and m.deleted_at is null
+        where i.agency_id = $1 and i.kind <> 'assisted' and i.used_at is null and i.revoked_at is null and i.expires_at <= $2 and i.expires_at > $3
+          and not (i.contact_id is null and exists (select 1 from portal_account a where a.agency_id = i.agency_id and a.member_id = i.member_id and a.status = 'active'))
+          and not exists (select 1 from portal_invite later where later.agency_id = i.agency_id and later.member_id = i.member_id and later.contact_id is not distinct from i.contact_id and (later.used_at is not null or later.created_at > i.created_at))
+          and not exists (select 1 from o_task t where t.agency_id = i.agency_id and t.source_key = 'invite_unused:' || i.id)`,
+      [agency.id, now(), new Date(now().getTime() - 14 * 86_400_000)]);
+    for (const invite of unused) await createTask(systemCtxFor(agency), { subject: invite.helper ? 'Follow up: the helper’s invitation was not used' : 'Follow up: the member website invitation was not used', member_id: invite.member_id, assignee_id: invite.lead ?? invite.created_by, due_date: todayIn(agency.timezone), source: 'Member website', source_key: `invite_unused:${invite.id}`,
+      description: 'The invitation ran out without being used. Ask whether help is wanted to set up, then send a new invitation by hand. It is not sent again by itself.' });
+  }
+}
+
 export async function remindEndingGrants(agencyId?: string): Promise<void> {
   const agencies = await query<AgencyRow>(`select * from agency where status = 'active' ${agencyId ? 'and id = $1' : ''}`, agencyId ? [agencyId] : []);
   for (const agency of agencies) {

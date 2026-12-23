@@ -65,7 +65,7 @@ export async function noteSharing(ctx: Ctx, note: Record<string, unknown>): Prom
   const [program] = note.episode_id ? await query<{ id: string | null }>(`select program_id::text as id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, note.episode_id]) : [];
   const off = s.hidden.includes('health') || s.show_notes === false ? 'The agency does not show notes on the member website' : (s.notes_off_types ?? []).includes(String(note.type ?? '')) || (s.notes_off_programs ?? []).includes(String(note.program_id ?? program?.id ?? '')) ? `The agency does not show this kind of note${s.notes_off_reason ? `: ${s.notes_off_reason}` : ''}` : null;
   const hold = await openHold(ctx.agency.id, String(note.id)); const { license, problem } = ctx.can('notes.sign') ? await holdLicense(ctx) : { license: null, problem: null };
-  const days = releaseDays(s, String(note.type ?? '')); const signed = note.signed_at ? new Date(String(note.signed_at)).getTime() : null;
+  const days = releaseDays(s, String(note.type ?? ''), String(note.program_id ?? program?.id ?? '')); const signed = note.signed_at ? new Date(String(note.signed_at)).getTime() : null;
   const waiting = !off && days > 0 && (!signed || signed + days * 86_400_000 > now().getTime()) ? `The agency shows this note ${days === 1 ? '1 day' : `${days} days`} after it is signed` : null;
   return { shown: !off && !waiting && (!hold || HOLD_REASONS[hold.reason].helpersOnly), off: off ?? waiting, helpers: !off && !hold && note.sensitive !== true, hold: hold ? { ...hold, label: HOLD_REASONS[hold.reason].label } : null, reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })), license: license?.type_label ?? null, license_problem: problem };
 }
@@ -117,8 +117,10 @@ defineAction({
 interface Row { id: string; type: string | null; service_date: string; episode_id: string | null; program_id: string | null; sensitive: boolean | null; restriction: string | null; signed_at: Date | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
 
 /** Whether the agency's waiting time after signing has passed for this kind of note. */
-const releaseDays = (s: Pick<PortalSettings, 'note_delay_days' | 'note_delay_types'>, type: string | null) => s.note_delay_types?.[type ?? ''] ?? s.note_delay_days ?? 0;
-const released = (s: PortalSettings, n: Row) => !n.signed_at || new Date(n.signed_at).getTime() + releaseDays(s, n.type) * 86_400_000 <= now().getTime();
+/** The kind of note sets the wait; a program may ask for a longer one, never a shorter one. */
+const releaseDays = (s: Pick<PortalSettings, 'note_delay_days' | 'note_delay_types' | 'note_delay_programs'>, type: string | null, program: string | null) =>
+  Math.max(s.note_delay_types?.[type ?? ''] ?? s.note_delay_days ?? 0, s.note_delay_programs?.[program ?? ''] ?? 0);
+const released = (s: PortalSettings, n: Row) => !n.signed_at || new Date(n.signed_at).getTime() + releaseDays(s, n.type, n.program_id) * 86_400_000 <= now().getTime();
 
 async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels: Map<string, string> }> {
   const none = { shown: [], held: [], labels: new Map<string, string>() };

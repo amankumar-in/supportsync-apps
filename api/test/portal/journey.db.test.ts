@@ -1065,6 +1065,29 @@ describe.skipIf(!url)('member app journey', () => {
     const [med] = (await call('GET', '/api/portal/health', member)).json().medications as Array<{ id: string }>; expect((await call('POST', `/api/portal/health/medications/${med!.id}/refill`, member, {})).statusCode).toBe(400); expect((await call('POST', '/api/actions/save_portal_settings', member, {})).statusCode).toBe(403);
   });
 
+  it('asks for one follow-up when an invitation runs out unused, and sends nothing again', async () => {
+    const [agency] = await db.query<any>(`select a.* from agency a join o_member m on m.agency_id = a.id where m.id = $1`, [memberId]);
+    await db.query(`insert into portal_invite (agency_id, member_id, contact_id, kind, email, token_hash, expires_at, created_by, created_by_name, created_at) values ($1, $2, gen_random_uuid(), 'link', 'zz@example.test', 'zz-unused-' || gen_random_uuid(), $3, 'zz', 'ZZTEST', $3)`, [agency.id, memberId, new Date(Date.now() - 3_600_000)]);
+    const { followUpUnusedInvites } = await import('../../src/modules/portal/service.js');
+    const sentBefore = (await db.query<any>(`select count(*)::int as n from outbox_message where agency_id = $1`, [agency.id]))[0].n;
+    await followUpUnusedInvites(agency.id); await followUpUnusedInvites(agency.id);
+    const [made] = await db.query<any>(`select count(*)::int as n, count(distinct source_key)::int as keys from o_task where agency_id = $1 and source_key like 'invite_unused:%'`, [agency.id]);
+    expect(made.n).toBeGreaterThan(0); expect(made.n).toBe(made.keys);
+    expect((await db.query<any>(`select count(*)::int as n from outbox_message where agency_id = $1`, [agency.id]))[0].n).toBe(sentBefore);
+  });
+
+  it('turns booking online off for members, and refuses a spoken consent the plan has not accepted', async () => {
+    const save = (hidden: string[]) => call('POST', '/api/actions/save_portal_settings', staff, { hidden, refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://weather.gov', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: '2027-01' });
+    expect((await save(['booking'])).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/booking', member)).json()).toMatchObject({ on: false, pages: [] });
+    expect((await save([])).statusCode).toBe(200);
+    const { verbalAccepted } = await import('../../src/modules/consents/verbal.js');
+    const [agency] = await db.query<any>(`select a.id from agency a join o_member m on m.agency_id = a.id where m.id = $1`, [memberId]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', '{"kind": "production", "baaReference": "ZZTEST"}') where id = $1`, [agency.id]);
+    expect(await verbalAccepted({ agency }, memberId)).toMatchObject({ ok: false, why: expect.stringMatching(/verbal consent/) });
+    await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agency.id]);
+  });
+
   it('ends access when staff take it back', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/revoke`, staff, { reason: 'Fictional: the member asked us to close it.' })).statusCode).toBe(200);
     // The member's sessions are ended, and the account no longer opens the app.

@@ -23,7 +23,7 @@ import { todoAnswer, type StaffTodo } from './todo-words';
 const CHECK_STEPS: Record<string, string> = { details: 'Contact details', coverage: 'Insurance', medicines: 'Medicines and allergies' };
 interface Overview {
   checkins: Array<{ visit: string; step: string; ok: boolean; note: string | null; by: string | null; proxy: boolean; at: string }>;
-  member: { id: string; name: string; email: string | null; has_date_of_birth: boolean; old_enough: boolean; min_age: number; safety_hold: boolean; is_minor_consent: boolean; reads_spanish: boolean };
+  member: { id: string; name: string; email: string | null; has_date_of_birth: boolean; old_enough: boolean; account_kind: 'teen' | 'adult' | null; min_age: number; safety_hold: boolean; is_minor_consent: boolean; reads_spanish: boolean };
   todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; due_days?: number | null; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
   invites: Array<{ id: string; kind: 'link' | 'assisted' | 'sheet'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
@@ -132,6 +132,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
             { key: 'status', label: 'Status', children: <Tag color={active ? 'green' : 'default'} variant="filled">{active ? 'Active' : 'Closed'}</Tag> },
             { key: 'email', label: 'Email', children: d.account.email },
+            { key: 'kind', label: 'Account type', children: d.member.account_kind === 'teen' ? 'Teen account (under 18). Parents and guardians lose access on the 18th birthday.' : 'Adult account' },
             { key: 'set', label: 'Enrolled', children: `${formatDate(d.account.created_at)} · ${d.account.enrolled_channel === 'in_person' ? 'In person' : 'Emailed link'}${d.account.enrolled_by_name ? ` · ${d.account.enrolled_by_name}` : ''}` },
             { key: 'seen', label: 'Last sign-in', children: d.account.last_seen_at ? formatDateTime(d.account.last_seen_at) : 'Never' },
             { key: 'lang', label: 'Language', children: d.account.lang === 'es' ? 'Spanish' : 'English' },
