@@ -11,7 +11,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { area, date, datetime, money, multi, pick, ref, text, user } from '../../objects/helpers.js';
 import { sysCreate, sysUpdate, sys } from '../clinical/common.js';
 import { createRecord } from '../../platform/engine.js';
-import { disclosureAccounting } from '../clinical/consents.js';
+import { accountingRows, keepRefusal, writeDisclosure, type DisclosureFile } from './disclosures.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
@@ -61,9 +61,11 @@ async function covered(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Pro
 }
 const kindLabel = async (ctx: Ctx, k: string) => (await picklistOptions(ctx.agency.id, 'disclosure_category')).find((o) => o.value === k)?.label ?? k;
 /** What the packet holds against what the release names. Another legal basis (law, subpoena, order) is judged by the person who recorded it. */
-async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Promise<string | null> {
+async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[], keep = false): Promise<string | null> {
   if (!outsider(r) || !r.consent_id) return null; const ok = await covered(ctx, r, kinds); const missing = kinds.filter((_k, i) => !ok[i]); if (!missing.length) return null;
-  return `The signed release does not cover ${(await Promise.all(missing.map((k) => kindLabel(ctx, k)))).join(', ')}. Leave those records out, or get a release that names them.`;
+  const reason = `The signed release does not cover ${(await Promise.all(missing.map((k) => kindLabel(ctx, k)))).join(', ')}.`;
+  if (keep) await keepRefusal(ctx, { memberId: String(r.member_id), recipientName: await who(ctx, r), categories: missing, purpose: 'other', reason, place: `Records request ${r.number}` });
+  return `${reason} Leave those records out, or get a release that names them.`;
 }
 const included = async (ctx: Ctx, r: RecordRow) => (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included');
 /** The kinds in the packet: what the records say themselves, and what a person named. */
@@ -89,13 +91,16 @@ async function suggestedFee(ctx: Ctx, r: RecordRow, pages: number | null): Promi
 /** A confidential address is never offered; mail goes to the mailing address on file. */
 const addressText = (m: RecordRow) => { const a = memberReach(m, 'mail').address; return a ? [a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ') : ''; };
 
-async function disclose(ctx: Ctx, r: RecordRow, v: { route: string | null; description: string; documentRef: string | null; on: string; categories: string[] }): Promise<string> {
+/** How it left, as a value of the disclosure log's own list. */
+const DELIVERED: Record<string, string> = { member_app: 'member_website', mail: 'mail', fax: 'fax', secure_email: 'secure_email', in_person: 'in_person', pickup: 'in_person' };
+async function disclose(ctx: Ctx, r: RecordRow, v: { route: string | null; description: string; documentRef: string | null; on: string; categories: string[]; address: string | null; files: DisclosureFile[] }): Promise<string> {
   const court = r.requester === 'court';
-  const row = await createRecord(ctx, 'disclosure', sys({
-    member_id: r.member_id, recipient_name: await who(ctx, r), purpose: outsider(r) ? (court ? 'legal' : 'other') : 'member_request', purpose_detail: `Records request ${r.number}`, categories: v.categories, description: v.description, route: v.route,
-    legal_basis: r.consent_id ? 'release_of_information' : outsider(r) ? 'required_by_law' : 'member_request', consent_id: r.consent_id ?? null, basis_detail: r.legal_basis ?? 'The member’s right to their own records, 45 CFR 164.524',
-    document_ref: v.documentRef, disclosed_at: now().toISOString(), disclosed_by: ctx.user.id,
-  }), { system: true });
+  const day = v.on === agencyToday(ctx) ? null : `${v.on}T20:00:00.000Z`; const part2 = v.categories.includes('sud_part2') && Boolean(r.consent_id) && outsider(r);
+  const row = await writeDisclosure(ctx, {
+    memberId: String(r.member_id), recipientName: await who(ctx, r), recipientAddress: v.address, purpose: outsider(r) ? (court ? 'legal' : 'other') : 'member_request', purposeDetail: `Records request ${r.number}`, categories: v.categories, description: v.description, route: v.route,
+    legalBasis: r.consent_id ? 'release_of_information' : outsider(r) ? 'required_by_law' : 'member_request', consentId: r.consent_id as string | null, basisDetail: (r.legal_basis as string | null) ?? 'The member’s right to their own records, 45 CFR 164.524',
+    documentRef: v.documentRef, files: v.files, part2Notice: part2, at: day, by: ctx.user.id,
+  });
   return row.id;
 }
 
@@ -140,9 +145,9 @@ export const requestSteps: Step[] = [
       if (outsider(r)) {
         const dropped = [...held.kinds].find(([k]) => !named.includes(k)); if (dropped) throw badRequest(`The packet holds ${await kindLabel(ctx, dropped[0])} (${dropped[1]}). Keep it in the list, or leave the record out.`);
         if (held.unsorted.length && !named.some((k) => !['general_medical', 'health_insurance'].includes(k))) throw badRequest(`${held.unsorted[0]!.label} is restricted. Say what kind of information it holds, or leave it out.`);
-        const refused = await packetProblem(ctx, r, held.all); if (refused) throw badRequest(refused);
+        const refused = await packetProblem(ctx, r, held.all, true); if (refused) throw badRequest(refused);
       }
-      const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)));
+      const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)), outsider(r) && r.consent_id && held.all.includes('sud_part2') ? String(r.consent_id) : null);
       const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), locked: true, lockReason: `Records request ${r.number}`, text: '' });
       return { patch: { status: 'ready', packet_kinds: held.all, packet_id: doc.id, packet_sha256: doc.sha256, some_withheld: items.some((i) => i.state === 'withheld') }, note: `${count(packet.items.length, 'record')}, ${count(packet.pages, 'page')}` };
     },
@@ -167,9 +172,9 @@ export const requestSteps: Step[] = [
     key: 'accounting', label: 'Release accounting', primary: true, open: (r, ctx) => r.kind === 'accounting' && open(r) && works(r, ctx) && (!outsider(r) || Boolean(r.consent_id || r.legal_basis)), asks: async (r, ctx) => (await releaseAsks(r, ctx)),
     run: async (ctx, r, v, s) => {
       const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
-      const doc = await accountingPdf(ctx, r, s.accounting_leaves_out_tpo);
+      const { doc, listed, suspended } = await accountingPdf(ctx, r, s.accounting_leaves_out_tpo);
       const shared = await deliver(ctx, r, v, doc.id);
-      return { patch: await finish(ctx, r, String(v.released_on), { packet_id: doc.id, packet_sha256: doc.sha256, delivery: v.delivery, deliver_to: v.deliver_to, fee: 0, ...shared }) };
+      return { patch: await finish(ctx, r, String(v.released_on), { packet_id: doc.id, packet_sha256: doc.sha256, delivery: v.delivery, deliver_to: v.deliver_to, fee: 0, ...shared }), note: `${count(listed, 'disclosure')} listed${suspended ? `. ${count(suspended, 'disclosure')} not listed at the request of a law enforcement or oversight agency; send a new accounting when that ends` : ''}` };
     },
   },
   {
@@ -258,8 +263,9 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
   } else if (['mail', 'fax', 'secure_email'].includes(String(v.delivery)) && !v.deliver_to) throw badRequest('Delivered to is required for this delivery method.');
   if (v.delivery === 'mail' && m.confidential_address && r.requester === 'member' && m.street && String(v.deliver_to).toLowerCase().includes(String(m.street).toLowerCase()) && !String(m.mailing_street ?? '').toLowerCase().includes(String(m.street).toLowerCase())) throw badRequest('The member’s home address is confidential. Use the mailing address.');
   const items = (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included');
+  const file = documentId ? await getRecord(ctx, 'document', documentId, { system: true }) : null;
   const disclosure = await disclose(ctx, r, {
-    route: null, on, documentRef: documentId ? `${r.number}, SHA-256 ${r.packet_sha256 ?? ''}`.trim() : String(r.number), categories: (await packetKinds(ctx, r, items, (r.packet_kinds as string[] | null) ?? [])).all,
+    route: DELIVERED[String(v.delivery)] ?? 'other', on, address: v.delivery === 'mail' ? String(v.deliver_to ?? '') || null : null, documentRef: String(r.number), files: file ? [{ document_id: file.id, name: String(file.name), sha256: (file.sha256 as string | null) ?? null }] : [], categories: (await packetKinds(ctx, r, items, (r.packet_kinds as string[] | null) ?? [])).all,
     description: items.length ? `${count(items.length, 'record')} released for ${r.number}: ${[...new Set(items.map((i) => i.label.split(' · ')[0]))].join(', ')}` : `Accounting of disclosures for ${r.number}`,
   });
   return { disclosure_id: disclosure };
@@ -268,7 +274,7 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
 async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
   const items = await itemsOf(ctx, r.id);
-  const refused = await packetProblem(ctx, r, (await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), (r.packet_kinds as string[] | null) ?? [])).all); if (refused) throw badRequest(refused);
+  const refused = await packetProblem(ctx, r, (await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), (r.packet_kinds as string[] | null) ?? [])).all, true); if (refused) throw badRequest(refused);
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
   const shared = await deliver(ctx, r, v, (r.packet_id as string) ?? null);
@@ -278,12 +284,13 @@ async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
 }
 
 async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
-  const { disclosures } = await disclosureAccounting({ ...ctx, can: () => true }, String(r.member_id), (r.from_date as string) ?? undefined, (r.to_date as string) ?? undefined) as unknown as { disclosures: Array<Record<string, unknown>> };
-  const rows = disclosures.filter((d) => !(leaveOutTpo && ['treatment', 'payment', 'operations'].includes(String(d.purpose))));
+  const { rows, from, to, suspended } = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut: leaveOutTpo }); const kinds = await picklistOptions(ctx.agency.id, 'disclosure_category'); const purposes = await picklistOptions(ctx.agency.id, 'disclosure_purpose'); const label = (l: typeof kinds, v: string) => l.find((o) => o.value === v)?.label ?? v;
   const at = (v: unknown) => new Date(v as string).toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' });
   const m = await memberOf(ctx, r);
-  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPrepared: ${longDay(agencyToday(ctx))}\n${leaveOutTpo ? 'Disclosures for treatment, payment and health care operations are not listed.\n' : ''}\n${rows.length ? rows.map((d) => `## ${at(d.disclosed_at)} · ${d.recipient_name}\nPurpose: ${String(d.purpose_detail || d.purpose).replace(/_/g, ' ')}\nInformation: ${d.description}\nLegal basis: ${d.basis_detail || String(d.legal_basis).replace(/_/g, ' ')}${d.correction ? `\nCorrection: ${d.correction}` : ''}`).join('\n\n') : 'No disclosures in this period.'}`;
-  return createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
+  // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
+  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n${leaveOutTpo ? 'Not listed: disclosures for treatment, payment and health care operations, to you, or that you authorized.\n' : ''}\n${rows.length ? rows.map((d) => `## ${at(d.disclosed_at)} · ${d.recipient_name}\n${d.recipient_address ? `Address: ${d.recipient_address}\n` : ''}Purpose: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}\nInformation: ${(d.categories ?? []).map((k) => label(kinds, k)).join(', ')}\nDescription: ${d.description}\nLegal basis: ${d.basis_detail || d.legal_basis.replace(/_/g, ' ')}`).join('\n\n') : 'No disclosures in this period.'}`;
+  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
+  return { doc, listed: rows.length, suspended };
 }
 
 /** Staff include or leave out an item, ask for a licensed decision, and the reviewer decides. */

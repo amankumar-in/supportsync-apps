@@ -16,6 +16,7 @@ import { effectiveScopes } from '../portal/access.js';
 import { grantsForAccount, loadMember, type AccountRow } from '../portal/service.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
+import { keepRefusal, part2Statement } from '../compliance/disclosures.js';
 import { collect, labeller, personOf, SEND_KINDS, senderOf } from './collect.js';
 import { bundleOf, KINDS_OF, organizationOut, patientOut, provenanceOf, resourcesOf, type OutOptions, type Resource } from './fhir.js';
 import type { Kind, Summary } from './model.js';
@@ -29,7 +30,7 @@ const none = (type: string) => new FhirError(404, 'not-found', `${type} not foun
 const refused = (text = 'This access does not cover that information.') => new FhirError(403, 'forbidden', text);
 
 /** Everything one call needs: whose eyes it reads with, and the one member it is limited to, if any. */
-export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean }
+export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean; /** Set while a partner reads substance use treatment records: goes along with the answer. */ notice?: string }
 
 export async function callerOf(agency: AgencyRow, base: string, found: { token: TokenRow; app: AppRow }): Promise<Caller> {
   const { token, app } = found; const system = systemCtxFor(agency); const ended = () => new FhirError(401, 'login', 'This connection has ended. Sign in again.');
@@ -43,7 +44,7 @@ export async function callerOf(agency: AgencyRow, base: string, found: { token: 
   return { agency, token, app, ctx: { ...system, user: { ...system.user, name: app.name } }, base, onlyMember: token.member_id, hideSensitive: !own, forMember: true };
 }
 
-async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { return { base: c.base, memberId, sender: senderOf(c.ctx), labels: await labeller(c.agency.id), at: now() }; }
+async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { return { base: c.base, memberId, sender: senderOf(c.ctx), labels: await labeller(c.agency.id), at: now(), notice: c.notice }; }
 
 /** The member's summary as this caller may have it. */
 async function summaryFor(c: Caller, memberId: string, kinds: Kind[]): Promise<Summary> {
@@ -59,14 +60,15 @@ async function withConsent(c: Caller, memberId: string, s: Summary): Promise<Sum
   const [org] = await query<{ name: string; state: string | null }>(`select name, state from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [c.agency.id, c.app.organization_id]); if (!org) throw refused('The organization for this connection is not on file.');
   const present = [...new Set(['general_medical', ...s.entries.map((e) => e.category)].filter((x): x is DisclosureCategory => Boolean(x) && x !== 'unsorted'))]; const outOfState = Boolean(org.state && org.state.toUpperCase() !== 'CA');
   const check = await canDiscloseMany(c.ctx, { memberId, categories: present, recipientName: org.name, recipientOrganizationId: c.app.organization_id, purpose: c.app.purpose ?? undefined, outOfState }); const allowed = new Set(check.decisions.filter((d) => d.allowed).map((d) => d.category));
-  if (!allowed.has('general_medical')) throw refused('The member’s information cannot be shared with this organization.');
+  if (!allowed.has('general_medical')) { await keepRefusal(c.ctx, { memberId, recipientName: org.name, categories: ['general_medical'], purpose: c.app.purpose, reason: check.decisions.find((d) => d.category === 'general_medical')!.reason, place: `Connected system ${c.app.name}` }); throw refused('The member’s information cannot be shared with this organization.'); }
   const kept = s.entries.filter((e) => allowed.has(e.category as DisclosureCategory)); const categories = [...new Set<DisclosureCategory>(['general_medical', ...kept.map((e) => e.category as DisclosureCategory)])].sort(); const today = dayIn(c.agency.timezone, now());
+  const part2 = categories.includes('sud_part2') ? check.decisions.find((d) => d.category === 'sud_part2')?.consent_id : null; const notice = part2 ? await part2Statement(c.ctx, memberId, part2) : undefined; c.notice = notice;
   const [already] = await query(`select 1 from audit_log where agency_id = $1 and object = 'connected_app' and action = 'disclose' and record_id = $2 and summary = $3 limit 1`, [c.agency.id, c.app.id, readLine(memberId, today, categories)]);
   if (!already) {
-    await logDisclosure(c.ctx, { memberId, recipientName: org.name, recipientOrganizationId: c.app.organization_id, outOfState, purpose: c.app.purpose!, categories, description: `Read by connected system ${c.app.name}` });
+    await logDisclosure(c.ctx, { memberId, recipientName: org.name, recipientOrganizationId: c.app.organization_id, outOfState, purpose: c.app.purpose!, categories, description: `Read by connected system ${c.app.name}`, route: 'health_information_exchange', part2Notice: Boolean(notice), place: `Connected system ${c.app.name}` });
     await audit({ agencyId: c.agency.id, userId: null, userName: c.app.name, action: 'disclose', object: 'connected_app', recordId: c.app.id, recordLabel: c.app.name, summary: readLine(memberId, today, categories) });
   }
-  return { ...s, entries: kept };
+  return { ...s, entries: kept, notice };
 }
 const readLine = (memberId: string, day: string, categories: string[]) => `Record ${memberId} read on ${day}: ${categories.join(', ')}`;
 
@@ -156,7 +158,7 @@ async function searchPatients(c: Caller, p: Params): Promise<Resource[]> {
 
 /** The whole record in one bundle (Patient/$everything). */
 export async function everything(c: Caller, memberId: string): Promise<Resource> {
-  assertServed(c, 'Patient'); if (c.onlyMember && memberId !== c.onlyMember) throw refused(); if (!isUuid(memberId)) throw none('Patient'); const o = await optionsFor(c, memberId); const s = await summaryFor(c, memberId, SEND_KINDS);
+  assertServed(c, 'Patient'); if (c.onlyMember && memberId !== c.onlyMember) throw refused(); if (!isUuid(memberId)) throw none('Patient'); const s = await summaryFor(c, memberId, SEND_KINDS); const o = await optionsFor(c, memberId);
   const all = [...resourcesOf(s, o), ...(scopeAllows(c.token.scopes, 'Coverage') ? await coverageOf(c, memberId) : [])].filter((r) => r.resourceType === 'Organization' || scopeAllows(c.token.scopes, r.resourceType)); return bundleOf('searchset', all, o, { total: all.length });
 }
 export async function binary(c: Caller, id: string): Promise<{ data: Buffer; mime: string }> {

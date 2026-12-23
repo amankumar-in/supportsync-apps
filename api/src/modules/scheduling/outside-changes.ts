@@ -67,7 +67,7 @@ export async function answerOutsideChange(ctx: Ctx, input: OutsideAnswer): Promi
   // The next sync writes what SupportSync holds over the outside entry, or puts it back when it was deleted there.
   if (occurrence) { /* The visit has its own row now. */ }
   else if (change.kind === 'deleted') await query(`delete from calendar_sync_link where event_id = $1 and connection_id = (select connection_id from calendar_outside_change where id = $2)`, [eventId, change.id]);
-  else await query(`update calendar_sync_link set waiting = false, synced_at = 'epoch' where event_id = $1 and connection_id = (select connection_id from calendar_outside_change where id = $2)`, [eventId, change.id]);
+  else await query(`update calendar_sync_link set waiting = false, synced_at = 'epoch', sent = null where event_id = $1 and connection_id = (select connection_id from calendar_outside_change where id = $2)`, [eventId, change.id]);
   await query(`update calendar_connection set retry_at = null where id = (select connection_id from calendar_outside_change where id = $1)`, [change.id]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: input.accept ? 'calendar.outside_accepted' : 'calendar.outside_declined', object: 'calendar_event', recordId: eventId, recordLabel: String(change.event.title ?? ''), summary: `${change.kind === 'moved' ? 'Moved' : 'Deleted'} in ${change.provider}: ${input.accept ? 'accepted' : 'declined'}`, ip: ctx.ip });
   return result;

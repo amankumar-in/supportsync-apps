@@ -16,7 +16,7 @@ import { cGet, cPost, errorText, useChart, useClinical } from '../api';
 import type { FormDefinition } from '../forms-eval';
 import { Icon } from '../../../ui/Icon';
 import { Blank, Loadable, PickTag } from '../shared';
-import { HEADER_LABELS, useMemberGoals, type NoteRow, type NoteVersion, type NoteView } from './data';
+import { HEADER_LABELS, useMemberGoals, type NoteRow, type NoteRules, type NoteVersion, type NoteView } from './data';
 import { NoteDocument, timeRange } from './NoteParts';
 
 /** One labelled input. `mark` is shown under it (for carried-forward values). */
@@ -45,7 +45,7 @@ export function DiagnosisInput({ value, onChange, id, disabled }: { value: strin
   );
 }
 
-export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; set: (patch: Partial<NoteRow>) => void; disabled?: boolean; marks: Record<string, ReactNode> }) {
+export function BillingSection({ note, set, disabled, marks, codes: offered, units: counted }: { /** The codes this payer, program and author may use. */ codes?: NoteRules['codes']; units?: NoteRules['units']; note: NoteRow; set: (patch: Partial<NoteRow>) => void; disabled?: boolean; marks: Record<string, ReactNode> }) {
   const status = note.encounter_status ?? 'completed';
   const notHappened = !['completed', 'attempted'].includes(status);
   const attempt = status === 'attempted';
@@ -53,7 +53,7 @@ export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; 
   const where = note.episode_id ? `episode_id=${note.episode_id}` : note.program_id ? `program_id=${note.program_id}` : '';
   const day = String(note.service_date ?? '').slice(0, 10);
   const codes = useQuery({
-    queryKey: ['billing', 'code-options', where, day], enabled: note.billable === true && /^\d{4}-\d{2}-\d{2}$/.test(day), staleTime: 5 * 60_000,
+    queryKey: ['billing', 'code-options', where, day], enabled: !offered && note.billable === true && /^\d{4}-\d{2}-\d{2}$/.test(day), staleTime: 5 * 60_000,
     queryFn: () => api<{ restricted: boolean; note: string | null; options: Array<{ code: string; modifiers: string[]; name: string; unit: string; amount_required: boolean }> }>(`/api/billing/code-options?date=${day}${where ? `&${where}` : ''}`),
   });
   return (
@@ -66,14 +66,14 @@ export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; 
       {attempt && note.billable && <Alert type="info" showIcon title="Billed as an outreach attempt" description={note.type === 'outreach' ? 'Billed as outreach with modifier U8.' : 'An attempt can be billed only as outreach. Use an outreach note or turn off Billable.'} />}
       {note.billable && (
         <div className="cln-grid">
-          <Field label="Procedure code" id="cln-code" mark={marks.service_code} hint={codes.data?.note ?? undefined}>
+          <Field label="Procedure code" id="cln-code" mark={marks.service_code} hint={offered?.note ?? codes.data?.note ?? undefined}>
             <AutoComplete id="cln-code" className="ss-full" disabled={disabled} maxLength={10} value={note.service_code ?? ''} popupMatchSelectWidth={420}
-              options={(codes.data?.options ?? []).filter((o) => !note.service_code || `${o.code} ${o.name}`.toLowerCase().includes(note.service_code.toLowerCase())).map((o) => ({ value: `${o.code}|${o.modifiers.join(' ')}`, label: <span><strong>{[o.code, ...o.modifiers].join(' ')}</strong> {o.name}{o.unit ? `, ${o.unit}` : ''}</span> }))}
+              options={(offered ? offered.options.map((o) => ({ ...o, unit: '' })) : codes.data?.options ?? []).filter((o) => !note.service_code || `${o.code} ${o.name}`.toLowerCase().includes(note.service_code.toLowerCase())).map((o) => ({ value: `${o.code}|${o.modifiers.join(' ')}`, label: <span><strong>{[o.code, ...o.modifiers].join(' ')}</strong> {o.name}{o.unit ? `, ${o.unit}` : ''}</span> }))}
               onSelect={(v) => { const [code, modifiers] = String(v).split('|'); set({ service_code: code || null, modifiers: modifiers || null }); }}
               onChange={(v) => { if (!String(v).includes('|')) set({ service_code: String(v).toUpperCase() || null }); }} />
           </Field>
           <Field label="Modifiers" id="cln-mod" mark={marks.modifiers}><Input id="cln-mod" disabled={disabled} maxLength={20} value={note.modifiers ?? ''} onChange={(e) => set({ modifiers: e.target.value.toUpperCase() || null })} /></Field>
-          <Field label="Units" id="cln-units"><InputNumber id="cln-units" className="ss-full" disabled={disabled} min={0} max={999} value={note.units} onChange={(v) => set({ units: v })} /></Field>
+          <Field label="Units" id="cln-units" hint={counted?.label}><InputNumber id="cln-units" className="ss-full" disabled={disabled} min={0} max={999} value={note.units} onChange={(v) => set({ units: v })} /></Field>
           <Field label="Diagnosis code (ICD-10)" id="cln-dx" mark={marks.diagnosis_code}><DiagnosisInput id="cln-dx" disabled={disabled} value={note.diagnosis_code} onChange={(v) => set({ diagnosis_code: v })} /></Field>
           <Field label="Authorization" id="cln-auth" wide>
             <LookupInput key={note.authorization_id ?? 'none'} id="cln-auth" disabled={disabled} object="authorization" filters={[{ field: 'member_id', op: 'eq', value: note.member_id }]} initialLabel={note._labels?.authorization_id} value={note.authorization_id ?? undefined} onChange={(v) => set({ authorization_id: v ?? null })} placeholder="Search authorizations" />
@@ -93,7 +93,7 @@ export function SignDialog({ open, onClose, view, template, cosign, flush, onSig
   const [attest, setAttest] = useState(false); const [reviewed, setReviewed] = useState(false); const [askCosign, setAskCosign] = useState(note.cosign_requested === true); const [cosignerId, setCosignerId] = useState<string | null>(null); const [lateReason, setLateReason] = useState(note.late_entry_reason ?? ''); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [was, setWas] = useState(open); if (was !== open) { setWas(open); if (open) { setAttest(false); setReviewed(false); setError(null); } }
   const willCosign = cosign.required || askCosign; const chosen = cosignerId ?? note.cosigner_id ?? view.supervisor?.id ?? null; const mayNotSign = !can('notes.sign') && !willCosign;
-  const ready = attest && (!copied.length || reviewed) && (!note.late_entry || lateReason.trim().length >= 3) && !mayNotSign;
+  const ready = attest && (Boolean(note.copied_fields?.sections?.length) || !copied.length || reviewed) && (!note.late_entry || lateReason.trim().length >= 3) && !mayNotSign;
   const sign = async () => {
     setBusy(true); setError(null);
     try {
@@ -113,7 +113,7 @@ export function SignDialog({ open, onClose, view, template, cosign, flush, onSig
       </Form>
       {mayNotSign && <p className="nt-need"><Icon name="warning" />Your role signs notes only with a co-signature.</p>}
       <p>Signing as <b>{meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</b></p>
-      {copied.length > 0 && <Checkbox checked={reviewed} onChange={(e) => setReviewed(e.target.checked)}>I reviewed what was copied from note {note.copied_fields?.from_number}: {copied.map((f) => HEADER_LABELS[f] ?? f).join(', ')}.</Checkbox>}
+      {copied.length > 0 && !note.copied_fields?.sections?.length && <Checkbox checked={reviewed} onChange={(e) => setReviewed(e.target.checked)}>I reviewed what was copied from note {note.copied_fields?.from_number}: {copied.map((f) => HEADER_LABELS[f] ?? f).join(', ')}.</Checkbox>}
       <Checkbox checked={attest} onChange={(e) => setAttest(e.target.checked)}>I attest that I wrote this note and that it is accurate and complete.</Checkbox>
       {error && <Alert type="error" showIcon title={error} />}
     </Modal>

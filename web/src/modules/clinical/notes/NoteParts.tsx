@@ -17,7 +17,7 @@ import '../../../styles/clinical.css';
 import '../../../styles/careplan.css';
 import '../../../styles/note.css';
 
-const TONE: Record<string, Tone> = { signed: 'good', amended: 'good', pending_cosign: 'info', superseded: 'none', entered_in_error: 'bad', closed_unsigned: 'warn', draft: 'none' };
+const TONE: Record<string, Tone> = { signed: 'good', amended: 'none', pending_cosign: 'info', superseded: 'none', entered_in_error: 'bad', closed_unsigned: 'warn', draft: 'none' };
 export const noteTone = (note: { status: string; returned_at?: string | null }): Tone => (note.status === 'draft' && note.returned_at ? 'warn' : TONE[note.status] ?? 'none');
 export interface TaggedNote { status: string; returned_at?: string | null; late_entry?: boolean | null; sensitive?: boolean | null; encounter_status?: string | null }
 export function NoteTags({ note, compact }: { note: TaggedNote; compact?: boolean }) {
@@ -47,7 +47,7 @@ export function NoteDocument({ note, template, goals, words, billing = true, sig
     <div className="nt-read">
       <Facts items={[
         note.member_id && note._labels?.member_id ? ['Member', note._labels.member_id] : null, ['Date of service', formatDate(note.service_date)], ['Time', timeWords(note) || 'Not recorded'], ['Contact', label('outreach_method', note.contact_method) || 'Not recorded'], note.place_of_service ? ['Place of service', label('place_of_service', note.place_of_service)] : null, status !== 'completed' ? ['Outcome', label('encounter_status', status)] : null,
-        ['Who was there', [note.member_present === false ? 'Without the member' : 'Member', note.participants].filter(Boolean).join(', ')], note._labels?.episode_id ? ['Case', note._labels.episode_id] : null, (note.core_services ?? []).length ? ['ECM core services', (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join(', ')] : null, ['Author', note._labels?.author_id ?? personName(note.author_id)],
+        ['Participants', [note.member_present === false ? 'Without the member' : 'Member', note.participants].filter(Boolean).join(', ')], note._labels?.episode_id ? ['Case', note._labels.episode_id] : null, note.interventions?.length ? ['Interventions', note.interventions.map((v) => label('clinical_intervention', v)).join(', ')] : null, note.responses?.length ? ['Member’s response', note.responses.map((v) => label('member_response_type', v)).join(', ')] : null, (note.core_services ?? []).length ? ['ECM core services', (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join(', ')] : null, ['Author', note._labels?.author_id ?? personName(note.author_id)],
         note.late_entry ? ['Late entry', `Entered ${formatDateTime(note.entered_at)}${note.late_entry_reason ? `. ${note.late_entry_reason}` : ''}`] : null,
       ]} />
       {links.length > 0 && <section><h2>Care plan goals addressed</h2><ul className="nt-list">{links.map((l) => <li key={l.goal_id}><b>{goals?.find((g) => g.id === l.goal_id)?.goal ?? 'Care plan goal'}</b><span>{[l.progress_pct != null && `${l.progress_pct}%`, l.status && label('goal_status', l.status)].filter(Boolean).join(', ')}</span>{l.progress_note && <p className="cl-pre">{l.progress_note}</p>}</li>)}</ul></section>}
