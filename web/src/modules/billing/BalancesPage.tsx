@@ -10,7 +10,7 @@ import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest } from './shared';
+import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest, useExportMenu } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
 import { askedPayer, PayerFilter } from './payerFilter';
@@ -20,7 +20,7 @@ type Pending = LedgerEntry & { claim_number: string | null; member_name: string 
 interface Requests { requests: Pending[]; canApprove: boolean; twoPeople: boolean }
 
 export function BalancesPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const canAsk = can('billing.post'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const canAsk = can('billing.request_write_off'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
   const pending = useBilling<Requests>(['write-offs-pending'], '/write-offs/pending', { enabled: canAsk || canDecide }); const tab = params.get('tab') === 'approve' || !lists ? 'approve' : 'open';
   if (!lists && !canAsk && !canDecide) return <Page><NoAccess what="see open balances" /></Page>;
   const waiting = pending.data?.requests.length ?? 0;
@@ -35,22 +35,23 @@ export function BalancesPage() {
 
 function Open({ canAsk }: { canAsk: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const phone = usePhone(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
-  const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number }>('list_open_balances', { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) }) });
+  const { can } = useMeta(); const amounts = can('rate.view'); const files = useExportMenu(); const asked = { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) };
+  const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number | null }>('list_open_balances', asked) });
   const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
   const filters = [
     <PayerFilter key="p" value={payer} onChange={narrow(setPayer)} />, <Select key="o" allowClear className="bl-filter" placeholder="Owed by" aria-label="Owed by" value={owed} onChange={narrow(setOwed)} options={[{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }]} />,
-    <InputNumber key="b" className="bl-filter" min={0.01} precision={2} prefix="$" placeholder="Balance up to" aria-label="Balance up to" value={upTo} onChange={narrow(setUpTo)} />, <Select key="a" allowClear className="bl-filter" placeholder="Age" aria-label="Age" value={age} onChange={narrow(setAge)} options={[30, 60, 90, 120, 180, 365].map((d) => ({ value: d, label: `${d} days or older` }))} />,
+    ...(amounts ? [<InputNumber key="b" className="bl-filter" min={0.01} precision={2} prefix="$" placeholder="Balance up to" aria-label="Balance up to" value={upTo} onChange={narrow(setUpTo)} />] : []), <Select key="a" allowClear className="bl-filter" placeholder="Age" aria-label="Age" value={age} onChange={narrow(setAge)} options={[30, 60, 90, 120, 180, 365].map((d) => ({ value: d, label: `${d} days or older` }))} />,
   ];
   return (
     <>
-      <div className="ss-list-toolbar">{phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}{on > 0 && <Button type="text" onClick={() => { setPayer(undefined); setUpTo(null); setAge(undefined); setOwed(undefined); setChosen([]); }}>Clear</Button>}</div>
+      <div className="ss-list-toolbar">{phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}{on > 0 && <Button type="text" onClick={() => { setPayer(undefined); setUpTo(null); setAge(undefined); setOwed(undefined); setChosen([]); }}>Clear</Button>}<span className="ss-toolbar-spacer" />{rows.length > 0 && <MoreActions label="More for these balances" items={files('/api/billing/lists/open-balances/file', () => asked)} />}</div>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen balances"><b>{picked.length} selected, {money(sum)}</b><Button size="small" onClick={() => setAsking(true)}>Request write-off</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load open balances" /> : (
         <DataTable<Balance> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Charge', 'Owed by', 'Age', 'Balance']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
-          rowSelection={canAsk ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (k) => `${count(k, 'balance')}, ${money(list.data?.total ?? 0)}` }} columns={[
+          rowSelection={canAsk ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (k) => amounts ? `${count(k, 'balance')}, ${money(list.data?.total ?? 0)}` : count(k, 'balance') }} columns={[
             { title: 'Member', key: 'm', render: (_, r) => <b className="ss-keep">{r.member_name}</b>, sorter: (a, b) => a.member_name.localeCompare(b.member_name) }, { title: 'Charge', key: 'n', render: (_, r) => <><span className="ss-keep">{r.number}</span>{r.service_code && <span className="bl-under"><Service row={r} short inline /></span>}</> },
             { title: 'Service date', key: 'd', render: (_, r) => formatDate(r.service_date), sorter: (a, b) => a.service_date.localeCompare(b.service_date) }, { title: 'Age', key: 'a', render: (_, r) => count(r.age_days, 'day'), sorter: (a, b) => a.age_days - b.age_days }, { title: 'Owed by', key: 'p', render: (_, r) => (r.self_pay ? 'Member' : r.payer_name ?? '') },
-            { title: 'Claim', key: 'c', render: (_, r) => r.claim_number ?? 'None' }, { title: 'Balance', key: 'b', align: 'right', render: (_, r) => <Money value={r.balance} strong />, sorter: (a, b) => a.balance - b.balance },
+            { title: 'Claim', key: 'c', render: (_, r) => r.claim_number ?? 'None' }, ...(amounts ? [{ title: 'Balance', key: 'b', align: 'right' as const, render: (_: unknown, r: Balance) => <Money value={r.balance} strong />, sorter: (a: Balance, b: Balance) => a.balance - b.balance }] : []),
           ]} />
       )}
       {asking && <WriteOffMany n={picked.length} total={sum} onClose={() => setAsking(false)} onRun={async (reason, notes) => {

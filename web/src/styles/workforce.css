@@ -1,41 +1,7 @@
 /* Workforce screens: staff, credentials, training, supervision, time off. */
 
 /* ===== Funding (grants after award) ===== */
-.wf-fund-page { display: flex; flex-direction: column; gap: 12px; }
-.wf-fund-nav.ant-tabs { margin-bottom: 0; }
-.wf-fund-nav .ant-tabs-nav { margin-bottom: 0; }
-.wf-fund-head-text { min-width: 0; }
-.wf-fund-head-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.wf-fund-subhead { display: block; margin-top: -8px; }
-.wf-fund-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; padding: 12px 16px; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; background: var(--ant-color-bg-container); }
-.wf-fund-stats .ant-statistic-content { font-size: 20px; }
-.wf-fund-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.wf-fund-search { width: 240px; max-width: 100%; }
-.wf-fund-filter { width: 180px; max-width: 100%; }
-.wf-fund-grant { min-width: 180px; }
-.wf-fund-burn { min-width: 170px; }
-.wf-fund-burn-note { display: block; font-size: 12px; color: var(--ant-color-text-secondary); }
-.wf-fund-section-title.ant-typography { margin: 12px 0 0; }
-.wf-fund-alert { align-self: flex-start; }
-.wf-fund-tabs .ant-tabs-nav { margin-bottom: 12px; }
-.wf-fund-tabs .ant-tabs-nav-list { flex-wrap: nowrap; }
-.wf-fund-tab { display: flex; flex-direction: column; gap: 12px; }
-.wf-fund-tab-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-.wf-fund-tab-head .ant-typography { margin: 0; }
-.wf-fund-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-.wf-fund-list { margin: 0; padding-left: 18px; }
-.wf-fund-total td { background: var(--ant-color-fill-quaternary); }
-.wf-fund-removed td { color: var(--ant-color-text-tertiary); }
-.wf-fund-import-result { margin-top: 12px; }
-.wf-fund-settings { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1024px) {
-  .wf-fund-settings { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 767px) {
-  .wf-fund-search, .wf-fund-filter, .wf-fund-toolbar .ant-segmented { width: 100%; }
-  .wf-fund-head-actions { justify-content: flex-start; }
-  .wf-fund-modal .ant-modal-content { max-height: calc(100vh - 32px); overflow-y: auto; }
-}
+.wf-fund-words { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ===== Staff (people records): wf- ===== */
 .wf-page { display: flex; flex-direction: column; gap: 12px; }

@@ -2,16 +2,16 @@
 // Precedent: the fee schedule and contract pages of the leading practice billing products, where terms and rates stand together with their dates.
 import { Button, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { RecordForm } from '../../platform/RecordForm';
-import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { Head, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
-import { label, LoadError, paths, usePickLabel } from './shared';
+import { count, label, LoadError, paths, usePickLabel } from './shared';
 import { filingSentence, type Contract } from './setupData';
 import { SetupContractTerms } from './SetupContractTerms';
 import { SetupRates } from './SetupRates';
@@ -20,6 +20,13 @@ import { datesOf, None, PeriodStatus, SetupPage } from './setupShared';
 
 const Confirmed = ({ c }: { c: Contract }) => (c.terms_confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>);
 const Standing = ({ c }: { c: Contract }) => <>{c.status === 'inactive' ? <Status tone="none">Inactive</Status> : <PeriodStatus of={c} />}</>;
+
+/** Changes of this contract or its rates that a second person has not decided: until then the lists below show what is in effect. */
+function Waiting({ contract }: { contract: string }) {
+  const q = useRecords('billing_change', { filters: [{ field: 'status', op: 'eq', value: 'pending' }], pageSize: 200 });
+  const mine = (q.data?.records ?? []).filter((c) => c.record_id === contract || [c.after, c.before].some((v) => (v as { contract_id?: string } | null)?.contract_id === contract)); if (!mine.length) return null;
+  return <Notice of={[{ tone: 'info', title: `${count(mine.length, 'change')} ${mine.length === 1 ? 'waits' : 'wait'} for approval`, why: 'Not used on charges yet.', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={mine.length === 1 ? paths.setupAt('changes', mine[0]!.id) : paths.setupAt('changes')}>Show changes</Link> }]} />;
+}
 
 export function ContractPage({ id }: { id: string }) {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const query = useRecord('payer_contract', id); const back = { to: paths.setupAt('contracts'), label: 'Payer contracts' };
@@ -30,6 +37,7 @@ export function ContractPage({ id }: { id: string }) {
   return (
     <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
+      {can('billing_change.view') && tab !== 'documents' && <Waiting contract={c.id} />}
       {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
     </SetupPage>
   );

@@ -28,13 +28,14 @@ export function acceptsAllocation(grant: { status: string; period_start?: string
   return { ok: true };
 }
 
-export interface CloseOutInput { deliverables: Array<{ status: string; waived_reason?: string | null }>; openReviewFlags: number }
+export interface CloseOutInput { deliverables: Array<{ status: string; waived_reason?: string | null }>; openReviewFlags: number; /** Reports already sent that still need corrected figures. */ reportsToCorrect?: number }
 /** A grant closes only when every deliverable is complete or waived with a reason and no "review" flag is open. */
 export function closeOutProblems(input: CloseOutInput): string[] {
   const problems: string[] = [];
   const open = input.deliverables.filter((d) => d.status !== 'completed' && !(d.status === 'waived' && d.waived_reason?.trim())).length;
   if (open) problems.push(`${open} open deliverable${open === 1 ? '' : 's'}. Complete or waive ${open === 1 ? 'it' : 'each one'}.`);
   if (input.openReviewFlags) problems.push(`${input.openReviewFlags} duplicate funding flag${input.openReviewFlags === 1 ? '' : 's'} pending review.`);
+  if (input.reportsToCorrect) problems.push(`${input.reportsToCorrect} report${input.reportsToCorrect === 1 ? '' : 's'} to the funder to correct.`);
   return problems;
 }
 
@@ -130,8 +131,10 @@ export function readExpenseCsv(text: string, lines: Array<{ id: string; code?: s
 
 // ----- Possible duplicate funding -----
 
-export const DUPLICATE_FUNDING_MESSAGE = 'Possible duplicate funding';
-export const FLAG_RESOLUTIONS = ['allowed_by_terms', 'remove_from_grant', 'not_same_service', 'escalate'] as const;
+export const DUPLICATE_FUNDING_MESSAGE = 'Possible duplicate funding. Please review.';
+/** What two people can decide about a service that a plan and a grant share (BILL-262). */
+export const FLAG_RESOLUTIONS = ['reporting_only', 'remove_from_grant', 'claim_voided', 'exception'] as const;
+export const RESOLUTION_WORDS: Record<(typeof FLAG_RESOLUTIONS)[number], string> = { reporting_only: 'Counted for reporting only', remove_from_grant: 'Taken off the grant', claim_voided: 'Claim voided', exception: 'Approved exception' };
 export type FlagResolution = (typeof FLAG_RESOLUTIONS)[number];
 export type FlagLevel = 'none' | 'watch' | 'review';
 
@@ -147,9 +150,11 @@ export interface DuplicateFundingInput {
   hasPayer: boolean;
   /** The claim or invoice the charge sits on, if any. */
   claim?: { status?: string | null; voided_at?: string | null } | null;
+  /** The plan paid after a report that told the funder about this service went out. */
+  paidAfterReport?: { report: string; sentOn: string; paidOn: string } | null;
 }
 
-const claimIsVoid = (claim: NonNullable<DuplicateFundingInput['claim']>) => Boolean(claim.voided_at) || ['void', 'voided', 'cancelled'].includes(String(claim.status ?? ''));
+export const claimIsVoid = (claim: NonNullable<DuplicateFundingInput['claim']>) => Boolean(claim.voided_at) || ['void', 'voided', 'cancelled'].includes(String(claim.status ?? ''));
 
 /**
  * Decides whether a service linked to a grant needs a person to look at it. It only ever asks for a review:
@@ -164,16 +169,20 @@ export function duplicateFundingDecision(input: DuplicateFundingInput): { level:
   if (input.serviceVoided) return { level: 'none', reason: 'The service was voided.' };
   if (input.allocationKind === 'counts_toward' && input.grantAllowsPayerOverlap) return { level: 'none', reason: 'The grant terms allow payer overlap.' };
   const billed = input.claim && !claimIsVoid(input.claim);
+  if (billed && input.paidAfterReport) return { level: 'review', reason: `The health plan paid for this service on ${usText(input.paidAfterReport.paidOn)}, after the report “${input.paidAfterReport.report}” went to the funder on ${usText(input.paidAfterReport.sentOn)}.` };
   if (billed) return { level: 'review', reason: 'This service is on a payer claim and linked to this grant.' };
   if (input.hasPayer) return { level: 'watch', reason: 'This service has a payer and is linked to this grant. No claim yet.' };
   return { level: 'none', reason: 'No payer or claim on this service.' };
 }
 
-/** What resolving a flag needs, by resolution. Returns the plain reason it cannot be saved, or null. */
-export function resolutionProblem(input: { resolution: string; note?: string | null; clause?: string | null }): string | null {
-  if (!(FLAG_RESOLUTIONS as readonly string[]).includes(input.resolution)) return 'Resolution is required.';
-  if (!input.note?.trim()) return 'Reason is required.';
-  if (input.resolution === 'allowed_by_terms' && !input.clause?.trim()) return 'Grant clause is required.';
+const usText = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+
+/** What proposing an outcome needs. Returns the field and the plain reason it cannot be saved, or null. */
+export function resolutionProblem(input: { resolution: string; note?: string | null; counsel?: string | null; hasClaim?: boolean }): { field: string; message: string } | null {
+  if (!(FLAG_RESOLUTIONS as readonly string[]).includes(input.resolution)) return { field: 'resolution', message: 'Outcome is required.' };
+  if (input.resolution === 'claim_voided' && !input.hasClaim) return { field: 'resolution', message: 'No claim was made for this service, so there is none to void.' };
+  if (input.resolution === 'exception' && !input.counsel?.trim()) return { field: 'counsel', message: 'Counsel reference is required.' };
+  if (!input.note?.trim()) return { field: 'note', message: 'Reason is required.' };
   return null;
 }
 

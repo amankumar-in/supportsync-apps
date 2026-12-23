@@ -10,6 +10,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Audience } from './audience.js';
+import { agingDays } from '../billing/figure-rules.js';
 import { fiscalStartMonth } from './period.js';
 import { NAMED_WIDER } from './library-views.js';
 import { mayRead } from './sources.js';
@@ -69,12 +70,12 @@ registerDdl(...REPORT_DDL);
 
 /** The agency's own written approval for sharing totals outside (release.ts). */
 export interface OutsideApproval { approved_by: string; approved_on: string; method: 'small_numbers' | 'expert' | 'safe_harbor'; note: string | null; recorded_by: string; recorded_at: string }
-export interface ReportSettings { fiscalStart: number; suppressThreshold: number; libraryVersion: number; outside: OutsideApproval | null }
+export interface ReportSettings { fiscalStart: number; suppressThreshold: number; /** Where the ranges of an aging end, in days. */ agingDays: number[]; libraryVersion: number; outside: OutsideApproval | null }
 
 export async function getSettings(agencyId: string): Promise<ReportSettings> {
   const rows = await query<{ config: Record<string, unknown> }>(`select config from report_settings where agency_id = $1`, [agencyId]);
   const config = rows[0]?.config ?? {};
-  return { fiscalStart: fiscalStartMonth(config.fiscalStart), suppressThreshold: suppressionThreshold(config.suppressThreshold), libraryVersion: Number(config.libraryVersion ?? 0), outside: (config.outside as OutsideApproval | undefined) ?? null };
+  return { fiscalStart: fiscalStartMonth(config.fiscalStart), suppressThreshold: suppressionThreshold(config.suppressThreshold), agingDays: agingDays(config.agingDays), libraryVersion: Number(config.libraryVersion ?? 0), outside: (config.outside as OutsideApproval | undefined) ?? null };
 }
 
 export async function saveSettings(agencyId: string, patch: Partial<ReportSettings>): Promise<ReportSettings> {
@@ -82,6 +83,7 @@ export async function saveSettings(agencyId: string, patch: Partial<ReportSettin
   const next = { ...current, ...patch };
   next.fiscalStart = fiscalStartMonth(next.fiscalStart);
   next.suppressThreshold = suppressionThreshold(next.suppressThreshold);
+  next.agingDays = agingDays(next.agingDays);
   await query(`insert into report_settings (agency_id, config, updated_at) values ($1, $2, $3) on conflict (agency_id) do update set config = excluded.config, updated_at = excluded.updated_at`, [agencyId, JSON.stringify(next), now()]);
   return next;
 }

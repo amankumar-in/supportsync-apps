@@ -6,6 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
 import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
+import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, objectsFor, type ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
@@ -26,7 +27,7 @@ const AUDIT: ObjectDef = {
 } as ObjectDef;
 
 /** The sources, with the permission that opens each. */
-export const SOURCES = new Map<string, { def: ObjectDef; permission: string }>([['audit_entry', { def: AUDIT, permission: 'audit.view' }]]);
+export const SOURCES = new Map<string, { def: ObjectDef; permission: string }>([['audit_entry', { def: AUDIT, permission: 'audit.view' }], ...BILLING_SOURCES]);
 /** Whether this person may read a record type, or a source, in a report. */
 export const mayRead = (ctx: Ctx, key: string): boolean => ctx.can(SOURCES.get(key)?.permission ?? `${key}.view`);
 const resolved = (def: ObjectDef): ResolvedObject => ({ ...def, base: def, fieldMap: new Map(def.fields.map((f) => [f.key, f])), locked: true } as ResolvedObject);
@@ -48,6 +49,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
     authorization: [fact('renewed', 'Renewed', 'boolean', (a) => takesOverSql(a)), fact('case_open', 'Case is open', 'boolean', (a) => `exists (select 1 from o_episode oc where ${caseOfAuthSql(a, 'oc')})`),
       fact('in_effect', 'In effect today', 'boolean', (a) => authInEffectSql(a, today(a))), fact('units_left', 'Units left', 'number', unitsLeftSql),
     ],
+    claim: CLAIM_FACTS.map(([key, label, type, sql]) => fact(key, label, type, sql)),
     outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
     coverage: [
       fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),

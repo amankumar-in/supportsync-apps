@@ -33,6 +33,8 @@ export function useBillingRefresh() {
 }
 
 export const useSettings = (enabled = true) => useBilling<SettingsResponse>(['settings'], '/settings', { enabled, staleTime: 30_000 });
+/** One person may ask and approve: the single-person exception of Claim settings is on. */
+export const useAlone = () => useSettings().data?.settings.singlePersonException?.status === 'on';
 export const saveSettings = (changes: Partial<Omit<BillingSettings, 'edi'>> & { edi?: Partial<BillingSettings['edi']> }) => billingPatch<{ settings: BillingSettings }>('/settings', changes);
 export const useQueue = (enabled = true) => useBilling<Queue>(['queue'], '/queue', { enabled });
 export const useDashboard = (enabled = true) => useBilling<Dashboard>(['dashboard'], '/reports/dashboard', { enabled });

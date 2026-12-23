@@ -20,7 +20,7 @@ export type FieldRef = string;
 export interface ReportFilter { field: FieldRef; op: string; value?: unknown }
 export interface CalcSpec { id: string; label: string; formula: string; format?: ValueFormat; decimals?: number }
 export interface BucketRange { label: string; from?: number | null; to?: number | null; values?: string[] }
-export interface BucketSpec { id: string; label: string; source: FieldRef; ranges: BucketRange[]; other?: string }
+export interface BucketSpec { id: string; label: string; source: FieldRef; ranges: BucketRange[]; other?: string; /** The ranges are the agency's own steps for the age of a balance (Report settings); the ones written here are the usual ones. */ steps?: 'aging' }
 /**
  * Records that link to a row: the notes of an episode, the cases of a referral. `via` is the field of the related record that links; `from` is the
  * field of this record it is compared with (left out: this record itself). Filters "with" and "without" on "rel:<id>" keep rows by whether one exists.
@@ -70,6 +70,8 @@ export interface DashboardFilters {
   date?: string | [string | null, string | null] | null;
   program?: string[];
   payer?: string[];
+  /** Whole categories of payers (Medi-Cal plans, county contracts, grants). With `payer` too, a record of any of them counts. */
+  payerCategory?: string[];
   careManager?: string[];
   team?: string | null;
 }

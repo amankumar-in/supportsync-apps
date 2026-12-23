@@ -4,10 +4,10 @@ import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Toolti
 import dayjs from 'dayjs';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { ApiError, download } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import type { RecordRow } from '../../lib/types';
+import type { Filter, RecordRow, Sort } from '../../lib/types';
 import type { Adjustment } from './types';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -38,7 +38,7 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 export const paths = {
   home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
   remittances: '/billing/remittances', addRemittance: '/billing/remittances/new', unapplied: '/billing/unapplied', unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: '/billing/payment-batches', paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: '/billing/deposits', posted: '/billing/posted', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: '/billing/balances', overpayments: '/billing/overpayments', overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
-  reports: '/billing/reports', setup: '/billing/setup', setupAt: (area: string, id?: string) => `/billing/setup/${area}${id ? `/${id}` : ''}`, memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
+  reports: '/billing/reports', expectedCharges: '/billing/expected-charges', setup: '/billing/setup', setupAt: (area: string, id?: string) => `/billing/setup/${area}${id ? `/${id}` : ''}`, memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 
 // ----- Tags -----
@@ -226,3 +226,20 @@ export const readFileText = (file: File) => new Promise<string>((resolve, reject
   reader.onerror = () => reject(new Error('Could not read file.'));
   reader.readAsText(file);
 });
+
+// ----- Lists as files -----
+type FileFormat = 'csv' | 'xlsx' | 'pdf';
+interface ExportMenu { key: string; label: string; children: Array<{ key: string; label: string; onClick: () => void }> }
+/** "Export" with its three kinds of file. The server makes the file, marks health information in its name and writes it to the audit trail. */
+export function useExportMenu() {
+  const { can } = useMeta(); const { message } = App.useApp();
+  return (path: string, body: (format: FileFormat) => object): ExportMenu[] => {
+    const save = (format: FileFormat) => { const off = message.loading('Making the file', 0); void download(path, { ...body(format), format }).catch((e: unknown) => message.error(errorText(e, 'Could not export.'))).finally(off); };
+    return can('data.export') ? [{ key: 'export', label: 'Export', children: [{ key: 'csv', label: 'CSV', onClick: () => save('csv') }, { key: 'xlsx', label: 'Excel', onClick: () => save('xlsx') }, { key: 'pdf', label: 'PDF', onClick: () => save('pdf') }] }] : [];
+  };
+}
+/** Export of a record list as it is filtered. A PDF holds the columns that fit on a page. */
+export function useListExport() {
+  const menu = useExportMenu();
+  return (object: string, list: { q?: string; filters?: Filter[]; sort?: Sort[] }, columns: string[], onPaper: string[] = columns.slice(0, 12)) => menu(`/api/o/${object}/export`, (format) => ({ ...list, columns: format === 'pdf' ? onPaper : columns }));
+}

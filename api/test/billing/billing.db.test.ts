@@ -983,11 +983,6 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await denials.reopen(ctx, itemId, 'ZZTEST closed by mistake')).toMatchObject({ status: 'working', outcome_code: null });
     v = await denials.view(ctx, itemId);
     expect(v.steps.map((x) => [x.kind, x.decision])).toEqual([['dispute', 'upheld'], ['appeal', 'overturned_part']]);
-    // Reports: what was sent, how it was decided, and what was overturned; write-offs by reason with the reversal.
-    const report = await denials.appealReport(ctx, cal.addCalendarDays(now, -1), now);
-    expect(report.total).toMatchObject({ sent: 2, decided: 2, overturned: 1, upheld: 1, waiting: 0, amount: 50 });
-    const written = await denials.writeOffReport(ctx, cal.addCalendarDays(now, -1), now);
-    expect(written.byReason.find((r) => r.reason === 'denial_upheld')).toMatchObject({ entries: 1, amount: 75, reversed: 75, net: 0 });
   });
 
   it('warns before a last day, when a payer is late and daily for an overpayment; an overpayment returns only with an approved notice and proof', async () => {
@@ -1714,45 +1709,24 @@ describe.skipIf(!url)('billing with a database', () => {
   });
 
   it('answers every report from the records above', async () => {
-    const aging = await reports.arAging(ctx, { asOf: '2026-12-20' });
-    expect(aging.rows[0]).toMatchObject({ name: 'ZZTEST Health Plan' });
-    expect(aging.totals.total).toBeGreaterThan(0);
-    expect(aging.totals.total).toBeCloseTo(aging.totals['0_30'] + aging.totals['31_60'] + aging.totals['61_90'] + aging.totals['91_120'] + aging.totals.over_120, 2);
-    expect((await reports.arAging(ctx, { by: 'program', basis: 'service', asOf: '2027-06-01' })).totals.over_120).toBeGreaterThan(0);
+    const figures = await import('../../src/modules/billing/figures.js');
+    const denials = await figures.denialRate(ctx, '2026-12-01', '2026-12-31');
+    expect(denials.denied).toBeGreaterThanOrEqual(2);
+    expect(denials.rate).toBeGreaterThan(0);
 
-    const denials = await reports.denialReport(ctx, { from: '2026-12-01', to: '2026-12-31' });
-    expect(denials.linesDenied).toBeGreaterThanOrEqual(2);
-    expect(denials.denialRate).toBeGreaterThan(0);
-    expect(denials.topReasons.map((r) => r.code)).toEqual(expect.arrayContaining(['CO-197', 'CO-29']));
-    expect(denials.topReasons.find((r) => r.code === 'CO-29')!.meaning).toBe('The time limit for filing has expired.');
-    expect(denials.rejections).toBeGreaterThanOrEqual(2);
-
-    const dar = await reports.daysInAr(ctx);
+    const dar = await figures.daysInAr(ctx);
     expect(dar.outstanding).toBeGreaterThan(0);
     expect(dar.daysInAr).toBeGreaterThan(0);
-    const clean = await reports.cleanClaimRate(ctx, { from: '2020-01-01', to: '2030-01-01' });
+    const clean = await figures.firstPass(ctx, '2020-01-01', '2030-01-01');
     expect(clean.sent).toBeGreaterThan(5);
     expect(clean.cleanClaimRate).toBeGreaterThan(0);
     expect(clean.cleanClaimRate).toBeLessThan(100);
-    const activity = await reports.activityByPeriod(ctx, { from: '2026-11-01', to: '2030-01-01' });
-    expect(activity.totals.charges).toBeGreaterThan(0);
-    expect(activity.totals.payments).toBeGreaterThan(0);
-    expect(activity.totals.writeOffs).toBe(75);
-    const unbilled = await reports.unbilled(ctx);
-    expect(unbilled.summary.find((s) => s.stage === 'held')!.charges).toBeGreaterThan(0);
     const holds = await reports.holdsByReason(ctx);
     expect(holds.byFirstReason.map((h) => h.reason)).toEqual(expect.arrayContaining(['no_authorization', 'setup_incomplete']));
-    const auths = await reports.authorizationUtilization(ctx);
-    expect(auths.rows.length).toBeGreaterThan(5);
-    expect(auths.rows.some((a) => a.percent_used !== null && a.units_remaining !== null)).toBe(true);
     const checklist = await reports.periodChecklist(ctx, '2026-11');
     expect(checklist.items.map((i) => i.key)).toEqual(expect.arrayContaining(['held_charges', 'draft_claims', 'open_follow_up', 'unreconciled_remittances']));
     expect(checklist.ready).toBe(false);
     await expect(reports.closePeriod(ctx, '2026-11')).rejects.toThrow('Some items are still open');
-    const dash = await reports.dashboard(ctx, { from: '2026-11-01', to: '2026-12-31' });
-    expect(dash.ediMode).toBe('production');
-    expect(dash.charges.length).toBeGreaterThan(2);
-    expect(dash.followUp.map((f: any) => f.type)).toEqual(expect.arrayContaining(['denial', 'rejection']));
   });
 
   it('serves the billing routes to a signed-in member', async () => {
@@ -1817,7 +1791,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(remittance.body).toMatchObject({ hasFile: true, unmatched: [], lines: [{ paid: 75, claimStatusMeaning: 'Processed as Primary' }] });
     expect((await call('POST', '/edi/import', { content: 'ISA*00*not a real file at all~' })).status).toBe(400);
 
-    for (const path of ['/reports/dashboard', '/reports/ar-aging?by=program', '/reports/denials', '/reports/days-in-ar', '/reports/clean-claim-rate', '/reports/activity', '/reports/unbilled', '/reports/holds', '/reports/authorization-utilization', '/reports/period-close?period=2026-11', '/write-offs/pending', `/members/${m.member.id}/balance`, `/members/${m.member.id}/statement`]) {
+    for (const path of ['/reports/period-close?period=2026-11', '/write-offs/pending', `/members/${m.member.id}/balance`, `/members/${m.member.id}/statement`]) {
       expect([path, (await call('GET', path)).status]).toEqual([path, 200]);
     }
     expect((await call('POST', '/charges', { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).body.message).toContain('not in the code library');
@@ -1951,7 +1925,7 @@ describe.skipIf(!url)('billing with a database', () => {
   });
 
   it('counts the same open balances in the list, the aging report and days in A/R: only what a payer has', async () => {
-    await import('../../src/modules/billing/balances.js'); const reports = await import('../../src/modules/billing/reports.js'); const same = async () => { const list = await act(ctx, 'list_open_balances', { self_pay: false }); const aging = (await reports.arAging(ctx)).totals.total; const days = (await reports.daysInAr(ctx)).outstanding; expect(list.total).toBeCloseTo(aging, 2); expect(days).toBeCloseTo(aging, 2); return { list, total: aging as number }; };
+    await import('../../src/modules/billing/balances.js'); const figures = await import('../../src/modules/billing/figures.js'); const same = async () => { const list = await act(ctx, 'list_open_balances', { self_pay: false }); const aging = await figures.openBalance(ctx); const days = (await figures.daysInAr(ctx)).outstanding; expect(list.total).toBeCloseTo(aging, 2); expect(days).toBeCloseTo(aging, 2); return { list, total: aging }; };
     const one = await sentClaim({ service_date: '2026-11-19' }); const before = await same(); expect(before.list.balances.some((b: any) => b.id === one.lineId)).toBe(true);
     // Taken back to a draft, or turned back before processing: work for the biller, not money a payer has.
     for (const [status, sent] of [['draft', null], ['approved', null], ['rejected', '2026-11-20']]) { await sql(`update o_claim set status = $2, submitted_at = $3 where id = $1`, [one.claimId, status, sent]); const now = await same(); expect(now.total, String(status)).toBeCloseTo(before.total - 75, 2); expect(now.list.balances.some((b: any) => b.id === one.lineId), String(status)).toBe(false); }

@@ -1,123 +1,126 @@
-// Possible duplicate funding worklist. Follows the exception queues of Salesforce Nonprofit Cloud and Blackbaud Grantmaking
-// (an item raised by a rule, reviewed by a person, closed with a recorded decision). The product raises a flag when a
-// service linked to a grant is also billed to a payer; it never changes a claim or a figure.
-import { App, Button, Descriptions, Form, Input, Modal, Segmented, Select, Space, Typography } from 'antd';
+// Services that a health plan and a grant may both pay for. One person proposes what happens and a second person decides, like the exception queues of the leading grants products.
+// The last tab compares staff time charged to a grant with billed service time. It is for review only and changes nothing.
+import { App, Button, Drawer, Form, Input, Select, Skeleton, Tabs } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagRow } from './data';
-import { errorText, FundingFrame, Loaded, Money, NoAccess, NothingHere, PickTag, usePickLabel } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Notice } from '../../../ui/Page';
+import { Count, Facts, Head, Nothing, Notice, Page, Section, Status } from '../../../ui/Page';
+import { PeriodSelect, usePeriod } from '../../billing/Period';
+import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagList, type FlagRow, type Overview, type OverlapRow } from './data';
+import { count, errorText, FormDialog, LoadError, Money, NoAccess, PickTag, ReasonField, required, text, usePickLabel } from './shared';
 
-type Status = 'open' | 'resolved' | 'cleared' | 'all';
+const BACK = { to: fundingPaths.home, label: 'Grants' };
+const TABS = ['open', 'proposed', 'approved', 'closed'] as const; type Tab = (typeof TABS)[number]; const EMPTY: Record<Tab, string> = { open: 'Nothing to review', proposed: 'Nothing waits for a second person', approved: 'No claims to void', closed: 'Nothing decided yet' };
+export const hours = (minutes: number) => { const [h, m] = [Math.floor(minutes / 60), minutes % 60]; return [h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(' '); };
 
 export function FlagsPage() {
-  const { can, picklist } = useMeta();
-  const [params, setParams] = useSearchParams();
-  const status = (params.get('status') ?? 'open') as Status;
-  const grant = params.get('grant') ?? undefined;
-  const [level, setLevel] = useState<string | undefined>();
-  const [search, setSearch] = useState('');
-  const [resolving, setResolving] = useState<FlagRow | null>(null);
-  const allowed = can('funding_flag.view');
-  const query = useFunding<{ flags: FlagRow[]; message: string; can_review: boolean }>(['flags', status, grant ?? ''], `/flags?status=${status}${grant ? `&grant=${grant}` : ''}`, allowed);
-  const grants = useFunding<{ grants: Array<{ id: string; name: string }> }>(['overview'], '/overview', can('grant.view'));
-  const pickLabel = usePickLabel();
-  const set = (changes: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); }
-    setParams(next, { replace: true });
-  };
-  if (!allowed) return <FundingFrame title="Duplicate funding"><NoAccess what="see duplicate funding flags" /></FundingFrame>;
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = can('funding_flag.view'); const timeAllowed = can('staff_time.view') && can('grant.view'); const [q, setQ] = useState('');
+  const asked = params.get('tab'); const time = asked === 'time' && timeAllowed; const tab = (TABS as readonly string[]).includes(asked ?? '') ? asked as Tab : 'open'; const grant = params.get('grant') ?? undefined; const openId = params.get('flag');
+  const list = useFunding<FlagList>(['flags', tab, grant ?? ''], `/flags?status=${tab}${grant ? `&grant=${grant}` : ''}`, allowed); const one = useFunding<FlagList>(['flag', openId], `/flags?status=all&flag=${openId}`, allowed && Boolean(openId)); const grants = useFunding<Overview>(['overview'], '/overview', can('grant.view')).data?.grants ?? [];
+  if (!allowed) return <Page><NoAccess what="see duplicate funding" /></Page>;
+  const set = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k); return next; }, { replace: true });
+  const d = list.data; const words = q.trim().toLowerCase(); const rows = (d?.flags ?? []).filter((f) => !words || `${f.number} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''}`.toLowerCase().includes(words)); const label = (w: string, n?: number) => <>{w}{n ? <Count n={n} /> : null}</>;
   return (
-    <FundingFrame title="Duplicate funding">
-      <div className="wf-fund-toolbar">
-        <Segmented value={status} onChange={(v) => set({ status: v === 'open' ? undefined : String(v) })} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'cleared', label: 'Cleared' }, { value: 'all', label: 'All' }]} />
-        <Input allowClear className="wf-fund-search" prefix={<Icon name="search" />} placeholder="Search flags" aria-label="Search flags" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Select allowClear className="wf-fund-filter" placeholder="Level" aria-label="Level" value={level} onChange={setLevel} options={(picklist('funding_flag_level')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        <Select
-          allowClear className="wf-fund-filter" placeholder="Grant" aria-label="Grant" value={grant} onChange={(v) => set({ grant: v })} showSearch={{ optionFilterProp: 'label' }}
-          options={(grants.data?.grants ?? []).map((g) => ({ value: g.id, label: g.name }))}
-        />
-      </div>
-      <Loaded query={query} rows={5} title="Could not load duplicate funding flags">
-        {(data) => {
-          const q = search.trim().toLowerCase();
-          const rows = data.flags.filter((f) => (!level || f.level === level) && (!q || `${f.number ?? ''} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''} ${f.service_code ?? ''}`.toLowerCase().includes(q)));
-          return (
-            <DataTable<FlagRow> opens={null}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text={status === 'open' ? 'No open flags' : 'No flags'} /> }}
-              expandable={{
-                expandedRowRender: (f) => (
-                  <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
-                    { key: 'detail', label: 'Detail', children: f.detail ?? '—' },
-                    { key: 'rel', label: 'Relation', children: f.allocation_kind ? <span>{pickLabel('grant_allocation_kind', f.allocation_kind)}{f.allocation_amount ? <> · <Money value={f.allocation_amount} /></> : null}</span> : '—' },
-                    ...(f.allows_payer_overlap ? [{ key: 'terms', label: 'Grant terms', children: `Payer overlap allowed · ${f.overlap_clause ?? ''}` }] : []),
-                    ...(f.resolution ? [{ key: 'res', label: 'Resolution', children: `${pickLabel('funding_flag_resolution', f.resolution)} · ${f.resolution_note ?? ''}${f.clause ? ` · Clause: ${f.clause}` : ''}` }] : []),
-                    ...(f.history?.length ? [{ key: 'hist', label: 'History', span: 2, children: <ul className="wf-fund-list">{f.history.map((h, i) => <li key={i}>{formatDateTime(h.at)} · {String(h.by_name ?? 'System')} · {String(h.action).replace(/_/g, ' ')}{h.note ? ` · ${String(h.note)}` : ''}</li>)}</ul> }] : []),
-                  ]} />
-                ),
-              }}
-              columns={[
-                { title: 'Flag', dataIndex: 'number', sorter: (a, b) => String(a.number ?? '').localeCompare(String(b.number ?? '')), render: (v: string | null) => v ?? '—' },
-                { title: 'Level', dataIndex: 'level', sorter: (a, b) => a.level.localeCompare(b.level), render: (v: string) => <PickTag list="funding_flag_level" value={v} /> },
-                { title: 'Status', dataIndex: 'status', render: (v: string) => <PickTag list="funding_flag_status" value={v} /> },
-                { title: 'Grant', dataIndex: 'grant_name', sorter: (a, b) => a.grant_name.localeCompare(b.grant_name), render: (v: string, f) => <Link to={fundingPaths.grantTab(f.grant_id, 'services')}>{v}</Link> },
-                { title: 'Charge', key: 'charge', render: (_, f) => (f.service_line_id ? (can('service_line.view') ? <Link to={`/o/service_line/${f.service_line_id}`}>{f.service_number ?? 'Charge'}</Link> : f.service_number) : '—') },
-                { title: 'Date of service', dataIndex: 'service_date', sorter: (a, b) => String(a.service_date ?? '').localeCompare(String(b.service_date ?? '')), render: (v: string | null) => formatDate(v) || '—' },
-                { title: 'Service code', dataIndex: 'service_code', render: (v: string | null) => v ?? '—' },
-                { title: 'Payer', dataIndex: 'payer_name', render: (v: string | null) => v ?? '—' },
-                { title: 'Claim', key: 'claim', render: (_, f) => (f.claim_id ? <Link to={`/billing/claims/${f.claim_id}`}>{f.claim_number ?? 'Claim'}</Link> : <span className="ss-empty">No claim</span>) },
-                { title: 'Raised date', dataIndex: 'raised_at', sorter: (a, b) => a.raised_at.localeCompare(b.raised_at), defaultSortOrder: 'descend', render: (v: string) => formatDate(v) },
-                { title: 'Resolution', key: 'resolution', render: (_, f) => (f.resolution ? <Space orientation="vertical" size={0}><span>{pickLabel('funding_flag_resolution', f.resolution)}</span><Typography.Text type="secondary">{f.resolved_by_name} · {formatDate(f.resolved_at)}</Typography.Text></Space> : <span className="ss-empty">—</span>) },
-                ...(data.can_review ? [{ title: 'Actions', key: 'actions', align: 'right' as const, render: (_: unknown, f: FlagRow) => (f.status === 'open' ? <Button size="small" type="primary" onClick={() => setResolving(f)}>Resolve</Button> : null) }] : []),
-              ]}
-            />
-          );
-        }}
-      </Loaded>
-      <ResolveModal flag={resolving} onClose={() => setResolving(null)} />
-    </FundingFrame>
+    <Page className="ss-list">
+      <Head title="Duplicate funding" back={BACK} />
+      <Notice of={[d?.can_review && d.two_people && d.others === 0 && { tone: 'warn', title: 'Nobody else can decide', why: 'You can propose an outcome, and someone else has to approve it. Give a second person the permission “Resolve possible duplicate funding flags”.', action: can('setup.roles') && <Link className="ant-btn ant-btn-default ant-btn-sm" to="/admin/roles">Roles</Link> }]} />
+      <Tabs className="ss-view-tabs" activeKey={time ? 'time' : tab} onChange={(t) => set({ tab: t === 'open' ? null : t, flag: null })} items={[
+        { key: 'open', label: label('To review', d?.counts.open) }, { key: 'proposed', label: label('Second person', d?.counts.proposed) }, { key: 'approved', label: label('Claim to void', d?.counts.approved) }, { key: 'closed', label: 'Decided' }, ...(timeAllowed ? [{ key: 'time', label: 'Staff time' }] : []),
+      ]} />
+      {time ? <StaffTime grant={grant} grants={grants} onGrant={(g) => set({ grant: g })} /> : <>
+        <div className="ss-list-toolbar">
+          <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Charge, claim or payer" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+          <GrantSelect grants={grants} value={grant} onChange={(g) => set({ grant: g })} />
+        </div>
+        {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load duplicate funding" /> : (
+          <DataTable<FlagRow> opens={{ run: (f) => set({ flag: f.id }) }} rowKey="id" loading={list.isLoading} dataSource={rows} cards={['Grant', 'Health plan', tab === 'open' ? 'Urgency' : 'Outcome']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'service') }} locale={{ emptyText: <Nothing title={words || grant ? 'No services match' : EMPTY[tab]} /> }} columns={[
+            { title: 'Service', key: 'n', render: (_, f) => <><b>{f.closed ? 'Restricted service' : f.service_number ?? f.number}</b><span className="bl-under">{[f.service_code, formatDate(f.service_date)].filter(Boolean).join(', ')}</span></> },
+            { title: 'Grant', key: 'g', render: (_, f) => <>{f.grant_name}<span className="bl-under">{f.allocation_kind === 'charged_to' ? <>Charged, <Money value={f.allocation_amount} /></> : 'Counted'}</span></> },
+            { title: 'Health plan', key: 'p', render: (_, f) => <>{text(f.payer_name)}{f.claim_number && <span className="bl-under">Claim {f.claim_number}</span>}</> },
+            tab === 'open' ? { title: 'Urgency', key: 'l', render: (_, f) => <><Status tone={f.level === 'review' ? 'bad' : 'warn'}>{f.level === 'review' ? 'Review' : 'Watch'}</Status>{f.paid_on && <span className="bl-under">Paid after a report</span>}</> } : { title: 'Outcome', key: 'o', render: (_, f) => (f.status === 'cleared' ? <Status tone="none">Cleared by itself</Status> : <PickTag list="funding_flag_resolution" value={f.resolution ?? f.proposed_resolution} />) },
+            { title: tab === 'closed' ? 'Decided' : 'Since', key: 'd', render: (_, f) => <>{formatDate(tab === 'closed' ? f.resolved_at ?? f.raised_at : tab === 'proposed' ? f.proposed_at : f.raised_at)}{tab === 'proposed' && f.proposed_by_name && <span className="bl-under">{f.proposed_by_name}</span>}{tab === 'closed' && f.resolved_by_name && <span className="bl-under">{f.resolved_by_name}</span>}</> },
+          ]} />
+        )}
+      </>}
+      {openId && <Panel query={one} onClose={() => set({ flag: null })} />}
+    </Page>
+  );
+}
+const GrantSelect = ({ grants, value, onChange }: { grants: Overview['grants']; value?: string; onChange: (v?: string) => void }) => (grants.length > 1 || value ? <Select allowClear className="bl-filter" placeholder="Grant" aria-label="Grant" value={value} onChange={onChange} showSearch={searchBox(grants.length)} options={grants.map((g) => ({ value: g.id, label: g.name }))} /> : null);
+
+const DID: Record<string, string> = { raised: 'Found by the check', level_changed: 'Changed by the check', facts_changed: 'Changed by the check', proposed: 'Outcome proposed', returned: 'Outcome not approved', approved: 'Outcome approved', claim_voided: 'Claim voided', cleared: 'Cleared by the check', reopened: 'Open again' };
+function Panel({ query, onClose }: { query: { data?: FlagList; error: unknown; refetch: () => unknown }; onClose: () => void }) {
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useFundingRefresh(); const pick = usePickLabel(); const [ask, setAsk] = useState<'propose' | 'return' | null>(null); const f = query.data?.flags[0]; const d = query.data;
+  const own = Boolean(f?.mine && d?.two_people); const may = Boolean(d?.can_review); const outcome = pick('funding_flag_resolution', f?.resolution ?? f?.proposed_resolution);
+  const approve = () => modal.confirm({ title: `Approve “${outcome}”?`, content: CONSEQUENCE[f!.proposed_resolution!], okText: 'Approve outcome', onOk: async () => { try { await fundingPost(`/flags/${f!.id}/decide`, { approve: true }); message.success('Outcome approved'); refresh(); } catch (e) { message.error(errorText(e)); } } });
+  const footer = !f || !may ? null : f.status === 'open' ? <Button type="primary" onClick={() => setAsk('propose')}>Propose outcome</Button> : f.status === 'proposed' ? <>{own ? <Button onClick={() => setAsk('propose')}>Change proposal</Button> : <><Button onClick={() => setAsk('return')}>Return</Button><Button type="primary" onClick={approve}>Approve outcome</Button></>}</> : null;
+  return (
+    <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={f ? <span className="bl-row">{f.closed ? 'Restricted service' : f.service_number ?? f.number}<PickTag list="funding_flag_status" value={f.status} /></span> : 'Duplicate funding'} footer={footer ? <div className="ss-drawer-footer">{footer}</div> : null}>
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this service" /> : !d ? <Skeleton active /> : !f ? <Nothing title="This flag no longer exists" /> : <>
+        <Notice of={[
+          f.status === 'open' && { tone: f.level === 'review' ? 'bad' : 'warn', title: f.message, why: f.detail },
+          f.status === 'proposed' && { tone: 'info', title: `${text(f.proposed_by_name, 'Someone')} proposes: ${outcome}`, why: own ? `Someone else must approve it. Reason: ${text(f.proposed_note)}` : f.proposed_note },
+          f.status === 'approved' && { tone: 'warn', title: 'Billing has to void the claim', why: 'What the health plan paid then becomes an overpayment case.', action: f.claim_id && can('claim.view') && <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/claims/${f.claim_id}`}>Go to claim</Link> },
+        ]} />
+        <Section title="Grant"><Facts items={[
+          ['Grant', can('grant.view') ? <Link key="g" to={fundingPaths.grantTab(f.grant_id, 'services')}>{f.grant_name}</Link> : f.grant_name], ['What the grant does', f.removed_at ? 'Taken off the grant' : f.allocation_kind === 'charged_to' ? <span key="k">Pays <Money value={f.allocation_amount} /></span> : 'Counts the service in reports'], Boolean(f.allows_payer_overlap) && ['Terms of the grant', `Services a plan paid may count. ${text(f.overlap_clause, '')}`],
+          Boolean(f.report_title) && ['Report to the funder', `${f.report_title}, sent ${formatDate(f.report_on)}`],
+        ]} /></Section>
+        <Section title="Health plan"><Facts items={[
+          ['Health plan', text(f.payer_name)], !f.closed && ['Charge', f.service_line_id && can('service_line.view') ? <Link key="c" to={`/billing/charges?tab=all&charge=${f.service_line_id}`}>{f.service_number}</Link> : text(f.service_number)], !f.closed && ['Service code', text(f.service_code)], ['Date of service', formatDate(f.service_date)],
+          !f.closed && ['Claim', f.claim_id ? <span key="l" className="bl-row">{can('claim.view') ? <Link to={`/billing/claims/${f.claim_id}`}>{f.claim_number}</Link> : f.claim_number}<PickTag list="claim_status" value={f.claim_status} /></span> : 'None'], f.charge !== null && ['Charge amount', <Money key="a" value={f.charge} />], f.paid !== null && ['Paid by the plan', <span key="p"><Money value={f.paid} />{f.paid_on ? `, ${formatDate(f.paid_on)}` : ''}</span>],
+        ]} /></Section>
+        {f.resolution && <Section title="Decision"><Facts items={[['Outcome', outcome], ['Reason', text(f.resolution_note)], Boolean(f.counsel_reference) && ['Counsel reference', text(f.counsel_reference)], Boolean(f.clause) && ['Grant clause', text(f.clause)], ['Approved by', `${text(f.resolved_by_name)}, ${formatDateTime(f.resolved_at)}`], Boolean(f.overpayment_number) && ['Overpayment', can('overpayment_case.view') ? <Link key="o" to={`/billing/overpayments/${f.overpayment_id}`}>{f.overpayment_number}</Link> : text(f.overpayment_number)]]} /></Section>}
+        <Section title="History"><Facts items={[...(f.history ?? [])].reverse().map((h): [string, string] => [formatDateTime(h.at), `${DID[String(h.action)] ?? String(h.action)}${h.resolution ? `: ${pick('funding_flag_resolution', h.resolution)}` : ''}${['raised', 'level_changed', 'facts_changed', 'cleared', 'reopened'].includes(String(h.action)) ? '' : ` by ${text(h.by_name, 'someone')}`}${h.note || h.detail ? `. ${text(h.note ?? h.detail)}` : ''}`])} /></Section>
+      </>}
+      {ask === 'propose' && f && <Propose f={f} onClose={() => setAsk(null)} />}
+      {ask === 'return' && f && <FormDialog<{ reason: string }> title="Return proposal" ok="Return" onClose={() => setAsk(null)} onSave={async (v) => { await fundingPost(`/flags/${f.id}/decide`, { approve: false, note: v.reason.trim() }); message.success('Proposal returned'); refresh(); }}><ReasonField /></FormDialog>}
+    </Drawer>
   );
 }
 
-function ResolveModal({ flag, onClose }: { flag: FlagRow | null; onClose: () => void }) {
-  const { picklist } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useFundingRefresh();
-  const [form] = Form.useForm<{ resolution: string; note: string; clause?: string }>();
-  const resolution = Form.useWatch('resolution', form);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const close = () => { form.resetFields(); setError(null); onClose(); };
-  const submit = async () => {
-    if (!flag) return;
-    let v: Awaited<ReturnType<typeof form.validateFields>>;
-    try { v = await form.validateFields(); } catch { return; }
-    setBusy(true); setError(null);
-    try {
-      await fundingPost(`/flags/${flag.id}/resolve`, { resolution: v.resolution, note: v.note.trim(), clause: v.clause?.trim() || null });
-      message.success(v.resolution === 'escalate' ? 'Escalated to the Agency Admin' : 'Flag resolved');
-      refresh(); close();
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  };
+const CONSEQUENCE: Record<string, string> = {
+  reporting_only: 'The grant stops paying for the service and keeps counting it. A report already sent is marked for a correction when its amount changes.', remove_from_grant: 'The service leaves the grant. A report already sent is marked for a correction.',
+  claim_voided: 'Billing gets a task to void the claim. What the health plan paid becomes an overpayment case.', exception: 'Both stay as they are, on the advice of counsel.',
+};
+interface ProposeValues { resolution: string; note: string; counsel?: string; clause?: string }
+function Propose({ f, onClose }: { f: FlagRow; onClose: () => void }) {
+  const { message } = App.useApp(); const { picklist } = useMeta(); const refresh = useFundingRefresh(); const options = (picklist('funding_flag_resolution')?.options ?? []).filter((o) => o.value !== 'claim_voided' || f.claim_id || f.claim_number).map((o) => ({ value: o.value, label: o.label, note: CONSEQUENCE[o.value] }));
   return (
-    <Modal open={Boolean(flag)} title={flag ? `Resolve flag ${flag.number ?? ''}` : 'Resolve flag'} okText={resolution === 'escalate' ? 'Escalate' : 'Resolve'} onOk={() => void submit()} onCancel={close} confirmLoading={busy} destroyOnHidden>
-      {flag && <Typography.Paragraph>{flag.message} {flag.service_number ? `Charge ${flag.service_number}` : ''}{flag.service_code ? ` · ${flag.service_code}` : ''}{flag.claim_number ? ` · Claim ${flag.claim_number}` : ''}</Typography.Paragraph>}
-      <Notice of={[flag?.allows_payer_overlap && { tone: 'info', title: `Payer overlap allowed: ${flag.overlap_clause ?? ''}` }]} />
-      <Notice of={[error && { tone: 'bad', title: error }]} />
-      <Form form={form} layout="vertical">
-        <Form.Item name="resolution" label="Resolution" rules={[{ required: true, message: 'Resolution is required.' }]}>
-          <Select placeholder="Select" options={(picklist('funding_flag_resolution')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        </Form.Item>
-        {resolution === 'allowed_by_terms' && <Form.Item name="clause" label="Grant clause" rules={[{ required: true, whitespace: true, message: 'Grant clause is required.' }]}><Input maxLength={300} /></Form.Item>}
-        <Form.Item name="note" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
-      </Form>
-    </Modal>
+    <FormDialog<ProposeValues> wide title="Propose outcome" ok="Propose outcome" initial={{ resolution: f.proposed_resolution ?? undefined, note: f.proposed_note ?? undefined, counsel: f.counsel_reference ?? undefined, clause: f.clause ?? undefined }} onClose={onClose}
+      onSave={async (v) => { await fundingPost(`/flags/${f.id}/propose`, { resolution: v.resolution, note: v.note.trim(), counsel: v.resolution === 'exception' ? v.counsel?.trim() : null, clause: v.clause?.trim() || null }); message.success('Outcome proposed'); refresh(); }}>
+      {(form) => <>
+        <Form.Item name="resolution" label="Outcome" rules={[required('Outcome')]}><Choose options={options} /></Form.Item>
+        <Form.Item noStyle shouldUpdate={(a: ProposeValues, b: ProposeValues) => a.resolution !== b.resolution}>{() => form.getFieldValue('resolution') === 'exception' && <Form.Item name="counsel" label="Counsel reference" extra="Who advised, and the date or number of the advice." rules={[required('Counsel reference')]}><Input maxLength={300} /></Form.Item>}</Form.Item>
+        <ReasonField name="note" />
+        <Form.Item name="clause" label="Grant clause"><Input maxLength={300} /></Form.Item>
+      </>}
+    </FormDialog>
   );
+}
+
+function StaffTime({ grant, grants, onGrant }: { grant?: string; grants: Overview['grants']; onGrant: (g?: string) => void }) {
+  const { can } = useMeta(); const { from, to, set } = usePeriod('last_month'); const [open, setOpen] = useState<OverlapRow | null>(null);
+  const q = useQuery({ queryKey: ['funding', 'time-overlap', from, to, grant ?? ''], queryFn: () => api<{ list: OverlapRow[] }>('/api/actions/list_grant_time_overlap', { json: { from, to, grant_id: grant ?? null } }) });
+  return <>
+    <div className="ss-list-toolbar"><PeriodSelect from={from} to={to} onChange={(a, b) => set({ from: a, to: b })} /><GrantSelect grants={grants} value={grant} onChange={onGrant} /></div>
+    {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not compare staff time" /> : (
+      <DataTable<OverlapRow> opens={{ run: setOpen }} rowKey={(r) => `${r.user_id}${r.date}`} loading={q.isLoading} dataSource={q.data?.list ?? []} cards={['Date', 'Overlap', 'Grant']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'day') }} locale={{ emptyText: <Nothing title="No overlap in these dates" /> }} columns={[
+        { title: 'Staff', key: 'n', render: (_, r) => <b>{r.name}</b> }, { title: 'Date', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.date)}</span> }, { title: 'Grant', key: 'g', render: (_, r) => r.grants.join(', ') },
+        { title: 'All time entered', key: 'a', align: 'right', render: (_, r) => hours(r.day_minutes) }, { title: 'Charged to a grant', key: 'c', align: 'right', render: (_, r) => hours(r.grant_minutes) }, { title: 'Billed', key: 'b', align: 'right', render: (_, r) => hours(r.billed_minutes) },
+        { title: 'Overlap', key: 'o', align: 'right', render: (_, r) => (r.overlap ? <Status tone="warn">{hours(r.overlap)}</Status> : 'Not known') },
+      ]} />
+    )}
+    {open && <Drawer open onClose={() => setOpen(null)} size={640} rootClassName="bl-phone-drawer" title={`${open.name}, ${formatDate(open.date)}`}>
+      <Notice of={[{ tone: 'info', title: open.overlap ? `${hours(open.overlap)} more than the time entered` : 'The billed time is not known', why: open.unknown ? `${count(open.unknown, 'billed service')} without a duration.` : 'Time charged to the grant and billed time do not both fit in the day.' }]} />
+      <Section title="Time of the day"><Facts items={[['All time entered', hours(open.day_minutes)], ['Charged to a grant', `${hours(open.grant_minutes)}, ${open.grants.join(', ')}`], ['Billed to health plans', hours(open.billed_minutes)]]} /></Section>
+      <Section title="Billed services"><DataTable<OverlapRow['services'][number]> opens={{ to: (s) => (s.claim_id && can('claim.view') ? `/billing/claims/${s.claim_id}` : null) }} rowKey={(s) => s.id ?? `closed${open.services.indexOf(s)}`} dataSource={open.services} pagination={false} cards={['Claim', 'Time']} columns={[{ title: 'Service', key: 'n', render: (_, s) => (s.number ? <><b>{s.number}</b><span className="bl-under">{s.code}</span></> : <b>Restricted service</b>) }, { title: 'Claim', key: 'c', render: (_, s) => s.claim ?? 'Not shown' }, { title: 'Time', key: 't', align: 'right', render: (_, s) => (s.minutes === null ? 'Not known' : hours(s.minutes)) }]} /></Section>
+    </Drawer>}
+  </>;
 }

@@ -25,7 +25,7 @@ export function Submissions({ submissions }: { submissions: Submission[] }) {
   const [open, setOpen] = useState<Submission | null>(null);
   return (
     <Section title="Submissions" count={submissions.length || undefined}>
-      {submissions.length ? <DataTable<Submission> opens={{ run: setOpen }} size="small" rowKey="id" pagination={false} dataSource={submissions} cards={['Status', 'Sent', 'Answer']} columns={[
+      {submissions.length ? <DataTable<Submission> scroll={{ x: 'max-content' }} opens={{ run: setOpen }} size="small" rowKey="id" pagination={false} dataSource={submissions} cards={['Status', 'Sent', 'Answer']} columns={[
         { title: 'Submission', key: 'n', render: (_, s) => <b>{s.number}</b> }, { title: 'Status', key: 'st', render: (_, s) => <SubmissionStatus of={s} /> }, { title: 'How', key: 'r', render: (_, s) => WAY_LABEL[String(s.route)] ?? '' },
         { title: 'Sent', key: 'sent', render: (_, s) => (s.sent_at ? <>{formatDateTime(s.sent_at)}{label(s, 'sent_by', '') && `, ${label(s, 'sent_by', '')}`}</> : 'Not sent') }, { title: 'Answer', key: 'a', render: (_, s) => answerOf(s) },
       ]} /> : <p className="ss-quiet">Not sent yet</p>}
@@ -58,7 +58,7 @@ export function StatusChecks({ claim }: { claim: Claim }) {
   if (!list.isLoading && !rows.length) return null;
   return (
     <Section title="Status checks" count={rows.length}>
-      <DataTable<RecordRow> opens={{ run: setOpen }} size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} cards={['Answer', 'Payer claim number']} columns={[
+      <DataTable<RecordRow> scroll={{ x: 'max-content' }} opens={{ run: setOpen }} size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} cards={['Answer', 'Payer claim number']} columns={[
         { title: 'Asked', key: 'at', render: (_, r) => <b>{formatDateTime(String(r.sent_at))}</b> }, { title: 'Answer', key: 'sum', render: (_, r) => <><Status tone={TONE[String(r.tone)] ?? 'none'}>{String(r.summary ?? 'No answer')}</Status>{r.source === 'simulator' && ' Practice answer'}</> }, { title: 'Payer claim number', key: 'pcn', render: (_, r) => <span className="bl-code">{String(r.payer_claim_number ?? 'None')}</span> },
       ]} />
       {open && <Modal open title={`Status check ${String(open.number ?? '')}`} width={640} onCancel={() => setOpen(null)} footer={<div className="bl-dialog-foot"><span /><Button onClick={() => setOpen(null)}>Close</Button></div>}>

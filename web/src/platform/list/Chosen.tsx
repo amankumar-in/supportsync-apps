@@ -106,7 +106,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     if (bad.length) setFailed({ act, done, list: bad }); else if (done) void message.success(`${words(def, done)} ${act === 'delete' ? 'deleted' : 'updated'}`);
   };
   const remove = () => modal.confirm({ title: `Delete ${words(def, ids.length)}?`, content: <><Which names={names} total={ids.length} />An administrator can restore deleted records.</>, okText: 'Delete', okButtonProps: { danger: true }, onOk: () => { void run('delete'); } });
-  const exportAs = (format: 'csv' | 'xlsx') => void download(`/api/o/${object}/export`, { filters: [{ field: 'id', op: 'in', value: ids }], sort, columns, format }).catch((e: unknown) => message.error(errorText(e, 'Could not export.')));
+  const exportAs = (format: 'csv' | 'xlsx' | 'pdf') => void download(`/api/o/${object}/export`, { filters: [{ field: 'id', op: 'in', value: ids }], sort, columns, format }).catch((e: unknown) => message.error(errorText(e, 'Could not export.')));
   const makeTasks = async (v: { assign_to: string | null }) => { const sum = { tasks: 0, assigned_to_you: 0 }; for (let i = 0; i < ids.length; i += PART) { const r = await api<typeof sum>('/api/actions/create_record_tasks', { json: { ...v, object, ids: ids.slice(i, i + PART), assign_to: v.assign_to ?? 'owner' } }); sum.tasks += r.tasks; sum.assigned_to_you += r.assigned_to_you; } invalidate('task'); return sum; };
 
   const own = bulkActionFor(object)?.({ ids, done: clear });
@@ -118,7 +118,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
-  const shown = items.filter((x) => x !== false); const files = can('data.export') ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }] : [];
+  const shown = items.filter((x) => x !== false); const files = can('data.export') ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
   const front = phone ? shown.slice(0, 1) : shown;
   return (
     <>

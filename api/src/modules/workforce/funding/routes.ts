@@ -9,12 +9,15 @@ import { env } from '../../../env.js';
 import { requireMember } from '../../../lib/context.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
 import { onRecordEvent, updateRecord } from '../../../platform/engine.js';
+import { recheckOpenCharge } from '../../billing/lines.js';
 import { loadAgency, systemCtxFor } from '../../workflow/store.js';
 import { GRANT_STATUSES, FLAG_RESOLUTIONS, nextStatuses, type GrantStatus } from './rules.js';
 import {
-  allocateService, assertFunding, changeGrantStatus, checkDuplicateFunding, checklistSummary, completeDeliverable, ensureDeliverableTask, extendDeliverable, fundingOverview, grantServices, grantSummary,
-  importExpenses, listFlags, removeAllocation, reopenDeliverable, resolveFlag, saveSettings, settingsOf, startChecklist, startClosingEndedGrants, waiveDeliverable,
+  allocateService, assertFunding, changeGrantStatus, checklistSummary, completeDeliverable, ensureDeliverableTask, extendDeliverable, fundingOverview, grantServices, grantSummary,
+  importExpenses, removeAllocation, reopenDeliverable, saveSettings, settingsOf, remindDeliverables, startChecklist, startClosingEndedGrants, waiveDeliverable,
 } from './service.js';
+import { checkDuplicateFunding, decideOutcome, listFlags, proposeOutcome, recordReportCorrection } from './double-funding.js';
+import './time-overlap.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -28,7 +31,9 @@ onRecordEvent(async (event) => {
     const [grant] = await query<{ id: string; name: string; status: string }>(`select id, name, status from o_grant where id = $1 and agency_id = $2 and deleted_at is null`, [record.grant_id, event.ctx.agency.id]);
     if (grant) await ensureDeliverableTask(event.ctx, record, grant);
   }
-  if (event.object === 'service_line' && event.type === 'updated' && event.changes && ('claim_id' in event.changes || 'voided_at' in event.changes || 'payer_id' in event.changes)) {
+  // What a grant pays for is held from the claims, and is free again once it is off the grant (BILL-259).
+  if (event.object === 'grant_allocation' || (event.object === 'funding_flag' && event.type === 'updated' && event.changes && 'resolution' in event.changes)) if (event.record.service_line_id) await recheckOpenCharge(event.ctx, String(event.record.service_line_id));
+  if (event.object === 'service_line' && event.type === 'updated' && event.changes && ('claim_id' in event.changes || 'voided_at' in event.changes || 'payer_id' in event.changes || 'paid' in event.changes)) {
     const linked = await query(`select 1 from o_grant_allocation where agency_id = $1 and service_line_id = $2 and deleted_at is null and removed_at is null limit 1`, [event.ctx.agency.id, event.record.id]);
     if (linked.length) await checkDuplicateFunding(event.ctx, { serviceLineId: event.record.id });
   }
@@ -42,12 +47,13 @@ let timer: NodeJS.Timeout | null = null;
 /** Once a day: grants past their period start closing, and every open grant is swept for possible duplicate funding. */
 async function nightly(log: { warn: (o: object, m: string) => void }) {
   try {
-    const agencies = await query<{ agency_id: string }>(`select distinct agency_id from o_grant where deleted_at is null and status in ('active','closing') and ${moduleOpen('agency_id', 'workforce')}`);
+    const agencies = await query<{ agency_id: string }>(`select distinct agency_id from o_grant where deleted_at is null and status in ('active','closing','closed') and ${moduleOpen('agency_id', 'workforce')}`);
     for (const row of agencies) await inAgency(row.agency_id, async () => {
       const agency = await loadAgency(row.agency_id);
       if (!agency) return;
       const ctx = systemCtxFor(agency);
       await startClosingEndedGrants(ctx);
+      await remindDeliverables(ctx);
       await checkDuplicateFunding(ctx);
     });
   } catch (error) { log.warn({ error: String(error) }, 'Funding sweep failed'); }
@@ -134,15 +140,24 @@ export async function fundingRoutes(app: FastifyInstance) {
   });
 
   // Possible duplicate funding
-  app.get<{ Querystring: { status?: string; grant?: string } }>('/api/funding/flags', async (request) => {
+  app.get<{ Querystring: { status?: string; grant?: string; flag?: string; service?: string; claim?: string } }>('/api/funding/flags', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ status: z.enum(['open', 'resolved', 'cleared', 'all']).default('open'), grant: z.string().uuid().optional() }).parse(request.query);
-    return listFlags(ctx, { status: q.status, grantId: q.grant });
+    const q = z.object({ status: z.enum(['open', 'proposed', 'approved', 'closed', 'all']).default('open'), grant: z.uuid().optional(), flag: z.uuid().optional(), service: z.uuid().optional(), claim: z.uuid().optional() }).parse(request.query);
+    return listFlags(ctx, { status: q.status, grantId: q.grant, flagId: q.flag, serviceId: q.service, claimId: q.claim });
   });
-  app.post<{ Params: { id: string } }>('/api/funding/flags/:id/resolve', async (request) => {
+  app.post<{ Params: { id: string } }>('/api/funding/flags/:id/propose', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ resolution: z.enum(FLAG_RESOLUTIONS), note: z.string().max(1000), clause: z.string().max(300).nullable().optional() }).parse(request.body);
-    return resolveFlag(ctx, idParam.parse(request.params).id, body);
+    const body = z.object({ resolution: z.enum(FLAG_RESOLUTIONS), note: z.string().max(1000), counsel: z.string().max(300).nullable().optional(), clause: z.string().max(300).nullable().optional() }).parse(request.body);
+    return proposeOutcome(ctx, idParam.parse(request.params).id, body);
+  });
+  app.post<{ Params: { id: string } }>('/api/funding/flags/:id/decide', async (request) => {
+    const ctx = await requireMember(request);
+    return decideOutcome(ctx, idParam.parse(request.params).id, z.object({ approve: z.boolean(), note: z.string().max(1000).nullable().optional() }).parse(request.body));
+  });
+  app.post<{ Params: { id: string } }>('/api/funding/deliverables/:id/correction', async (request) => {
+    const ctx = await requireMember(request);
+    assertFunding(ctx, 'grants.manage');
+    return recordReportCorrection(ctx, idParam.parse(request.params).id, z.object({ sent_on: day, method: z.string().trim().min(1, 'Delivery method is required.').max(200), note: z.string().max(500).nullable().optional() }).parse(request.body));
   });
 
   // Required measures: link a figure to a saved report when the reports module is installed

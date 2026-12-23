@@ -37,6 +37,8 @@ const RESULTS: Record<string, { label: string; tone: Tone }> = {
   paid: { label: 'Paid', tone: 'good' }, underpaid: { label: 'Underpaid', tone: 'warn' }, overpaid: { label: 'Overpaid', tone: 'warn' }, partially_paid: { label: 'Partly paid', tone: 'warn' }, denied: { label: 'Denied', tone: 'bad' },
   zero_pay_encounter: { label: 'Encounter, nothing due', tone: 'none' }, patient_responsibility: { label: 'Member owes', tone: 'warn' }, reversal: { label: 'Taken back', tone: 'bad' }, reversed: { label: 'Taken back', tone: 'bad' },
 };
+/** The recorded result of a charge, in words. */
+export const ResultTag = ({ value }: { value: string }) => { const r = RESULTS[value]; return r ? <Status tone={r.tone}>{r.label}</Status> : <>{value}</>; };
 /** What the payer decided on a line. `result` is what posting it would record. */
 export function decision(line: RemitLine, result?: string): { label: string; tone: Tone } {
   const known = RESULTS[line.is_reversal ? 'reversal' : line.result ?? result ?? (line.is_denial ? 'denied' : '')]; if (known) return known;
