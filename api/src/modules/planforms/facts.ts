@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { CONFIDENTIAL_ADDRESS_WHY, memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -8,7 +9,6 @@ import type { Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { resolveCoverage } from '../billing/lines.js';
-import { heldContact } from '../members/contact-rules.js';
 import { formSetFor, formSetsFor, type FormDef, type FormSet } from './maps.js';
 
 export interface Fix { label: string; path: string }
@@ -130,13 +130,13 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   m('member.plan_member_id', person.plan_member_id);
   m('member.dob', dob, { conflictWith: member?.date_of_birth ? day(referral?.person_dob) : null });
   m('member.age_at_referral', s.age === null ? null : String(s.age));
-  const closed = heldContact(person);
-  m('member.phone', member?.phone ?? referral?.person_phone, { blocked: closed.phone });
+  const reach = memberReach(person, 'plan_file'); const unsafe = person.safety_hold ? SAFETY_HOLD_WHY : undefined;
+  m('member.phone', member?.phone ?? referral?.person_phone, { blocked: reach.phoneWhy });
   m('member.language', label('language', member?.spoken_language ?? referral?.person_language));
   const pcpOrg = person.pcp_organization_id ? await first<{ name: string; phone: string | null }>(`select name, phone from o_organization where id = $1 and agency_id = $2`, [person.pcp_organization_id, A]) : null;
   m('member.pcp_name', person.pcp_name ?? pcpOrg?.name);
   m('member.pcp_phone', pcpOrg?.phone);
-  const hidden = closed.address;
+  const hidden = unsafe ?? (person.confidential_address ? CONFIDENTIAL_ADDRESS_WHY : undefined);
   const noFixed = person.no_fixed_address === true;
   m('member.address.line', noFixed ? null : [str(person.street), str(person.unit)].filter(Boolean).join(' ') || (member ? null : referral?.person_address), { blocked: hidden });
   m('member.address.city', noFixed ? null : person.city, { blocked: hidden });
@@ -144,7 +144,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   m('member.address.zip', noFixed ? null : person.zip, { blocked: hidden });
   out['member.address.no_fixed_address'] = member ? { value: noFixed, ok: s.identity.ok, why: s.identity.ok ? undefined : s.identity.why } : { value: null, ok: false, why: 'Not recorded.' };
   m('member.address.frequent_location', noFixed ? person.location_notes : null, { blocked: hidden });
-  m('member.email', person.email, { blocked: closed.email });
+  m('member.email', person.email, { blocked: unsafe ?? (person.email && person.ok_email !== true ? 'The member has not agreed to contact by email, so the email address is not printed.' : undefined) });
   const prefers = str(person.preferred_contact);
   out['member.best_contact_method'] = { value: prefers === 'email' ? 'email' : prefers && ['phone_call', 'text_message'].includes(prefers) ? 'phone' : null, ok: Boolean(prefers) && s.identity.ok, why: prefers ? s.identity.why : 'Not recorded.' };
   m('member.best_contact_time', person.best_time);

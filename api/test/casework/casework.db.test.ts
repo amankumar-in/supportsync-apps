@@ -189,7 +189,7 @@ describe.skipIf(!url)('case engine', () => {
     expect(await closing(one.e.id)).toEqual([{ status: 'in_progress', decision_reason: 'The member declined. In their words: My daughter already helps me.', dhcs_reason: null }]);
     await expect(engine.deleteRecord(admin, 'outreach_attempt', String(said.attempt.id))).rejects.toThrow(/never deleted/);
 
-    const two = await open('Passed'); await engine.updateRecord(admin, 'member', two.m.id, { date_of_death: '2027-02-27' });
+    const two = await open('Passed'); await engine.updateRecord(admin, 'member', two.m.id, { date_of_death: '2027-02-27', death_source: 'family' });
     await expect.poll(async () => (await get('episode', two.e.id)).stage).toBe('closing');
     expect(await get('member', two.m.id)).toMatchObject({ status: 'deceased', portal_enabled: false }); expect((await closing(two.e.id))[0]).toMatchObject({ dhcs_reason: '14' });
     expect(await db.query(`select 1 from o_task where source_key = $1 and status = 'open'`, [`episode:${two.e.id}:death`])).toHaveLength(1);

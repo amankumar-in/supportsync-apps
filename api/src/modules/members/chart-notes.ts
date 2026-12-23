@@ -16,16 +16,17 @@ defineAction({
     await getRecord(ctx, 'member', i.member_id);
     const { records } = await listRecords(ctx, 'sticky_note', { filters: [{ field: 'member_id', op: 'eq', value: i.member_id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 });
     const today = agencyToday(ctx); const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [records.map((r) => r.created_by)])).map((u) => [u.id, u.name]));
-    return { notes: records.filter((r) => !r.show_until || String(r.show_until).slice(0, 10) >= today).map((r) => ({ id: r.id, text: r.text, visibility: r.visibility, show_until: r.show_until, created_at: r.created_at, author: names.get(String(r.created_by)) ?? null, mine: r.created_by === ctx.user.id })) };
+    return { notes: records.filter((r) => !r.show_until || String(r.show_until).slice(0, 10) >= today).map((r) => ({ id: r.id, text: r.text, visibility: r.visibility, category: r.category ?? null, is_alert: r.is_alert === true, show_until: r.show_until, created_at: r.created_at, author: names.get(String(r.created_by)) ?? null, mine: r.created_by === ctx.user.id })) };
   },
 });
 defineAction({
   name: 'save_sticky_note', title: 'Save a sticky note', effect: 'change', permission: ['member.view'], description: 'Adds or changes a short reminder at the top of a member’s chart, for the writer only or for all staff who open the chart. Clinical facts belong in a note.',
-  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), note_id: z.uuid().optional().describe('The sticky note to change. Left out: a new one.'), text: z.string().trim().min(1, 'Text is required.').max(500, 'Use 500 characters or fewer.').describe('The reminder.'), visibility: z.enum(['staff', 'me']).default('staff').describe('staff: everyone who opens the chart. me: the writer only.'), show_until: z.iso.date().nullable().optional().describe('Last day it shows. Null: until removed.') }),
+  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), note_id: z.uuid().optional().describe('The sticky note to change. Left out: a new one.'), text: z.string().trim().min(1, 'Text is required.').max(500, 'Use 500 characters or fewer.').describe('The reminder.'), visibility: z.enum(['staff', 'me']).default('staff').describe('staff: everyone who opens the chart. me: the writer only.'), show_until: z.iso.date().nullable().optional().describe('Last day it shows. Null: until removed.'), category: z.enum(['contact', 'access', 'billing', 'benefits', 'other']).nullable().optional().describe('What the note is about.'), is_alert: z.boolean().default(false).describe('Show it as an alert until a person dismisses it.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     if (i.show_until && i.show_until < agencyToday(ctx)) throw fieldError('show_until', 'Choose today or a later day.');
-    const values = { text: i.text, visibility: i.visibility, show_until: i.show_until ?? null };
+    if (i.is_alert && i.visibility === 'me') throw fieldError('is_alert', 'An alert is for all staff.');
+    const values = { text: i.text, visibility: i.visibility, show_until: i.show_until ?? null, category: i.category ?? null, is_alert: i.is_alert };
     if (!i.note_id) return { note: await createRecord(ctx, 'sticky_note', { member_id: i.member_id, ...values }, { system: true }) };
     await own(ctx, i.note_id); return { note: await updateRecord(ctx, 'sticky_note', i.note_id, values, { system: true }) };
   },
@@ -33,7 +34,9 @@ defineAction({
 async function own(ctx: Ctx, id: string) { const note = await getRecord(ctx, 'sticky_note', id); if (note.created_by !== ctx.user.id && !ctx.can('setup.users')) throw forbidden('Only the person who wrote a sticky note can change it.'); return note; }
 defineAction({
   name: 'delete_sticky_note', title: 'Remove a sticky note', effect: 'change', permission: ['member.view'], description: 'Removes a sticky note from the chart. The history keeps it.', input: z.object({ note_id: z.uuid('Sticky note is required.').describe('The sticky note.') }),
-  run: async (ctx, i) => { await own(ctx, i.note_id); await deleteRecord(ctx, 'sticky_note', i.note_id, { system: true }); return { ok: true }; },
+  run: async (ctx, i) => {
+    // An alert is for everyone, so anyone who may edit the member can dismiss it; a note that is not an alert is the writer's.
+    const note = await getRecord(ctx, 'sticky_note', i.note_id); if (!(note.is_alert === true && ctx.can('member.edit'))) await own(ctx, i.note_id); await deleteRecord(ctx, 'sticky_note', i.note_id, { system: true }); return { ok: true }; },
 });
 
 defineAction({

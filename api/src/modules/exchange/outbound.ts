@@ -3,13 +3,13 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { memberReach } from '../members/contact-use.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { closeTask } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { entriesOf, entriesToReport, firstService, markReported, type StatusEntry } from '../intake/loop.js';
-import { heldContact } from '../members/contact-rules.js';
 import { query } from '../../db/client.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
@@ -116,7 +116,7 @@ async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, 
 const EPISODE_SQL = (programType: string) => `
   select e.id, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason, e.not_enrolled_reason, e.cs_discontinue_code, e.tr_household_code, e.tr_pof_code,
          e.care_manager_id, e.referral_id, e.program_id, e.custom as e_custom, p.name as program_name,
-         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.confidential_address, m.safety_hold, m.housing_status, m.household_size, m.custom as m_custom,
+         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.state, m.safety_hold, m.confidential_address, m.confidential_phone, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          u.name as cm_name, u.email as cm_email, (select sa.phone from staff_account sa where sa.agency_id = m.agency_id and sa.user_id = u.id limit 1) as cm_phone,
          (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = e.payer_id and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference
     from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id
@@ -143,7 +143,7 @@ const ASSIGNED_SQL = `
   select null::uuid as id, null::text as number, 'referral' as stage, null::text as engagement_status, null::date as engagement_status_date, null::text[] as populations_confirmed,
          null::date as enrolled_on, null::date as benefit_start, null::date as benefit_end, null::date as closing_started_on, null::date as closed_on, null::text as closure_reason,
          m.care_manager_id, rf.id as referral_id, null::uuid as program_id, '{}'::jsonb as e_custom, null::text as program_name,
-         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.confidential_address, m.safety_hold, m.housing_status, m.household_size, m.custom as m_custom,
+         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.state, m.safety_hold, m.confidential_address, m.confidential_phone, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          u.name as cm_name, u.email as cm_email, (select sa.phone from staff_account sa where sa.agency_id = m.agency_id and sa.user_id = u.id limit 1) as cm_phone,
          (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = $2 and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference,
          l.record_type
@@ -211,13 +211,13 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const street = [e.street, e.unit].filter(Boolean).join(' ').trim();
     const planStreet = plan?.[col('MIF', 'Member Residential Address')] ?? '';
     const addressChanged = Boolean(street && moved.address.has(String(e.member_id)) && street.toLowerCase() !== planStreet.toLowerCase());
-    // An address marked confidential, and any contact detail of a member under a safety hold, never goes out by itself: a person decides what the plan gets.
+    // What the shared rule keeps back (modules/members/contact-use.ts) never goes out by itself: a person decides what the plan gets.
     const phone = digits(e.phone);
     const planPhone = plan?.[col('MIF', 'Member Primary Phone Number')] ?? '';
     const phoneChanged = Boolean(phone && moved.phone.has(String(e.member_id)) && phone !== planPhone);
-    const closed = heldContact(e); const holdAddress = addressChanged && Boolean(closed.address); const holdPhone = phoneChanged && Boolean(closed.phone);
+    const reach = memberReach(e, 'plan_file'); const holdAddress = addressChanged && !reach.address; const holdPhone = phoneChanged && !reach.phone;
     const held = holdAddress || holdPhone ? heldFingerprint(e, holdAddress, holdPhone) : undefined;
-    if (held) extraNotes.push({ row: 0, column: HELD, label: null, level: 'error', code: 'protected_contact', message: `The ${[holdAddress && 'address', holdPhone && 'phone number'].filter(Boolean).join(' and ')} changed in this period and is protected (${e.safety_hold === true ? 'safety hold' : 'confidential address'}). It is not in the file. Decide whether the plan gets it.`, fix: null });
+    if (held) extraNotes.push({ row: 0, column: HELD, label: null, level: 'error', code: 'protected_contact', message: `The ${[holdAddress && 'address', holdPhone && 'phone number'].filter(Boolean).join(' and ')} changed in this period and is protected (${e.safety_hold === true ? 'safety hold' : 'confidential'}). It is not in the file. Decide whether the plan gets it.`, fix: null });
     values[R('Member New Address Indicator')] = addressChanged && !holdAddress ? '1' : '0';
     if (addressChanged && !holdAddress) {
       values[R('Member Residential Address')] = street;

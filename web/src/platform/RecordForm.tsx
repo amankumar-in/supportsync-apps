@@ -41,6 +41,8 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const [form] = Form.useForm();
   const save = useSaveRecord(object);
   const [dirty, setDirty] = useState(false);
+  // A new member starts with what the agency requires, and nothing else until asked.
+  const [allFields, setAllFields] = useState(false);
   const creating = !record;
   const fields = useMemo(() => editableFields(def, creating), [def, creating]);
   const values = Form.useWatch([], form) as Record<string, unknown> | undefined;
@@ -64,6 +66,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     }
     form.setFieldsValue(initial);
     setDirty(false);
+    setAllFields(false);
   }, [open, record, defaults, fields, form, meta.user.id]);
 
   const close = () => {
@@ -119,8 +122,9 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field]);
+  const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
-    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f)) }))
+    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
     .filter((section) => section.fields.length);
 
   const renderSection = (section: (typeof sections)[number]) => (
@@ -170,6 +174,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             items={sections.map((section) => ({ key: section.key, label: <Typography.Text strong>{section.label}</Typography.Text>, children: renderSection(section), forceRender: true }))}
           />
         ) : sections[0] ? renderSection(sections[0]) : null}
+        {quick && <Button type="link" className="ss-form-all" onClick={() => setAllFields(true)}>All fields</Button>}
         <button type="submit" hidden aria-hidden />
       </Form>
     </Drawer>

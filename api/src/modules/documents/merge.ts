@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
@@ -9,7 +10,6 @@ import { agencyPicklists, getRecord, listRecords, resolveObject, type ResolvedOb
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { resolveCoverage } from '../billing/lines.js';
-import { heldContact } from '../members/contact-rules.js';
 import { todayIn } from './files.js';
 
 type Lists = Map<string, Map<string, string>>;
@@ -69,10 +69,15 @@ const COPIES: Record<string, Array<[string, 'phone' | 'address' | 'email']>> = {
  * The flags are read from the table: a role that cannot see a flag must not print what the flag holds back.
  */
 async function withhold(ctx: Ctx, data: Record<string, unknown>, memberId: string, object: string | null | undefined): Promise<void> {
-  const [flags] = await query<{ safety_hold: boolean | null; confidential_address: boolean | null; ok_email: boolean | null; email: string | null }>(
-    `select safety_hold, confidential_address, ok_email, email from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
+  const [flags] = await query<Record<string, unknown>>(
+    `select safety_hold, confidential_address, confidential_phone, no_fixed_address, ok_email, email, phone, phone_alt, street, unit, city, state, zip, mailing_street, mailing_unit, mailing_city, mailing_state, mailing_zip from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
   if (!flags) return;
-  const held = heldContact(flags);
+  // The one rule for every paper that leaves the desk. A confidential home address is replaced by the mailing address where there is one.
+  const reach = memberReach(flags, 'print'); const hold = flags.safety_hold === true; const held: { phone?: string; address?: string; email?: string } = {};
+  if (reach.phoneWhy) held.phone = reach.phoneWhy;
+  if (hold || (flags.confidential_address === true && !reach.address)) held.address = reach.addressWhy ?? SAFETY_HOLD_WHY;
+  if (hold) held.email = SAFETY_HOLD_WHY; else if (flags.email && flags.ok_email !== true) held.email = 'The member has not agreed to contact by email, so the email address is not printed.';
+  if (reach.address?.from === 'mailing') { const a = reach.address; for (const at of [data.member, ...(object === 'member' ? [data.record] : [])] as Array<Record<string, unknown> | undefined>) if (at) Object.assign(at, { street: a.street, unit: a.unit, city: a.city, state: a.state, zip: a.zip, location_notes: '' }); }
   const why = (data._held ?? {}) as Record<string, string>;
   const take = (prefix: string, key: string, reason: string) => {
     const at = data[prefix] as Record<string, unknown> | undefined;

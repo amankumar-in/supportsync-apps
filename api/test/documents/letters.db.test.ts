@@ -1,16 +1,6 @@
 // Letters and the member's contact details: what a safety hold, a confidential address and email consent keep out, and which coverage is written. Fictional people.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { heldContact } from '../../src/modules/members/contact-rules.js';
 vi.hoisted(() => { Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); });
-
-describe('which contact details may be written', () => {
-  it('holds everything under a safety hold, the address when confidential, and email without permission', () => {
-    expect(Object.keys(heldContact({ safety_hold: true }))).toEqual(['phone', 'address', 'email']);
-    expect(Object.keys(heldContact({ confidential_address: true, email: 'a@example.test', ok_email: true }))).toEqual(['address']);
-    expect(Object.keys(heldContact({ email: 'a@example.test' }))).toEqual(['email']);
-    expect(heldContact({ email: 'a@example.test', ok_email: true })).toEqual({});
-  });
-});
 
 const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
