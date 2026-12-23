@@ -22,8 +22,10 @@ import { dhcsOverride, standardInstruments, type StandardForm } from './instrume
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard-forms.js';
 import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
+import * as toc from './transition-tool.js';
+import { transitionTool } from './transition-tool-form.js';
 
-export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments];
+export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, { definition: transitionTool, category: 'other' }];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const licenseText = (def: FormDefinition) => [def.license?.attribution, def.license?.terms].filter(Boolean).join(' ');
@@ -287,13 +289,17 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   }
   const settings = settingsOf(ctx);
   const practiceSetting = def.settings?.practiceModeSetting as keyof typeof settings | undefined;
-  const answers = resolvePrefill(def, facts, todayOf(ctx));
+  // The state's transition tool starts from a clinician's recorded decision, and from nothing else.
+  const decision = def.key === toc.TOOL_KEY ? await toc.openDecision(ctx, input.memberId) : null;
+  if (def.key === toc.TOOL_KEY && !decision) throw badRequest('Record the clinician’s decision to transition or add services first, on the member’s assessments.');
+  const answers = decision ? await toc.startingAnswers(ctx, decision) : resolvePrefill(def, facts, todayOf(ctx));
   const response = await createRecord(ctx, 'form_response', sys({
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
-    member_id: input.memberId, episode_id: input.episodeId ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', given_by_method: input.givenBy ?? null,
+    member_id: input.memberId, episode_id: input.episodeId ?? (decision?.episode_id as string | null | undefined) ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', given_by_method: input.givenBy ?? null,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
     practice_mode: practiceSetting ? settings[practiceSetting] !== true : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
+  if (decision) await toc.started(ctx, decision, response);
   return presentResponse(ctx, response, def, evaluateResponse(ctx, def, answers, facts, language));
 }
 
@@ -310,6 +316,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
   const current = (response.answers ?? {}) as Answers;
   const next = keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers);
+  if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
   const history = ((response.history ?? []) as Snapshot[]).slice(-49);
   const last = history.at(-1);

@@ -117,7 +117,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // ----- Forms: responses (screenings, assessments, any completed form) -----
   app.post('/api/clinical/responses', async (request, reply) => {
     const body = z.object({
-      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(),
+      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(), givenBy: z.enum(['in_person', 'telephone', 'video', 'member_online', 'offline_field']).optional(),
       dueDate: day.nullish(), noteId: z.uuid().nullish(), sensitive: z.boolean().optional(),
     }).refine((b) => b.formId || b.formKey, 'Choose the form.').parse(request.body);
     return reply.code(201).send(await forms.startResponse(await requireMember(request), body));

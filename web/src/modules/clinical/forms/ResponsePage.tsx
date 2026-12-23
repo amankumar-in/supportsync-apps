@@ -12,6 +12,8 @@ import { listRecords } from '../../../lib/records';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
 import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { Phrases } from '../notes/phrases';
+import { RecordFiles } from '../../documents/files/RecordFiles';
+import { act as runAction } from '../../cards/data';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
@@ -214,6 +216,12 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
               </div>
             )}
           </Card>
+          {r.form_key === 'dhcs_8765_b' && (
+            <Card size="small" title="Supporting documents" className="ss-gap-top">
+              {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><Typography.Text type="secondary">No destination contact filled</Typography.Text><Button size="small" onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
+              <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
+            </Card>
+          )}
           {(r.amendments?.length ?? 0) > 0 && (
             <Card size="small" title="Amendments" className="ss-gap-top">
               <Timeline items={r.amendments!.map((a) => ({ content: <div><Typography.Text strong>{formatDateTime(a.at)} · {a.by_name ?? a.by}</Typography.Text><div className="cl-muted">Reason: {a.reason}</div><div className="cl-prewrap">{a.text}</div></div> }))} />

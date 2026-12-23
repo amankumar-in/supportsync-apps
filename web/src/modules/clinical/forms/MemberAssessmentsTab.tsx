@@ -15,6 +15,7 @@ import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
+import { TransitionCard } from '../screening/TransitionCard';
 import { DataTable, useRowOpens } from '../../../platform/DataTable';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
@@ -54,6 +55,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           ))}
         </div>
       )}
+      <TransitionCard memberId={memberId} />
       <Space wrap className="cl-toolbar">
         <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
         <span className="ss-toolbar-spacer" />
