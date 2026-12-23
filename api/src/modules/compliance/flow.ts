@@ -15,7 +15,7 @@ import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The answer is a file, uploaded to the item. */ file?: boolean }
+export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
@@ -51,7 +51,10 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     if (f.visibleWhen && !f.visibleWhen.in.includes(raw[f.visibleWhen.field] as never)) { out[f.key] = null; continue; }
     let v = raw[f.key];
     if (typeof v === 'string') v = v.trim();
-    if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) { if (f.required) throw badRequest(`${f.label} is required.`); out[f.key] = null; continue; }
+    if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) {
+      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
+      out[f.key] = null; continue;
+    }
     if (f.type === 'boolean') { if (f.required && v !== true) throw badRequest(`${f.label} is required.`); v = v === true; }
     if (f.type === 'date') { if (typeof v !== 'string' || !day.test(v) || Number.isNaN(Date.parse(v))) throw badRequest(`${f.label}: enter a valid date.`); if (f.max === 0 && v > agencyToday(ctx)) throw badRequest(`${f.label} cannot be in the future.`); }
     if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && d > now()) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }

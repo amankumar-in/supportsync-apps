@@ -49,12 +49,11 @@ export const privacySteps: Step[] = [
     key: 'triage', label: 'Triage', primary: true, open: (r, ctx) => r.stage === 'reported' && owns(r, ctx),
     asks: (r) => [
       { ...pick('severity', 'Severity', 'privacy_severity', { required: true }), initial: r.severity }, { ...pick('category', 'Category', 'privacy_category', { required: true }), initial: r.category }, yes('phi_involved', 'Member information involved', r),
-      { ...datetime('discovered_at', 'Discovered', { help: 'When anyone at the agency first knew.', ...past }), initial: r.discovered_at }, { ...pick('california', 'Unencrypted computer data of California residents', 'compliance_yes_no'), initial: r.california === 'undecided' ? undefined : r.california },
+      { ...datetime('discovered_at', 'Discovered', { required: true, help: 'When anyone at the agency first knew.', ...past }), initial: r.discovered_at }, { ...pick('california', 'Unencrypted computer data of California residents', 'compliance_yes_no'), initial: r.california === 'undecided' ? undefined : r.california },
       { ...json('payer_ids', 'Health plans involved', { listOf: 'payer', help: 'The plans of the members you list are added by themselves.' }), initial: r.payer_ids }, { ...bool('part2', 'Substance use treatment records (Part 2)'), initial: r.part2 },
       { ...ref('vendor_id', 'Vendor', 'organization'), initial: r.vendor_id }, date('vendor_discovered_on', 'Vendor discovery date', past), { ...ref('data_owner_id', 'Owner of the data, if not the agency', 'organization'), initial: r.data_owner_id }, { ...user('subject_user_id', 'Staff member involved'), initial: r.subject_user_id },
     ],
     run: async (ctx, r, v) => {
-      if (v.phi_involved !== 'no' && !v.discovered_at) throw badRequest('Discovered is required when member information may be involved.');
       if (v.subject_user_id === ctx.user.id) throw badRequest('You are the staff member involved. Assign the incident to someone else first.');
       if (v.vendor_discovered_on && !v.vendor_id) throw badRequest('Choose the vendor.');
       await endTask(ctx, PI, r.id, 'triage'); await endTask(ctx, PI, r.id, 'triage_late');
@@ -96,10 +95,9 @@ export const privacySteps: Step[] = [
     asks: async (r, ctx) => [
       { ...text('line', 'Sent to', { required: true }), options: [...(await outsideLines(ctx, r)).filter((n) => !n.sent_on).map((n) => ({ value: n.key, label: lineName(n) })), { value: 'other', label: 'Someone else' }] },
       text('name', 'Name', { visibleWhen: { field: 'line', in: ['other'] }, required: true }), pick('method', 'Method sent', 'outside_method', { required: true }), datetime('sent_at', 'Date and time', { required: true, ...past }),
-      { ...yes('contains_phi', 'The notice names members or their health information', {} as RecordRow), choices: ['yes', 'no'] }, text('reference', 'Confirmation number or person', { help: 'A confirmation number, the person who took the call, or a file is required.' }), { ...text('proof', 'Proof'), file: true },
+      { ...yes('contains_phi', 'The notice names members or their health information', {} as RecordRow), choices: ['yes', 'no'] }, { ...text('reference', 'Confirmation number, or the person who took the call'), either: 'proof' }, { ...text('proof', 'File, such as the fax report'), file: true, either: 'reference' },
     ],
     run: async (ctx, r, v, s) => {
-      if (!v.reference && !v.proof) throw badRequest('Proof is required: a confirmation number, the person who took the call, or a file.');
       if (v.contains_phi === 'yes' && !s.secure_methods.includes(String(v.method))) throw badRequest('Member information may leave only by a method the agency agreed on as secure. Choose the secure method you used, or change the list in Compliance settings.');
       const lines = await outsideLines(ctx, r); const line = lines.find((n) => n.key === v.line); const sentOn = dayIn(ctx.agency.timezone, new Date(String(v.sent_at)));
       const sent = { key: line?.key ?? `other:${now().getTime()}`, to: line?.to ?? 'other', name: line?.name ?? (v.name as string), due: line?.due ?? null, at: line?.at ?? null, basis: line?.basis ?? '', required: line?.required ?? false, sent_on: sentOn, sent_at: v.sent_at, method: v.method, reference: v.reference, document_id: v.proof, by_name: ctx.user.name };

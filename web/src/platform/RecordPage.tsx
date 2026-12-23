@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
@@ -41,6 +41,11 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
     if (field.type === 'user') return personName(value);
     if (field.type === 'boolean') return value ? 'Yes' : 'No';
     if (field.type === 'lookup') return 'Record';
+    if (field.type === 'date') return formatDate(value);
+    if (field.type === 'datetime') return formatDateTime(value);
+    // Lists that a screen keeps for itself, such as the steps taken: how many, not what is stored.
+    if (typeof value === 'object' && (!Array.isArray(value) || value.some((v) => typeof v === 'object'))) return Array.isArray(value) ? (value.length === 1 ? '1 entry' : `${value.length} entries`) : 'Details';
+    if (Array.isArray(value) && field.listOf) return value.length === 1 ? '1 record' : `${value.length} records`;
     return Array.isArray(value) ? value.join(', ') : String(value);
   };
   const actionLabel: Record<string, string> = { create: 'Created', update: 'Updated', delete: 'Deleted', restore: 'Restored', activity: 'Timeline entry', export: 'Exported' };

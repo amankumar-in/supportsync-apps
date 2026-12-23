@@ -33,9 +33,10 @@ let timer: NodeJS.Timeout | null = null;
 /** People who only reported the incident see their report, not who is affected or what was preserved. */
 async function privacyExtras(ctx: Ctx, r: RecordRow) {
   if (!manages(ctx)) return { affected: [], outside: [], clocks: [], evidence: [] };
-  const [list, outside, clocks, kept, books] = await Promise.all([affected.affectedOf(ctx, r.id), notices.outsideLines(ctx, r), notices.incidentClocks(ctx, r), evidence.evidenceOf(ctx, r.id),
-    query<{ id: string; name: string }>(`select id, name from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and is_runbook order by name limit 1`, [ctx.agency.id])]);
-  return { affected: list, outside, clocks, evidence: kept, runbook: books[0] ?? null, threshold: LAW.large_breach };
+  const [list, outside, clocks, kept, books, payers] = await Promise.all([affected.affectedOf(ctx, r.id), notices.outsideLines(ctx, r), notices.incidentClocks(ctx, r), evidence.evidenceOf(ctx, r.id),
+    query<{ id: string; name: string }>(`select id, name from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and is_runbook order by name limit 1`, [ctx.agency.id]),
+    query<{ name: string }>(`select name from o_payer where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, (r.payer_ids as string[] | null) ?? []])]);
+  return { affected: list, outside, clocks, evidence: kept, runbook: books[0] ?? null, plans: payers.map((p) => p.name), threshold: LAW.large_breach };
 }
 async function detail(ctx: Ctx, object: Register, id: string) {
   const record = await getRecord(ctx, object, id, { audit: true });

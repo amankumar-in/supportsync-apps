@@ -1,6 +1,7 @@
 // Compliance screens: registers with a case page each, the program, and what other screens show from them.
 import { lazy } from 'react';
-import { registerModule, registerRecordExtras } from '../registry';
+import { registerListAction, registerModule, registerRecordExtras } from '../registry';
+import { LogAttempts } from './LogAttempts';
 import { DutyHistory, PolicyAcks, ProgramActions, ReviewPeople } from './ProgramActions';
 import { MemberActions, MemberTab } from './MemberCompliance';
 import '../../styles/compliance.css';
@@ -12,6 +13,7 @@ registerModule({ routes: [
   { path: '/admin/compliance', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
 ] });
 
+registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: can('compliance.manage') ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'legal_hold', 'retention_rule', 'access_review']) {
   registerRecordExtras(object, (record, _def, can) => ({
