@@ -7,6 +7,7 @@
 import { membersOn } from './who.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -104,7 +105,12 @@ export async function aiChoice(agency: Pick<AgencyRow, 'id' | 'timezone'>, membe
   return ['declined', 'revoked'].includes(status) ? { state: 'declined', on: toDay(last.declined_on ?? last.revocation_received_on ?? last.revocation_signed_on) } : { state: 'not_asked', on: null };
 }
 
-export interface Session { visit: VisitRow; programId: string | null; noteType: string; members: Person[]; tags: Tag[] }
+/** Whether the case, the note or the calendar entry of a session has a sensitive tag. Then no AI hears it, writes from it or translates it, whatever was allowed for the member (COMP-175). */
+export const sessionTagged = async (visit: Pick<VisitRow, 'agency_id' | 'event_id' | 'episode_id' | 'note_id'>): Promise<boolean> => openTags('ai check', async () => (await query<{ on: boolean }>(`select exists (select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null)
+  or exists (select 1 from o_note where agency_id = $1 and deleted_at is null and (id = $3 or episode_id = $2) and sensitive_tags is not null) as on`, [visit.agency_id, visit.episode_id, visit.note_id]))[0]!.on);
+export const AI_CLOSED = 'AI cannot be used for this session. Write the note by hand.';
+
+export interface Session { tagged: boolean; visit: VisitRow; programId: string | null; noteType: string; members: Person[]; tags: Tag[] }
 /** What the rules need to know about a session. */
 export async function sessionOf(visit: VisitRow): Promise<Session> {
   const noteId = visit.note_id;
@@ -113,7 +119,7 @@ export async function sessionOf(visit: VisitRow): Promise<Session> {
     [visit.event_id, visit.agency_id, noteId, visit.episode_id]);
   const ids = membersOn({ ...row, member_id: visit.member_id });
   const members = ids.length ? await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [visit.agency_id, ids]) : [];
-  return { visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: await tagsOf(visit.agency_id, members, visit.episode_id, noteId) };
+  return { tagged: await sessionTagged(visit), visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: await tagsOf(visit.agency_id, members, visit.episode_id, noteId) };
 }
 
 /** Who asks: their role decides about exceptions, and only staff who may see sensitive records read why a session is refused. */
@@ -150,6 +156,7 @@ export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker
   const closed = (what: 'recording' | 'ai') => s.tags.filter((t) => { const a = c.tags[t]; return !a?.[what] || (t === 'part2' && what === 'ai' && !a.lawyer); });
   const refuse = (keys: Capture[], tags: Tag[]) => { if (tags.length) for (const k of keys) out[k].push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${tags.map((t) => TAGS[t]).join(', ')}.` : NEUTRAL }); };
   refuse(['recording'], closed('recording')); refuse(['transcription', 'notes'], closed('ai'));
+  if (s.tagged) for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'sensitive', text: AI_CLOSED });
   if (!s.members.length) out.recording.push({ key: 'member', text: 'This session has no member.' });
   for (const m of s.members) {
     const basis = await basisStop(agency, m, today); if (basis) for (const k of CAPTURES) out[k].push(basis);

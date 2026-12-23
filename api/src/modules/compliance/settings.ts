@@ -3,6 +3,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { checkPart2Mode } from '../security/part2-mode.js';
 import { DEFAULTS, settingsProblem, UNCONFIRMED, type ComplianceSettings } from './rules.js';
 
 export const resolveSettings = (settings: unknown): ComplianceSettings => ({ ...DEFAULTS, ...(((settings as { compliance?: Partial<ComplianceSettings> } | null)?.compliance) ?? {}) });
@@ -17,6 +18,7 @@ export async function saveSettings(ctx: Ctx, patch: Partial<ComplianceSettings>)
   const problem = settingsProblem(next); if (problem) throw badRequest(problem);
   for (const id of [next.privacy_officer_id, next.backup_officer_id]) if (id && !(await active(ctx.agency.id, id))) throw badRequest('Choose a person who works at the agency.');
   if (next.privacy_officer_id && next.privacy_officer_id === next.backup_officer_id) throw badRequest('Choose a different person as backup.');
+  const [held] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [ctx.agency.id]); await checkPart2Mode(ctx.agency.id, held?.settings, { ...held?.settings, compliance: next });
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{compliance}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(next)]);
   const changes = Object.fromEntries((Object.keys(next) as Array<keyof ComplianceSettings>).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k])).map((k) => [k, { from: before[k], to: next[k] }]));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: 'Compliance settings changed', changes, ip: ctx.ip, userAgent: ctx.userAgent });

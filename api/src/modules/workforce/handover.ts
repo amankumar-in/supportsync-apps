@@ -56,6 +56,7 @@ defineAction({
 });
 /** What is still open when somebody loses access goes to their supervisor, or to the person who ended the access, as one task. Nothing is left on nobody's list. */
 export async function afterLeaving(agencyId: string, userId: string, by: string | null): Promise<void> {
+  await (await import('../offline/devices.js')).removeDevices(agencyId, userId, { id: by, name: 'SupportSync' }, 'Their access ended.');
   const { systemCtx } = await import('../workflow/store.js'); const ctx = await systemCtx(agencyId); const [w] = await openWorkOf(ctx, [userId]); if (!w?.items.length) return;
   const [who] = await query<{ id: string }>(`select x.id from (select s.supervisor_user_id as id, 1 as n from staff_account s where s.agency_id = $1 and s.user_id = $2 union all select $3, 2 union all (select m.user_id, 3 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.user_id <> $2 order by m.created_at limit 1)) x join membership a on a.agency_id = $1 and a.user_id = x.id and a.status = 'active' order by x.n limit 1`, [agencyId, userId, by]); if (!who) return;
   const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Take care of the open work of ${w.name}: ${w.items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: who.id, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });

@@ -7,10 +7,15 @@ import { notFound } from '../../lib/errors.js';
 export type TenantKind = 'production' | 'demo' | 'trial' | 'practice' | 'template';
 export const TENANT_KINDS: Record<TenantKind, string> = { production: 'Production', demo: 'Demo', trial: 'Trial', practice: 'Practice', template: 'Template' };
 
+export interface Agreements { baaSignedOn: string | null; /** Where its exhibits stand, in the Operator's words. */ baaExhibits: string | null; servicesReference: string | null; servicesSignedOn: string | null; /** The qualified service organization clause of 42 CFR 2.11. */ part2Reference: string | null; part2SignedOn: string | null }
+export const NO_AGREEMENTS: Agreements = { baaSignedOn: null, baaExhibits: null, servicesReference: null, servicesSignedOn: null, part2Reference: null, part2SignedOn: null };
+
 export interface PlatformInfo {
   kind: TenantKind;
   /** Reference of the signed business associate agreement. Until it exists the agency may hold fictional records only. */
   baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null;
+  /** The register of agreements with the agency, by document reference and date signed (PLAT-194). The reference of the business associate agreement stays above. */
+  agreements: Agreements;
   orderReference: string | null; trialEndsOn: string | null; prospectId: string | null;
   /** The workspace SupportSync's own sales team works in. It holds business contacts, never members. */
   company: boolean;
@@ -36,7 +41,7 @@ export function platformInfo(agency: AgencyLike): PlatformInfo {
   return {
     // An agency created before the console existed is treated as a demo: it holds fictional records only.
     kind: raw.kind ?? 'demo', baaReference: raw.baaReference ?? null, baaRecordedBy: raw.baaRecordedBy ?? null, baaRecordedAt: raw.baaRecordedAt ?? null,
-    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null, copyOf: raw.copyOf ?? null, resetNightly: raw.resetNightly === true, activeMember: raw.activeMember ?? null, seatCounting: raw.seatCounting ?? null, overLimit: raw.overLimit ?? null,
+    agreements: { ...NO_AGREEMENTS, ...raw.agreements }, orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null, copyOf: raw.copyOf ?? null, resetNightly: raw.resetNightly === true, activeMember: raw.activeMember ?? null, seatCounting: raw.seatCounting ?? null, overLimit: raw.overLimit ?? null,
     flags: raw.flags ?? {}, planningFacts: raw.planningFacts ?? {}, compliance: raw.compliance ?? {},
   };
 }

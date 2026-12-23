@@ -2,17 +2,18 @@
 // Precedent: the table of roles and labels in Box Shield; a decision for one person counts before the one for the role.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, Modal, Radio, Select, Tag } from 'antd';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ApiError } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
+import { DateInput } from '../../platform/FieldInput';
 import { Notice, Section } from '../../ui/Page';
 import { act } from '../cards/data';
 
 type State = 'approved' | 'refused' | 'proposed' | 'none';
-interface Line { id: string; name: string; note?: string | null; tags: Record<string, { state: State; by?: string; at?: string; note?: string | null }> }
+interface Line { id: string; name: string; note?: string | null; tags: Record<string, { state: State; by?: string; at?: string; note?: string | null; ends_on?: string | null }> }
 interface Asked { id: string; kind: string; member_name: string | null; asked_by_name: string; asked_at: string; reason: string }
-interface Answer { ready: boolean; tags: Array<{ key: string; label: string }>; staff: Array<{ id: string; name: string }>; roles: Line[]; people: Line[]; requests: Asked[] }
+interface Answer { ready: boolean; part2: boolean; tags: Array<{ key: string; label: string }>; staff: Array<{ id: string; name: string }>; roles: Line[]; people: Line[]; requests: Asked[] }
 const STATE: Record<State, [string, string | undefined]> = { approved: ['Approved', 'green'], refused: ['Not approved', 'red'], proposed: ['Proposed', 'gold'], none: ['No', undefined] };
 const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Try again.');
 
@@ -20,23 +21,25 @@ export function TagApprovals({ me }: { me: string }) {
   const { message } = App.useApp(); const client = useQueryClient(); const q = useQuery({ queryKey: ['tag-approvals'], queryFn: () => act<Answer>('list_tag_approvals', {}) });
   const [picked, setPicked] = useState<{ kind: 'role' | 'person'; line: Line } | null>(null); const [adding, setAdding] = useState(false); const [asked, setAsked] = useState<Asked | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [form] = Form.useForm(); const [who] = Form.useForm(); const [answer] = Form.useForm(); const decision = Form.useWatch('decision', answer) as string | undefined;
+  const chosen = Form.useWatch('tags', form) as Record<string, string> | undefined;
   const d = q.data; const tags = d?.tags ?? []; const close = () => { setPicked(null); setAdding(false); setAsked(null); setError(null); form.resetFields(); who.resetFields(); answer.resetFields(); };
   const run = async (work: () => Promise<unknown>, said: string) => { setBusy(true); setError(null); try { await work(); void message.success(said); close(); } catch (e) { setError(text(e)); } finally { setBusy(false); void client.invalidateQueries({ queryKey: ['tag-approvals'] }); } };
+  const until = (l: Line, key: string) => l.tags[key]?.ends_on ?? null;
   const value = (s: State | undefined) => (s === 'approved' ? 'yes' : s === 'refused' ? 'no' : 'none');
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v || !picked) return;
-    await run(async () => { for (const t of tags) if (v.tags[t.key] !== value(picked.line.tags[t.key]?.state)) await act('decide_tag_approval', { tag: t.key, [picked.kind === 'role' ? 'role_id' : 'user_id']: picked.line.id, approved: v.tags[t.key] === 'none' ? null : v.tags[t.key] === 'yes', ...(v.note ? { note: v.note } : {}) }); }, 'Decision saved');
+    await run(async () => { for (const t of tags) if (v.tags[t.key] !== value(picked.line.tags[t.key]?.state) || (v.tags[t.key] === 'yes' && (v.ends?.[t.key] ?? null) !== until(picked.line, t.key))) await act('decide_tag_approval', { tag: t.key, [picked.kind === 'role' ? 'role_id' : 'user_id']: picked.line.id, approved: v.tags[t.key] === 'none' ? null : v.tags[t.key] === 'yes', ...(v.tags[t.key] === 'yes' && v.ends?.[t.key] ? { ends_on: v.ends[t.key] } : {}), ...(v.note ? { note: v.note } : {}) }); }, 'Decision saved');
   };
   const next = async () => { const v = await who.validateFields().catch(() => null); const p = v && d?.staff.find((s) => s.id === v.person); if (p) { setAdding(false); setPicked({ kind: 'person', line: { id: p.id, name: p.name, tags: {} } }); } };
   const decide = async () => { const v = await answer.validateFields().catch(() => null); if (v && asked) await run(() => act('decide_tag_request', { request_id: asked.id, tags: v.decision === 'add' ? v.tags : [], ...(v.note ? { note: v.note } : {}) }), v.decision === 'add' ? 'Sensitive tag added' : 'Request closed'); };
   const columns = (kind: 'role' | 'person') => [
     { title: kind === 'role' ? 'Role' : 'Staff', key: 'name', render: (_: unknown, l: Line) => <><strong>{l.name}</strong>{l.note && <div className="sec-aside">{l.note}</div>}</> },
-    ...tags.map((t) => ({ title: t.label, key: t.key, render: (_: unknown, l: Line) => { const s = STATE[l.tags[t.key]?.state ?? 'none']; return s[1] ? <Tag color={s[1]}>{s[0]}</Tag> : kind === 'person' ? 'As the role' : s[0]; } })),
+    ...tags.map((t) => ({ title: t.label, key: t.key, render: (_: unknown, l: Line) => { const s = STATE[l.tags[t.key]?.state ?? 'none']; const end = until(l, t.key); return s[1] ? <><Tag color={s[1]}>{s[0]}</Tag>{end && <div className="sec-aside">Through {formatDate(end)}</div>}</> : kind === 'person' ? 'As the role' : s[0]; } })),
   ];
   return (
     <>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The list could not be loaded. Try again." />}
-      <Notice of={[d && !d.ready && { tone: 'warn', title: 'Sensitive tags are not set up on this server yet.' }, { tone: 'info', title: 'Nobody can open a record with a sensitive tag until you approve the role or the person.', why: 'Proposed is a suggestion. It gives no access.' }]} />
+      <Notice of={[d && !d.ready && { tone: 'warn', title: 'Sensitive tags are not set up on this server yet.' }, { tone: 'info', title: 'Nobody can open a record with a sensitive tag until you approve the role or the person.', why: 'Proposed is a suggestion. It gives no access.' }, d && !d.part2 && { tone: 'info', title: 'Substance use treatment (Part 2) can be chosen after Part 2 mode is on in Compliance settings.' }]} />
       {d && d.requests.length > 0 && <Section title="Tags asked for" count={d.requests.length}>
         <DataTable<Asked> rowKey="id" dataSource={d.requests} cards={['kind', 'asked_by_name']} opens={{ run: (r) => setAsked(r) }} pagination={false} scroll={{ x: 'max-content' }} columns={[{ title: 'Record', key: 'kind', render: (_, r) => <strong>{r.kind}</strong> }, { title: 'Member', key: 'member', dataIndex: 'member_name' }, { title: 'Staff', key: 'asked_by_name', dataIndex: 'asked_by_name' }, { title: 'Date', key: 'at', render: (_, r) => formatDate(r.asked_at) }]} />
       </Section>}
@@ -47,8 +50,8 @@ export function TagApprovals({ me }: { me: string }) {
       </Modal>}
       {picked && <Modal open title={`Sensitive records: ${picked.line.name}`} okText="Save decision" okButtonProps={{ loading: busy, disabled: picked.line.id === me }} onOk={() => void save()} onCancel={close} width={560} destroyOnHidden>
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}{picked.line.id === me && <Alert type="info" showIcon className="ss-gap-bottom" title="Another person decides about your own access." />}
-        <Form form={form} layout="vertical" requiredMark={false} disabled={picked.line.id === me} initialValues={{ tags: Object.fromEntries(tags.map((t) => [t.key, value(picked.line.tags[t.key]?.state)])) }}>
-          {tags.map((t) => { const s = picked.line.tags[t.key]; return <Form.Item key={t.key} name={['tags', t.key]} label={t.label} extra={s?.by ? `${s.by}, ${formatDateTime(s.at!)}${s.note ? `. ${s.note}` : ''}` : s?.state === 'proposed' ? 'Proposed: approved' : undefined}><Radio.Group options={[{ value: 'yes', label: 'Approved' }, { value: 'no', label: 'Not approved' }, { value: 'none', label: picked.kind === 'role' ? 'No decision' : 'As the role' }]} /></Form.Item>; })}
+        <Form form={form} layout="vertical" requiredMark={false} disabled={picked.line.id === me} initialValues={{ tags: Object.fromEntries(tags.map((t) => [t.key, value(picked.line.tags[t.key]?.state)])), ends: Object.fromEntries(tags.map((t) => [t.key, until(picked.line, t.key)])) }}>
+          {tags.map((t) => { const s = picked.line.tags[t.key]; return <Fragment key={t.key}><Form.Item name={['tags', t.key]} label={t.label} extra={s?.by ? `${s.by}, ${formatDateTime(s.at!)}${s.note ? `. ${s.note}` : ''}` : s?.state === 'proposed' ? 'Proposed: approved' : undefined}><Radio.Group options={[{ value: 'yes', label: 'Approved' }, { value: 'no', label: 'Not approved' }, { value: 'none', label: picked.kind === 'role' ? 'No decision' : 'As the role' }]} /></Form.Item>{chosen?.[t.key] === 'yes' && <Form.Item name={['ends', t.key]} label={`${t.label}: end date`} extra="Optional. The access ends by itself after this day."><DateInput allowClear disabledDate={(day) => day.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}</Fragment>; })}
           <Form.Item name="note" label="Comments"><Input.TextArea rows={2} maxLength={500} /></Form.Item>
         </Form>
       </Modal>}

@@ -1,186 +1,58 @@
-// Billing home: the revenue-cycle work queues.
-//
-// What each part follows (a real product, not a template):
-// - One dense table with a row per work queue, its item count, dollars at stake and the age of its oldest item:
-//   Epic Resolute's workqueue list (workqueue, items, total amount, oldest item) and athenaOne's billing work buckets.
-// - Queues grouped by where the money is (charges, claims, the payer's answer, payments, follow-up), in the order money moves:
-//   the claim lifecycle tabs of the Waystar and Availity claim worklists.
-// - Empty queues hidden by default with a "Show empty queues" switch, instead of a card for each:
-//   Epic lets a user hide workqueues with no items from the list.
-// - Hold reasons as sub-rows of "Charges on hold": Epic keeps a charge review workqueue per edit or hold type.
-// - Due-soon and overdue counts beside the age: Waystar's denial worklist shows the appeal deadline next to the age.
-// - A thin row of revenue-cycle measures and the A/R aging by payer as a table (0–30 … over 120 days):
-//   the aging buckets every practice-management system uses (AdvancedMD, Tebra, Waystar analytics). No success banner.
-import { formatDate } from '../../lib/format';
-import { ReloadOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Row, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+// Billing home: what waits for a person, in the order money moves, and where the charges of a period stand.
+// Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
+// oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
+import { Tabs } from 'antd';
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { useBilling, useReport } from './data';
-import { BillingPage, count, LoadError, Money, NoAccess, paths, percent, TestModeTag, usePhone, usePickLabel } from './shared';
-import { PeriodPicker, useReportParams } from './reportShared';
-import type { Dashboard } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { useAll, useBilling } from './data';
+import { EncountersTab } from './EncountersTab';
+import { RevenueTab } from './RevenueTab';
+import { AgeTag, count, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
 
-interface Child { key: string; label: string; count: number; amount: number; oldest: string | null }
-interface Queue { key: string; stage: string; label: string; about: string; owner: string; count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; children?: Child[] }
-interface QueueRow { id: string; key: string; stage: string; label: string; about: string; owner: string; count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; to: string; parent?: string; children?: QueueRow[] }
+interface Child { key: string; count: number; amount: number | null; oldest: string | null }
+interface Queue extends Child { stage: string; label: string; dueSoon: number; overdue: number; children?: Child[] }
+interface Row { id: string; key: string; stage: string; label: string; count: number; amount: number | null; oldest: string | null; dueSoon: number; overdue: number; to: string; under?: boolean; children?: Row[] }
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
 const LINKS: Record<string, string> = {
-  held: `${paths.charges}?show=held`, eligibility: '/eligibility', deadline: `${paths.charges}?show=deadline`, ready: `${paths.charges}?show=ready`,
-  draft: `${paths.claims}?show=draft`, approved: `${paths.claims}?show=approved`, batches: `${paths.batches}?show=prepared`,
-  waiting999: `${paths.batches}?show=waiting`, rejected: `${paths.claims}?show=rejected`, no_answer: `${paths.claims}?show=no_response`,
-  to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
-  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`,
-  balance: `${paths.claims}?show=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
+  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}?tab=ready`,
+  waiting999: `${paths.batches}?tab=waiting`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
+  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
 };
 
-const days = (date: string | null) => (date ? Math.round((Date.now() - Date.parse(`${date.slice(0, 10)}T00:00:00`)) / 86400000) : null);
-const usd = (v: number | null | undefined) => Number(v ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
-
-/** Age of the oldest item with the usual aging colors (31–60, 61–90, over 90). The deadline queue shows the days left instead. */
-function Oldest({ row }: { row: QueueRow }) {
-  if (!row.count || !row.oldest) return <span className="ss-empty">—</span>;
-  if (row.key === 'deadline') {
-    const left = -(days(row.oldest) ?? 0);
-    return <Tag color={left < 0 ? 'red' : 'orange'} variant="filled">{left < 0 ? `${count(-left, 'day')} past` : `Due in ${count(left, 'day')}`}</Tag>;
-  }
-  const d = Math.max(0, days(row.oldest) ?? 0);
-  return <Tag color={d > 90 ? 'red' : d > 60 ? 'volcano' : d > 30 ? 'orange' : undefined} variant="filled">{d === 0 ? 'Today' : count(d, 'day')}</Tag>;
-}
-
-interface AgingRow { id: string | null; name: string; '0_30': number; '31_60': number; '61_90': number; '91_120': number; over_120: number; total: number }
-interface AgingReport { rows: AgingRow[] }
-const BUCKETS: Array<['0_30' | '31_60' | '61_90' | '91_120' | 'over_120', string]> = [['0_30', '0–30'], ['31_60', '31–60'], ['61_90', '61–90'], ['91_120', '91–120'], ['over_120', 'Over 120']];
-
-function Kpi({ label, value, hint }: { label: string; value: ReactNode; hint: string }) {
-  return <div className="bl-kpi"><dt>{label}</dt><dd>{value}</dd><span className="bl-hint">{hint}</span></div>;
-}
-
 export function BillingHome() {
-  const { can } = useMeta();
-  const pick = usePickLabel();
-  const phone = usePhone();
-  const { from, to, set } = useReportParams();
-  const [showEmpty, setShowEmpty] = useState(false);
-  const canView = can('claim.view') || can('service_line.view');
-  const canReports = can('reports.view');
-  const queues = useBilling<{ asOf: string; atStake: number; queues: Queue[] }>(['work-queues'], '/work-queues', { enabled: canView });
-  const dash = useBilling<Dashboard>(['dashboard', from, to], `/reports/dashboard?from=${from}&to=${to}`, { enabled: canView && canReports, keep: true });
-  const aging = useReport<AgingReport>('ar-aging', 'by=payer', canView && canReports);
-  if (!canView) return <BillingPage title="Work queues"><NoAccess what="see billing" /></BillingPage>;
-
-  const all = queues.data?.queues ?? [];
-  const rows: QueueRow[] = all.filter((q) => showEmpty || q.count > 0).map((q) => {
-    const to = LINKS[q.key] ?? paths.home;
-    const children = q.children?.length
-      ? q.children.map((c): QueueRow => ({ id: `${q.key}:${c.key}`, key: c.key, stage: q.stage, label: pick('hold_reason', c.key) || c.key, about: '', owner: '', count: c.count, amount: c.amount, oldest: c.oldest, dueSoon: 0, overdue: 0, to: `${paths.charges}?show=held&hold=${c.key}`, parent: q.key }))
-      : undefined;
-    return { ...q, id: q.key, to, children };
-  });
-  const empty = all.filter((q) => q.count === 0).length;
-  const open = all.filter((q) => q.count > 0);
-  const atStake = queues.data?.atStake ?? 0;
-
-  const columns: ColumnsType<QueueRow> = [
-    { title: 'Work queue', key: 'label', render: (_, r) => (
-      <Tooltip title={r.about || undefined} placement="right" mouseEnterDelay={0.5}>
-        <Link to={r.to} className={r.parent ? undefined : 'ss-row-link'}>{r.label}</Link>
-      </Tooltip>
-    ) },
-    ...(phone ? [] : [{ title: 'Stage', key: 'stage', render: (_: unknown, r: QueueRow) => (r.parent ? null : STAGES[r.stage] ?? r.stage) }]),
-    { title: 'Items', key: 'count', align: 'right', render: (_, r) => <span className={r.count ? 'bl-wq-count' : 'bl-muted'}>{r.count}</span> },
-    { title: 'At stake', key: 'amount', align: 'right', render: (_, r) => (r.count ? <Money value={r.amount} /> : <span className="ss-empty">—</span>) },
-    { title: 'Oldest', key: 'oldest', render: (_, r) => <Oldest row={r} /> },
-    ...(phone ? [] : [
-      { title: 'Due soon / overdue', key: 'due', render: (_: unknown, r: QueueRow) => (r.dueSoon || r.overdue ? <Space size={4}>{r.dueSoon ? <Tag color="orange" variant="filled">{r.dueSoon} due soon</Tag> : null}{r.overdue ? <Tag color="red" variant="filled">{r.overdue} overdue</Tag> : null}</Space> : <span className="ss-empty">—</span>) },
-      { title: 'Owner', key: 'owner', render: (_: unknown, r: QueueRow) => <span className="bl-hint">{r.owner}</span> },
-    ]),
-  ];
-
-  const d = dash.data;
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [empty, setEmpty] = useState(false);
+  const work = can('claim.view') || can('service_line.view'); const figures = can('reports.view'); const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view')); const ecm = can('service_line.view') && (programs.data ?? []).some((p) => p.type === 'ecm' || p.type === 'reentry');
+  const asked = params.get('tab'); const tab = asked === 'encounters' && can('service_line.view') ? 'encounters' : figures && (asked === 'revenue' || !work) ? 'revenue' : 'work';
+  const queues = useBilling<{ asOf: string; atStake: number | null; queues: Queue[] }>(['work-queues'], '/work-queues', { enabled: work });
+  if (!work && !figures) return <Page><NoAccess what="see billing" /></Page>;
+  const all = queues.data?.queues ?? []; const open = all.filter((q) => q.count > 0); const stake = queues.data?.atStake;
+  const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
   return (
-    <BillingPage
-      title="Work queues" wide tag={d ? <TestModeTag mode={d.ediMode} /> : null}
-      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake · As of ${formatDate(queues.data.asOf)}` : undefined}
-      actions={<Button icon={<ReloadOutlined />} onClick={() => { void queues.refetch(); void dash.refetch(); void aging.refetch(); }}>Refresh</Button>}
-    >
-      <div className="bl-toolbar">
-        <Space><Switch size="small" checked={showEmpty} onChange={setShowEmpty} aria-label="Show empty queues" /><span>Show empty queues{empty ? ` (${empty})` : ''}</span></Space>
-      </div>
-      {queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load work queues" /> : phone ? (
-        <ul className="bl-wq-list" aria-label="Work queues">
-          {queues.isLoading && <Skeleton active />}
-          {!queues.isLoading && !rows.length && <Typography.Text type="secondary">No work queues</Typography.Text>}
-          {rows.flatMap((r) => [r, ...(r.children ?? [])]).map((r) => (
-            <li key={r.id} className={r.parent ? 'bl-wq-sub' : undefined}>
-              <Link to={r.to} className="bl-wq-item">
-                <span className="bl-wq-item-name">{r.label}</span>
-                <span className="bl-wq-count">{r.count}</span>
-                <span className="bl-wq-item-meta">{r.count ? <><Money value={r.amount} /> · <Oldest row={r} /></> : <span className="ss-empty">empty</span>}{r.overdue ? <Tag color="red" variant="filled">{r.overdue} overdue</Tag> : null}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <DataTable<QueueRow> opens={{ to: (r) => r.to }}
-          className="bl-table bl-wq" size="small" rowKey="id" loading={queues.isLoading} dataSource={rows} columns={columns} pagination={false} scroll={{ x: 'max-content' }}
-          expandable={{ indentSize: 16 }}
-          locale={{ emptyText: <Typography.Text type="secondary">No work queues</Typography.Text> }}
-        />
-      )}
+    <Page className="ss-list">
+      <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
+      {work && (figures || ecm) && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} items={[{ key: 'work', label: 'Work queues' }, ...(figures ? [{ key: 'revenue', label: 'Revenue' }] : []), ...(ecm || tab === 'encounters' ? [{ key: 'encounters', label: 'ECM encounters' }] : [])]} />}
+      {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
+    </Page>
+  );
+}
 
-      {canReports && (
-        <>
-          <div className="bl-row-spread ss-gap-top ss-gap-bottom">
-            <Typography.Title level={5} className="bl-section-title">Revenue cycle metrics</Typography.Title>
-            <PeriodPicker from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} />
-          </div>
-          {dash.error ? <LoadError error={dash.error} onRetry={() => void dash.refetch()} title="Could not load metrics" /> : !d ? <Skeleton active paragraph={{ rows: 2 }} /> : (
-            <dl className="bl-kpis">
-              <Kpi label="Days in A/R" value={d.daysInAr === null ? '—' : Number(d.daysInAr).toLocaleString('en-US', { maximumFractionDigits: 1 })} hint="Open balance ÷ average daily charges, last 90 days" />
-              <Kpi label="Clean claim rate" value={percent(d.cleanClaimRate)} hint="Taken in by the payer without a rejection" />
-              <Kpi label="First-pass rate" value={percent(d.firstPassRate)} hint="Decided without a rejection, denial or correction" />
-              <Kpi label="Denial rate" value={percent(d.denialRate)} hint="Denied, of the lines payers decided in the period" />
-              <Kpi label="Days to payment" value={d.daysToPayment.median === null ? '—' : String(d.daysToPayment.median)} hint={d.daysToPayment.claims ? `Median of ${count(d.daysToPayment.claims, 'paid claim')}, last 180 days` : 'No paid claims'} />
-              <Kpi label="Open A/R" value={usd(d.aging.total)} hint="What payers still have to pay" />
-            </dl>
-          )}
-          <Row gutter={[16, 16]} className="ss-gap-top">
-            <Col xs={24} xl={15}>
-              <Card size="small" title="A/R aging by payer (days since submission)" extra={<Link to={`${paths.reports}?tab=aging`}>Aging report</Link>}>
-                {aging.error ? <LoadError error={aging.error} onRetry={() => void aging.refetch()} /> : (
-                  <DataTable<AgingRow> opens={null}
-                    size="small" className="bl-table" rowKey={(r) => r.id ?? r.name} pagination={false} loading={aging.isLoading} dataSource={aging.data?.rows ?? []} scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: <Typography.Text type="secondary">No open A/R</Typography.Text> }}
-                    columns={[
-                      { title: 'Payer', key: 'name', render: (_, r) => r.name },
-                      ...BUCKETS.map(([k, l]) => ({ title: l, key: k, align: 'right' as const, render: (_: unknown, r: AgingRow) => (Number(r[k]) ? <Money value={r[k]} /> : <span className="ss-empty">—</span>) })),
-                      { title: 'Total', key: 'total', align: 'right', render: (_, r) => <Money value={r.total} strong /> },
-                    ]}
-                  />
-                )}
-              </Card>
-            </Col>
-            <Col xs={24} xl={9}>
-              <Card size="small" title="Top denial reasons" extra={<Link to={`${paths.reports}?tab=denials&from=${from}&to=${to}`}>Denials report</Link>}>
-                <DataTable opens={null}
-                  size="small" pagination={false} rowKey="code" dataSource={d?.topDenialReasons ?? []} className="bl-table" loading={!d}
-                  locale={{ emptyText: <Typography.Text type="secondary">No denials</Typography.Text> }}
-                  columns={[
-                    { title: 'Reason', key: 'r', render: (_, r) => <Tooltip title={r.meaning}><span className="bl-wq-reason"><Tag className="bl-code">{r.code}</Tag>{r.meaning}</span></Tooltip> },
-                    { title: 'Lines', key: 'l', align: 'right', render: (_, r) => r.lines },
-                    { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> },
-                  ]}
-                />
-              </Card>
-            </Col>
-          </Row>
-        </>
-      )}
-    </BillingPage>
+function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
+  const pick = usePickLabel(); const phone = usePhone(); const amounts = all.some((q) => q.amount !== null);
+  const rows = all.map((q): Row => ({ ...q, id: q.key, to: LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: pick('hold_reason', c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.key}`, under: true })) : undefined }));
+  // On a phone each hold reason is a block of its own under the held charges.
+  const shown = phone ? rows.flatMap((r) => [{ ...r, children: undefined }, ...(r.children ?? [])]) : rows;
+  return (
+    <DataTable<Row> rowKey="id" loading={loading} dataSource={shown} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items', 'At stake', 'Oldest', 'Due']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
+      { title: 'Work queue', key: 'q', render: (_, r) => (r.under ? r.label : <b>{r.label}</b>) },
+      { title: 'Stage', key: 's', render: (_, r) => (r.under ? '' : STAGES[r.stage]) },
+      { title: 'Items', key: 'n', align: 'right', render: (_, r) => r.count.toLocaleString('en-US') },
+      ...(amounts ? [{ title: 'At stake', key: 'a', align: 'right' as const, render: (_: unknown, r: Row) => (r.key === 'eligibility' || !r.count ? '' : <Money value={r.amount} />) }] : []),
+      { title: 'Oldest', key: 'o', render: (_, r) => (!r.count || r.key === 'deadline' ? '' : <AgeTag since={r.oldest} />) },
+      { title: 'Due', key: 'd', render: (_, r) => (r.key === 'deadline' && r.count ? <DeadlineTag date={r.oldest} showDate={false} /> : r.overdue ? <Status tone="bad">{`${r.overdue} overdue`}</Status> : r.dueSoon ? <Status tone="warn">{`${r.dueSoon} due soon`}</Status> : '') },
+    ]} />
   );
 }

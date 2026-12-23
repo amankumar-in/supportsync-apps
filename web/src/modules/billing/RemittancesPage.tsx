@@ -14,11 +14,12 @@ import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
-import { listAll, useAll } from './data';
+import { listAll } from './data';
 import { whyOpen } from './remitShared';
 import { Service } from './Service';
 import { count, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { RemitLine, Remittance } from './types';
+import { PayerFilter, usePayers } from './payerFilter';
 
 type Tab = 'post' | 'unmatched' | 'deposit' | 'all';
 const TABS: Tab[] = ['post', 'unmatched', 'deposit', 'all'];
@@ -42,15 +43,15 @@ function List() {
   const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Partial<Record<Key | 'tab', string | null>>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
-  const filters: Filter[] = [
-    ...(p.payer ? [{ field: 'payer_id', op: 'eq' as const, value: p.payer }] : []), ...(p.status ? [{ field: 'status', op: 'eq' as const, value: p.status }] : []), ...(p.source ? [{ field: 'source', op: 'eq' as const, value: p.source }] : []),
+  const payers = usePayers(); const filters: Filter[] = [
+    ...payers.filter(p.payer), ...(p.status ? [{ field: 'status', op: 'eq' as const, value: p.status }] : []), ...(p.source ? [{ field: 'source', op: 'eq' as const, value: p.source }] : []),
     ...(p.from && p.to ? [{ field: 'payment_date', op: 'between' as const, value: [p.from, p.to] }] : []), ...(p.least ? [{ field: 'total_paid', op: 'gte' as const, value: Number(p.least) }] : []), ...(p.most ? [{ field: 'total_paid', op: 'lte' as const, value: Number(p.most) }] : []),
   ];
   const of = (t: Tab) => (t === 'unmatched' ? [] : OF[t]); const ask = { q: q || undefined, filters: [...of(tab), ...filters], sort: [{ field: 'payment_date', dir: tab === 'post' ? 'asc' as const : 'desc' as const }, { field: 'number', dir: 'desc' as const }] };
   const list = useRecords('remittance', { ...ask, page, pageSize: 50 }, tab !== 'unmatched'); const toPost = useRecords('remittance', { filters: OF.post, pageSize: 1 }); const toBank = useRecords('remittance', { filters: OF.deposit, pageSize: 1 }); const open = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], pageSize: 1 }, lines);
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, can('payer.view')); const rows = (list.data?.records ?? []) as Remittance[]; const on = filters.length; const names = (payers.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const options = (k: string) => (picklist(k)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const rows = (list.data?.records ?? []) as Remittance[]; const on = filters.length; const options = (k: string) => (picklist(k)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const one = (key: Key, name: string, list: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => update({ [key]: v ?? null })} showSearch={searchBox(list.length)} options={list} />;
-  const main = [one('payer', 'Payer', names), <DatePicker.RangePicker key="d" aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => update({ from: d?.[0]?.format('YYYY-MM-DD') ?? null, to: d?.[1]?.format('YYYY-MM-DD') ?? null })} />];
+  const main = [<PayerFilter key="payer" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <DatePicker.RangePicker key="d" aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => update({ from: d?.[0]?.format('YYYY-MM-DD') ?? null, to: d?.[1]?.format('YYYY-MM-DD') ?? null })} />];
   const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
   const rest = [one('status', 'Status', options('remit_status')), one('source', 'Came as', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
   const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };

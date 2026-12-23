@@ -33,6 +33,8 @@ export const TAG_WAYS = {
   'follow-up': 'What the product does by itself after a save: deadlines, steps, tasks, copies',
   'case privacy': 'Whether a case is kept from a helper and out of a packet, or a reminder about it says only to call; the answer decides, and no screen names the kind',
   'records request': 'The right to a copy covers tagged records too. The request lists them without a word of theirs, and only an approved person who opened them can finish the packet',
+  'ai check': 'Whether a session belongs to a tagged case, so that no AI hears or writes it; the answer is neutral (modules/visits/capture.ts)',
+  messages: 'A reply, a STOP or a delivery report from outside reaches a tagged conversation too; whoever sent it learns nothing of it',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
   export: 'The agency’s own complete export, which holds tagged records apart',
   'own records': 'The member themselves on the member website, never a helper',

@@ -1,117 +1,59 @@
-// Payer contracts: the list, and one contract with its rates and its terms.
-import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Result, Skeleton, Tabs, Tag, Typography } from 'antd';
+// Payer contracts: the list, and one contract on a page of its own with its rates, its terms and the payer's rules.
+// Precedent: the fee schedule and contract pages of the leading practice billing products, where terms and rates stand together with their dates.
+import { Button, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
+import { DataTable } from '../../platform/DataTable';
 import { RecordForm } from '../../platform/RecordForm';
-import { count, label, LoadError, NotConfirmedTag, NothingHere, paths, PickTag, usePhone, usePickLabel } from './shared';
-import { filingSentence, periodOf, PERIOD_LABEL, type Contract } from './setupData';
+import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { RecordFiles } from '../documents/files/RecordFiles';
+import { label, LoadError, paths, usePickLabel } from './shared';
+import { filingSentence, type Contract } from './setupData';
 import { SetupContractTerms } from './SetupContractTerms';
 import { SetupRates } from './SetupRates';
-import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+import { PayerRules } from './SetupRules';
+import { datesOf, None, PeriodStatus, SetupPage } from './setupShared';
 
-const filingShort = (c: Contract) => (c.filing_rule === 'months_after_service_month' && Number(c.filing_months) > 0 ? `End of month ${c.filing_months} after the service month` : Number(c.timely_filing_days) > 0 ? `${count(Number(c.timely_filing_days), 'day')} after service` : null);
+const Confirmed = ({ c }: { c: Contract }) => (c.terms_confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>);
+const Standing = ({ c }: { c: Contract }) => <>{c.status === 'inactive' ? <Status tone="none">Inactive</Status> : <PeriodStatus of={c} />}</>;
 
-function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => void; readOnly: boolean }) {
-  const { can } = useMeta();
-  const pick = usePickLabel();
-  const query = useRecord('payer_contract', id);
-  const [tab, setTab] = useState('rates');
-  const back = <Button type="link" icon={<ArrowLeftOutlined />} className="bl-set-back" onClick={onBack}>Payer contracts</Button>;
-  if (query.isLoading) return <>{back}<Skeleton active paragraph={{ rows: 8 }} /></>;
-  if (query.error || !query.data) {
-    const status = query.error instanceof ApiError ? query.error.status : 0;
-    return <>{back}{status === 404 ? <Result status="404" title="Contract not found" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</>;
-  }
-  const contract = query.data as Contract;
-  const period = periodOf(contract);
+export function ContractPage({ id }: { id: string }) {
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const query = useRecord('payer_contract', id); const back = { to: paths.setupAt('contracts'), label: 'Payer contracts' };
+  if (query.isLoading) return <Page><Head title="Payer contract" back={back} /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (query.error || !query.data) return <Page><Head title="Payer contract" back={back} />{query.error instanceof ApiError && query.error.status === 404 ? <Nothing title="This contract no longer exists" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</Page>;
+  const c = query.data as Contract; const tabs = [...(can('rate.view') ? [{ key: 'rates', label: 'Rates' }] : []), { key: 'terms', label: 'Terms' }, ...(can('payer_coding_rule.view') ? [{ key: 'rules', label: 'Payer rules' }] : []), ...(can('document.view') ? [{ key: 'documents', label: 'Documents' }] : [])];
+  const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   return (
-    <div>
-      {back}
-      <div className="bl-set-contract-head">
-        <div className="bl-grow">
-          <Typography.Title level={4} className="bl-section-title">{contract.name}</Typography.Title>
-          <Typography.Text type="secondary">{label(contract, 'payer_id', 'No payer')} · {label(contract, 'program_id', 'All programs')} · {formatDate(contract.effective_from)} – {formatDate(contract.effective_to) || 'No end date'}</Typography.Text>
-        </div>
-        <span className="bl-row">
-          {period !== 'current' && <Tag variant="filled">{PERIOD_LABEL[period]}</Tag>}
-          <PickTag list="active_status" value={contract.status ?? 'active'} />
-          {contract.terms_confirmed ? <Tag color="green" variant="filled">Terms confirmed</Tag> : <NotConfirmedTag />}
-        </span>
-      </div>
-      <dl className="bl-kv bl-set-summary">
-        <dt>Unit rule</dt><dd>{pick('unit_rule', contract.unit_rule) || 'None'} {!contract.terms_confirmed && contract.unit_rule ? <NotConfirmedTag what="This unit rule" /> : null}</dd>
-        <dt>Timely filing limit</dt><dd>{filingSentence(contract)} {!contract.terms_confirmed && filingShort(contract) ? <NotConfirmedTag what="These filing terms" /> : null}</dd>
-        {contract.terms_confirmed && contract.confirmation_reference ? <><dt>Confirmed</dt><dd>{contract.confirmation_reference}</dd></> : null}
-      </dl>
-      <Tabs
-        activeKey={tab} onChange={setTab} destroyOnHidden
-        items={[
-          ...(can('rate.view') ? [{ key: 'rates', label: 'Rates', children: <SetupRates contract={contract} readOnly={readOnly} /> }] : []),
-          { key: 'terms', label: 'Terms', children: <SetupContractTerms contract={contract} canEdit={can('payer_contract.edit') && !readOnly} /> },
-        ]}
-      />
-    </div>
+    <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
+      {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
+    </SetupPage>
   );
 }
 
-export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: string | null; onOpen: (id: string | null) => void; readOnly: boolean }) {
-  const opens: RowOpens<Contract> = { run: (c) => onOpen(c.id), to: (c) => `${paths.setup}?tab=contracts&contract=${c.id}` };
-  const rowOpens = useRowOpens<Contract>();
-  const card = (r: Contract, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
-  const { can } = useMeta();
-  const phone = usePhone();
-  const pick = usePickLabel();
-  const query = useRecords('payer_contract', { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }, !contractId);
-  const [adding, setAdding] = useState(false);
-  const canAdd = can('payer_contract.create') && !readOnly;
-  if (contractId) return <ContractDetail key={contractId} id={contractId} onBack={() => onOpen(null)} readOnly={readOnly} />;
-
-  const rows = (query.data?.records ?? []) as Contract[];
-  const unconfirmed = rows.filter((c) => !c.terms_confirmed && (c.status ?? 'active') === 'active').length;
-  const confirmedTag = (c: Contract) => (c.terms_confirmed ? <Tag color="green" variant="filled">Confirmed</Tag> : <NotConfirmedTag />);
-  const open = (c: Contract) => <Button type="link" className="bl-set-link" onClick={() => onOpen(c.id)}>{c.name}</Button>;
+export function SetupContracts() {
+  const { can } = useMeta(); const pick = usePickLabel(); const navigate = useNavigate(); const [adding, setAdding] = useState(false); const canAdd = can('payer_contract.create');
+  const query = useRecords('payer_contract', { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }); const rows = (query.data?.records ?? []) as Contract[];
   return (
-    <div className="bl-stack">
-      <div className="bl-row-spread">
-        <span className="bl-grow" />
-        {canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add contract</Button>}
-      </div>
-      {unconfirmed > 0 && <Alert type="warning" showIcon title={`${unconfirmed} active ${unconfirmed === 1 ? 'contract' : 'contracts'} with unconfirmed terms`} description="Charges and claims carry a warning until the terms are confirmed against the signed contract." />}
-      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payer contracts" /> : !query.isLoading && !rows.length ? (
-        <NothingHere text="No payer contracts">{canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add contract</Button>}</NothingHere>
-      ) : phone ? (
-        <div className="bl-card-list">
-          {rows.map((c) => (
-            <div key={c.id} {...card(c, 'bl-card-item')}>
-              <div className="bl-card-item-head">{open(c)}{confirmedTag(c)}</div>
-              <dl className="bl-kv">
-                <dt>Payer</dt><dd>{label(c, 'payer_id')}</dd><dt>Program</dt><dd>{label(c, 'program_id', 'All programs')}</dd>
-                <dt>Effective</dt><dd>{formatDate(c.effective_from)} – {formatDate(c.effective_to) || 'No end date'}</dd>
-                <dt>Unit rule</dt><dd>{pick('unit_rule', c.unit_rule) || 'None'}</dd><dt>Timely filing limit</dt><dd>{filingShort(c) ?? 'None'}</dd>
-              </dl>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <DataTable<Contract> opens={opens}
-          className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+    <SetupPage title="Payer contracts and rates" actions={canAdd && <Button type="primary" onClick={() => setAdding(true)}>Add contract</Button>}>
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payer contracts" /> : (
+        <DataTable<Contract> opens={{ to: (c) => paths.setupAt('contracts', c.id) }} rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Payer', 'Program', 'In effect', 'Terms']}
+          locale={{ emptyText: <Nothing title="No payer contracts">{canAdd ? 'Charges need a contract with rates before they can be claimed.' : undefined}</Nothing> }}
           columns={[
-            { title: 'Contract', render: (_, c) => open(c) },
-            { title: 'Payer', render: (_, c) => label(c, 'payer_id') },
-            { title: 'Program', render: (_, c) => label(c, 'program_id', 'All programs') },
-            { title: 'Effective', render: (_, c) => { const p = periodOf(c); return <span className="bl-row bl-nowrap">{formatDate(c.effective_from)} – {formatDate(c.effective_to) || 'No end date'}{p !== 'current' && <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>}</span>; } },
-            { title: 'Unit rule', render: (_, c) => <span className="bl-set-wrap">{pick('unit_rule', c.unit_rule) || <Typography.Text type="warning">None</Typography.Text>}</span> },
-            { title: 'Timely filing limit', render: (_, c) => filingShort(c) ?? <Tag variant="filled">None</Tag> },
-            { title: 'Terms', render: (_, c) => confirmedTag(c) },
-            { title: 'Status', render: (_, c) => <PickTag list="active_status" value={c.status ?? 'active'} /> },
-          ]}
-        />
+            { title: 'Contract', key: 'n', render: (_, c) => <span className="bl-needs"><b>{c.name}</b>{c.contract_reference && <span className="bl-under">{c.contract_reference}</span>}</span> },
+            { title: 'Payer', key: 'p', render: (_, c) => label(c, 'payer_id') },
+            { title: 'Program', key: 'g', render: (_, c) => label(c, 'program_id', 'All programs') },
+            { title: 'In effect', key: 'd', render: (_, c) => <span className="bl-nowrap">{datesOf(c)}</span> },
+            { title: 'Units', key: 'u', render: (_, c) => <span className="bl-needs">{pick('unit_rule', c.unit_rule) || <None>Not set</None>}</span> },
+            { title: 'Claims due', key: 'f', render: (_, c) => <span className="bl-needs">{filingSentence({ ...c, reduction_tiers: null })}</span> },
+            { title: 'Terms', key: 't', render: (_, c) => <span className="bl-row"><Confirmed c={c} /><Standing c={c} />{c.terms_confirmed && c.confirmed_on ? <span className="bl-under">{formatDate(c.confirmed_on)}</span> : null}</span> },
+          ]} />
       )}
-      <RecordForm object="payer_contract" open={adding} onClose={() => setAdding(false)} onSaved={(saved) => onOpen(saved.id)} title="Add payer contract" />
-    </div>
+      <RecordForm object="payer_contract" open={adding} onClose={() => setAdding(false)} onSaved={(saved) => navigate(paths.setupAt('contracts', saved.id))} title="Add contract" />
+    </SetupPage>
   );
 }

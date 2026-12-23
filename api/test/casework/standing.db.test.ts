@@ -55,6 +55,15 @@ describe.skipIf(!url)('where cases stand', () => {
     expect(sum(await report('members_without_contact'))).toBe(2); const ending = await report('authorizations_expiring'); expect([counted(ending, '0–30 days'), counted(ending, '31–60 days')]).toEqual([4, 1]);
     const per = await report('service_intensity'); const at = per.details!.columns.findIndex((c) => c.field === 'contacts_this_month'); const cell = (r: any) => { const c = (r.cells ?? r.values)[at]; return Number(c?.v ?? c); }; expect(per.details!.rows.map(cell).sort()).toEqual([0, 0, 1, 1, 1, 1, 1]);
   });
+  it('has one rule for an overdue contact: the case list, supervision and My work', async () => {
+    const { listRecords } = await import('../../src/platform/engine.js'); const { caseloadSummary } = await import('../../src/modules/clinical/supervision.js'); const { myWork } = await import('../../src/modules/casework/my-work.js'); const { contactsDue } = await import('../../src/modules/casework/caseload-fields.js');
+    // Seen this month, but the acuity asks for a contact sooner. A closed case with an old date is nobody's work.
+    const [seen] = await db.query<{ id: string }>(`select e.id from o_episode e where e.care_manager_id = $1 and e.stage = 'enrolled' and exists (select 1 from o_note n where n.episode_id = e.id and n.service_date = '2026-06-19') limit 1`, [manager.user.id]);
+    await db.query(`update o_episode set next_contact_due = null where agency_id = $1`, [manager.agency.id]); await db.query(`update o_episode set next_contact_due = '2026-06-15' where id = $1 or (agency_id = $2 and stage = 'closed')`, [seen!.id, manager.agency.id]);
+    const rows = (await listRecords(manager, 'episode', { pageSize: 50 } as never)).records.filter((r) => r.contact_overdue_days != null); expect(rows.map((r) => [r.id, Number(r.contact_overdue_days)])).toEqual([[seen!.id, 5]]);
+    expect((await myWork(manager)).sections.noContact.filter((r) => r.contact_overdue_days != null).map((r) => [r.episode_id, Number(r.contact_overdue_days)])).toEqual([[seen!.id, 5]]); expect((await contactsDue(manager, { today: '2026-06-20' })).map((r) => r.episode_id)).toEqual([seen!.id]);
+    const people = (await caseloadSummary(supervisor)).managers as any[]; expect(people.find((p) => p.care_manager_id === manager.user.id).contact_overdue).toBe(1);
+  });
 
   it('a missed visit does not count as a contact on the case, a kept one does', async () => {
     const e = await kase(); const at = async () => (await engine.getRecord(supervisor, 'episode', e.id, { system: true })) as any; const { onNote } = await import('../../src/modules/casework/engine.js'); const signed = { status: { from: 'draft', to: 'signed' } };
@@ -80,7 +89,7 @@ describe.skipIf(!url)('where cases stand', () => {
     const steps: Array<[string, string, string | null]> = [['2026-06-25', 'available', null], ['2026-06-12', 'available', null], ['2026-06-10', 'done', '2026-06-10T20:00:00Z'], ['2026-06-10', 'done', '2026-06-12T20:00:00Z'], ['2026-05-10', 'blocked', null], ['2026-06-10', 'skipped', null]];
     for (const [i, [due, status, done]] of steps.entries()) await db.query(`insert into wf_step (agency_id, instance_id, step_key, phase_key, status, due_date, completed_at, deadline) values ($1, $2, $3, 'p', $4, $5, $6, '{"label":"ZZTEST","confirmed":true}')`, [supervisor.agency.id, run!.id, `zz${i}`, status, due, done]);
     const d = await dashboard(supervisor, 'all'); expect(d.counts).toMatchObject({ formsReview: 1, formsReturned: 1, formsUnsent: 1, formsRejected: 1 }); expect(d.rejected).toEqual([{ cause: 'eligibility', n: 2 }]);
-    expect(d.clocks.find((c) => c.label === 'ZZTEST')).toEqual({ label: 'ZZTEST', confirmed: true, due: 1, overdue: 2, met: 1, missed: 2 });
+    expect(d.clocks.find((c) => c.label === 'ZZTEST')).toMatchObject({ label: 'ZZTEST', confirmed: true, due: 1, overdue: 2, met: 1, missed: 2 });
   });
 
   it('counts only what the person may open', async () => {

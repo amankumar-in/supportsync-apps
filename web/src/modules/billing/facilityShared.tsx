@@ -1,12 +1,13 @@
 // The institutional (837I, UB-04) fields, one control each, used on a claim, a payer contract and the agency's claim settings.
 // Follows the facility claim entry of the leading clearinghouse portals: the code with its form locator, looked up in the
 // code table when the agency has loaded one, and typed when it has not.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { AutoComplete, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
+import { AutoComplete, Button, Checkbox, Form, Input, InputNumber, Select } from 'antd';
 import { Link } from 'react-router';
 import { useState } from 'react';
 import { DateInput, UserInput } from '../../platform/FieldInput';
+import { Icon } from '../../ui/Icon';
 import { useBilling } from './data';
+import { paths } from './shared';
 
 export interface DatedCode { code: string; date: string }
 export interface Provider { user_id?: string | null; first_name?: string | null; last_name?: string | null; npi?: string | null; taxonomy?: string | null }
@@ -43,7 +44,7 @@ export function MissingTables({ values }: { values: FacilityValues }) {
   const sets = useBilling<{ can_load: boolean; sets: Array<{ key: string; label: string; in_force: unknown }> }>(['code-sets'], '/code-sets', { staleTime: 600_000 }).data;
   const missing = TABLES.filter(([set, field]) => { const v = values[field]; return (Array.isArray(v) ? v.length > 0 : Boolean(v)) && sets?.sets.some((s) => s.key === set && !s.in_force); }).map(([set]) => sets!.sets.find((s) => s.key === set)!.label.replace(/ codes$/, '').toLowerCase());
   if (!missing.length) return null;
-  return <p className="ss-quiet">The meaning of these codes shows once the agency has loaded their tables: {missing.join(', ')}. {sets!.can_load ? <Link to="/billing/setup?tab=tables">Load code tables</Link> : 'An administrator loads them in Billing setup, under Code tables.'}</p>;
+  return <p className="ss-quiet">The meaning of these codes shows once the agency has loaded their tables: {missing.join(', ')}. {sets!.can_load ? <Link to={paths.setupAt('tables')}>Load code tables</Link> : 'An administrator loads them in Billing setup, under Code tables.'}</p>;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) => { const v = String(h).padStart(2, '0'); return { value: v, label: `${v} (${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'})` }; });
@@ -88,10 +89,10 @@ export function CodeRows({ name, set, kind, label, add, max = 24 }: { name: stri
               {kind === 'span' && <Form.Item name={[row.name, 'from']} label="From" rules={needed('From')}><DateInput /></Form.Item>}
               {kind === 'span' && <Form.Item name={[row.name, 'to']} label="Through" rules={needed('Through')}><DateInput /></Form.Item>}
               {kind === 'amount' && <Form.Item name={[row.name, 'amount']} label="Amount" rules={needed('Amount')}><InputNumber min={0} precision={2} className="ss-full" /></Form.Item>}
-              <Button type="text" icon={<DeleteOutlined />} aria-label={`Remove ${label.toLowerCase()} ${row.name + 1}`} onClick={() => remove(row.name)} />
+              <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${label.toLowerCase()} ${row.name + 1}`} onClick={() => remove(row.name)} />
             </div>
           ))}
-          {rows.length < max && <span><Button size="small" icon={<PlusOutlined />} onClick={() => append({})}>{add}</Button></span>}
+          {rows.length < max && <span><Button size="small" icon={<Icon name="plus" />} onClick={() => append({})}>{add}</Button></span>}
         </div>
       )}
     </Form.List>
@@ -121,7 +122,7 @@ export function FacilityDefaults({ value, onChange, disabled }: Control<Facility
       {field('discharge_status', 'Patient discharge status', code('discharge_status', 'discharge_status', 2, 'Patient discharge status'))}
       {field('condition_codes', 'Condition codes', <CodeTags id="fac-condition_codes" disabled={disabled} value={v.condition_codes} onChange={(n) => set('condition_codes', n)} />)}
       {field('attending', 'Attending provider', <ProviderInput id="fac-attending" disabled={disabled} value={v.attending ?? null} onChange={(n) => set('attending', n)} />)}
-      {field('report_rendering', 'Report rendering provider', <Switch id="fac-report_rendering" disabled={disabled} checked={Boolean(v.report_rendering)} onChange={(n) => set('report_rendering', n)} />)}
+      <Form.Item><Checkbox disabled={disabled} checked={Boolean(v.report_rendering)} onChange={(e) => set('report_rendering', e.target.checked)}>Report the rendering provider</Checkbox></Form.Item>
     </div>
   );
 }

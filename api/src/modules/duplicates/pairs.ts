@@ -6,7 +6,7 @@ import { assertCan } from '../../lib/context.js';
 import { query } from '../../db/client.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { defineAction } from '../../platform/actions.js';
-import { visibleIds } from '../../platform/engine.js';
+import { listRecords, visibleIds } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
@@ -84,6 +84,32 @@ defineAction({
   description: 'The pairs of records of one type that may be the same, with why and how sure.',
   input: z.object({ object: z.enum(PAIR_OBJECTS).describe('The type of record.') }),
   run: async (ctx, i) => ({ pairs: await duplicatePairs(ctx, i.object) }),
+});
+
+/** What tells two members apart beyond their own fields: their health plan and their open cases, as far as this person may see them.
+ *  A restricted case the person may not open is not counted and not mentioned. */
+async function memberFacts(ctx: Ctx, id: string) {
+  const none = { records: [] as Array<Record<string, unknown>> };
+  const of = async (object: 'coverage' | 'episode') => (ctx.can(`${object}.view`) ? listRecords(ctx, object, { filters: [{ field: 'member_id', op: 'eq', value: id }], sort: [{ field: 'created_at', dir: 'asc' }], pageSize: 50 }) : none);
+  const [coverage, episodes] = await Promise.all([of('coverage'), of('episode')]);
+  const label = (row: Record<string, unknown>, key: string) => (row._labels as Record<string, string> | undefined)?.[key];
+  const plans = [...new Set([...coverage.records].sort((a, b) => Number(a.rank ?? 1) - Number(b.rank ?? 1)).map((r) => label(r, 'payer_id')).filter(Boolean))];
+  return {
+    plan: ctx.can('coverage.view') ? plans.join(', ') : null,
+    open_cases: ctx.can('episode.view') ? episodes.records.filter((r) => r.stage !== 'closed').map((r) => [label(r, 'program_id'), r.number].filter(Boolean).join(' ')).join(', ') : null,
+  };
+}
+
+defineAction({
+  name: 'compare_duplicates', title: 'Compare records that may be the same', effect: 'read', permission: [],
+  description: 'What tells two or three records apart before they are merged: for members, the health plan and the open cases of each.',
+  input: z.object({ object: z.enum(PAIR_OBJECTS).describe('The type of record.'), ids: z.array(z.uuid()).min(2).max(3).describe('The records to compare.') }),
+  run: async (ctx, i) => {
+    assertCan(ctx, `${i.object}.edit`);
+    const seen = await visibleIds(ctx, i.object, i.ids);
+    const records = await Promise.all(i.ids.filter((id) => seen.has(id)).map(async (id) => ({ id, ...(i.object === 'member' ? await memberFacts(ctx, id) : {}) })));
+    return { records };
+  },
 });
 
 defineAction({

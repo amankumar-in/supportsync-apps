@@ -11,6 +11,7 @@ export const LOCKS = {
   'record copies': 81506,
   'follow-ups': 81507,
   'form reminders': 81508,
+  'safety check-ins': 81509,
   'visit recordings': 81519,
   billing: 81611,
   'automatic payments': 81612,

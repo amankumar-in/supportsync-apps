@@ -19,6 +19,7 @@ import { uploadFile } from '../documents/api';
 import { useBillingRefresh } from './data';
 import { RemitManual } from './RemitManual';
 import { count, errorText, FormDialog, FormError, LoadError, Money, money, MoreFilters, NoAccess, paths, required, usePickLabel } from './shared';
+import { askedPayer, PayerFilter } from './payerFilter';
 
 interface Check { ok: boolean; entered: number; checks: number; problems: string[] }
 interface Batch { id: string; number: string; name: string; status: 'open' | 'posted'; deposit_date: string; control_total: number; control_count: number | null; note: string | null; posted_at: string | null; posted_total: number | null; check?: Check }
@@ -30,7 +31,7 @@ const BatchTag = ({ b, ok }: { b: Batch; ok?: boolean }) => (b.status === 'poste
 export function PaymentBatchesPage() {
   const { can } = useMeta(); const allowed = can('payment_batch.view'); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'posted' ? 'posted' : 'open'; const [text, setText] = useState(''); const [q, setQ] = useState(''); const [payer, setPayer] = useState<string>(); const [member, setMember] = useState<string>(); const [dates, setDates] = useState<[string, string]>(); const [adding, setAdding] = useState(false);
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
-  const input = { status: tab, ...(q ? { q } : {}), ...(payer ? { payer_id: payer } : {}), ...(member ? { member_id: member } : {}), ...(dates ? { from: dates[0], to: dates[1] } : {}) };
+  const input = { status: tab, ...(q ? { q } : {}), ...askedPayer(payer), ...(member ? { member_id: member } : {}), ...(dates ? { from: dates[0], to: dates[1] } : {}) };
   const list = useQuery({ queryKey: ['billing', 'payment-batches', input], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', input), enabled: allowed }); const rows = list.data?.batches ?? []; const on = [payer, member, dates].filter(Boolean).length;
   if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
   return (
@@ -39,7 +40,7 @@ export function PaymentBatchesPage() {
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && !on && !q && rows.length ? <Count n={rows.length} /> : null}</> }, { key: 'posted', label: 'Posted' }]} />
       <div className="ss-list-toolbar">
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Name, number or check" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
-        <MoreFilters active={on}><LookupInput key={`p${payer ?? ''}`} object="payer" value={payer} placeholder="Payer" onChange={(v) => setPayer((v as string | null) ?? undefined)} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
+        <MoreFilters active={on}><PayerFilter value={payer} onChange={setPayer} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
         {(on > 0 || q) && <Button type="text" onClick={() => { setText(''); setQ(''); setPayer(undefined); setMember(undefined); setDates(undefined); }}>Clear</Button>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payment batches" /> : (

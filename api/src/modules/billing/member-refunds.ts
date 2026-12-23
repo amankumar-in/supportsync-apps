@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, forbidden } from '../../lib/errors.js';
+import { usDay } from '../../lib/words.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { defineAction, fieldError, mine } from './access.js';
 import { assertTillOpen, memberAccount, moneyAtOnce } from './member-billing.js';
@@ -78,7 +79,7 @@ defineAction({
     return moneyAtOnce(ctx, [String(first.member_id)], async () => {
       const r = await inState(ctx, i.member_refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date paid can’t be in the future.'); await assertPeriodOpen(ctx, i.sent_on); if (i.method === 'cash') await assertTillOpen(ctx, 'cash', i.sent_on);
       await create(ctx, 'billing_transaction', { type: 'member_credit', status: 'posted', amount: round2(-n(r.amount)), posted_on: i.sent_on, member_id: r.member_id, reference: r.number, reason_text: `Refund by ${i.method === 'bank' ? 'bank transfer' : i.method}, ${i.proof}: ${r.reason}`.slice(0, 250), requested_by: r.requested_by, approved_by: r.decided_by, approved_at: r.decided_at });
-      await update(ctx, 'member_refund', r.id, { status: 'sent', method: i.method, sent_on: i.sent_on, sent_by: ctx.user.id, proof: i.proof }, `Refund paid on ${i.sent_on}`); await closeTask(ctx, taskKey(r.id, 'send')); return { status: 'sent' };
+      await update(ctx, 'member_refund', r.id, { status: 'sent', method: i.method, sent_on: i.sent_on, sent_by: ctx.user.id, proof: i.proof }, `Refund paid on ${usDay(i.sent_on)}`); await closeTask(ctx, taskKey(r.id, 'send')); return { status: 'sent' };
     });
   },
 });

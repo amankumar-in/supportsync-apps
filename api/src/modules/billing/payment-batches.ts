@@ -8,7 +8,7 @@ import { defineAction as define, fieldError, mine, mineOf } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createReceipt, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postRemittance } from './posting.js';
-import { create, find, get, isoDate, logBilling, n, round2, rows, today, update, type Row } from './store.js';
+import { create, find, get, isoDate, logBilling, n, ofCategory, round2, rows, today, update, type Row } from './store.js';
 
 export interface BatchCheck { ok: boolean; entered: number; checks: number; problems: string[] }
 
@@ -45,10 +45,10 @@ const POST = ['billing.post'];
 const defineAction = ((def) => define({ names: { batch_id: 'payment_batch', item_id: 'payment_batch_item' }, ...def })) as typeof define;
 define({
   name: 'list_payment_batches', title: 'List payment batches', effect: 'read', permission: ['remittance.view'], description: 'Lists payment batches, open ones first, with their control total and what has been entered. Finds them by name, number, payer, member, claim, check number and dates.',
-  input: z.object({ status: z.enum(['open', 'posted']).optional().describe('Left out: both.'), q: z.string().trim().max(80).optional().describe('Batch number or name, check number, or claim number.'), payer_id: z.uuid().optional().describe('A payer whose check is in the batch.'), member_id: z.uuid().optional().describe('A member who paid, or whose claim was paid.'), from: z.iso.date().optional().describe('Deposit date from.'), to: z.iso.date().optional().describe('Deposit date to.') }),
+  input: z.object({ status: z.enum(['open', 'posted']).optional().describe('Left out: both.'), q: z.string().trim().max(80).optional().describe('Batch number or name, check number, or claim number.'), payer_id: z.uuid().optional().describe('A payer whose check is in the batch.'), payer_category: z.string().max(60).optional().describe('Only payers of this category (payer_category).'), member_id: z.uuid().optional().describe('A member who paid, or whose claim was paid.'), from: z.iso.date().optional().describe('Deposit date from.'), to: z.iso.date().optional().describe('Deposit date to.') }),
   run: async (ctx, i) => {
     const params: unknown[] = []; const p = (v: unknown) => `$${params.push(v) + 1}`; const parts: string[] = []; const item = (cond: string) => parts.push(`exists (select 1 from o_payment_batch_item i where i.batch_id = t.id and i.deleted_at is null and ${cond})`);
-    if (i.status) parts.push(`t.status = ${p(i.status)}`); if (i.from) parts.push(`t.deposit_date >= ${p(i.from)}`); if (i.to) parts.push(`t.deposit_date <= ${p(i.to)}`); if (i.payer_id) item(`i.payer_id = ${p(i.payer_id)}`);
+    if (i.status) parts.push(`t.status = ${p(i.status)}`); if (i.from) parts.push(`t.deposit_date >= ${p(i.from)}`); if (i.to) parts.push(`t.deposit_date <= ${p(i.to)}`); if (i.payer_id) item(`i.payer_id = ${p(i.payer_id)}`); if (i.payer_category) item(ofCategory('i.payer_id', p(i.payer_category)));
     if (i.member_id) { const m = p(i.member_id); item(`(i.member_id = ${m} or exists (select 1 from o_remittance_line l where l.remittance_id = i.remittance_id and l.deleted_at is null and l.member_id = ${m}))`); }
     if (i.q) { const q = p(`%${i.q.replace(/[\\%_]/g, '\\$&')}%`); parts.push(`(t.number ilike ${q} or t.name ilike ${q} or exists (select 1 from o_payment_batch_item i where i.batch_id = t.id and i.deleted_at is null and (i.reference ilike ${q} or exists (select 1 from o_remittance_line l where l.remittance_id = i.remittance_id and l.deleted_at is null and l.claim_number_on_file ilike ${q}))))`); }
     const where = `${parts.length ? parts.join(' and ') : 'true'} and ${mine(ctx, 'payment_batch', 't.id', params, 1)}`; return { batches: await Promise.all((await rows(ctx, 'payment_batch', where, params, `order by (t.status = 'open') desc, t.deposit_date desc, t.created_at desc limit 200`)).map(async (b) => ({ ...b, ...(b.status === 'open' ? { check: await checkBatch(ctx, b) } : {}) }))) };

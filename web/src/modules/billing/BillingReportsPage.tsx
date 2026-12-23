@@ -9,12 +9,15 @@ import { AuthorizationsReportTab, PaymentsReportTab, ProductivityReportTab, Unbi
 import { ExpectedChargesTab } from './chargeExtras';
 import { PeriodPicker, useReportParams, type ReportTab } from './reportShared';
 import { BillingPage, NoAccess } from './shared';
+import { ToReport } from './ToReport';
+import { useSearchParams } from 'react-router';
 
 const USES_PERIOD: ReportTab[] = ['denials', 'payments', 'productivity'];
 
 export function BillingReportsPage() {
   const { can } = useMeta();
   const { tab, from, to, set } = useReportParams();
+  const [params] = useSearchParams(); if (params.get('report') && can('reports.view')) return <ToReport report={params.get('report')} />;
   if (!can('reports.view') || !can('claim.view')) return <NoAccess what="see billing reports" />;
   return (
     <BillingPage

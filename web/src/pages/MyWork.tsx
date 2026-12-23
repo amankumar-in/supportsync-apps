@@ -11,6 +11,7 @@ import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
 import { Count, Section, Status } from '../ui/Page';
+import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
@@ -29,7 +30,7 @@ const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'clocks', label: 'Clocks at risk', empty: 'No clocks at risk' },
   { key: 'acknowledge', label: 'Assignments to acknowledge', empty: 'No assignments' },
   { key: 'responses', label: 'Member responses to verify', empty: 'No member responses' },
-  { key: 'noContact', label: 'No contact this month', empty: 'No members' },
+  { key: 'noContact', label: 'Contact due', empty: 'No members' },
   { key: 'consents', label: 'Consents expiring', empty: 'No consents expiring' },
   { key: 'authorizations', label: 'Authorizations ending', empty: 'No authorizations ending' },
 ];
@@ -84,7 +85,7 @@ export function MyWork() {
       case 'clocks': return { key: `c:${r.id}`, section: key, title: String(r.title), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : 'warn', tag: r.confirmed ? LABELS[String(r.label)] ?? String(r.label ?? '') : 'Not confirmed', row: r };
       case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who: privacy ? who : `${String(r.last_name ?? '')}, ${String(r.first_name ?? '')}`, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
       case 'responses': return { key: `r:${r.id}`, section: key, title: String(r.title), who, when: String(r.responded_on), tone: null, tag: 'Unverified', row: r };
-      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact', who, when: null, tone: null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : null, row: r };
+      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact', who, when: null, tone: Number(r.contact_overdue_days) > 0 ? 'bad' : null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : Number(r.contact_overdue_days) > 0 ? `${count(Number(r.contact_overdue_days), 'day')} overdue` : null, row: r };
       case 'consents': return { key: `s:${r.id}`, section: key, title: 'Consent ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
       default: return { key: `u:${r.id}`, section: key, title: `Authorization ${String(r.number ?? '')} ends`, who, when: String(r.end_date), tone: dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 7 ? 'bad' : dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 14 ? 'warn' : null, tag: null, row: r };
     }

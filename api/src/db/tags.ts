@@ -52,12 +52,12 @@ create or replace function seal_audit() returns trigger language plpgsql as $f$ 
     return new; end $f$;`;
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
-export interface SealedColumns { text: string[]; json: string[]; lists: string[]; /** Emptied: a search index of the words. */ clear?: string[] }
+export interface SealedColumns { text: string[]; json: string[]; lists: string[]; /** Emptied: a search index of the words. */ clear?: string[]; /** Only these keys of a JSON column. */ within?: Record<string, string[]> }
 /** The trigger that seals a tagged row. `mark` is the column that says "restricted": a tagged row always is. */
 export function sealingSql(table: string, columns: SealedColumns, mark: string | null): string {
   const fn = quote(`seal_${table}`); const set = [
     ...(mark ? [`new.${quote(mark)} := true;`] : []),
-    ...columns.text.map((c) => `new.${quote(c)} := ss_seal('t', new.${quote(c)}, new.agency_id);`), ...columns.json.map((c) => `new.${quote(c)} := ss_seal_json(new.${quote(c)}, new.agency_id);`), ...columns.lists.map((c) => `new.${quote(c)} := ss_seal_list(new.${quote(c)}, new.agency_id);`), ...(columns.clear ?? []).map((c) => `new.${quote(c)} := null;`)];
+    ...columns.text.map((c) => `new.${quote(c)} := ss_seal('t', new.${quote(c)}, new.agency_id);`), ...columns.json.map((c) => `new.${quote(c)} := ss_seal_json(new.${quote(c)}, new.agency_id);`), ...Object.entries(columns.within ?? {}).flatMap(([c, keysOf]) => keysOf.map((k) => `if new.${quote(c)} ? '${k}' then new.${quote(c)} := jsonb_set(new.${quote(c)}, '{${k}}', ss_seal_json(new.${quote(c)}->'${k}', new.agency_id)); end if;`)), ...columns.lists.map((c) => `new.${quote(c)} := ss_seal_list(new.${quote(c)}, new.agency_id);`), ...(columns.clear ?? []).map((c) => `new.${quote(c)} := null;`)];
   // The name puts it last among the triggers of the table, so that it seals what the others wrote.
   return `create or replace function ${fn}() returns trigger language plpgsql as $f$ begin
     if coalesce(cardinality(new.sensitive_tags), 0) = 0 then new.sensitive_tags := null; return new; end if; ${set.join(' ')} return new; end $f$;
@@ -66,7 +66,7 @@ export function sealingSql(table: string, columns: SealedColumns, mark: string |
 
 /** Tables whose rows belong to a record that can be tagged, and hold words of it. They take over its tags, and lose them with it. */
 export const TAG_CHILDREN: Record<string, { parent: string; by: string } & SealedColumns> = {
-  msg_message: { parent: 'o_conversation', by: 'thread_id', text: ['subject', 'body', 'body_html'], json: [], lists: [] },
+  msg_message: { parent: 'o_conversation', by: 'thread_id', text: ['subject', 'body', 'outside_body', 'urgent_reason'], json: ['doc', 'quoted', 'attachments'], lists: [] },
   doc_text: { parent: 'o_document', by: 'document_id', text: ['content'], json: [], lists: [], clear: ['tsv'] },
   doc_comment: { parent: 'o_document', by: 'document_id', text: ['body'], json: [], lists: [] },
   doc_version: { parent: 'o_document', by: 'document_id', text: ['name', 'note'], json: [], lists: [] },
@@ -79,6 +79,8 @@ export const TAG_RECORDS: Record<string, { object: string; id: string } & Sealed
   activity: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: ['meta'], lists: [] },
   activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
   doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
+  // What waits to go out, and what went. The rest of `meta` stays readable: the product asks it for the message, the person and the kind.
+  outbox_message: { object: 'related_object', id: 'related_id', text: ['subject', 'body', 'html'], json: [], lists: [], within: { meta: ['staff_body', 'staff_subject', 'doc', 'signature_doc', 'urgent_reason'] } },
 };
 
 // ----- The key -----

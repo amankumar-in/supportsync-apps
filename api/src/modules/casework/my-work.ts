@@ -9,11 +9,13 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
+import { visibleIds } from '../../platform/engine.js';
+import { overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
-/** Lead times (TASK-230): consents and authorizations are the agency's own (To Do setup), 30 days until it says otherwise; clocks 3 days. */
+/** Lead times (TASK-230): consents and authorizations are the agency's own (Task settings), 30 days until it says otherwise; clocks 3 days. */
 const CLOCK_DAYS = 3;
 
 export async function myWork(ctx: Ctx) {
@@ -40,7 +42,7 @@ export async function myWork(ctx: Ctx) {
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
          from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
          join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id
-        where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date
+        where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date + greatest(coalesce((s.deadline->>'warnDays')::int, ${CLOCK_DAYS}) - ${CLOCK_DAYS}, 0)
           and (s.owner_id = $2 or e.id in (${caseload}))
         order by s.due_date limit 50`, [A, me, addDays(today, CLOCK_DAYS)]),
     query<Record<string, unknown>>(
@@ -55,12 +57,13 @@ export async function myWork(ctx: Ctx) {
           and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)
         order by p.responded_at limit 50`, [A, me]),
     query<Record<string, unknown>>(
+      // Nobody was in touch this month, or the contact that the acuity asks for or the next attempt is due (casework/caseload-fields.ts has that rule).
       // Whom to try first: those whose next attempt is due, then those longest without contact. Each says how to reach them (MEMB-189).
-      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(case when e.stage = 'enrolled' then ${lastContactSql('e')} else e.last_contact_on end, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on
+      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(case when e.stage = 'enrolled' then ${lastContactSql('e')} else e.last_contact_on end, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, ${overdueDaysSql('e')} as contact_overdue_days
          from o_episode e join o_member m on m.id = e.member_id
          left join lateral (select to_char(a.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on from o_outreach_attempt a where a.agency_id = e.agency_id and a.member_id = e.member_id and a.deleted_at is null and a.next_attempt_on is not null order by a.attempted_at desc limit 1) n on true
-        where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (${noContactSql('e', '$3::date')})) and m.date_of_death is null
-        order by (n.next_attempt_on <= $4) desc nulls last, last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
+        where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (e.stage = 'outreach' and n.next_attempt_on <= $4) or (${noContactSql('e', '$3::date')}) or ${overdueDaysSql('e')} is not null) and m.date_of_death is null
+        order by (n.next_attempt_on <= $4) desc nulls last, contact_overdue_days desc nulls last, last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
     query<Record<string, unknown>>(
       `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, m.first_name, m.last_name
          from o_consent c join o_member m on m.id = c.member_id
@@ -80,10 +83,21 @@ export async function myWork(ctx: Ctx) {
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
     caseCounts(A, [me]),
   ]);
+  // Each list again through the access rules: what this person may not open is neither listed nor counted (TASK-232).
+  const openOnly = async (object: string, rows: Array<Record<string, unknown>>, key = 'id') => {
+    const ids = [...new Set(rows.map((r) => r[key]).filter((id): id is string => typeof id === 'string'))];
+    if (!ids.length) return rows;
+    if (!ctx.can(`${object}.view`)) return [];
+    const seen = await visibleIds(ctx, object, ids);
+    return rows.filter((r) => typeof r[key] !== 'string' || seen.has(r[key] as string));
+  };
   return {
     today, monthStart, weekStart,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
-    sections: { tasks, clocks, acknowledge, responses, noContact, consents, authorizations: auths },
-    week,
+    sections: {
+      tasks: await openOnly('task', tasks), clocks: await openOnly('episode', clocks, 'episode_id'), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
+      noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
+    },
+    week: await openOnly('calendar_event', week),
   };
 }

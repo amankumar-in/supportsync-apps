@@ -1,64 +1,92 @@
-// Billing setup: who bills, the terms and rates agreed with each payer, the code library, the rules claims follow, and what is connected.
-import { BookOutlined } from '@ant-design/icons';
-import { Alert, Button, Tabs } from 'antd';
+// Billing setup: an index of what an agency sets up for billing, each on a page of its own. The old addresses with ?tab= still lead to the right page.
+// Precedent: the setup index of the leading practice billing products, where every area says by itself whether something is open.
+import { Button } from 'antd';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { BillingPage, NoAccess, usePhone } from './shared';
+import { useRecords } from '../../lib/records';
+import { Icon } from '../../ui/Icon';
+import { Head, Nothing, Page, Section, Status } from '../../ui/Page';
+import { ChangePage, SetupChanges } from './SetupChanges';
 import { SetupChargeTemplates } from './chargeTemplates';
-import { SetupChanges } from './SetupChanges';
 import { SetupClaimSettings } from './SetupClaimSettings';
 import { SetupCodes } from './SetupCodes';
+import { CodeTablePage, SetupCodeTables } from './SetupCodeTables';
 import { SetupConnections } from './SetupConnections';
-import { SetupContracts } from './SetupContracts';
+import { ContractPage, SetupContracts } from './SetupContracts';
 import { SetupFeeSchedule } from './SetupFeeSchedule';
-import { SetupProviders } from './SetupProviders';
-import { SetupCodeTables } from './SetupCodeTables';
 import { SetupMedicare } from './SetupMedicare';
 import { SetupMemberBilling } from './SetupMemberBilling';
-import { SetupRoutes } from './SetupRoutes';
+import { SetupProviders } from './SetupProviders';
 import { SetupReferenceDrawer } from './SetupReference';
+import { RoutePage, SetupRoutes } from './SetupRoutes';
+import { SetupRules } from './SetupRules';
+import { count, NoAccess, paths } from './shared';
 
-const TABS = ['providers', 'contracts', 'fees', 'codes', 'templates', 'tables', 'claims', 'routes', 'member', 'medicare', 'connections', 'changes'] as const;
-type TabKey = typeof TABS[number];
+type Can = (key: string) => boolean;
+interface Area { key: string; label: string; what: string; page: () => React.ReactNode; one?: (id: string) => React.ReactNode; may: (can: Can) => boolean }
+const settings = (can: Can) => can('claim.view') || can('setup.agency'); const contracts = (can: Can) => can('payer_contract.view');
+const GROUPS: Array<{ title: string; areas: Area[] }> = [
+  { title: 'Who bills and who pays', areas: [
+    { key: 'providers', label: 'Billing providers', what: 'Legal name, NPI, tax ID and addresses on claims', page: () => <SetupProviders />, may: (can) => can('billing_provider.view') },
+    { key: 'contracts', label: 'Payer contracts and rates', what: 'Rates, units, deadlines and how claims are built', page: () => <SetupContracts />, one: (id) => <ContractPage key={id} id={id} />, may: contracts },
+    { key: 'rules', label: 'Payer rules', what: 'How each payer wants services reported', page: () => <SetupRules />, may: (can) => can('payer_coding_rule.view') },
+    { key: 'fees', label: 'Fee schedule', what: 'The agency’s own charge for each code', page: () => <SetupFeeSchedule />, may: (can) => can('fee_schedule_item.view') },
+    { key: 'changes', label: 'Changes', what: 'Changes that a second person approves', page: () => <SetupChanges />, one: (id) => <ChangePage key={id} id={id} />, may: (can) => can('billing_change.view') },
+  ] },
+  { title: 'Codes', areas: [
+    { key: 'codes', label: 'Service codes', what: 'Codes that charges use, with names for members', page: () => <SetupCodes />, may: (can) => can('service_code.view') },
+    { key: 'templates', label: 'Charge templates', what: 'Services that are often charged together', page: () => <SetupChargeTemplates />, may: (can) => can('service_line.view') },
+    { key: 'tables', label: 'Code tables', what: 'National code lists and coding edits by release', page: () => <SetupCodeTables />, one: (id) => <CodeTablePage key={id} id={id} />, may: (can) => can('service_code.view') },
+  ] },
+  { title: 'Claims and members', areas: [
+    { key: 'claims', label: 'Claim settings', what: 'Approvals, charge checks, claims and payment posting', page: () => <SetupClaimSettings />, may: settings },
+    { key: 'routes', label: 'Routes', what: 'How each payer gets claims, forms and requests', page: () => <SetupRoutes />, one: (id) => <RoutePage key={id} id={id} />, may: contracts },
+    { key: 'connections', label: 'Claim files and payer IDs', what: 'Test or production, sender ID and payer IDs', page: () => <SetupConnections />, may: settings },
+    { key: 'medicare', label: 'Medicare', what: 'Enrollments and who may bill Medicare', page: () => <SetupMedicare />, may: contracts },
+    { key: 'member', label: 'Member billing', what: 'What members are billed and how they pay', page: () => <SetupMemberBilling />, may: contracts },
+  ] },
+];
+const AREAS = GROUPS.flatMap((g) => g.areas);
 
 export function BillingSetupPage() {
-  const { can } = useMeta();
-  const phone = usePhone();
-  const [params, setParams] = useSearchParams();
-  const [lookup, setLookup] = useState(false);
-  const canContracts = can('payer_contract.view');
-  const canSettings = can('claim.view') || can('setup.agency');
-  if (!canContracts && !canSettings && !can('billing_provider.view') && !can('service_code.view') && !can('billing_change.view')) return <NoAccess what="see billing setup" />;
-
-  const shown: TabKey[] = TABS.filter((key) => (key === 'templates' ? can('service_line.view') : key === 'providers' ? can('billing_provider.view') : key === 'contracts' || key === 'routes' || key === 'member' || key === 'medicare' ? canContracts : key === 'codes' || key === 'tables' ? can('service_code.view') : key === 'changes' ? can('billing_change.view') : key === 'fees' ? can('fee_schedule_item.view') : canSettings));
-  const asked = params.get('tab') as TabKey | null;
-  const tab = asked && shown.includes(asked) ? asked : params.get('contract') && shown.includes('contracts') ? 'contracts' : shown[0]!;
-  const go = (key: string) => setParams({ tab: key });
-  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', fees: 'Fee schedule', codes: 'Service codes', templates: 'Charge templates', tables: 'Code tables', claims: 'Claim settings', routes: 'Routes', member: 'Member billing', medicare: 'Medicare', connections: 'Connections', changes: 'Changes' };
-  const body: Record<TabKey, React.ReactNode> = {
-    providers: <SetupProviders readOnly={phone} />,
-    contracts: <SetupContracts readOnly={phone} contractId={params.get('contract')} onOpen={(id) => setParams(id ? { tab: 'contracts', contract: id } : { tab: 'contracts' })} />,
-    fees: <SetupFeeSchedule readOnly={phone} />,
-    codes: <SetupCodes readOnly={phone} />,
-    templates: <SetupChargeTemplates readOnly={phone} />,
-    tables: <SetupCodeTables readOnly={phone} />,
-    claims: <SetupClaimSettings readOnly={phone} />,
-    routes: <SetupRoutes readOnly={phone} />,
-    member: <SetupMemberBilling readOnly={phone} />,
-    medicare: <SetupMedicare readOnly={phone} />,
-    connections: <SetupConnections readOnly={phone} />,
-    changes: <SetupChanges />,
-  };
-
+  const { can } = useMeta(); const [params] = useSearchParams(); const [lookup, setLookup] = useState(false);
+  const tab = params.get('tab'); const contract = params.get('contract');
+  if (contract) return <Navigate replace to={paths.setupAt('contracts', contract)} />;
+  if (tab && AREAS.some((a) => a.key === tab)) return <Navigate replace to={paths.setupAt(tab)} />;
+  const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => a.may(can)) })).filter((g) => g.areas.length);
+  if (!groups.length) return <Page><Head title="Billing setup" /><NoAccess what="see billing setup" /></Page>;
   return (
-    <BillingPage
-      title="Billing setup"
-      actions={<Button icon={<BookOutlined />} onClick={() => setLookup(true)}>Code lookup</Button>}
-    >
-      {phone && <Alert type="info" showIcon className="ss-gap-bottom" title="Setup is read-only on a phone" description="Open Billing setup on a larger screen to make changes." />}
-      <Tabs activeKey={tab} onChange={go} destroyOnHidden items={shown.map((key) => ({ key, label: labels[key], children: body[key] }))} />
+    <Page className="bl-setup">
+      <Head title="Billing setup" actions={settings(can) && <Button onClick={() => setLookup(true)}>Code lookup</Button>} />
+      {groups.map((g) => (
+        <Section key={g.title} title={g.title}>
+          <ul className="bl-index">{g.areas.map((a) => <li key={a.key}><Link to={paths.setupAt(a.key)}><b>{a.label}</b><span>{a.what}</span><em><Open area={a.key} /></em><Icon name="right" /></Link></li>)}</ul>
+        </Section>
+      ))}
       <SetupReferenceDrawer open={lookup} onClose={() => setLookup(false)} />
-    </BillingPage>
+    </Page>
   );
+}
+
+/** What is open in an area, only where somebody has to act. */
+function Open({ area }: { area: string }) {
+  return area === 'contracts' ? <Unconfirmed /> : area === 'changes' ? <Waiting /> : area === 'providers' ? <NoProvider /> : null;
+}
+function Unconfirmed() {
+  const q = useRecords('payer_contract', { filters: [{ field: 'terms_confirmed', op: 'ne', value: true }, { field: 'status', op: 'eq', value: 'active' }], pageSize: 1 }); const n = q.data?.total ?? 0;
+  return n ? <Status tone="warn">{n} not confirmed</Status> : null;
+}
+function Waiting() {
+  const q = useRecords('billing_change', { filters: [{ field: 'status', op: 'eq', value: 'pending' }], pageSize: 1 }); const n = q.data?.total ?? 0;
+  return n ? <Status tone="warn">{count(n, 'change')} to approve</Status> : null;
+}
+function NoProvider() { const q = useRecords('billing_provider', { pageSize: 1 }); return q.data?.total === 0 ? <Status tone="bad">None yet</Status> : null; }
+
+export function BillingSetupAreaPage() {
+  const { can } = useMeta(); const { area: key, id } = useParams(); const area = AREAS.find((a) => a.key === key);
+  const back = { to: paths.setup, label: 'Billing setup' };
+  if (!area || (id && !area.one)) return <Page><Head title="Page not found" back={back} /><Nothing title="There is no such page in Billing setup" action={<Link to={paths.setup}>Billing setup</Link>} /></Page>;
+  if (!area.may(can)) return <Page><Head title={area.label} back={back} /><NoAccess what={`see ${area.label.toLowerCase()}`} /></Page>;
+  return <>{id ? area.one!(id) : area.page()}</>;
 }

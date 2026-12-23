@@ -14,7 +14,7 @@ import { readCsv } from './deposits.js';
 import type { Adjustment } from './edi837.js';
 import { createManualRemittance, editRemittanceLine, postsByItself, type ManualRemittance } from './posting.js';
 import { carcText, rarcText } from './reference.js';
-import { find, get, isoDate, n, round2, rows, today, type Row } from './store.js';
+import { find, get, isoDate, n, ofCategory, round2, rows, today, type Row } from './store.js';
 
 const adjustment = z.object({ group: z.string().regex(/^(CO|OA|PI|PR|CR)$/i, 'Choose a group code.').describe('Group code.'), reason: z.string().trim().min(1, 'Reason code is required.').max(5).describe('Reason code.'), amount: z.number('Amount is required.').describe('Amount.') });
 defineAction({
@@ -136,14 +136,14 @@ defineAction({
 
 const RANGE = (what: string) => ({ from: z.iso.date().nullish().describe(`${what} from.`), to: z.iso.date().nullish().describe(`${what} to.`) });
 const FILTERS = z.object({
-  q: z.string().trim().max(80).nullish().describe('Claim number, payer claim number or check number.'), member_id: z.uuid().nullish().describe('The member.'), payer_id: z.uuid().nullish().describe('The payer.'), user_id: z.string().max(100).nullish().describe('Rendering staff.'), site_id: z.uuid().nullish().describe('The site.'), claim_id: z.uuid().nullish().describe('One claim.'),
+  q: z.string().trim().max(80).nullish().describe('Claim number, payer claim number or check number.'), member_id: z.uuid().nullish().describe('The member.'), payer_id: z.uuid().nullish().describe('The payer.'), payer_category: z.string().max(60).nullish().describe('Only payers of this category (payer_category).'), user_id: z.string().max(100).nullish().describe('Rendering staff.'), site_id: z.uuid().nullish().describe('The site.'), claim_id: z.uuid().nullish().describe('One claim.'),
   service: z.object(RANGE('Date of service')).nullish().describe('Dates of service.'), submitted: z.object(RANGE('Date sent')).nullish().describe('Dates sent.'), posted: z.object(RANGE('Posting date')).nullish().describe('Posting dates.'),
   owes: z.enum(['payer', 'next_payer', 'member']).nullish().describe('Who owes what is left.'), type: z.string().max(40).nullish().describe('Transaction type.'), write_off_reason: z.string().max(60).nullish().describe('Write-off reason.'), tag: z.string().max(60).nullish().describe('Claim tag.'),
   balance_from: z.number().nullish().describe('Balance at least.'), balance_to: z.number().nullish().describe('Balance at most.'), with_entries: z.boolean().nullish().describe('Only claims on which something was posted.'),
 });
 function claimsWhere(ctx: Ctx, i: z.infer<typeof FILTERS>, params: unknown[]): string {
   const p = (v: unknown) => `$${params.push(v)}`; const parts = [`c.agency_id = ${p(ctx.agency.id)}`, 'c.deleted_at is null'];
-  if (i.claim_id) parts.push(`c.id = ${p(i.claim_id)}`); if (i.member_id) parts.push(`c.member_id = ${p(i.member_id)}`); if (i.payer_id) parts.push(`c.payer_id = ${p(i.payer_id)}`); if (i.user_id) parts.push(`${p(i.user_id)} = any(c.staff_ids)`); if (i.site_id) parts.push(`${p(i.site_id)}::text = any(c.site_ids::text[])`); if (i.tag) parts.push(`${p(i.tag)} = any(c.tags)`);
+  if (i.claim_id) parts.push(`c.id = ${p(i.claim_id)}`); if (i.member_id) parts.push(`c.member_id = ${p(i.member_id)}`); if (i.payer_id) parts.push(`c.payer_id = ${p(i.payer_id)}`); if (i.payer_category) parts.push(ofCategory('c.payer_id', p(i.payer_category))); if (i.user_id) parts.push(`${p(i.user_id)} = any(c.staff_ids)`); if (i.site_id) parts.push(`${p(i.site_id)}::text = any(c.site_ids::text[])`); if (i.tag) parts.push(`${p(i.tag)} = any(c.tags)`);
   if (i.service?.from) parts.push(`coalesce(c.service_to, c.service_from) >= ${p(i.service.from)}`); if (i.service?.to) parts.push(`c.service_from <= ${p(i.service.to)}`);
   if (i.submitted?.from) parts.push(`agency_day(c.agency_id, c.submitted_at) >= ${p(i.submitted.from)}::date`); if (i.submitted?.to) parts.push(`agency_day(c.agency_id, c.submitted_at) <= ${p(i.submitted.to)}::date`);
   if (i.balance_from != null) parts.push(`coalesce(c.balance, 0) >= ${p(i.balance_from)}`); if (i.balance_to != null) parts.push(`coalesce(c.balance, 0) <= ${p(i.balance_to)}`);

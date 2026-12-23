@@ -139,6 +139,8 @@ export async function rows<T = Row>(ctx: Ctx, object: string, where: string, par
 }
 
 export const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+/** Only payers of one category. $1 is the agency in every query that uses this. */
+export const ofCategory = (column: string, value: string) => `${column} in (select y.id from o_payer y where y.agency_id = $1 and y.deleted_at is null and y.category = ${value})`;
 export const round2 = (value: number) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 export const n = (value: unknown) => { const x = Number(value); return Number.isFinite(x) ? x : 0; };
 export const isoDate = (value: unknown): string | null => (value instanceof Date ? value.toISOString().slice(0, 10) : typeof value === 'string' && value ? value.slice(0, 10) : null);

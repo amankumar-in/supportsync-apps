@@ -3,6 +3,7 @@
 // amount, file or staff name leaves. Used by the one sending decision (service.ts, decide) and by the last door (sender.ts), so no part of the product can go around it. Precedent: MyChart notices.
 import { query } from '../../db/client.js';
 import type { AgencyRow } from '../../lib/context.js';
+import { part2ModeSql } from '../security/part2-mode.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { messagingSettings } from './settings.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -36,9 +37,12 @@ export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input:
   return { subject: title, body: `${code ? `${es ? 'Código' : 'Code'}: ${code}` : link ? `${es ? 'Ábrala aquí' : 'Open it here'}: ${link}` : call}\n\n--\n${foot}` };
 }
 
+/** Who gets neutral words: a member who asked, one with a safety hold, and everybody while the agency is in Part 2 mode, where its name alone can say what somebody is treated for. */
+const DISCREET = `coalesce(discreet_notices, false) or coalesce(safety_hold, false) or ${part2ModeSql('o_member.agency_id')}`;
+
 /** The same words for a part of the product that writes its own message and shows it before it goes (appointments, class reminders, invitations). Undefined: this member did not ask for it. */
 export async function discreetFor(agency: AgencyRow, memberId: string, channel: 'sms' | 'email', text: string, lang: Lang): Promise<DiscreetWords | null | undefined> {
-  const [m] = await query<{ on: boolean }>(`select coalesce(discreet_notices, false) or coalesce(safety_hold, false) as on from o_member where agency_id = $1 and id = $2`, [agency.id, memberId]); if (!m?.on) return undefined;
+  const [m] = await query<{ on: boolean }>(`select ${DISCREET} as on from o_member where agency_id = $1 and id = $2`, [agency.id, memberId]); if (!m?.on) return undefined;
   const s = messagingSettings(agency); return discreetWords(channel, 'link', { text, name: s.discreetName, phone: s.helpPhone, onSite: await readsMessages(agency.id, { object: 'member', id: memberId }), lang });
 }
 
@@ -47,14 +51,14 @@ export interface AtTheDoor { discreet: boolean; unsafeToText: boolean; lang: str
 export async function askedFor(agencyId: string, memberId: string | null, channel: 'sms' | 'email', address: string): Promise<AtTheDoor> {
   const digits = address.replace(/\D/g, '').slice(-10);
   const rows = await query<{ id: string; discreet: boolean; unsafe: boolean; lang: string | null }>(
-    `select id, (coalesce(discreet_notices, false) or coalesce(safety_hold, false)) as discreet, coalesce(unsafe_to_text, false) as unsafe, written_language as lang from o_member
+    `select id, (${DISCREET}) as discreet, coalesce(unsafe_to_text, false) as unsafe, written_language as lang from o_member
       where agency_id = $1 and deleted_at is null and (id = $2 or ${channel === 'sms' ? `(length($3) = 10 and $3 in (right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10), right(regexp_replace(coalesce(phone_alt, ''), '\\D', '', 'g'), 10)))` : `lower(email) = $3`})`,
     [agencyId, memberId, channel === 'sms' ? digits : address.toLowerCase()]);
   const quiet = rows.find((r) => r.discreet); return { discreet: Boolean(quiet), unsafeToText: rows.some((r) => r.unsafe), lang: (quiet ?? rows[0])?.lang ?? null, memberId: quiet?.id ?? null };
 }
 
 /** How many members this concerns, so that Setup asks for the name only where it is needed. */
-export const discreetMembers = async (agencyId: string): Promise<number> => (await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and (discreet_notices = true or safety_hold = true)`, [agencyId]))[0]?.n ?? 0;
+export const discreetMembers = async (agencyId: string): Promise<number> => (await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and (${DISCREET})`, [agencyId]))[0]?.n ?? 0;
 
 /** Once: the choice was kept with the website account, where nothing that sends could see it. It is on the member's record now, also for members without an account. A safety hold turns it on. */
 export async function moveDiscreet(): Promise<void> {

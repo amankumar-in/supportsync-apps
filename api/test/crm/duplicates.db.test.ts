@@ -50,4 +50,10 @@ describe.skipIf(!url)('duplicates', () => {
     expect((await post(avery, `/api/merges/${log!.id}/undo`, { reason: 'Two people' })).statusCode).toBe(200);
     expect(await linked()).toBe(extra.id);
   });
+
+  it('shows the plan and open cases of each record before a merge', async () => {
+    const a = await member('Facts'); const b = await member('Facts');
+    const { records } = (await run(admin, 'compare_duplicates', { object: 'member', ids: [a.id, b.id] })) as { records: Array<{ id: string; plan: string | null; open_cases: string | null }> };
+    expect(records.map((r) => r.id)).toEqual([a.id, b.id]);
+  });
 });

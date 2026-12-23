@@ -21,7 +21,6 @@ const STEPS: Record<Kind, homes.FosterStep[]> = { foster_home: homes.homeSteps, 
 const kind = z.enum(['foster_home', 'foster_request', 'foster_placement', 'foster_plan', 'foster_statement']);
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n); const maybe = (n = 2000) => z.string().trim().max(n).nullish().transform((v) => v || null);
 let timer: NodeJS.Timeout | null = null;
-const rowsFor = (table: string, columns: string, where: string, args: unknown[]) => query(`select ${columns} from ${table} t where t.agency_id = $1 and t.deleted_at is null and ${where}`, args);
 
 async function on(ctx: Ctx) { const s = await fosterSettings(ctx.agency.id); if (!s.on) throw badRequest('Foster care is off for this agency.'); return s; }
 /** A name shown beside a link the person may not be able to open: the home's name is not a child's. */
@@ -31,13 +30,12 @@ async function detail(ctx: Ctx, object: Kind, id: string) {
   const s = await on(ctx); const record = await getRecord(ctx, object, id, { audit: true }); const A = ctx.agency.id;
   const base = { record, steps: ctx.can(`${object}.edit`) || homes.manages(ctx) || ctx.can('foster.pay') ? await listSteps(ctx, STEPS[object], record as RecordRow, s) : [], manages: homes.manages(ctx), pays: ctx.can('foster.pay'), can_edit: ctx.can(`${object}.edit`) };
   if (object === 'foster_home') {
+    // Its visits and corrective action plans are lists of their own (POST /api/o/foster_visit/query): a visit can be about a child whom this person may not open.
     const requirements = await homes.requirementsOf(A, 'home_id', id);
     const here = await query(`select p.id, p.number, p.status, p.start_on::text as start_on, p.end_on::text as end_on, p.member_id, p.worker_id from o_foster_placement p where p.agency_id = $1 and p.home_id = $2 and p.deleted_at is null and p.status <> 'cancelled' order by (p.status in ('planned','placed')) desc, p.start_on desc nulls first`, [A, id]);
     // The home's file never shows a child's name. Staff who may open the child's record see the name there.
     const update = record.update_due ? updateWindow(homes.day(record.update_due)!) : null;
-    return { ...base, requirements: requirements.filter((r) => !r.placement_id), missing: homes.openBlocks(requirements), placements: here.map(({ member_id: _m, worker_id: _w, ...p }) => p), placed: here.filter((p) => ['planned', 'placed'].includes(String(p.status))).length, update, law: LAW,
-      plans: await rowsFor('o_foster_plan', 't.id, t.number, t.standard, t.deficiency, t.plan, t.status, t.immediate, t.served_on::text as served_on, t.correct_by::text as correct_by, t.corrected_on::text as corrected_on, t.review_decision', 't.home_id = $2 order by t.served_on desc', [A, id]),
-      visits: await rowsFor('o_foster_visit', `t.id, t.number, t.start_at, t.status, t.summary, t.concerns, t.copy_given, (select name from "user" u where u.id = t.worker_id) as worker`, `t.home_id = $2 and t.type = 'home' order by t.start_at desc`, [A, id]) };
+    return { ...base, requirements: requirements.filter((r) => !r.placement_id), missing: homes.openBlocks(requirements), placements: here.map(({ member_id: _m, worker_id: _w, ...p }) => p), placed: here.filter((p) => ['planned', 'placed'].includes(String(p.status))).length, update, law: LAW };
   }
   if (object === 'foster_request') return { ...base, offers: (await placements.offersOf(ctx, id)), from: await label(ctx, 'foster_placement', record.from_placement_id), placement: (await query(`select id, number, status from o_foster_placement where agency_id = $1 and request_id = $2 and deleted_at is null and status <> 'cancelled'`, [A, id]))[0] ?? null };
   if (object === 'foster_placement') return { ...base, requirements: await homes.requirementsOf(A, 'placement_id', id), home: await label(ctx, 'foster_home', record.home_id), home_name: (await query<{ name: string }>(`select name from o_foster_home where id = $1`, [record.home_id]))[0]?.name ?? null, request: await label(ctx, 'foster_request', record.request_id), previous: await label(ctx, 'foster_placement', record.previous_id),

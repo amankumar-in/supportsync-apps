@@ -55,13 +55,20 @@ export function computeUnits(rule: UnitRule, minutes: number | null | undefined)
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
-export type PaymentBasis = 'per_unit' | 'per_encounter' | 'per_diem' | 'case_rate_month' | 'case_rate_authorization' | 'flat';
+export type PaymentBasis = 'per_unit' | 'per_encounter' | 'per_diem' | 'case_rate_month' | 'case_rate_authorization' | 'flat' | 'capitation' | 'encounter_only';
+/** Bases under which the plan pays nothing for a claim line: the service is reported, and the money (if any) comes another way. */
+export const REPORTED_ONLY: readonly string[] = ['capitation', 'encounter_only'];
 
 /**
  * Charge and expected payment for a line. Returns null amounts when the rate is missing or zero:
  * the software never fills in a rate on its own.
  */
 export function priceLine(input: { rate: number | null | undefined; chargeRate?: number | null; basis: PaymentBasis; units: number; caseRateAlreadyCounted?: boolean }): { charge: number | null; expected: number | null; rateSet: boolean; encounterOnly: boolean } {
+  if (REPORTED_ONLY.includes(input.basis)) {
+    // Reported, never paid by the line. The billed charge is the contract's charge amount when it has one, else zero; the capitation amount never stands on a line.
+    const own = typeof input.chargeRate === 'number' && input.chargeRate > 0 ? round2(input.chargeRate * input.units) : 0;
+    return { charge: own, expected: 0, rateSet: true, encounterOnly: true };
+  }
   const rate = typeof input.rate === 'number' && Number.isFinite(input.rate) ? input.rate : null;
   if (rate === null || rate <= 0) return { charge: null, expected: null, rateSet: false, encounterOnly: false };
   const chargeRate = typeof input.chargeRate === 'number' && input.chargeRate > 0 ? input.chargeRate : rate;

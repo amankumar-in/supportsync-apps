@@ -29,9 +29,9 @@ export function fixFor(finding: Pick<Finding, 'code'>, line: FixRefs, o: { /** T
   if (COVERAGE.includes(code)) return code === 'coverage_not_verified' ? { label: 'Check coverage', to: `/eligibility?member=${line.member_id}` } : line.coverage_id && code.startsWith('mbi') ? { label: 'Coverage', to: `/o/coverage/${line.coverage_id}?edit=1&field=member_number_text` } : { label: 'Coverage', to: `/eligibility?member=${line.member_id}` };
   if (['no_authorization', 'authorization_to_link'].includes(code)) return { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case#authorization` };
   if (['outside_authorization_dates', 'authorization_units_used_up', 'pending_authorization', 'authorization_other_provider', 'authorization_provider_name'].includes(code)) return line.authorization_id ? { label: 'Authorization', to: `/o/authorization/${line.authorization_id}` } : { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case#authorization` };
-  if (TERMS.includes(code)) return { label: 'Contract', to: line.contract_id ? `${paths.setup}?tab=contracts&contract=${line.contract_id}` : `${paths.setup}?tab=contracts` };
+  if (TERMS.includes(code)) return { label: 'Contract', to: paths.setupAt('contracts', line.contract_id ? String(line.contract_id) : undefined) };
   if (STAFF.includes(code)) return line.rendering_user_id ? { label: 'Staff member', to: `/workforce/staff/${line.rendering_user_id}` } : { label: 'Staff', to: '/workforce/staff' };
   if (code === 'member_not_enrolled' && line.episode_id) return { label: 'Case', to: `/o/member/${line.member_id}?tab=case` };
-  if (['edition_review', 'fee_schedule_missing'].includes(code)) return { label: 'Codes', to: `${paths.setup}?tab=codes` };
+  if (['edition_review', 'fee_schedule_missing'].includes(code)) return { label: 'Codes', to: paths.setupAt('codes') };
   return null;
 }
