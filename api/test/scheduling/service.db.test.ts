@@ -231,7 +231,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await expect(actions.changeStatus(ana, id, 'no_show')).rejects.toThrow(/cannot be/);
     const first = await actions.startNote(ana, id);
     expect(first.created).toBe(true);
-    expect(first.note).toMatchObject({ member_id: memberId, status: 'draft', service_date: '2027-03-04', start_time: '09:58:00', end_time: '10:50:00', duration_minutes: 52, service_code: 'G9008', type: 'home_visit' });
+    expect(first.note).toMatchObject({ member_id: memberId, status: 'draft', service_date: '2027-03-04', start_time: null, end_time: null, duration_minutes: null, service_code: 'G9008', type: 'home_visit' });
     expect(first.event).toMatchObject({ note_id: first.note.id });
     expect((await actions.startNote(ana, id)).created).toBe(false);
     setNow('2027-02-25T18:00:00Z');
@@ -343,13 +343,13 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
-  it('a visit written up days later keeps its booked date and times, and gets a place of service', async () => {
+  it('a visit written up days later keeps its booked date, leaves the time to staff, and gets a place of service', async () => {
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(8, 14), end_at: at(8, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' });
     const id = String(visit.event!.id);
     setNow(at(12, 21, 58));
     await actions.changeStatus(ana, id, 'complete');
     const { note } = await actions.startNote(ana, id);
-    expect(note).toMatchObject({ service_date: '2027-03-08', start_time: '14:00:00', end_time: '15:00:00', duration_minutes: 60, place_of_service: '12' });
+    expect(note).toMatchObject({ service_date: '2027-03-08', start_time: null, end_time: null, duration_minutes: null, place_of_service: '12' });
     // Leave the member's visit counts as the later tests expect them.
     await db.query(`delete from o_calendar_event where id = $1`, [id]);
     await db.query(`delete from o_note where id = $1`, [note.id]);

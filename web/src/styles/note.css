@@ -45,6 +45,7 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); max-height: 50vh; overflow-y: auto; }
 .nt-times, .nt-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ss-8) var(--ss-12); }
 .nt-times > p, .nt-who > label:first-child { grid-column: 1 / -1; margin: 0; }
+.nt-booked.ant-btn { grid-column: 1 / -1; justify-self: start; white-space: normal; height: auto; }
 .nt-who > label:first-child { display: flex; align-items: center; gap: var(--ss-8); }
 .nt-menu .ant-dropdown-menu, .nt-menu.ant-dropdown-menu { max-width: min(32rem, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; }
 .nt-menu .ant-dropdown-menu-title-content { white-space: normal; }
@@ -87,7 +88,7 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 
 /* The notes of a group session */
 .nt-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--ss-12); }
-.nt-group .pl-letter { margin-bottom: 0; }
+.nt-group .pl-letter { margin-bottom: var(--ss-16); }
 .nt-person { padding: var(--ss-16) 0; border-top: 1px solid var(--ss-line); }
 .nt-person > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin-bottom: var(--ss-8); font-size: var(--ss-text-body); }
 .nt-person > header > a:first-child { font-weight: 600; }

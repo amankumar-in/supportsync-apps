@@ -48,6 +48,11 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
   return { agency: ctx.agency.name, program: p?.name ?? null, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
 }
 
+/** When the visit was booked, to be offered and never filled in: how long a visit took is what staff write. */
+export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: string; end: string } | null> {
+  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone]); return e ?? null;
+}
+
 // ----- What billing will make of it -----
 const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
 export const changesBilling = (patch: Row): boolean => PRICED.some((k) => patch[k] !== undefined);

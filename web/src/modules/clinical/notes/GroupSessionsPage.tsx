@@ -13,6 +13,7 @@ import { RecordSelect } from '../../calendar/shared';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
 import { LoadError } from '../shared';
+import '../../../styles/note.css';
 
 interface Session { instance_id: string; title: string; topic: string | null; start_at: string; end_at: string; staff_id: string | null; enrolled: number; came: number; marked: boolean; over: boolean; notes_id: string | null; notes: number; unsigned: number }
 const open = (s: Session) => s.over && s.enrolled > 0 && (!s.marked || (s.came > 0 && (s.notes < s.came || s.unsigned > 0)));

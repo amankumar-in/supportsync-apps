@@ -2,7 +2,7 @@
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
 import { openSuggestions } from '../documents/words.js';
-import { billingOutlook, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
+import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
@@ -89,9 +89,9 @@ export async function getNote(ctx: Ctx, id: string) {
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
   // ECM core services belong to notes of an ECM case; the screen asks for them only there.
   const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm'`, [ctx.agency.id, note.member_id]);
-  const [billing, words, head, work, supervisor] = await Promise.all([billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
+  const [booked, billing, words, head, work, supervisor] = await Promise.all([bookedTime(ctx, note), billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
   return {
-    ecmEpisodes: ecm.map((e) => e.id), billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
+    ecmEpisodes: ecm.map((e) => e.id), booked, billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
     warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && (await planCheck(ctx, note)) === 'warn' && (await lacksPlan(ctx, note)),
     rules: await rulesView(ctx, note, template?.def ?? null),

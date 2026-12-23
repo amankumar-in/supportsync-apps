@@ -44,6 +44,7 @@ export interface NoteRules {
 export interface NoteView {
   rules: NoteRules;
   /** The member's cases in an ECM program. */ ecmEpisodes: string[];
+  /** When the visit was booked; offered, never filled in. */ booked: { start: string; end: string } | null;
   /** What the charge would be, or what would hold it. */ billing: BillingOutlook | null;
   words: NoteWords; head: { agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
