@@ -63,6 +63,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
         <Form.Item name="help" label="Help text"><Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
         {typed && type !== 'autonumber' && !locked && <>
           <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? ' by the product' : ''}</Checkbox></Form.Item>
+          {data.object.key === 'member' && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Ask on quick add</Checkbox></Form.Item>}
           {own && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
           {own && <Limits type={type} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
           <DefaultPart type={type} display={a.display} options={options} />

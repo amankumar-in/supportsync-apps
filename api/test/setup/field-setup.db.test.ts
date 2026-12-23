@@ -38,6 +38,10 @@ describe.skipIf(!url)('setup of fields', () => {
     await act('change_record_field', { key: 'website', label: 'Web page', settings: { help: 'The main one.', required: true, placeholder: 'https://' } }); const f = await field('website'); expect(f).toMatchObject({ label: 'Web page', help: 'The main one.', required: true }); expect(await words(org('No page'))).toBe('Web page is required.');
     const { entries } = await s.act(admin, 'list_setup_changes', { item: 'organization.website' }); await s.act(admin, 'restore_setup_change', { change_id: entries[0].id, state: 'before' }); expect(await field('website')).toMatchObject({ label: f.standard_label, required: false }); expect(await words(act('change_record_field', { key: 'name', label: 'Name', shown: false }))).toMatch(/cannot be hidden/);
   });
+  it('puts a field of the product on the short form of a new record', async () => {
+    await act('change_record_field', { key: 'phone', label: (await field('phone')).label, settings: { quickAdd: true } });
+    expect((await field('phone')).settings).toMatchObject({ quickAdd: true });
+  });
   it('turns a field into another type with its values, or says how many cannot', async () => {
     const k = await add('Grade', 'text'); const a = await org('G1', { [k]: 'High need' }); const b = await org('G2', { [k]: '12' }); const check = await act('check_field_type', { key: k, type: 'number' }); expect(check).toMatchObject({ values: 2, failed: 1, records: [{ id: a.id }] }); expect(await words(act('change_field_type', { key: k, type: 'number' }))).toBe('1 value cannot become the new type. Correct it first.');
     await act('change_field_type', { key: k, type: 'picklist' }); expect(await read(a.id)).toMatchObject({ [k]: 'high_need' }); expect((await s.engine.picklistOptions(s.agency.id, `custom.${O}.${k}`)).map((o) => o.label)).toEqual(['12', 'High need']); await act('change_field_type', { key: k, type: 'multipicklist' }); expect((await read(b.id))[k]).toEqual(['12']); await act('change_field_type', { key: k, type: 'text' }); expect((await read(a.id))[k]).toBe('High need');

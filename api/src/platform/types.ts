@@ -23,6 +23,8 @@ export interface FieldDef {
   roles?: string[];
   help?: string;
   placeholder?: string;
+  /** Also asked on the short form of a new record. */
+  quickAdd?: boolean;
   /** Hidden from people without the "See sensitive information" permission; every view is audited. */
   sensitive?: boolean;
   /** Another permission that opens this field. With `sensitive` it takes the place of "See sensitive information", and the value shows on its own record only: every list, report and file has dots. Without `sensitive` (amounts that need `rate.view`) the field is empty for everyone else, and nothing filters, sorts or counts by it. */
