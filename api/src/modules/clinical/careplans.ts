@@ -1,6 +1,7 @@
 // Care plans: one versioned plan per episode with needs, goals, actions and the care team;
 // member participation and signature; supervisor approval; review cycle; version comparison;
 // goal progress; tasks from actions; the agency's goal and action library.
+import { programNameSql } from '../../platform/program-name.js';
 import { assessmentSource, finalPlanAssessment } from '../planforms/assessment.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -35,7 +36,7 @@ const planWords = (ctx: Ctx, plan: Row, goals: Row[], interventions: Row[]) => w
 async function headOf(ctx: Ctx, plan: Row) {
   const [member, [episode], allergies] = await Promise.all([
     getRecord(ctx, 'member', String(plan.member_id)).catch(ifMissing(null)),
-    query<Row>(`select p.name as program, e.care_plan_due::text as care_plan_due, e.care_plan_done::text as care_plan_done, y.name as payer, u.name as lead, (select m.credentials from staff_account m where m.agency_id = e.agency_id and m.user_id = e.care_manager_id limit 1) as credentials from o_episode e left join o_program p on p.id = e.program_id left join o_payer y on y.id = e.payer_id left join "user" u on u.id = e.care_manager_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, plan.episode_id]),
+    query<Row>(`select ${programNameSql('p', 'e.member_id', 'e')} as program, e.care_plan_due::text as care_plan_due, e.care_plan_done::text as care_plan_done, y.name as payer, u.name as lead, (select m.credentials from staff_account m where m.agency_id = e.agency_id and m.user_id = e.care_manager_id limit 1) as credentials from o_episode e left join o_program p on p.id = e.program_id left join o_payer y on y.id = e.payer_id left join "user" u on u.id = e.care_manager_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, plan.episode_id]),
     ctx.can('allergy.view') ? query<{ allergen: string; no_known_allergies: boolean | null }>(`select allergen, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, plan.member_id]) : null,
   ]);
   const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => a.allergen) ?? [];

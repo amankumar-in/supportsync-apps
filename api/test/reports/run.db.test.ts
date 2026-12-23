@@ -65,6 +65,7 @@ describe.skipIf(!url)('reports with a database', () => {
     const { runMigrations } = await import('../../src/db/migrate.js');
     const { syncObjectTables } = await import('../../src/platform/ddl.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await import('../../src/app.js'); // every module's tables: the views of the reports read several of them
     await runMigrations();
     await syncObjectTables();
     const slug = `zztest-reports-${Date.now()}`;

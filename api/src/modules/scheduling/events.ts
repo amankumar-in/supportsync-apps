@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
@@ -190,7 +191,7 @@ export function findOccurrence(master: EventRow, key: string, agencyTz: string):
 
 // ---------- What a viewer gets ----------
 
-export interface Labels { users: Map<string, string>; members: Map<string, string>; phones: Map<string, string[]>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, string> }
+export interface Labels { users: Map<string, string>; members: Map<string, string>; phones: Map<string, string[]>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, { name: string; tag: string | null }> }
 
 export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers: string[] = []): Promise<Labels> {
   const users = new Set<string>(extraUsers); const members = new Set<string>(); const types = new Set<string>(); const sites = new Set<string>(); const resources = new Set<string>(); const programs = new Set<string>();
@@ -213,11 +214,11 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
     types.size ? query<{ id: string; name: string; color: string | null }>(`select id, name, color from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(types)]) : [],
     sites.size ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(sites)]) : [],
     resources.size ? query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(resources)]) : [],
-    programs.size ? query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programs)]) : [],
+    programs.size ? query<{ id: string; name: string; tag: string | null }>(`select id, name, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programs)]) : [],
   ]);
   return {
     users: new Map(u.map((x) => [x.id, x.name])), members: new Map(m.map((x) => [x.id, x.name])), phones: new Map(m.map((x) => [x.id, [x.phone, x.phone_alt].filter((v): v is string => Boolean(v))])), types: new Map(t.map((x) => [x.id, { name: x.name, color: x.color }])),
-    sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, x.name])),
+    sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, { name: x.name, tag: x.tag }])),
   };
 }
 
@@ -244,7 +245,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
     return { ...base, kind: row.kind === 'out_of_office' ? 'out_of_office' : 'busy', title: row.kind === 'out_of_office' ? 'Out of office' : row.external_source ? 'Busy (outside calendar)' : 'Busy', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false,
       _labels: { staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null } };
   }
-  const out: Record<string, unknown> = { ...row, ...(row.custom ?? {}), ...base };
+  const out: Record<string, unknown> = { ...row, ...(row.custom ?? {}), ...base }; const programOf = row.program_id ? labels.programs.get(row.program_id) : undefined;
   for (const key of HIDDEN_FIELDS) delete out[key];
   // Why somebody is off is for them, their supervisor and who manages staff or pay. Everyone else reads that they are off.
   if (row.time_off_type && row.staff_id !== ctx.user.id && !readsStaffPrivate(ctx) && !supervised?.has(String(row.staff_id))) out.time_off_type = null;
@@ -264,7 +265,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   out._labels = {
     staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null, organizer_id: row.organizer_id ? labels.users.get(row.organizer_id) ?? null : null,
     member_id: row.member_id ? memberName(row.member_id) : null, member_phones: row.member_id && seeMembers && ctx.can('member.view') ? labels.phones.get(row.member_id) ?? [] : [], appointment_type_id: type?.name ?? null, site_id: row.site_id ? labels.sites.get(row.site_id) ?? null : null,
-    room_id: row.room_id ? labels.resources.get(row.room_id) ?? null : null, program_id: row.program_id ? labels.programs.get(row.program_id) ?? null : null, calendar_id: calendar?.name ?? null,
+    room_id: row.room_id ? labels.resources.get(row.room_id) ?? null : null, program_id: programOf ? mayNameProgram(programOf.tag, memberIds) ? programOf.name : RESTRICTED : null, calendar_id: calendar?.name ?? null,
     resources: Object.fromEntries((row.resource_ids ?? []).map((id) => [id, labels.resources.get(id) ?? null])),
     members: Object.fromEntries([...(row.member_ids ?? []), ...(row.roster ?? []).map((e) => e.member_id)].map((id) => [id, memberName(id)])),
     users: Object.fromEntries((row.attendees ?? []).filter((a) => a.user_id).map((a) => [a.user_id!, labels.users.get(a.user_id!) ?? null])),
@@ -445,7 +446,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     const typeIds = [...new Set(limited.flatMap((b) => b.block.appointment_type_ids ?? []))]; const programIds = [...new Set(limited.flatMap((b) => b.block.program_ids ?? []))]; const payerIds = [...new Set(limited.flatMap((b) => b.block.payer_ids ?? []))];
     const uuids = (ids: string[]) => ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
     if (uuids(typeIds).length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(typeIds)])) labelOf.set(r.id, r.name);
-    if (uuids(programIds).length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programIds)])) labelOf.set(r.id, r.name);
+    if (uuids(programIds).length) for (const r of await query<{ id: string; name: string }>(`select p.id, ${programWordSql('p', 'another kind')} as name from o_program p where p.agency_id = $1 and p.id = any($2::uuid[])`, [agencyId, uuids(programIds)])) labelOf.set(r.id, r.name);
     if (uuids(payerIds).length) for (const r of await query<{ id: string; name: string }>(`select id, coalesce(short_name, name) as name from o_payer where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(payerIds)])) labelOf.set(r.id, r.name);
     if (payerIds.length && first.member_ids[0]) {
       const day = localDate(first.start, tz);
