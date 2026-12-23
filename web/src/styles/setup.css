@@ -23,7 +23,7 @@
 :is(.fs-map, .fs-roles, .ant-form) .ant-form-item:is(.fs-fixed, .fs-map *, .fs-roles *) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
 .fs-roles { margin-bottom: var(--ss-8); }
 @media (max-width: 600px) { .fs-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fs-show { flex: 1 1 100%; } }
-.fs-narrow { max-width: 640px; }
+.fs-narrow { max-width: var(--ss-panel-wide); }
 .fs-draft { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 /* Page layout: the page on the left, what is not on it on the right. */
 .fs-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--ss-24); align-items: start; }
