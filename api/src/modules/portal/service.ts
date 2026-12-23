@@ -18,7 +18,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
-  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem,
+  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem, mayDiscussCare,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
 import { readUpload } from './wired.js';
@@ -95,21 +95,26 @@ async function permits(ctx: Ctx, memberId: string, contact: ContactRow, category
   return answer.allowed && answer.basis === 'release_of_information';
 }
 
-/** What staff may tell each helper, in plain words, and on what basis (MEMB-049): a working grant, a signed release, or nothing. */
-export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>> {
-  const out = new Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>();
+/**
+ * Whether staff may talk with each helper about the member, and why (MEMB-049). It rests on the member's signed release or on verified
+ * legal authority, never on website access, which counts only for the member website.
+ */
+export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' }>> {
+  const out = new Map<string, { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' }>();
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) return out;
   const today = todayIn(ctx.agency.timezone);
-  const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
-  const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.member_id = $2 and g.revoked_at is null`, [ctx.agency.id, memberId]);
+  const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null }>(`select ${CONTACT_COLUMNS}, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+  const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
   for (const contact of contacts) {
-    const grant = grants.find((g) => g.contact_id === contact.id) ?? null;
-    const scopes = effectiveScopes(grant, contact, member, today);
-    if (contactProblem(contact, today) === null && !member.safety_hold && !member.is_minor_consent && (await permits(ctx, memberId, contact, 'general_medical'))) out.set(contact.id, { basis: 'consent', words: `May discuss care${contact.may_schedule ? ' and appointments' : ''} (signed release)` });
-    else if (scopes.length) out.set(contact.id, { basis: 'grant', words: `May be told about: ${scopes.map((s) => SCOPE_WORDS[s].toLowerCase()).join(', ')} (grant)` });
-    else if (grant && !grant.approved_at && !member.safety_hold) out.set(contact.id, { basis: 'waiting', words: 'Do not share yet. Access is waiting for approval.' });
-    else out.set(contact.id, { basis: 'none', words: member.safety_hold ? 'Do not share. A safety hold is on this member.' : 'Do not share. No grant or signed release on file.' });
+    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: birth?.adult ?? true };
+    const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
+    let basis: 'consent' | 'authority' | 'emergency' | 'none' = answer.basis;
+    let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
+    if (!answer.yes && contact.may_schedule && !member.safety_hold && !contactProblem(contact, today)) words += ' May make appointments.';
+    // Calling somebody in an emergency needs no permission; it is said first, and is no warning.
+    if (contact.emergency && !answer.yes && !member.safety_hold) { basis = 'emergency'; words = `Call in an emergency. ${words}`; }
+    out.set(contact.id, { basis, words });
   }
   return out;
 }
@@ -286,7 +291,7 @@ export async function describeMe(request: FastifyRequest) {
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
-    billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
+    billing: await (await import('../billing/portal-billing.js')).memberSeesBills(view),
   };
 }
 
@@ -1007,7 +1012,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (contact.valid_until && expires > contact.valid_until) throw fieldError('expires_on', `This helper’s authority on record ends on ${formatDay(contact.valid_until)}. The grant cannot end later than that.`);
   const settings = portalSettings(ctx.agency);
   const proof = clip(input.proof ?? existing?.proof ?? '', 1000) || (basis === 'member_choice' ? 'The member’s signed release of information' : '');
-  if (!proof) throw fieldError('proof', `Describe the proof of authority you checked. ${settings.proof_policy[basis] ?? 'The agency has not recorded which documents it accepts (proof policy not set).'}`);
+  if (!proof) throw fieldError('proof', `Say what you checked. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
 
   // The Episodes named (none: every Episode that is not sensitive). A sensitive one is named only by an adult who chose the helper and permitted it.
   const episodes = [...new Set(input.episodes ?? existing?.episodes ?? [])];

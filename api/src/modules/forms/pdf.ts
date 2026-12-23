@@ -15,7 +15,7 @@ import { rulesOf, type PdfMap } from './rules.js';
 const ACCENT: Record<FormTheme['accent'], [number, number, number]> = { blue: [0.1, 0.3, 0.6], teal: [0.05, 0.4, 0.42], green: [0.13, 0.4, 0.2], plum: [0.42, 0.16, 0.4], slate: [0.22, 0.27, 0.34] };
 const WIDTH = 612; const HEIGHT = 792; const EDGE = 54;
 /** The built-in PDF fonts write Latin text only. */
-const plain = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e¡-ÿ]/g, '?');
+export const plain = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e¡-ÿ]/g, '?');
 
 export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = [];

@@ -12,6 +12,7 @@ import { readableDay } from '../workforce/logic.js';
 import { isDvService } from '../programs/services-list.js';
 import { expand } from './rrule.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
+import { readsStaffPrivate } from '../../platform/engine.js';
 
 export interface EventRow {
   id: string; agency_id: string; owner_id: string | null; created_by: string | null; created_at: Date; updated_at: Date; deleted_at: Date | null; custom: Record<string, unknown>;
@@ -222,7 +223,7 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
 const HIDDEN_FIELDS = ['agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
 
 /** The JSON for one event as one viewer may see it. Returns null when they may not see it at all. */
-export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>): Record<string, unknown> | null {
+export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>, supervised?: Set<string>): Record<string, unknown> | null {
   const { row } = instance;
   let access = eventAccess(ctx, level, row);
   if (access.see === 'none') return null;
@@ -244,6 +245,8 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   }
   const out: Record<string, unknown> = { ...row, ...(row.custom ?? {}), ...base };
   for (const key of HIDDEN_FIELDS) delete out[key];
+  // Why somebody is off is for them, their supervisor and who manages staff or pay. Everyone else reads that they are off.
+  if (row.time_off_type && row.staff_id !== ctx.user.id && !readsStaffPrivate(ctx) && !supervised?.has(String(row.staff_id))) out.time_off_type = null;
   if (!access.edit) delete out.confirm_token;
   const seeMembers = ctx.can('member.view') || access.involved;
   const seeGuests = access.edit || access.involved || row.guest_permissions?.see_guests !== false;
@@ -283,11 +286,12 @@ export async function presentAll(ctx: Ctx, instances: Instance[]): Promise<Array
   const rows = [...new Set(instances.map((i) => i.row))];
   const calendars = new Map((await loadCalendars(ctx.agency.id, [...new Set(rows.map((r) => r.calendar_id))])).map((c) => [c.id, c]));
   const labels = await loadLabels(ctx.agency.id, rows);
-  const hidden = await hiddenMembersFor(ctx, rows);
+  const hidden = await hiddenMembersFor(ctx, rows); const off = rows.filter((r) => r.time_off_type).map((r) => r.staff_id);
+  const supervised = new Set(off.length ? (await query<{ user_id: string }>(`select user_id from staff_account where agency_id = $1 and supervisor_user_id = $2 and user_id = any($3::text[])`, [ctx.agency.id, ctx.user.id, off])).map((r) => r.user_id) : []);
   const out: Array<Record<string, unknown>> = [];
   for (const instance of instances) {
     const calendar = calendars.get(instance.row.calendar_id);
-    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar, hidden);
+    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar, hidden, supervised);
     if (presented) out.push(presented);
   }
   return out;
@@ -301,8 +305,10 @@ export function asInstance(row: EventRow): Instance {
 
 // ---------- Busy time ----------
 
+/** Time off blocks bookings once it is approved. A sick day blocks at once: nobody is in, whatever the decision. */
+const waits = (row: EventRow) => row.kind === 'out_of_office' && (row.approval_status === 'declined' || (row.approval_status === 'pending' && row.time_off_type !== 'sick'));
 const takesTime = (row: EventRow) =>
-  (row.show_as ?? 'busy') !== 'free' && !INACTIVE_STATUSES.includes(row.status) && !(row.kind === 'out_of_office' && (row.approval_status === 'pending' || row.approval_status === 'declined'));
+  (row.show_as ?? 'busy') !== 'free' && !INACTIVE_STATUSES.includes(row.status) && !waits(row);
 
 export interface Parties { staffIds?: string[]; resourceIds?: string[]; memberIds?: string[] }
 

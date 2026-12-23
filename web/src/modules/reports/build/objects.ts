@@ -1,0 +1,18 @@
+// What a report can read: the agency's record types, and the sources only reports have (the audit trail), for this person.
+import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { api } from '../../../lib/api';
+import { useMeta } from '../../../lib/meta';
+import type { ObjectDef } from '../../../lib/types';
+
+interface Sources { objects: ObjectDef[]; picklists: Record<string, Array<{ value: string; label: string }>> }
+const NONE: Sources = { objects: [], picklists: {} };
+export function useReportObjects() {
+  const { meta, object, can } = useMeta(); const settings = useQuery({ queryKey: ['reports', 'settings'], queryFn: () => api<{ sources?: Sources }>('/api/reports/settings'), staleTime: 5 * 60_000 });
+  const sources = settings.data?.sources ?? NONE;
+  return useMemo(() => {
+    const extra = new Map(sources.objects.map((o) => [o.key, o])); const mayRead = (permission: string) => extra.has(permission.replace(/\.view$/, '')) || can(permission);
+    return { getObject: (key: string) => extra.get(key) ?? object(key), can: mayRead, lists: sources.picklists, objects: [...meta.objects.filter((o) => can(`${o.key}.view`)), ...sources.objects].sort((a, b) => a.plural.localeCompare(b.plural)), ready: settings.isFetched };
+  }, [meta.objects, object, can, sources, settings.isFetched]);
+}
+export type ReportObjects = ReturnType<typeof useReportObjects>;

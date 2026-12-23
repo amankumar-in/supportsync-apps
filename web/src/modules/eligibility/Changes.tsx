@@ -15,7 +15,7 @@ import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { RecordHistory } from '../../platform/RecordPage';
 import { Choose } from '../../ui/Choose';
-import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, Head, Lead, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { count } from './shared';
 import { CheckDrawer } from './CheckDrawer';
 import type { ChangeRow } from './types';
@@ -52,13 +52,15 @@ export function CoverageChangePage() {
   if (!d) return <Page><Nothing title="This coverage change could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Page>;
   const r = d.record; const c = d.coverage; const proposals = (r.proposals as Proposal[] | null) ?? []; const words = String(r.summary ?? '').split('\n').filter(Boolean); const newest = label(r, 'new_coverage_id'); const open = r.status !== 'resolved'; const number = String(r.number ?? '');
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => { const done = await api<{ go?: string | null; detail?: Detail | null }>(`${AREA.path(id!)}/steps/${step.key}`, { json: values }); if (done.detail) client.setQueryData(key, done.detail); void client.invalidateQueries({ queryKey: ['eligibility'] }); void message.success(`${step.label}: saved`); if (done.go) navigate(done.go); } });
-  const main = d.steps.find((x) => x.primary) ?? d.steps.find((x) => x.key === 'recheck'); const others = d.steps.filter((x) => x !== main); const use = others.find((x) => x.key === 'use'); const trail = [...((r.steps as StepLine[] | null) ?? [])].reverse();
+  // The decision is the next step, asking the payer again comes second.
+  const again = d.steps.find((x) => x.key === 'recheck'); const decisions = d.steps.filter((x) => x !== again).sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary))); const trail = [...((r.steps as StepLine[] | null) ?? [])].reverse();
   return (
     <Page className="ss-record">
       <Head tab={`Coverage change ${number}`} back={{ to: '/eligibility?tab=changes', label: 'Coverage changes' }} title={label(r, 'payer_id') || number} status={<PickTag list="coverage_change_status" value={r.status} />}
         about={<span><MemberLink id={String(r.member_id)} name={label(r, 'member_id')} />{` · ${number} · Found ${formatDate(r.found_on)}`}</span>}
-        actions={<><MoreActions items={others.map((x) => ({ key: x.key, label: x.label, danger: x.danger, onClick: () => start(x) }))} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}</>} />
+        actions={again && <Button onClick={() => start(again)}>{again.label}</Button>} />
       <Notice of={[d.needs_supervisor && { tone: 'info', title: 'A supervisor confirms a new plan or ends coverage' }, open && !r.owner_user_id && { tone: 'warn', title: 'Nobody owns this change' }, Boolean(r.escalated_at) && open && { tone: 'warn', title: `Escalated ${formatDateTime(r.escalated_at)}` }]} />
+      <Lead icon={open ? 'warning' : 'ok'} tone={open ? 'warn' : 'good'} title={words[0] ?? <Kinds value={r.kinds} />} actions={decisions.length > 0 ? <>{decisions.slice(1).map((x) => <Button key={x.key} onClick={() => start(x)}>{x.label}</Button>)}<Button type="primary" onClick={() => start(decisions[0]!)}>{decisions[0]!.label}</Button></> : undefined}>{words.length > 1 && words.slice(1).map((x) => <div key={x}>{x}</div>)}</Lead>
       <Columns side={<>
         <Side title="About"><Facts items={[
           ['Source', <PickTag key="s" list="coverage_change_source" value={r.source} />], Boolean(r.service_date) && ['Date asked about', formatDate(r.service_date)], Boolean(r.ended_on) && ['Coverage ended', formatDate(r.ended_on)], Boolean(r.new_plan_name) && ['Plan the source names', String(r.new_plan_name)],
@@ -69,8 +71,7 @@ export function CoverageChangePage() {
         ]} /></Side>
         <Side title="Steps">{trail.length ? <Timeline items={trail.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div><Typography.Text type="secondary">{l.by_name}, {formatDateTime(l.at)}</Typography.Text></div>{l.note ? <div className="ss-longtext">{l.note}</div> : null}</> }))} /> : <Typography.Text type="secondary">No steps recorded</Typography.Text>}</Side>
       </>}>
-        <Section title="What changed">{words.length === 0 && <Kinds value={r.kinds} />}<ul className="elig-list">{words.map((x) => <li key={x}>{x}</li>)}</ul></Section>
-        {proposals.length > 0 && <Section title="Details that differ" extra={use && <Button size="small" onClick={() => start(use)}>{use.label}</Button>}><DataTable<Proposal> rowKey="key" size="small" opens={null} pagination={false} dataSource={proposals} cards={['On file', 'From the payer', 'Decision']} columns={[
+        {proposals.length > 0 && <Section title="Details that differ"><DataTable<Proposal> rowKey="key" size="small" opens={null} pagination={false} dataSource={proposals} cards={['On file', 'From the payer', 'Decision']} columns={[
           { title: 'Detail', key: 'detail', render: (_, p) => <strong>{p.label}</strong> }, { title: 'On file', key: 'from', render: (_, p) => shown(p.from) }, { title: 'From the payer', key: 'to', render: (_, p) => shown(p.to) }, { title: 'Decision', key: 'state', render: (_, p) => <><Status tone={p.state === 'open' ? 'warn' : p.state === 'accepted' ? 'good' : 'none'}>{p.state === 'open' ? 'Open' : p.state === 'accepted' ? 'Accepted' : 'Not used'}</Status>{p.state !== 'open' && p.by ? ` ${p.by}` : ''}</> },
         ]} /></Section>}
         <Section title={`Affected from ${formatDate(d.from)}`} count={d.claims.length + d.charges.length + d.authorizations.length || undefined}>

@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { badRequest } from '../../lib/errors.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -13,6 +14,7 @@ import { createRequest, sendRequest, startInPerson, suggestSigners, type SignerI
 import { notifyUsers } from '../scheduling/notify.js';
 import { systemCtx } from '../workflow/store.js';
 import { rulesOf } from './rules.js';
+import { sendToPerson } from '../messaging/send.js';
 import { refreshAssignments } from './assign.js';
 
 const signedBy = (def: FormDefinition, evaluation: FormEvaluation) => [...new Set(allFields(def).filter((f) => isSignature(f) && evaluation.visible[f.key] && f.signer !== 'staff').map((f) => f.signer ?? 'member'))];
@@ -72,8 +74,21 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   const { raiseFollowUps } = await import('../clinical/forms.js');
   await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
+  await receipt(ctx, saved).catch(logFailure('The receipt for a member’s form was not sent'));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
+}
+
+/** "We received your form": no answer, no score and not the form's name, which alone can say something about health. */
+async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
+  const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
+  if (!rulesOf(form).receipt) return;
+  await sendToPerson({
+    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_request', key: `form_receipt:${response.id}`,
+    subject: { en: `${ctx.agency.name} received your form`, es: `${ctx.agency.name} recibió su formulario` },
+    words: { en: `${ctx.agency.name} received your form. You do not need to do anything else.`, es: `${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.` },
+    about: { object: 'form_response', id: response.id },
+  });
 }
 
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */
@@ -81,8 +96,10 @@ export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'hel
   const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
   // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
   if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
-  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and kind = $3 and status <> 'signed'`, [ctx.agency.id, requestId, kind]);
-  return (await startInPerson(ctx, requestId, signer!.id)).url;
+  // The person asked for, while they still have to sign; after that, whoever is next. A second signer is reached by the same button.
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status <> 'signed' order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
+  if (!signer) throw badRequest('Everyone has signed this form.');
+  return (await startInPerson(ctx, requestId, signer.id)).url;
 }
 
 const ours = (request: RecordRow) => (request.payload as { kind?: string } | null)?.kind === 'form_response' && request.related_id;

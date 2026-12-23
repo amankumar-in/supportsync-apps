@@ -1,9 +1,10 @@
-import type { Highlight, MeasureMeta, ValueFormat } from './api';
+import { formatDate } from '../../lib/format';
+import type { GridCell, Highlight, MeasureMeta, ReportResult, ValueFormat } from './api';
 
 export function formatValue(value: number | string | boolean | null | undefined, format: ValueFormat | undefined, decimals = 0): string {
   if (value === null || value === undefined || value === '') return '';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value !== 'number') return String(value);
+  if (typeof value !== 'number') return format === 'date' ? formatDate(value) : String(value);
   switch (format) {
     case 'currency': return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     case 'percent': return `${value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}%`;
@@ -31,10 +32,21 @@ export function highlightClass(highlights: Highlight[] | undefined, target: stri
   return '';
 }
 
-export const hiddenText = (threshold: number | null) => `Suppressed (fewer than ${threshold ?? 11})`;
+/** The figure at `index` of a cell is not shown: a small number, or one that would give a small number away. */
+export const isHidden = (cell: GridCell | undefined, index: number) => Boolean(cell && (cell.s || cell.h?.includes(index)));
+export const NOT_SHOWN = 'Not shown';
+/** The words under every table with numbers left out (DHCS Data De-Identification Guidelines, page 41). */
+export const NOT_SHOWN_NOTE = 'Values are not shown to protect confidentiality of the individuals summarized in the data.';
+/** What an average or a rate rests on, in words: "of 20 referrals". */
+export function baseText(cell: GridCell | undefined, index: number, result: Pick<ReportResult, 'measures' | 'objectLabel' | 'objectPlural'>): string | null {
+  const measure = result.measures[index]; const n = cell?.b?.[index]; if (!measure?.base || n === null || n === undefined) return null;
+  return `of ${n.toLocaleString('en-US')} ${measure.base === 'records' ? (n === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : measure.base.toLowerCase()}`;
+}
 export const slugId = (label: string, taken: string[]) => {
   const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^[^a-z]+/, '') || 'item';
   let id = base.slice(0, 30);
   for (let n = 2; taken.includes(id); n += 1) id = `${base.slice(0, 26)}_${n}`;
   return id;
 };
+/** "1 schedule", "3 schedules". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

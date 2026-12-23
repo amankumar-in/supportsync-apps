@@ -151,7 +151,7 @@ export const changeSteps: Step<S>[] = [
       const { recaptureForPlan } = await import('../billing/lines.js'); await recaptureForPlan(ctx, String(r.member_id), String(r.payer_id), payer.id, made.id, from);
       return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Moved to ${String(payer.name)} from ${from}`, { new_coverage_id: made.id });
     } },
-  { key: 'end', label: 'End this coverage', primary: (r) => kindsOf(r).some((k) => ['lost_coverage', 'coverage_end_date', 'plan_file_ended'].includes(k)), danger: true, open: (r, ctx) => isOpen(r) && confirms(ctx) && Boolean(r.coverage_id), warning: 'Unbilled charges after this date are held. Sent claims are not changed.',
+  { key: 'end', label: 'End this coverage', primary: (r) => kindsOf(r).some((k) => ['lost_coverage', 'coverage_end_date', 'plan_file_ended', 'not_active'].includes(k)), danger: true, open: (r, ctx) => isOpen(r) && confirms(ctx) && Boolean(r.coverage_id), warning: 'Unbilled charges after this date are held. Sent claims are not changed.',
     asks: (r) => [{ ...date('on', 'End date', { required: true }), initial: day(r.ended_on) }, { ...area('note', 'Note'), rows: 3 }],
     run: async (ctx, r, v) => { await endCoverage(ctx, r, String(v.on)); return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Coverage ended ${String(v.on)}`); } },
   { key: 'other', label: 'Add the other coverage', primary: (r) => kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started'].includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && ctx.can('coverage.create') && kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started', 'medicare_advantage', 'dsnp'].includes(k)),

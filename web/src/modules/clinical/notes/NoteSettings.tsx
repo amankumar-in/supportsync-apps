@@ -176,7 +176,7 @@ export function NoteSettings() {
   return (
     <Page>
       <Head title="Note settings" back={back} actions={tab === 'general' ? <Button type="primary" disabled={!values} onClick={() => form.submit()}>Save settings</Button>
-        : tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/picklists') }]} /><Button type="primary" onClick={() => setAdding(true)}>New rule</Button></>
+        : tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/lists/note_type') }]} /><Button type="primary" onClick={() => setAdding(true)}>New rule</Button></>
         : tab === 'templates' ? <><MoreActions items={[{ key: 'all', label: 'Approve all shipped templates', onClick: () => void approveAll() }]} /><Button type="primary" onClick={() => void navigate('/setup/forms')}>New template</Button></> : null} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'general' ? {} : { tab: key }, { replace: true })} className="ss-view-tabs" destroyOnHidden items={tabs} />
     </Page>

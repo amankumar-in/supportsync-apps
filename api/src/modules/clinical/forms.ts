@@ -14,8 +14,8 @@ import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../
 import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
-  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
-} from './forms-eval.js';
+  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
+import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
@@ -152,13 +152,21 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
     who_may_fill: def.settings?.whoMayFill ?? ['staff'], note_types: input.note_types ?? [], program_id: input.program_id ?? null, license_status: def.license?.status ?? 'agency_owned',
     license_note: licenseText(def) || null,
   });
+  // Only the system writes this one: the record holds it, whatever a person sends.
+  if (needsLicense(def)) await sysUpdate(ctx, 'form_definition', record.id, { license_confirm_needed: true });
   return getForm(ctx, record.id);
 }
+
+/** Asked for by the form itself, or because its owner gives permission for each use. */
+const needsLicense = (def: FormDefinition) => Boolean(def.license?.confirmBeforeUse) || def.license?.status === 'permission_needed';
 
 export async function saveFormDraft(ctx: Ctx, id: string, definition: FormDefinition, version?: string) {
   assertCan(ctx, 'forms.build');
   const form = await getRecord(ctx, 'form_definition', id);
-  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name }, { version });
+  // What the builder's Source and license part says is what the record enforces.
+  const license = definition.license && !form.locked_content ? { license_status: definition.license.status, license_note: licenseText(definition) || null } : {};
+  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name, ...license }, { version });
+  if (definition.license && !form.locked_content && Boolean(form.license_confirm_needed) !== needsLicense(definition)) await sysUpdate(ctx, 'form_definition', id, { license_confirm_needed: needsLicense(definition) });
   return getForm(ctx, id);
 }
 
@@ -181,6 +189,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
     if (reviews.es?.hash !== translationHash(def, 'es')) throw badRequest(reviews.es ? 'The Spanish wording changed after its review. Record a new translator review.' : 'Record who reviewed the Spanish translation before publishing it.');
   }
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
+  await checkEmbedded(ctx, def);
   if (latest[0]?.checksum === hashOf(def) && form.status === 'published') throw conflict('Nothing has changed since the last published version.');
   if (formSettings(ctx.agency.settings).requireApproval) {
     const asked = form.publish_request as { by: string; checksum: string; changeNote: string | null; effectiveOn: string | null } | null;
@@ -747,8 +756,8 @@ export async function printResponse(ctx: Ctx, id: string) {
   return buildPrintPayload(def, evaluation, {
     lang, version: Number(response.version), watermark: response.practice_mode ? 'NOT FOR REFERRAL' : response.status === 'draft' ? 'DRAFT' : null, hideSensitive: !ctx.can('phi.sensitive'),
     header: [
-      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: String(member.date_of_birth ?? '') }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
-      { label: 'Date given', value: String(response.administered_on ?? '') }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
+      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
+      { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
     signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),

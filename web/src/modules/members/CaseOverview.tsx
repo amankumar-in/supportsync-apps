@@ -1,7 +1,7 @@
 // Case overview (research CM-S06): the member's case as one story, in the order staff act on it. First the one next step, then where the
 // case stands, what comes next, what holds it back and the last contacts; then coverage, authorizations, consent and the team, each a
 // quiet line that opens in place. The actions of the record (note, contact, referral, closing) are in its head (Head.tsx).
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -15,11 +15,10 @@ import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
-import { useMemberHistory } from '../eligibility/data';
-import { coverageIsCurrent } from '../eligibility/shared';
+import { CaseWork } from '../programs/case/CaseWork';
 import { CareGaps } from '../quality/CareGaps';
 import { AuthorizationCard } from './AuthorizationCard';
-import { useCase, type Overview } from './case';
+import { useCase, useHolds, type Overview } from './case';
 import '../../styles/day.css';
 import '../../styles/members.css';
 
@@ -35,11 +34,23 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}</Lead>;
 }
 
+/** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
+function CoreServicesFold({ episodeId, today }: { episodeId: string; today: string }) {
+  const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Array<{ value: string; label: string; note_on: string | null; note_id: string | null }> }>('get_core_services', { episode_id: episodeId }) });
+  if (!q.data) return null;
+  const rows = q.data.services; const month = today.slice(0, 7); const missing = rows.filter((s) => s.note_on?.slice(0, 7) !== month);
+  return (
+    <Fold title="ECM core services" summary={missing.length ? `${rows.length - missing.length} of ${rows.length} on a note this month` : 'All on a note this month'}>
+      <ul className="dy-list">{rows.map((s) => <li key={s.value} className="dy-line dy-task"><span className="dy-what"><span>{s.label}</span><small>{s.note_id ? <Link to={`/notes/${s.note_id}`}>Note of {formatDate(s.note_on!)}</Link> : 'No note yet'}</small></span><span className="dy-end">{s.note_on?.slice(0, 7) !== month && <Status tone="warn">Missing this month</Status>}</span></li>)}</ul>
+    </Fold>
+  );
+}
+
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false);
   const q = useCase(member.id);
-  const history = useMemberHistory(member.id);
+  const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
@@ -52,10 +63,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.'); } finally { setBusy(false); }
   };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
-  // A fact stands once: the task that leads the page is not listed again, and a coverage that the notice over the page already reports is not repeated as a hold.
+  // A fact stands once: the task that leads the page is not listed again.
   const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
-  const banner = (history.data?.coverage ?? []).some((c) => coverageIsCurrent(c, d.today)) || (history.data !== undefined && member.status === 'active');
-  const holds = d.holds.filter((h) => !(banner && !d.coverage && h.kind === 'Coverage'));
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
   const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title));
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
@@ -94,6 +103,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
         </Section>
       )}
+      <CaseWork episodeId={ep.id} />
       <Section title="Recent contacts">
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {
@@ -115,6 +125,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           {ascmi && <p>ASCMI <Status tone={['active', 'expiring'].includes(ascmi.status) ? 'good' : ascmi.status === 'declined' ? 'warn' : 'none'}>{label('consent_status', ascmi.status)}</Status>{ascmi.signed_on ? ` Signed ${formatDate(ascmi.signed_on)}` : ''}{ascmi.expires_on ? `, expires ${formatDate(ascmi.expires_on)}` : ''}</p>}
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>
         </Fold>
+        {ep.program_type === 'ecm' && can('note.view') && <CoreServicesFold episodeId={String(ep.id)} today={d.today} />}
         <Fold title="Care team" summary={named.length ? named.join(', ') : 'Nobody assigned'}><Facts items={team.map(([name, role]) => [role || 'Care team', name])} /></Fold>
       </Folds>
       <BenefitCard memberId={member.id} />

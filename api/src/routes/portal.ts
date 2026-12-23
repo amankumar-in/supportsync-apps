@@ -190,7 +190,7 @@ export async function portalRoutes(app: FastifyInstance) {
     // The state's revocation is signed there and then.
     return { ...result, path: request_id ? (await wired.openRequest(view, request_id)).path : null };
   });
-  app.post('/api/portal/electronic-documents', async (request) => setElectronic(await portal.requireView(request), z.object({ on: z.boolean() }).parse(request.body).on, language(request.body)));
+  app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(await portal.requireView(request), body.on, language(request.body), body.password); });
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
@@ -230,6 +230,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
   app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request),
     z.object({ want: z.enum(['inspect', 'copies', 'amendment']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/records-requests/:id/disagree', async (request) => rights.disagree(await portal.requireView(request), id.parse(request.params).id, z.object({ words: z.string().trim().min(3).max(5000).nullable() }).parse(request.body).words));
   app.post<{ Params: { id: string } }>('/api/portal/records-requests/:id/second-review', async (request) => rights.askSecondReview(await portal.requireView(request), id.parse(request.params).id));
   const words = z.string().trim().min(3, 'Tell us what happened.').max(5000); const wanted = z.string().max(2000).nullable().optional();
   app.get('/api/portal/grievances', async (request) => rights.listGrievances(await portal.requireView(request)));

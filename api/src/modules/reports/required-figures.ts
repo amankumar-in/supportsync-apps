@@ -17,7 +17,8 @@ const CASES = `from o_episode e join o_program g on g.id = e.program_id and g.ty
 const OPENED = `least(coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)), e.enrolled_on)`;
 /** Assigned for outreach: the case was open before enrollment on some day of the period. */
 const ASSIGNED = `${OPENED} <= $3::date and (e.enrolled_on is null or e.enrolled_on >= $2::date) and (e.closed_on is null or e.closed_on >= $2::date)`;
-const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
+/** An attempt that counts, as in outreachMade (programs/outreach.ts): a corrected one once, as it was corrected. */
+const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and not exists (select 1 from o_outreach_attempt x where x.corrects_id = a.id and x.deleted_at is null) and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
 const REACHED = ` and a.outcome in ('reached', 'reached_helper', 'booked', 'declined')`;
 
 export const FIGURES: Record<string, Set_> = {
@@ -80,13 +81,20 @@ Object.assign(FIGURES, {
 } satisfies Record<string, Set_>);
 const args = (ctx: Ctx, s: Span) => [ctx.agency.id, s.from, s.to, s.payerId];
 export async function figuresFor(ctx: Ctx, set: string, s: Span): Promise<FigureSet> { const f = FIGURES[set]!; const out: FigureSet = {}; for (const r of f.rows) { const [n] = await query<{ n: number }>(`select count(*)::int as n from (${f.sql(r.key)}) x`, args(ctx, s)); out[r.key] = n!.n; } return out; }
+/** The invoice each session was sent on. Billing makes the invoice and its number; the evidence only names it. */
+async function invoiceOf(ctx: Ctx, rows: Array<{ id: string; member_id: string }>): Promise<Map<string, string>> {
+  const { countyInvoiceNumbers } = await import('../billing/claim-county.js'); const sent = await countyInvoiceNumbers(ctx.agency.id, [...new Set(rows.map((r) => r.member_id))]); if (!sent.size) return new Map();
+  const events = await query<{ id: string; at: string }>(`select id::text, member_id::text || ':' || event_id::text as at from county_session where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.id)]);
+  return new Map(events.flatMap((e) => { const n = sent.get(e.at); return n ? [[e.id, n] as const] : []; }));
+}
 /** The rows behind a figure that this person may open; the figure itself counts all of them. */
 export async function figureRows(ctx: Ctx, set: string, key: string, s: Span): Promise<Line[]> {
   const f = FIGURES[set]!; const rows = await query<{ id: string; member_id: string; name: string; detail: string | null }>(`select * from (${f.sql(key)}) x order by name, detail limit 1000`, args(ctx, s)); if (!rows.length || !ctx.can('member.view')) return [];
   const { visibleIds } = await import('../../platform/engine.js'); const seen = await visibleIds(ctx, 'member', [...new Set(rows.map((r) => r.member_id))]); 
   // Who takes part in a domestic violence group is named only to people with that permission; the figure still counts them.
   const kept = new Set(ctx.can('dv.roster') || !set.startsWith('county_') ? [] : (await query<{ member_id: string }>(`select distinct member_id::text as member_id from o_county_authorization where agency_id = $1 and service = any($2::text[]) and member_id is not null`, [ctx.agency.id, DV])).map((r) => r.member_id));
-  return rows.filter((r) => seen.has(r.member_id) && !kept.has(r.member_id)).map((r) => ({ id: r.id, name: r.name, detail: r.detail, path: f.path(r) }));
+  const shown = rows.filter((r) => seen.has(r.member_id) && !kept.has(r.member_id)); const numbers = set === 'county_invoice' && key === 'lines' ? await invoiceOf(ctx, shown) : null;
+  return shown.map((r) => ({ id: r.id, name: r.name, detail: numbers ? `${r.detail ?? ''}, ${numbers.get(r.id) ? `invoice ${numbers.get(r.id)}` : 'not on a sent invoice yet'}` : r.detail, path: f.path(r) }));
 }
 export interface Gap { key: string; text: string; who: string | null; path: string | null; step: 'open' | 'write' | 'format' }
 /** What would change the figures once somebody finishes it: notes not signed, and cases without a plan. */

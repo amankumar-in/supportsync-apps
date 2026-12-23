@@ -159,8 +159,8 @@ export function requirementStatus(req: Partial<RequirementLike>): 'confirmed' | 
   return 'confirmed';
 }
 
-/** A confirmed Required row blocks access only when an administrator chose that and the Privacy Officer approved it. */
-export const blocksAccess = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true && Boolean(req.gate_approved_by);
+/** Whoever assigns a case hears that this training is missing. Only a Required row with a confirmed source counts. */
+export const neededFirst = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true;
 
 export interface PersonScope { roleKey: string; programIds: string[] }
 export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program_id' | 'active'>, person: PersonScope): boolean {
@@ -214,7 +214,7 @@ export function evaluateTrainingGate(requirements: RequirementLike[], completion
   const grace: TrainingGateResult['grace'] = [];
   const scope = programId ? { ...person, programIds: [...new Set([...person.programIds, programId])] } : person;
   for (const req of requirements) {
-    if (!blocksAccess(req)) continue;
+    if (!neededFirst(req)) continue;
     if (programId && req.program_id && req.program_id !== programId) continue;
     if (!requirementApplies(req, scope)) continue;
     const done = currentCompletion(completions, req.course_id, today);

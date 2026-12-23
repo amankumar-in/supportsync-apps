@@ -169,7 +169,7 @@ export function RemittancePage() {
       <HoldMoney open={holding} onClose={() => setHolding(false)} payerId={r.payer_id} remittanceId={r.id} max={Number(r.unposted ?? 0)} />
       <div className="bl-rem-tiles">
         <Card size="small"><Statistic title="Payment" value={money(r.total_paid)} /><span className="bl-hint">{formatDate(r.payment_date)}{r.payment_method ? ` · ${pick('payment_method', r.payment_method)}` : ''}</span></Card>
-        <Card size="small"><Statistic title="Paid on claims" value={money(claimsPaid)} /><span className="bl-hint">{count(detail.lines.length + detail.unmatched.length, 'line')}</span></Card>
+        <Card size="small"><Statistic title="Paid on claims" value={money(claimsPaid)} /><span className="bl-hint">{count(detail.lines.length + detail.unmatched.length, 'line')}{detail.hidden ? `, ${detail.hidden} more outside your caseload` : ''}</span></Card>
         <Card size="small"><Statistic title="Provider-level adjustments" value={plb ? money(Math.abs(plb)) : 'None'} /><span className="bl-hint">{plb < 0 ? 'Added to payment' : plb > 0 ? 'Deducted from payment' : 'None'}</span></Card>
         <Card size="small"><Statistic title="Posted" value={money(r.posted ?? 0)} /><span className="bl-hint">{waiting ? `${count(waiting, 'line')} unposted` : 'All lines posted'}</span></Card>
         <Card size="small" className={Number(r.unposted ?? 0) ? 'bl-rem-tile-warn' : undefined}><Statistic title="Unposted" value={Number(r.unposted ?? 0) ? money(r.unposted) : 'None'} /><span className="bl-hint">{detail.unmatched.length ? `${count(detail.unmatched.length, 'line')} unmatched` : 'All lines matched'}</span></Card>

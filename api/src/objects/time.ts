@@ -14,9 +14,8 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 list('time_kind', 'Time entry type', [c('work', 'Work'), c('meal', 'Meal period')], true);
 list('time_source', 'Time entry source', [c('clock', 'Clock'), c('staff', 'Entered by the staff member'), c('manager', 'Entered by an approver')], true);
 list('time_entry_status', 'Time entry status', [c('open', 'Running', 'blue'), c('closed', 'Complete', 'default'), c('void', 'Voided', 'default', true)], true);
-list('time_place', 'Work location', [c('office', 'Office'), c('field', 'Field'), c('home', 'Home')]);
 list('time_card_status', 'Time card status', [c('open', 'Open', 'default'), c('submitted', 'Submitted', 'gold'), c('returned', 'Returned', 'orange'), c('approved', 'Approved', 'green', true)], true);
-list('staff_activity', 'Staff activity', [c('member_services', 'Member services'), c('outreach', 'Outreach'), c('documentation', 'Documentation'), c('travel', 'Travel'), c('training', 'Training'), c('supervision', 'Supervision'), c('meetings', 'Meetings'), c('administration', 'Administration'), c('other', 'Other')]);
+list('staff_activity', 'Staff activity', [c('member_services', 'Member services'), c('outreach', 'Outreach'), c('documentation', 'Documentation'), c('travel', 'Travel'), c('training', 'Training'), c('supervision', 'Supervision'), c('meetings', 'Meetings'), c('administration', 'Administration'), c('other', 'Other'), c('unassigned', 'Not assigned')]);
 list('staff_expense_type', 'Expense type', [c('mileage', 'Mileage'), c('parking', 'Parking and tolls'), c('transit', 'Transit and ride share'), c('lodging', 'Lodging'), c('meals', 'Meals'), c('supplies', 'Supplies'), c('training', 'Training and fees'), c('other', 'Other')]);
 list('staff_expense_status', 'Expense status', [c('draft', 'Draft', 'default'), c('submitted', 'Submitted', 'gold'), c('returned', 'Returned', 'orange'), c('approved', 'Approved', 'green', true)], true);
 
@@ -33,9 +32,9 @@ defineObject({
   description: 'Clock entry', nameTemplate: '{day} {kind}',
   fields: [
     user('user_id', 'Staff member', { required: true }), date('day', 'Date', { required: true }), pick('kind', 'Type', 'time_kind', { required: true, default: 'work' }), datetime('start_at', 'Start', { required: true }), datetime('end_at', 'End'),
-    pick('status', 'Status', 'time_entry_status', { default: 'open' }), pick('source', 'Source', 'time_source', { default: 'clock' }), pick('place', 'Work location', 'time_place'), ref('site_id', 'Site', 'site'), text('void_reason', 'Void reason'),
+    pick('status', 'Status', 'time_entry_status', { default: 'open' }), pick('source', 'Source', 'time_source', { default: 'clock' }), ref('site_id', 'Site', 'site'), text('void_reason', 'Void reason'),
   ],
-  sections: [{ key: 'main', label: 'Time entry', columns: 3, fields: ['user_id', 'day', 'kind', 'start_at', 'end_at', 'status', 'source', 'place', 'site_id', 'void_reason'] }],
+  sections: [{ key: 'main', label: 'Time entry', columns: 3, fields: ['user_id', 'day', 'kind', 'start_at', 'end_at', 'status', 'source', 'site_id', 'void_reason'] }],
   listColumns: ['user_id', 'day', 'kind', 'start_at', 'end_at', 'status', 'source'], defaultSort: { field: 'start_at', dir: 'desc' }, rowFilter: ownOrTeam, hooks: through('the time card'),
 });
 defineObject({
@@ -54,9 +53,9 @@ defineObject({
   description: 'Hours by activity and funding source', nameTemplate: '{date} {activity}',
   fields: [
     user('user_id', 'Staff member', { required: true }), date('date', 'Date', { required: true }), pick('activity', 'Activity', 'staff_activity', { required: true }), num('minutes', 'Minutes', { required: true }), ref('funding_source_id', 'Funding source', 'funding_source', { required: true }),
-    ref('program_id', 'Program', 'program'), text('cost_code', 'Cost code', { maxLength: 40 }), text('note', 'Note', { maxLength: 300 }),
+    ref('program_id', 'Program', 'program'), text('cost_code', 'Cost code', { maxLength: 40 }), text('note', 'Note', { maxLength: 300 }), bool('from_card', 'From the approved time card', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Staff time', columns: 3, fields: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code', 'note'] }],
+  sections: [{ key: 'main', label: 'Staff time', columns: 3, fields: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code', 'note', 'from_card'] }],
   listColumns: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code'], defaultSort: { field: 'date', dir: 'desc' }, rowFilter: ownOrTeam, hooks: through('Staff time'),
 });
 defineObject({

@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { internal } from '../documents/internal.js';
 import { fingerprint, signedText, type DocNode } from '../documents/signed-doc.js';
 import { block, checkPart, documentKind, keepPart, wordsOf, withoutComments, type Words } from '../documents/words.js';
 import { createTask } from './common.js';
@@ -114,7 +115,7 @@ export async function checkAttached(ctx: Ctx, memberId: unknown, value: unknown,
     const r = await getRecord(ctx, a.object, a.id); if (r.member_id !== memberId) throw badRequest('Only files and assessments of this member can be attached.');
     if (a.object === 'form_response' && r.status === 'draft') throw badRequest('Finish the assessment before you attach it.');
     // A file shares the privacy of the note it was put on.
-    if (a.object === 'document' && restricted && r.sensitive !== true) await updateRecord(ctx, 'document', a.id, { sensitive: true }, { system: true });
+    if (a.object === 'document' && restricted && r.sensitive !== true) await updateRecord(ctx, 'document', a.id, internal({ sensitive: true }), { system: true });
     out.push({ ...a, label: a.object === 'document' ? String(r.name) : `${String(r.form_name)} ${String(r.number)}` });
   }
   return out.length ? out : null;

@@ -386,7 +386,6 @@ function AgencyRules() {
         <SwitchRow label="Confirm contact details and coverage at check-in" checked={d.check_in_details !== false} onChange={(on) => void save({ check_in_details: on })} />
         <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
-        <SwitchRow label="Require supervisor approval for time off" checked={d.time_off_needs_approval} onChange={(on) => void save({ time_off_needs_approval: on })} />
         <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
         <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock">
           <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
@@ -429,7 +428,7 @@ function AgencyRules() {
         <Row label="Email subject" stack htmlFor="tpl-subj"><SaveOnBlurInput id="tpl-subj" value={tpl.email_subject} maxLength={160} onSave={(email_subject) => setTpl({ email_subject })} /></Row>
         <Row label="Email" stack htmlFor="tpl-body"><SaveOnBlurInput id="tpl-body" area rows={5} value={tpl.email_body} maxLength={4000} onSave={(email_body) => setTpl({ email_body })} /></Row>
       </Section>
-      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists?list=${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
+      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists/${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
     </>
   );
 }

@@ -7,9 +7,10 @@ import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
+import { Service } from './Service';
 import { useReport } from './data';
 import { csvName, Legend, ReportCard, StackBar, useReportParams } from './reportShared';
-import { codeText, count, label, Loaded, LoadError, Money, money, NothingHere, paths, PickTag, saveCsv } from './shared';
+import { count, label, Loaded, LoadError, Money, money, NothingHere, paths, PickTag, saveCsv } from './shared';
 import type { AgingKey, Charge, Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
 
@@ -60,7 +61,7 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
                 { title: 'Charge', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)} className="ss-row-link">{r.number}</Link> : r.number) },
                 { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
                 { title: 'Member', render: (_, r) => label(r, 'member_id') },
-                { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
+                { title: 'Code', render: (_, r) => <Service row={r} short /> },
                 { title: 'Status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
                 { title: 'Balance', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
               ]}

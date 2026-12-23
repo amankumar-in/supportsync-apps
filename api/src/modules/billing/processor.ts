@@ -6,6 +6,7 @@
 // Until then an administrator can switch on the TEST processor, which moves no money and says so on every screen, so the
 // whole flow (link, result, posting, refund, automatic payments) can be tried end to end.
 import { moduleOn } from '../platform-console/holdings.js';
+import { mine } from './access.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -199,6 +200,7 @@ export async function paymentLog(ctx: Ctx, filter: { from?: string | null; to?: 
   if (filter.status) add('t.status = ?', filter.status);
   if (filter.memberId) add('t.member_id = ?', filter.memberId);
   if (filter.q?.trim()) add(`(t.number ilike ? or t.processor_reference ilike ? or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike ?))`, `%${filter.q.trim()}%`);
+  where.push(mine(ctx, 'processor_transaction', 't.id', params, 1));
   const list = await rows(ctx, 'processor_transaction', where.join(' and '), params, 'order by t.started_at desc limit 500');
   const members = list.length ? await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const at = now();

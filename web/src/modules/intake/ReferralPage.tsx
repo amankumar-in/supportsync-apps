@@ -105,7 +105,7 @@ export function ReferralPage() {
     <div className="ss-page ri-detail">
       <header className="ss-page-head">
         <div>
-          <RecordBack record={r} to="/referrals" label="Referral inbox" />
+          <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
           <Typography.Title level={3} className="ss-page-title">{[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}</Typography.Title>
           <Space wrap size={6}>
             <Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>

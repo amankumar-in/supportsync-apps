@@ -16,7 +16,7 @@ import { Nothing, Section, Status } from '../../ui/Page';
 
 interface Person {
   id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[];
-  told: { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' } | null; access: 'on' | 'waiting' | null;
+  told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null; access: 'on' | 'waiting' | null;
 }
 interface Around {
   people: Person[];
@@ -26,18 +26,15 @@ interface Around {
 
 const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_member_relationships', { json: { member_id: memberId } }) });
 
-/** A tag or the approval notice already says a grant is waiting, so the line only says what that means. */
-const told = (p: Person) => (p.told!.basis === 'waiting' ? 'Do not share yet.' : p.told!.words.replace(' (grant)', ''));
-
-/** The tag says the access; the line under it says what may be told. */
+/** The tag is the website access; the line under it is whether staff may talk with them. The two are separate. */
 function PersonNode({ p }: { p: Person }) {
   return (
     <li>
       <span className="rm-head">
         <Link to={`/o/member_contact/${p.id}`}>{p.name}</Link>
         {p.relationship && <span className="rm-rel">{p.relationship}</span>}
-        {p.access === 'on' && <Status tone="good">Has access</Status>}
-        {p.access === 'waiting' && <Status tone="warn">Access waiting</Status>}
+        {p.access === 'on' && <Status tone="good">Website access</Status>}
+        {p.access === 'waiting' && <Status tone="warn">Website access waiting</Status>}
       </span>
       {(p.phone || p.tags.length > 0 || p.memberId) && (
         <span className="rm-line">
@@ -46,7 +43,7 @@ function PersonNode({ p }: { p: Person }) {
           {p.memberId && <Link to={`/o/member/${p.memberId}`}>Their member record</Link>}
         </span>
       )}
-      {p.told && <span className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</span>}
+      {p.told && <span className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</span>}
     </li>
   );
 }
@@ -147,5 +144,5 @@ export function MayTell({ helper }: { helper: RecordRow }) {
   const q = useRelationships(String(helper.member_id ?? ''));
   const p = q.data?.people.find((x) => x.id === helper.id);
   if (!p?.told) return null;
-  return <p className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</p>;
+  return <p className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</p>;
 }

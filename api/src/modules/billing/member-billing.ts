@@ -5,6 +5,7 @@
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
 import { priorBalances } from '../migration/project.js';
+import { mine, mineOf } from './access.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -141,8 +142,9 @@ export async function memberAccounts(ctx: Ctx) {
     `select distinct member_id from o_service_line where agency_id = $1 and deleted_at is null and status <> 'non_billable' and (self_pay = true or coalesce(patient_responsibility, 0) <> 0 or coalesce(copay_due, 0) <> 0)
      union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'member_credit' and member_id is not null
      union select distinct member_id from o_legacy_open_item where agency_id = $1 and deleted_at is null and type = 'balance' and status <> 'resolved' and payer_id is null and legacy_claim_id is null and member_id is not null`, [ctx.agency.id]);
-  const accounts = [];
+  const accounts = []; const open = await mineOf(ctx, 'member', ids.map((i) => i.member_id));
   for (const { member_id } of ids) {
+    if (!open.has(member_id)) continue;
     const a = await memberAccount(ctx, member_id);
     if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005 && !a.prior_balances.length) continue;
     const oldest = a.lines.filter((l) => l.owes > 0.005).reduce((m, l) => Math.max(m, l.age_days), 0);
@@ -417,6 +419,7 @@ export async function listReceipts(ctx: Ctx, filter: { memberId?: string | null;
   if (filter.method) add('t.method = ?', filter.method);
   if (filter.mine) add('t.received_by = ?', ctx.user.id);
   if (filter.q?.trim()) add(`(t.number ilike ? or t.reference ilike $${params.length + 2} or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike $${params.length + 2}))`, `%${filter.q.trim()}%`);
+  where.push(mine(ctx, 'member_receipt', 't.id', params, 1));
   const list = await rows(ctx, 'member_receipt', where.join(' and '), params, 'order by t.received_on desc, t.number desc limit 500');
   const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, first_name || ' ' || last_name as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const standing = list.filter((r) => r.status !== 'voided');

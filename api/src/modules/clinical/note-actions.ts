@@ -10,7 +10,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { agencyPicklists, deleteRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
+import { agencyPicklists, deleteRecord, getRecord, onRecordEvent, openSql } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { assertMaySee, closeTask, logEvent, settingsOf, sysUpdate, todayOf } from './common.js';
 import { codesFor, copiedSections, isApproved, unitsFor } from './note-rules.js';
@@ -72,12 +72,13 @@ const SOCIAL_NEED = /^Z(5[5-9]|6[0-5])(\.?[0-9A-Z]{1,4})?$/;
 const codes = (what: string) => z.array(z.string().trim().toUpperCase().max(10)).max(12).describe(what);
 
 async function codingFacts(ctx: Ctx, id: string) {
+  const params: unknown[] = [ctx.agency.id, id]; const open = openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`);
   const [row] = await query<Record<string, unknown>>(
     `select n.id, n.number, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member, to_char(m.date_of_birth, 'YYYY-MM-DD') as date_of_birth, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.type, n.status,
             n.duration_minutes, n.start_time, n.end_time, n.place_of_service, n.contact_method, n.service_code, n.modifiers, n.units, n.diagnosis_code, n.billing_diagnosis_codes, n.social_need_codes, n.coded_at, n.units_confirmed_at,
             n.episode_id, n.program_id, n.author_id, n.author_classification, u.name as author, coalesce(n.sensitive, false) as sensitive, n.billable
        from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id
-      where n.agency_id = $1 and n.id = $2 and n.deleted_at is null and n.status in ('pending_cosign', 'signed', 'amended')`, [ctx.agency.id, id]);
+      where n.agency_id = $1 and n.id = $2 and n.deleted_at is null and n.status in ('pending_cosign', 'signed', 'amended') and ${open}`, params);
   // A restricted note is coded by someone who may see restricted records.
   if (!row || (row.sensitive && !ctx.can('phi.sensitive'))) throw notFound('Note');
   return row;
@@ -86,15 +87,16 @@ async function codingFacts(ctx: Ctx, id: string) {
 defineAction({
   name: 'list_notes_to_code', title: 'List notes to code', effect: 'read', permission: ['billing.submit'], description: 'Signed billable notes that have no diagnosis code or whose units nobody has confirmed. No narrative.',
   input: z.object({ show: z.enum(['open', 'all']).default('open').describe('Open ones, or also the coded ones of the last 90 days.') }),
-  run: async (ctx, i) => ({
+  run: async (ctx, i) => { const params: unknown[] = [ctx.agency.id, ctx.can('phi.sensitive'), todayOf(ctx)]; const open = openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`); return {
     notes: await query(
       `select n.id, n.number, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.type, u.name as author, n.service_code, n.diagnosis_code, n.billing_diagnosis_codes, n.coded_at
          from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id
         where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and n.billable and ($2 or not coalesce(n.sensitive, false))
           and ${i.show === 'open' ? `n.coded_at is null and (coalesce(n.diagnosis_code, '') = '' or n.units_confirmed_at is null)` : `n.service_date >= $3::date - 90`}
           ${i.show === 'open' ? 'and $3::date is not null' : ''}
-        order by n.service_date desc limit 500`, [ctx.agency.id, ctx.can('phi.sensitive'), todayOf(ctx)]),
-  }),
+          and ${open}
+        order by n.service_date desc limit 500`, params),
+  }; },
 });
 
 defineAction({

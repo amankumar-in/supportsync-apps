@@ -8,6 +8,7 @@ import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, S
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { belongsTo } from '../../../lib/belongs';
+import { useSeen } from '../../../lib/recent';
 import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
@@ -41,7 +42,7 @@ const ageOn = (born: string, day: string) => Number(day.slice(0, 4)) - Number(bo
 const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
 export function ResponsePage() {
-  const { id } = useParams();
+  const { id } = useParams(); useSeen('form_response', id);
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
   const { can } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
   if (query.isLoading) return <Page><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;

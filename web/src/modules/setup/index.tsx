@@ -17,6 +17,7 @@ registerModule({
     { key: 'setup-roles', label: 'Roles and permissions', path: '/setup/roles', group: 'setup', permission: 'setup.roles', order: 3 },
     { key: 'setup-objects', label: 'Object manager', path: '/setup/objects', group: 'setup', permission: 'setup.customize', order: 4 },
     { key: 'setup-lists', label: 'Picklists', path: '/setup/lists', group: 'setup', permission: 'setup.customize', order: 5 },
+    { key: 'setup-history', label: 'Setup history', path: '/setup/history', group: 'setup', permission: 'setup.customize', order: 6 },
     { key: 'setup-audit', label: 'Audit log', path: '/setup/audit', group: 'setup', permission: 'audit.view', order: 9 },
   ],
 });

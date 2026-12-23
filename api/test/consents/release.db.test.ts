@@ -53,4 +53,11 @@ describe.skipIf(!url)('release of information', () => {
     const r = await send.sendConsents(ana, { member_id: child.id, forms: [key.release], delivery: 'paper', signers: [{ kind: 'helper', contact_id: parent.id }], release: release() }); const text = await words(r.requests[0].id);
     expect(text).toMatch(/Signs for the member ZZTEST Parent/); expect(text).toContain('Authority to sign Parent of a minor');
   });
+  it('has a child under 12 sign the sharing form beside the parent, each with their own line at once (PORT-116)', async () => {
+    const child = await engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: 'Small', date_of_birth: dates.addMonths(today, -100), status: 'active', phone: '8055550143' }, { system: true });
+    const parent = await engine.createRecord(ctx, 'member_contact', { member_id: child.id, first_name: 'ZZTEST', last_name: 'Mum', relationship: 'parent', may_sign: true, authority_basis: 'Parent of a minor', authority_verified_on: today }, { system: true });
+    const r = await send.sendConsents(ana, { member_id: child.id, forms: ['ascmi_ab133'], delivery: 'paper', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, signers: [{ kind: 'member' }, { kind: 'helper', contact_id: parent.id }] });
+    expect(await db.query(`select s.kind, r.order_mode from sig_signer s join o_signature_request r on r.id = s.request_id where r.id = $1 order by s.kind`, [r.requests[0].id])).toEqual([{ kind: 'helper', order_mode: 'parallel' }, { kind: 'member', order_mode: 'parallel' }]);
+    await expect(send.sendConsents(ana, { member_id: child.id, forms: [key.release], delivery: 'paper', signers: [{ kind: 'member' }], release: release() })).rejects.toThrow(/cannot sign/);
+  });
 });

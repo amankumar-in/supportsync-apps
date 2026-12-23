@@ -167,6 +167,32 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(JSON.stringify(overview)).toContain('Tia Trainee');
   });
 
+  it('counts open cases once for everyone: led and backed up apart, closed ones not at all', async () => {
+    const { caseCounts } = await import('../../src/modules/workforce/caseloads.js'); const before = (await caseCounts(admin.agency.id, [cara.user.id])).get(cara.user.id) ?? { led: 0, backup: 0 };
+    const [m] = await db.query<{ id: string }>(`insert into o_member (agency_id, first_name, last_name, status) values ($1, 'ZZTEST', 'Counted', 'active') returning id`, [admin.agency.id]);
+    const open = (stage: string, lead: string | null, backup: string | null) => db.query(`insert into o_episode (agency_id, member_id, stage, care_manager_id, backup_care_manager_id) values ($1, $2, $3, $4, $5)`, [admin.agency.id, m!.id, stage, lead, backup]);
+    await open('enrolled', cara.user.id, sam.user.id); await open('outreach', sam.user.id, cara.user.id); await open('closed', cara.user.id, null); await open('enrolled', cara.user.id, cara.user.id);
+    expect((await caseCounts(admin.agency.id, [cara.user.id])).get(cara.user.id)).toEqual({ led: before.led + 2, backup: before.backup + 1 });
+    const { caseloadSummary } = await import('../../src/modules/clinical/supervision.js'); const { supervisorDashboard } = await import('../../src/modules/casework/supervisor.js'); const { myWork } = await import('../../src/modules/casework/my-work.js');
+    expect((await caseloadSummary(admin)).managers.find((x) => x.care_manager_id === cara.user.id)).toMatchObject({ total: before.led + 2, backup: before.backup + 1 });
+    expect((await supervisorDashboard(admin, 'all')).workload.find((x) => x.user_id === cara.user.id)).toMatchObject({ caseload: before.led + 2, backup: before.backup + 1 });
+    expect(await myWork(cara)).toMatchObject({ caseload: before.led + 2, backup: before.backup + 1 });
+    await db.query(`update o_episode set deleted_at = now() where agency_id = $1 and member_id = $2`, [admin.agency.id, m!.id]);
+  });
+
+  it('lets a supervisor hand over the work of the own team only, and says missing training without stopping an assignment', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const run = (who: Ctx, name: string, input: object) => runAction(who, name, input) as Promise<Record<string, unknown>>;
+    expect((await run(sam, 'list_open_work_of_staff', { user_ids: [cara.user.id] })).people).toHaveLength(1);
+    await expect(run(sam, 'list_open_work_of_staff', { user_ids: [cara.user.id, admin.user.id] })).rejects.toThrow(/staff you supervise/); await expect(run(cara, 'hand_over_staff_work', { from_user_id: sam.user.id, to_user_id: cara.user.id })).rejects.toThrow(/staff you supervise/);
+    const [t] = await db.query<{ id: string }>(`insert into o_task (agency_id, subject, status, assignee_id) values ($1, 'ZZTEST to hand over', 'open', $2) returning id`, [admin.agency.id, cara.user.id]);
+    await run(sam, 'hand_over_staff_work', { from_user_id: cara.user.id, to_user_id: sam.user.id, kinds: ['tasks'] }); expect((await db.query<{ assignee_id: string }>(`select assignee_id from o_task where id = $1`, [t!.id]))[0]!.assignee_id).toBe(sam.user.id);
+    const course = await engine.createRecord(admin, 'training_course', { title: 'ZZTEST needed first', status: 'active' }, { system: true });
+    await db.query(`insert into o_training_requirement (agency_id, course_id, label, gate_blocking, active, source_type, source_url, source_title, source_section, source_checked_on, source_checked_by, source_verified_by, source_verified_on) select $1, $2, 'required', true, true, 'plan', 'https://example.test', 'ZZTEST contract', '1', current_date, $3, $4, current_date`, [admin.agency.id, course.id, admin.user.id, sam.user.id]);
+    const { assignable } = await import('../../src/modules/workforce/work.js'); const row = (await assignable(admin, null)).people.find((p) => p.user_id === cara.user.id)!; expect(row).toMatchObject({ blocked: null, training: true }); expect(row.warning).toMatch(/Required training is missing: ZZTEST needed first/);
+    await (await import('../../src/modules/workforce/checks.js')).assertAssignable(admin.agency.id, cara.user.id);
+    await db.query(`update o_training_requirement set deleted_at = now() where agency_id = $1 and course_id = $2`, [admin.agency.id, course.id]);
+  });
+
   it('takes a time off request through approval and cancelling', async () => {
     const made = await people.requestTimeOff(cara, { type: 'vacation', startDate: plus(20), endDate: plus(22), reason: 'ZZTEST' }) as { id: string };
     let board = await people.timeOffOverview(sam);
@@ -176,7 +202,9 @@ describe.skipIf(!url)('workforce: people', () => {
     board = await people.timeOffOverview(admin);
     expect(board.toDecide.length).toBe(0);
     expect(JSON.stringify(board.upcoming)).toContain('Cara Manager');
-    await people.cancelTimeOff(cara, made.id);
+    const entry = async () => (await db.query<{ approval_status: string; gone: boolean }>(`select e.approval_status, e.deleted_at is not null as gone from o_calendar_event e join o_time_off_request r on r.calendar_event_id = e.id where r.id = $1`, [made.id]))[0];
+    expect(await entry()).toEqual({ approval_status: 'approved', gone: false }); await people.cancelTimeOff(cara, made.id); expect(await entry()).toEqual({ approval_status: 'approved', gone: true });
+    expect(await db.query(`select 1 from o_time_off_request where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id])).toHaveLength(1);
   });
 
   it('starts an onboarding checklist, lists it, warns before a departure, and reports productivity and the home figures', async () => {

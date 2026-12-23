@@ -137,7 +137,7 @@ export async function applyField(ctx: Ctx, object: string, key: string, state: S
     }
   }
   invalidateAgencySetup(ctx.agency.id);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object, summary: `${state ? 'Changed' : 'Removed'} field “${known?.label ?? (state as { label?: string } | null)?.label ?? key}” on ${base.plural}`, ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `${state ? 'Changed' : 'Removed'} field “${known?.label ?? (state as { label?: string } | null)?.label ?? key}” on ${base.plural}`, ip: ctx.ip });
 }
 registerSetupItem({
   kind: 'field', label: 'Field', permission: 'setup.customize',
@@ -292,8 +292,8 @@ defineAction({
       const midnight = t.row.type === 'date' && i.type === 'datetime';
       for (let at = 0; at < t.moved.length; at += 1000) { const part = t.moved.slice(at, at + 1000); await q(`update ${tableOf(i.object)} t set custom = jsonb_set(t.custom, array[$2::text], ${midnight ? `to_jsonb(to_char(((x.v #>> '{}')::timestamp at time zone $5) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS".000Z"'))` : 'x.v'}) from unnest($3::uuid[], $4::jsonb[]) as x(id, v) where t.id = x.id and t.agency_id = $1`, [ctx.agency.id, i.key, part.map((m) => m.id), part.map((m) => JSON.stringify(m.v)), ...(midnight ? [ctx.agency.timezone] : [])]); }
       await q(`update custom_field set type = $2, config = $3, updated_at = $4 where id = $1`, [t.row.id, i.type, JSON.stringify(config), now()]);
-      await recordSetupChange(ctx, { kind: 'field', item: itemOf(i.object, i.key), label: `${base.label}: ${t.row.label}`, before: plain(t.row) as unknown as SetupState, after: { ...plain(t.row), type: i.type, config } as unknown as SetupState, source: 'change', note: `${count(t.moved.length, 'value')} converted` }, q);
+      await recordSetupChange(ctx, { kind: 'field', item: itemOf(i.object, i.key), label: `${base.label}: ${t.row.label}`, before: plain(t.row) as unknown as SetupState, after: { ...plain(t.row), type: i.type, config } as unknown as SetupState, source: 'change', note: t.moved.length ? `${count(t.moved.length, 'value')} converted` : null }, q);
     });
-    invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: i.object, summary: `Changed the type of field “${t.row.label}” on ${base.plural}`, ip: ctx.ip }); return { converted: t.moved.length };
+    invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Changed the type of field “${t.row.label}” on ${base.plural}`, ip: ctx.ip }); return { converted: t.moved.length };
   },
 });

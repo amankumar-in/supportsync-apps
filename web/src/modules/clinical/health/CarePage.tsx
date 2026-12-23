@@ -16,6 +16,7 @@ import { CaseFrame, Side, StatusTag } from '../../foster/CaseFrame';
 import { cPost, errorText, useClinical } from '../api';
 import { ReconcileModal } from '../chart/Reconcile';
 import { MemberLink, PickTag, usePickLabel } from '../shared';
+import { CaseDecision } from '../../programs/case/Decisions';
 import { ClockTag, type Clock } from './clocks';
 
 type Kind = 'transition_event' | 'pregnancy';
@@ -75,7 +76,7 @@ function CarePage({ kind }: { kind: Kind }) {
       ],
       banner: <>
         {stay && !closed && <TextDraft kind="stay" record={{ type: 'transition_event', id: String(r.id) }} />}
-        {g?.endsEcm && !closed && <Alert className="ss-gap-bottom" type="warning" showIcon title={r.type === 'death' ? 'Member deceased' : 'May end ECM enrollment'} description={<><ul className="clc-unknown">{g.information.map((x) => <li key={x}>{x}</li>)}</ul>{g.episodeId && <Link to={`/o/episode/${g.episodeId}`}>Open the case</Link>}</>} />}
+        {stay && <CaseDecision transition={r} facts={closed ? undefined : g?.information} />}
         {!stay && Boolean(r.rescreen_due) && Boolean(r.screened_on) && !closed && <Alert className="ss-gap-bottom" type="warning" showIcon title="Screen again" description={s('rescreen_why')} />}
       </>,
       tabs: [

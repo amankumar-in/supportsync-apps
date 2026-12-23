@@ -1,8 +1,7 @@
 // Staff › Credentials. Follows the Medallion provider dashboard and CAQH ProView: every license, certification and
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
-import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Tabs, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -16,6 +15,9 @@ import { usePick } from './helpers';
 import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
+import { toneOf } from '../../../ui/tone';
 
 interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
 /** What keeps a license from counting although it is on file. */
@@ -62,7 +64,7 @@ function CredentialList({ manage }: { manage: boolean }) {
   const [type, setType] = useState<string>();
   const [form] = Form.useForm<{ source: string }>();
   const state = params.get('state') ?? 'attention';
-  if (board.error) return <Alert type="error" showIcon title="Could not load credentials" description={(board.error as Error).message} />;
+  if (board.error) return <Notice of={[{ tone: 'bad', title: 'Could not load credentials', why: (board.error as Error).message }]} />;
   if (!board.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = board.data;
   const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'incomplete' ? INCOMPLETE.includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
@@ -80,7 +82,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     { title: 'Expiration date', key: 'exp', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.expiry_date ?? '9999').localeCompare(String(b.expiry_date ?? '9999')), render: (_, c) => (c.expiry_date ? <>{formatDate(c.expiry_date)}{c.days_left != null && c.days_left <= 90 ? <Typography.Text type="secondary"> · {c.days_left < 0 ? `${count(-c.days_left, 'day')} ago` : count(c.days_left, 'day')}</Typography.Text> : null}</> : '') },
     { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
     { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : pick('wf_verification_status', c.verification_status)) },
-    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Tag variant="filled">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Tag> : '') },
+    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Status> : '') },
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
   return (
@@ -93,19 +95,19 @@ function CredentialList({ manage }: { manage: boolean }) {
           { value: 'incomplete', label: `Incomplete licenses (${d.counts.incomplete})` }, { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
         ]} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add credential</Button>
+        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>
       </div>
-      <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} scroll={{ x: 'max-content' }} />
+      <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} cards={[]} scroll={{ x: 'max-content' }} />
       {(d.caqh.length > 0 || d.recredential.length > 0) && (
         <section aria-label="CAQH attestation and recredentialing">
           <Typography.Title level={5}>CAQH attestation and recredentialing</Typography.Title>
-          <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} size="small" rowKey={(r) => `${r.kind}${r.user_id}`} pagination={false} scroll={{ x: 'max-content' }}
+          <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} size="small" rowKey={(r) => `${r.kind}${r.user_id}`} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
             dataSource={[...d.caqh.map((c) => ({ ...c, kind: 'CAQH attestation' })), ...d.recredential.map((c) => ({ ...c, kind: 'Recredentialing' }))]}
             columns={[
               { title: 'Staff member', key: 'n', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`} className="ss-row-link">{r.name}</Link> },
               { title: 'Item', dataIndex: 'kind' },
               { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due) },
-              { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={CREDENTIAL_STATE[r.status]?.color}>{r.label}</Tag> },
+              { title: 'Status', key: 's', render: (_, r) => <Status tone={toneOf(CREDENTIAL_STATE[r.status]?.color)}>{r.label}</Status> },
             ]} />
         </section>
       )}
@@ -134,7 +136,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
   const [busy, setBusy] = useState(false);
   const [roundForm] = Form.useForm<{ list: string; checkedOn: dayjs.Dayjs; evidence: string }>();
   const [reviewForm] = Form.useForm<{ result: 'not_a_match' | 'confirmed_match'; note: string }>();
-  if (data.error) return <Alert type="error" showIcon title="Could not load exclusion checks" description={(data.error as Error).message} />;
+  if (data.error) return <Notice of={[{ tone: 'bad', title: 'Could not load exclusion checks', why: (data.error as Error).message }]} />;
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.data;
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); try { await work(); void message.success(done); refresh(); return true; } catch (e) { fail(message, e); return false; } finally { setBusy(false); } };
@@ -143,13 +145,13 @@ function ScreeningTab({ manage }: { manage: boolean }) {
     setBusy(true);
     try { const preview = await api<NonNullable<typeof upload>['preview']>('/api/workforce/screening/import', { json: { csv, fileName: file.name, record: false } }); setUpload({ csv, fileName: file.name, preview }); } catch (e) { fail(message, e); } finally { setBusy(false); }
   };
-  const cell = (c: { last_checked: string | null; result: string | null; due: boolean } | undefined) => (!c?.last_checked ? <Typography.Text type="secondary">Never</Typography.Text> : <>{c.result === 'possible_match' ? <Tag color="red" variant="filled">Possible match</Tag> : c.result === 'confirmed_match' ? <Tag color="red" variant="filled">Confirmed match</Tag> : c.due ? <Tag color="orange" variant="filled">Due</Tag> : <Tag color="green" variant="filled">No match</Tag>} {formatDate(c.last_checked)}</>);
+  const cell = (c: { last_checked: string | null; result: string | null; due: boolean } | undefined) => (!c?.last_checked ? <Typography.Text type="secondary">Never</Typography.Text> : <>{c.result === 'possible_match' ? <Status tone="bad">Possible match</Status> : c.result === 'confirmed_match' ? <Status tone="bad">Confirmed match</Status> : c.due ? <Status tone="warn">Due</Status> : <Status tone="good">No match</Status>} {formatDate(c.last_checked)}</>);
   return (
     <div className="wf-stack">
       {d.openMatches.length > 0 && (
         <section aria-label="Possible matches">
           <Typography.Title level={5}>Possible matches to review</Typography.Title>
-          <DataTable opens={{ run: (r) => setReview(r), when: () => manage }} size="small" rowKey="id" pagination={false} dataSource={d.openMatches} scroll={{ x: 'max-content' }}
+          <DataTable opens={{ run: (r) => setReview(r), when: () => manage }} size="small" rowKey="id" pagination={false} dataSource={d.openMatches} cards={[]} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Staff member', key: 'p', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person}</Link> },
               { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
@@ -162,9 +164,9 @@ function ScreeningTab({ manage }: { manage: boolean }) {
       <div className="wf-filters">
         <Typography.Text>{d.dueCount} of {d.people.length} staff due · every {count(d.everyDays, 'day')}</Typography.Text>
         {manage && <Button disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
-        {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<UploadOutlined />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
+        {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
       </div>
-      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
         rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}
         columns={[
           { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`} className="ss-row-link">{r.name}</Link> },
@@ -185,8 +187,8 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         {upload && (
           <div className="wf-stack">
             <Typography.Text>{upload.fileName} · {count(upload.preview.rows, 'row')} · {upload.preview.staffChecked} staff compared by name and NPI</Typography.Text>
-            {upload.preview.matches.length === 0 ? <Alert type="success" showIcon title="No matches" /> : (
-              <Alert type="warning" showIcon title={`${upload.preview.matches.length} possible ${upload.preview.matches.length === 1 ? 'match' : 'matches'}`} description={<ul className="wf-org">{upload.preview.matches.map((m) => <li key={`${m.user_id}${m.detail}`}><strong>{m.name}</strong>: {m.detail}</li>)}</ul>} />
+            {upload.preview.matches.length === 0 ? <Notice of={[{ tone: 'info', title: 'No matches' }]} /> : (
+              <Notice of={[{ tone: 'warn', title: `${upload.preview.matches.length} possible ${upload.preview.matches.length === 1 ? 'match' : 'matches'}`, why: <ul className="wf-org">{upload.preview.matches.map((m) => <li key={`${m.user_id}${m.detail}`}><strong>{m.name}</strong>: {m.detail}</li>)}</ul> }]} />
             )}
             <Typography.Text type="secondary">A possible match is not an exclusion. Another staff member reviews it.</Typography.Text>
           </div>
@@ -213,7 +215,7 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<string>('open');
   const [onlyOverdue, setOnlyOverdue] = useState(false);
-  if (data.error) return <Alert type="error" showIcon title="Could not load payer enrollment" description={(data.error as Error).message} />;
+  if (data.error) return <Notice of={[{ tone: 'bad', title: 'Could not load payer enrollment', why: (data.error as Error).message }]} />;
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.data;
   const rows = d.list.filter((e) => (status === 'all' ? true : status === 'open' ? ['not_started', 'submitted', 'in_process'].includes(e.status) : status === 'active' ? e.active_today : e.status === status) && (!onlyOverdue || e.follow_up_overdue));
@@ -225,19 +227,19 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
         <div className="wf-figure"><span className="wf-figure-value">{d.counts.active}</span><span className="wf-figure-label">Active</span></div>
         <div className={`wf-figure${d.counts.follow_up_overdue ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{d.counts.follow_up_overdue}</span><span className="wf-figure-label">Follow-up overdue</span></div>
         <div className="wf-figure"><span className="wf-figure-value">{d.counts.renewals_due}</span><span className="wf-figure-label">Renewals due</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{d.medianTurnaroundDays ?? '–'}</span><span className="wf-figure-label">Median days to decision</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{d.medianTurnaroundDays ?? ''}</span><span className="wf-figure-label">Median days to decision</span></div>
       </section>
       <div className="wf-filters">
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'open', label: 'Pending' }, { value: 'active', label: 'Active' }, { value: 'denied', label: 'Denied' }, { value: 'ended', label: 'Ended' }, { value: 'all', label: 'All' }]} />
         <Checkbox checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)}>Follow-up overdue</Checkbox>
-        {manage && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add enrollment</Button>}
+        {manage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add enrollment</Button>}
       </div>
-      <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Enrollment', key: 'n', render: (_, e) => <Link to={`/o/payer_enrollment/${e.id}`} className="ss-row-link">{e.number ?? 'Open'}</Link> },
           { title: 'Provider', key: 'p', sorter: (a, b) => String(a.person ?? '').localeCompare(String(b.person ?? '')), render: (_, e) => (e.user_id ? <Link to={`/workforce/staff/${e.user_id}?tab=credentials`}>{e.person}</Link> : 'Agency') },
           { title: 'Payer', dataIndex: 'payer', sorter: (a, b) => String(a.payer ?? '').localeCompare(String(b.payer ?? '')) },
-          { title: 'Status', key: 's', render: (_, e) => <Tag variant="filled" color={STATUS_COLOR[e.status]}>{pick('wf_enrollment_status', e.status)}</Tag> },
+          { title: 'Status', key: 's', render: (_, e) => <Status tone={toneOf(STATUS_COLOR[e.status])}>{pick('wf_enrollment_status', e.status)}</Status> },
           { title: 'Date submitted', key: 'sub', responsive: ['md'], render: (_, e) => (e.submitted_date ? <>{formatDate(e.submitted_date)}{e.days_pending != null ? <Typography.Text type="secondary"> · {count(e.days_pending, 'day')}</Typography.Text> : null}</> : '') },
           { title: 'Follow-up date', key: 'f', render: (_, e) => (e.follow_up_date ? <span className={e.follow_up_overdue ? 'wf-late' : undefined}>{formatDate(e.follow_up_date)}</span> : '') },
           { title: 'Effective date', key: 'e', responsive: ['lg'], render: (_, e) => formatDate(e.effective_date) },

@@ -1,16 +1,15 @@
 // Admin, Documents: storage, sharing rules, Trash, file types, categories with their folders, tag colors, and what left
 // the agency. Precedent: the Drive and Box admin consoles.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Progress, Select, Skeleton, Switch, Tabs } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
 import '../../styles/documents-files.css';
-import { act, errorText, formatBytes, type DocumentSettings } from './api';
+import { act, errorText, formatBytes } from './api';
 
 interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string> }
 interface Setup {
@@ -28,7 +27,6 @@ export function DocumentAdminPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'rules';
   const q = useQuery({ queryKey: ['documents', 'setup'], queryFn: () => act<Setup>('read_document_setup'), enabled: can('setup.customize') });
-  const overview = useQuery({ queryKey: ['documents', 'overview'], queryFn: () => api<{ settings: DocumentSettings }>('/api/documents/overview'), enabled: can('setup.customize') && can('document.view') });
   const [editing, setEditing] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
   const reload = () => client.invalidateQueries({ queryKey: ['documents'] });
@@ -43,28 +41,23 @@ export function DocumentAdminPage() {
   if (q.isLoading) return <Page><Head title="Documents" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !q.data) return <Page><Head title="Documents" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const d = q.data;
-  const limit = overview.data?.settings.storage_limit_gb ?? 0;
-  const used = d.usage.limitBytes ? Math.round((d.usage.bytes / d.usage.limitBytes) * 100) : null;
 
   return (
     <Page>
       <Head title="Documents" />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
-        { key: 'rules', label: 'Sharing and storage', children: (
-          <Form key={JSON.stringify([d.settings, limit])} layout="vertical" className="dx-admin" initialValues={{ ...d.settings, storage_limit_gb: limit }} onFinish={(v: Setup['settings'] & { storage_limit_gb: number }) => void run(async () => {
-            const { storage_limit_gb, ...rest } = v;
-            await act('update_library_settings', rest);
-            await api('/api/documents/settings', { method: 'PUT', json: { storage_limit_gb } });
+        { key: 'rules', label: 'Sharing and keeping', children: (
+          <Form key={JSON.stringify(d.settings)} layout="vertical" className="dx-admin" initialValues={d.settings} onFinish={(v: Partial<Setup['settings']>) => void run(async () => {
+            // Only what the form shows is sent; every other setting stays as it is.
+            await act('update_library_settings', v);
           }, 'Settings saved')}>
             <Section title="Sharing">
               <Form.Item name="public_links" label="Links for anyone, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
               <Form.Item name="upload_links" label="Upload links for outside people" valuePropName="checked"><Switch /></Form.Item>
             </Section>
-            <Section title="Keeping and limits">
+            <Section title="Keeping">
               <Form.Item name="trash_days" label="Days in Trash before permanent delete" rules={[{ required: true, message: 'Days in Trash is required.' }]}><InputNumber min={1} max={3650} /></Form.Item>
               <Form.Item name="blocked_types" label="Refused file types"><Select mode="multiple" options={d.types.map((t) => ({ value: t, label: `.${t}` }))} placeholder="None" /></Form.Item>
-              <Form.Item name="storage_limit_gb" label="Storage limit (GB, 0 for none)"><InputNumber min={0} max={100000} /></Form.Item>
-              <Form.Item name="storage_warn_percent" label="Warn at (% of the limit)"><InputNumber min={50} max={100} /></Form.Item>
             </Section>
             <Button type="primary" htmlType="submit" loading={busy}>Save settings</Button>
           </Form>
@@ -90,8 +83,7 @@ export function DocumentAdminPage() {
         ) },
         { key: 'usage', label: 'Usage', children: (
           <>
-            {used !== null && <Progress percent={Math.min(100, used)} status={used >= d.settings.storage_warn_percent ? 'exception' : 'normal'} />}
-            <Facts items={[['Used', `${formatBytes(d.usage.bytes)}${d.usage.limitBytes ? ` of ${formatBytes(d.usage.limitBytes)}` : ''}`], ['Documents', d.usage.documents.toLocaleString('en-US')], ['Versions', d.usage.versions.toLocaleString('en-US')], ['In trash', d.usage.trashed.toLocaleString('en-US')]]} />
+            <Facts items={[['Used', `${formatBytes(d.usage.bytes)}`], ['Documents', d.usage.documents.toLocaleString('en-US')], ['Versions', d.usage.versions.toLocaleString('en-US')], ['In trash', d.usage.trashed.toLocaleString('en-US')]]} />
             <DataTable opens={null} rowKey={(r) => r.category ?? 'none'} dataSource={d.usage.byCategory} pagination={false} columns={[
               { title: 'Category', render: (_, r) => <b>{d.categories.find((c) => c.value === r.category)?.label ?? 'No category'}</b> },
               { title: 'Documents', dataIndex: 'documents', align: 'right' },

@@ -45,9 +45,6 @@ route('POST /api/billing/charges', 'create_charge', 'Create a charge by hand', '
 route('POST /api/billing/charges/from-note/:id', 'create_charge_from_note', 'Create a charge from note', 'final', 'Makes the charge for a signed, billable note. id: the note.');
 route('POST /api/billing/charges/:id/recheck', 'recheck_charge', 'Run a charge\'s checks again', 'change', 'Runs the billing checks on one charge again and updates its status and holds. id: the charge.');
 route('POST /api/billing/charges/recheck', 'recheck_charges', 'Recheck many charges', 'change', 'Runs billing checks again on held, ready or all charges, optionally for one member or health plan.', { fields: { memberId: 'member id', payerId: 'health plan id' } });
-route('POST /api/billing/charge-batches/:id/close', 'close_charge_batch', 'Close a charge batch', 'final', 'Closes a batch of hand-entered charges against the control count and total. id: the charge batch.', { fields: { controlTotal: 'dollars' } });
-route('POST /api/billing/charge-batches/:id/reopen', 'reopen_charge_batch', 'Reopen a charge batch', 'change', 'Opens a closed charge batch again, with a reason. id: the charge batch.');
-route('POST /api/billing/charge-batches/:id/recount', 'recount_charge_batch', 'Recount a charge batch', 'change', 'Counts and totals the charges in a charge batch again. id: the charge batch.');
 route('GET /api/billing/queue', 'get_billing_queue_counts', 'Get billing queue counts', 'read', 'Returns counts and amounts of ready, held and deadline-risk charges, claims by status, and holds by reason.');
 route('POST /api/billing/claims/build', 'build_claims', 'Build claims from charges', 'draft', 'Groups ready charges into draft claims; limit by charges, health plan, program, member or last service date.', { fields: { lineIds: 'charge ids', payerId: 'health plan id', programId: 'program id', memberId: 'member id', through: 'last service date' } });
 route('GET /api/billing/claims/:id', 'get_claim', 'Get a claim', 'read', 'Returns one claim with its charges, checks and history. id: the claim.');
@@ -149,7 +146,8 @@ route('GET /api/billing/reference/:list', 'search_billing_reference_codes', 'Loo
 route('POST /api/billing/reference/service-codes/seed', 'add_starter_service_codes', 'Add starter service codes', 'change', 'Adds the published starting set of service codes that are missing.');
 route('POST /api/billing/units/preview', 'preview_billing_units', 'Preview units and price', 'read', 'Shows the units and money that minutes would make under a rule. Saves nothing.', { fields: { rate: 'dollars', chargeRate: 'dollars' } });
 skip('a person decides what is coded, held and released', 'POST /api/billing/charges/:id/override', 'PATCH /api/billing/charges/:id/correct', 'POST /api/billing/charges/:id/non-billable', 'POST /api/billing/charges/:id/restore');
-skip('file download', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'POST /api/billing/statements/mail-file');
+skip('charge batches are out of the screens', 'POST /api/billing/charge-batches/:id/close', 'POST /api/billing/charge-batches/:id/reopen', 'POST /api/billing/charge-batches/:id/recount');
+skip('file download', 'GET /api/billing/payer-files/:source/:id', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'POST /api/billing/statements/mail-file');
 skip('shows a payment link with a secret token', 'POST /api/billing/payments/start');
 skip('the person records the member’s consent on the screen', 'POST /api/billing/member-accounts/:id/methods', 'POST /api/billing/member-accounts/:id/plans');
 skip('runs by itself when the screen opens', 'POST /api/billing/medicare/starting-types');

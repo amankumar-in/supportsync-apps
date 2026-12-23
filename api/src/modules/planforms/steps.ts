@@ -17,6 +17,7 @@ import { getDocument } from '../documents/files.js';
 import { sendOutside } from '../documents/sharing.js';
 import type { Subject } from './facts.js';
 import { load, view, type Entries } from './forms.js';
+import { boxName, inWords } from './names.js';
 import { internal } from './internal.js';
 import { formDef } from './maps.js';
 import { readBack, type Values } from './pdf.js';
@@ -68,13 +69,25 @@ export async function afterAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' |
 }
 
 const formId = z.uuid('Form is required.').describe('The plan form.');
+/** The plan's answer to a form that was sent. The closing of a case records it here too, so that staff enter it once. */
+export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; note?: string | null }): Promise<void> {
+  const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged' && r.status !== 'sent') throw conflict('Record that the form was sent first. An answer needs a form the plan has.'); if (i.on < (agencyDay(ctx, r.sent_at) ?? i.on)) throw fieldError('on', 'The answer cannot be before the form was sent.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
+  const received = r.acknowledged_at ? {} : { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id, ack_reference: i.reference || 'Came with the plan’s answer' };
+  await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
+}
 defineAction({
   name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.finalize'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
   input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
   run: async (ctx, i) => {
-    const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged' && r.status !== 'sent') throw conflict('Record that the form was sent first. An answer needs a form the plan has.'); if (i.on < (agencyDay(ctx, r.sent_at) ?? i.on)) throw fieldError('on', 'The answer cannot be before the form was sent.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
-    const received = r.acknowledged_at ? {} : { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id, ack_reference: i.reference || 'Came with the plan’s answer' };
-    await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note }); return view(ctx, i.form_id);
+    await answerForm(ctx, i); return view(ctx, i.form_id);
+  },
+});
+defineAction({
+  name: 'record_billing_readiness', title: 'Record billing readiness of an assessment', effect: 'change', permission: ['billing.submit'], description: 'Billing staff record whether an assessment on a plan’s form is ready to bill, and what is missing when it is not. It is its own status: the clinical approval and the plan’s answer do not set it, and it sets neither.',
+  input: z.object({ form_id: formId, status: z.enum(['ready', 'not_ready'], 'Billing readiness is required.').describe('Ready to bill or not.'), note: z.string().trim().max(1000).nullish().describe('What is missing, when it is not ready.') }),
+  run: async (ctx, i) => {
+    const { record: r } = await load(ctx, i.form_id); if (r.form_kind !== 'assessment') throw conflict('Billing readiness is recorded for assessments only.'); if (['superseded', 'cancelled'].includes(String(r.status))) throw conflict('This version is no longer in use.'); if (i.status === 'not_ready' && !i.note) throw fieldError('note', 'Say what is missing.');
+    await save(ctx, i.form_id, { billing_status: i.status, billing_by: ctx.user.id, billing_at: now().toISOString(), billing_note: i.note || null }, i.status === 'ready' ? 'Ready to bill' : `Not ready to bill: ${i.note}`); return view(ctx, i.form_id);
   },
 });
 defineAction({
@@ -105,7 +118,7 @@ defineAction({
   run: async (ctx, i) => {
     const { record: r, form: old } = await load(ctx, i.form_id); if (r.status !== 'draft') throw conflict('Only a draft can move. A final copy keeps its edition: correct it instead.'); if (r.review_status === 'pending') throw conflict('This form is with its reviewer.'); const next = formDef(String(r.form_set), old.id); if (!next || (next.sha256 === old.sha256 && (next.mapId ?? null) === (old.mapId ?? null))) throw conflict('This draft is on the current edition.');
     const same = new Set(next.controls.filter((c) => old.controls.some((o) => o.name === c.name && (o.on ?? '') === (c.on ?? '') && o.type === c.type && o.label === c.label && (o.labelRight ?? '') === (c.labelRight ?? '') && o.fill === c.fill)).map((c) => (c.on ? `${c.name}|${c.on}` : c.name))); const e = { text: {}, checks: {}, attested: {}, ...((r.entries ?? {}) as Partial<Entries>) } as Entries; const kept: Entries = { text: {}, checks: {}, attested: {} }; const again: string[] = [];
-    const words = (name: string) => { const c = old.controls.find((x) => x.name === name); return c ? (c.type === 'check' ? c.labelRight || c.label : c.label).replace(/[*:]+/g, '').trim() || `page ${c.page}` : name; };
+    const words = (name: string) => { const c = old.controls.find((x) => x.name === name); return c ? inWords({ label: boxName(c), asks: c.asks }) || `page ${c.page}` : name; };
     for (const [k, v] of Object.entries(e.text)) if (same.has(k)) kept.text[k] = v; else again.push(words(k)); for (const [k, v] of Object.entries(e.checks)) if (same.has(`${k}|${v}`)) { kept.checks[k] = v; if (e.attested[k]) kept.attested[k] = e.attested[k]!; } else again.push(words(k));
     await save(ctx, i.form_id, { entries: kept, blank_sha256: next.sha256, form_map_id: next.mapId ?? null, form_map_version: next.mapVersion ?? 1, form_number: next.number || null, form_title: next.title, review_status: null, reviewed_by: null, reviewed_at: null }, `Moved to the plan’s new edition${again.length ? `; ${again.length} to enter again` : ''}`); return { form: await view(ctx, i.form_id), again };
   },

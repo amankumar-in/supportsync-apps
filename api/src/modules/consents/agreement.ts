@@ -11,6 +11,9 @@ import { renderTemplate } from '../documents/template.js';
 import { allForms, draftAllowed, wordingProblem, type FormLanguage } from './forms.js';
 
 export interface Agreement { state: 'given' | 'withdrawn' | 'none'; id: string | null; number: string | null; on: string | null }
+/** A phone number as it is written on a page a person reads. */
+const shownPhone = (value: string | null | undefined) => { const d = String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(value ?? ''); };
+
 export async function agreementOf(agency: Pick<AgencyRow, 'id' | 'timezone'>, memberId: string): Promise<Agreement> {
   const rows = await query<Record<string, unknown>>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = 'electronic_records' and deleted_at is null and signed_on is not null order by created_at desc limit 1`, [agency.id, memberId]);
   const last = rows[0];
@@ -24,7 +27,7 @@ export async function agreementText(agency: AgencyRow, member: { first_name?: un
   const form = (await allForms(agency.id)).find((f) => f.consent_type === 'electronic_records' && f.active);
   if (!form || wordingProblem(form, language, draftAllowed(agency, member))) return null;
   const { texts } = form.wording[language];
-  return { title: texts.title!, body: renderTemplate(texts.body!, { agency: { name: agency.name, phone: agency.phone ?? '' } }, dayIn(agency.timezone, now())).text, template_id: form.key, version: form.version ?? 1 };
+  return { title: texts.title!, body: renderTemplate(texts.body!, { agency: { name: agency.name, phone: shownPhone(agency.phone) } }, dayIn(agency.timezone, now())).text, template_id: form.key, version: form.version ?? 1 };
 }
 
 export async function recordAgreement(ctx: Ctx, input: { memberId: string; name: string; language: FormLanguage; requestId?: string | null; template?: { template_id: string; version: number } | null }): Promise<string> {

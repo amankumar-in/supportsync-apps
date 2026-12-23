@@ -2,6 +2,7 @@
 // (programs/county.ts, county_session), with the program's own rule for a missed class. Billing reads that decision and never makes one of its own: a claim
 // whose charges say something else does not go out until one of the two is corrected.
 import type { Ctx } from '../../lib/context.js';
+import { mine } from './access.js';
 import { count, usDay } from '../../lib/words.js';
 import { DV } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
@@ -62,13 +63,14 @@ export const attendanceWord = (c: CountyClass | undefined): string => (!c || CAM
 
 /** Classes that the county pays by unit and that have no charge yet, also missed ones. Who is in a domestic violence group is named only to people with that permission; for others they are counted. */
 export async function classesWithoutCharge(ctx: Ctx, from: string, to: string): Promise<{ classes: Row[]; classes_hidden: number }> {
+  const params: unknown[] = [ctx.agency.id, from, to]; const open = mine(ctx, 'member', 's.member_id', params);
   const all = await query<Row & { service: string }>(
     `select s.id, s.event_id, s.on_date::text as date, s.member_id, concat_ws(', ', m.last_name, m.first_name) as member, coalesce(e.title, s.title) as title, s.units::float as units, c.service, c.program_id, c.payer_id, c.episode_id, e.staff_id, u.name as staff, x->>'attendance' as attendance
        from county_session s join o_county_authorization c on c.id = s.county_authorization_id and c.agency_id = s.agency_id join o_member m on m.id = s.member_id and m.deleted_at is null join o_calendar_event e on e.id = s.event_id and e.deleted_at is null left join "user" u on u.id = e.staff_id
        left join lateral (select r.value as x from jsonb_array_elements(coalesce(e.roster, '[]'::jsonb)) r where r.value->>'member_id' = s.member_id::text limit 1) r on true
       where s.agency_id = $1 and s.invoice is true and s.units > 0 and s.on_date between $2::date and $3::date
-        and not exists (select 1 from o_service_line l where l.agency_id = s.agency_id and l.member_id = s.member_id and l.calendar_event_id = s.event_id and l.deleted_at is null and l.voided_at is null)
-      order by s.on_date limit 500`, [ctx.agency.id, from, to]);
+        and not exists (select 1 from o_service_line l where l.agency_id = s.agency_id and l.member_id = s.member_id and l.calendar_event_id = s.event_id and l.deleted_at is null and l.voided_at is null) and ${open}
+      order by s.on_date limit 500`, params);
   const classes = ctx.can('dv.roster') ? all : all.filter((x) => !DV.includes(x.service)); return { classes: classes.map((x) => ({ ...x, attendance: attendanceWord(x as unknown as CountyClass) })), classes_hidden: all.length - classes.length };
 }
 

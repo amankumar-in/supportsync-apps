@@ -21,7 +21,7 @@ export function MessagesPage({ me }: { me: Me }) {
   const queries = useQueryClient();
   const [params, setParams] = useSearchParams();
   const open = params.get('t'); const writing = params.get('new') === '1';
-  const [find, setFind] = useState(''); const [showHidden, setShowHidden] = useState(false);
+  const [find, setFind] = useState('');
   const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<Data>('/api/portal/messages'), refetchInterval: 30_000 });
   const unread = q.data?.threads.find((x) => x.id === open)?.unread;
   useEffect(() => { if (unread) void papi('/api/portal/messages/read', { json: {} }).then(() => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); }).catch(() => undefined); }, [unread, open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,10 +49,7 @@ export function MessagesPage({ me }: { me: Me }) {
   );
 
   const words = find.trim().toLowerCase();
-  const shown = data.threads.filter((x) => (words
-    ? topicName(x.topic).toLowerCase().includes(words) || data.messages.some((m) => m.thread_id === x.id && (m.body.toLowerCase().includes(words) || m.name.toLowerCase().includes(words)))
-    : showHidden || !x.hidden)).sort((a, b) => Number(b.saved) - Number(a.saved));
-  const put = data.threads.filter((x) => x.hidden).length;
+  const shown = data.threads.filter((x) => !words || topicName(x.topic).toLowerCase().includes(words) || data.messages.some((m) => m.thread_id === x.id && (m.body.toLowerCase().includes(words) || m.name.toLowerCase().includes(words))));
   return (
     <>
       <h1 className="pt-hello">{t.messages}</h1>
@@ -62,10 +59,9 @@ export function MessagesPage({ me }: { me: Me }) {
       {shown.length === 0 ? <p className="pt-quiet">{t.nothingFound}</p> : (
         <ul className="pt-rows">{shown.map((x) => (
           <Row key={x.id} icon="chat" onClick={() => setParams({ t: x.id })} title={x.from.team ? [x.from.name, x.from.role].filter(Boolean).join(', ') : t.youWrote} line={<>{x.preview}<br />{[topicName(x.topic), longDate(x.last_at, lang)].join(' · ')}</>}
-            tag={x.unread || x.saved ? <>{x.unread > 0 && <Tag color="red">{t.newMessages(x.unread)}</Tag>}{x.saved && <Tag>{t.savedTag}</Tag>}</> : undefined} />
+            tag={x.unread > 0 ? <Tag color="red">{t.newMessages(x.unread)}</Tag> : undefined} />
         ))}</ul>
       )}
-      {put > 0 && !words && <Button type="link" className="pt-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? t.hidePutAway : t.showPutAway(put)}</Button>}
       {data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}
     </>
   );
@@ -77,9 +73,6 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
   const end = useRef<HTMLDivElement | null>(null);
   const mine = data.messages.filter((m) => m.thread_id === thread.id);
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [mine.length]);
-  const mark = async (patch: { saved?: boolean; hidden?: boolean }) => {
-    try { await papi(`/api/portal/messages/threads/${thread.id}`, { json: patch }); onSent(); if (patch.hidden) onBack(); } catch (e) { void message.error(say(e, t)); }
-  };
   return (
     <>
       <BackLink label={t.allMessages} onClick={onBack} />
@@ -99,9 +92,7 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
         {data.can_write ? <Composer threadId={thread.id} onSent={onSent} /> : <p className="pt-quiet">{t.messagesEnded}</p>}
       </Card>
       <div className="pt-actions pt-no-print">
-        <Button size="large" onClick={() => void mark({ saved: !thread.saved })}>{thread.saved ? t.unsave : t.keep}</Button>
         <Button size="large" onClick={() => window.print()}>{t.print}</Button>
-        <Button size="large" onClick={() => void mark({ hidden: !thread.hidden })}>{thread.hidden ? t.putBack : t.putAway}</Button>
       </div>
     </>
   );
@@ -111,7 +102,8 @@ const MOST_FILES = 5;
 function Composer({ threadId, topics, onSent }: { threadId?: string; topics?: string[]; onSent: (messageId: string | null) => void }) {
   const { t } = usePortal();
   const { message } = App.useApp();
-  const [text, setText] = useState(''); const [topic, setTopic] = useState<string>(); const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(''); const [asked] = useSearchParams(); const wanted = asked.get('topic');
+  const [topic, setTopic] = useState<string | undefined>(wanted && topics?.includes(wanted) ? wanted : undefined); const [files, setFiles] = useState<File[]>([]);
   const [state, setState] = useState<'idle' | 'sending' | 'waiting'>('idle'); const [problem, setProblem] = useState<string | null>(null);
   const chooser = useRef<HTMLInputElement | null>(null);
   // One key for one message: however often the phone has to try, the server keeps it once.

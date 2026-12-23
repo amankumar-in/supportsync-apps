@@ -1,5 +1,5 @@
 // Small building blocks shared by the funding screens: page frame, status tags, the form dialog and the reason dialog.
-import { Alert, App, Col, Form, Input, Modal, Row, Select, Tabs, Typography } from 'antd';
+import { App, Col, Form, Input, Modal, Row, Select, Tabs, Typography } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../../../lib/api';
@@ -10,6 +10,7 @@ import type { FieldDef, Filter, RecordRow } from '../../../lib/types';
 import { DateInput, FieldInput, LookupInput } from '../../../platform/FieldInput';
 import { errorText } from '../../billing/shared';
 import { fundingPaths } from './data';
+import { Notice } from '../../../ui/Page';
 
 export { errorText };
 export { Loaded, LoadError, Money, NoAccess, NothingHere, PickTag, DeadlineTag, deadlineInfo, usePhone, usePickLabel, count, saveCsv, readFileText } from '../../billing/shared';
@@ -108,8 +109,8 @@ export function RecordModal({ object, fields: keys, open, onClose, onSaved, reco
   };
   return (
     <Modal open={open} title={title} okText="Save" onOk={() => void submit()} onCancel={onClose} confirmLoading={save.isPending} destroyOnHidden width={680} className="wf-fund-modal">
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional" onFinish={() => void submit()}>
+      <Notice of={[error && { tone: 'bad', title: error }]} />
+      <Form form={form} layout="vertical" onFinish={() => void submit()}>
         <Row gutter={16}>
           {fields.filter(visible).map((f) => (
             <Col key={f.key} xs={24} md={f.type === 'textarea' ? 24 : 12}>
@@ -152,8 +153,8 @@ export function ActionModal({ request, onClose }: { request: ActionRequest | nul
   return (
     <Modal open={Boolean(request)} title={request?.title} okText={request?.okText} okButtonProps={{ danger: request?.danger, loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
       {request?.intro && <Typography.Paragraph>{request.intro}</Typography.Paragraph>}
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional">
+      <Notice of={[error && { tone: 'bad', title: error }]} />
+      <Form form={form} layout="vertical">
         {request?.fields?.map((f) => (
           <Form.Item key={f.name} name={f.name} label={f.label} rules={f.required ? [{ required: true, whitespace: true, message: `${f.label} is required.` }] : undefined}>
             {f.kind === 'date' ? <DateInput /> : f.kind === 'select' ? <Select options={f.options} placeholder="Select" /> : f.kind === 'textarea' ? <Input.TextArea rows={3} maxLength={2000} showCount placeholder={f.placeholder} /> : <Input maxLength={500} placeholder={f.placeholder} />}
