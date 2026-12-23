@@ -15,6 +15,7 @@ import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
 import { agencyToday } from '../../lib/format';
 import { dateFormats } from '../../lib/dates-input';
+import { templateSubtask } from './templateLines';
 
 interface Template { id: string; name: string; subject: string; type: string | null; priority: string | null; due_in_days: number | null; description: string | null; checklist: unknown; queue_id: string | null }
 
@@ -58,8 +59,9 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         ...Object.fromEntries(own.filter((f) => v[f.key] !== undefined && v[f.key] !== '').map((f) => [f.key, v[f.key]])),
       } });
       // The template's subtasks go to the same person and member.
-      for (const subject of (form.getFieldValue('_subtasks') as string[] | undefined) ?? []) {
-        await api('/api/o/task', { json: { subject, status: 'open', parent_task_id: created.id, assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null } });
+      for (const line of (form.getFieldValue('_subtasks') as string[] | undefined) ?? []) {
+        const { subject, days } = templateSubtask(line);
+        await api('/api/o/task', { json: { subject, due_date: days === null ? null : dayjs(today).add(days, 'day').format('YYYY-MM-DD'), status: 'open', parent_task_id: created.id, assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null } });
       }
       void message.success(v.queue_id && !v.assignee_id ? 'Added to queue' : !v.assignee_id || v.assignee_id === meta.user.id ? 'Task added' : `Assigned to ${people.find((p) => p.value === v.assignee_id)?.label ?? 'user'}`);
       form.resetFields(); onCreated(created.id); onClose();
