@@ -22,6 +22,9 @@ registerDdl(
 
 /** Every route that puts a staff member's signature on a record. */
 export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend']);
+/** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
+export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row']);
+const checked = (url: string | undefined) => SIGNING_ROUTES.has(url ?? '') || RELEASE_ROUTES.has(url ?? '');
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
@@ -44,17 +47,17 @@ export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string,
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '')) return;
-    const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off') return;
+    const release = RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request.routeOptions.url)) return;
+    const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off' && !release) return;
     // Returning work to its author signs nothing.
     if ((request.body as { decision?: string } | null)?.decision === 'returned') return;
-    const session = await sessionOf(request); const minutes = signingCheck === 'each' ? ONE_SIGNATURE_MINUTES : signingMinutes;
+    const session = await sessionOf(request); const minutes = signingCheck === 'each' || release ? ONE_SIGNATURE_MINUTES : signingMinutes;
     const [ok] = await query<{ at: Date }>(`select at from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, session]);
-    if (!ok || new Date(ok.at).getTime() < now().getTime() - minutes * 60_000) throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to sign.');
+    if (!ok || new Date(ok.at).getTime() < now().getTime() - minutes * 60_000) throw new HttpError(403, 'identity_needed', release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
   });
   // One check, one signature. A signature that was refused keeps the check, so the person fixes the note and does not type twice.
   app.addHook('onResponse', async (request, reply) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '') || reply.statusCode >= 400) return;
+    if (request.method !== 'POST' || !checked(request.routeOptions.url) || reply.statusCode >= 400) return;
     const ctx = await requireMember(request).catch(ifMissing(null)); if (ctx && policyOf(ctx.agency).signingCheck === 'each') await query(`delete from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, await sessionOf(request)]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });

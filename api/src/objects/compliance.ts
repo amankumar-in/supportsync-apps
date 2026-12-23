@@ -4,8 +4,9 @@
 // grievances, and MRO and Epic Release of Information for records requests.
 // Nothing here appears on the member's chart or timeline: a complaint must not change how a member is treated.
 import { isSystemWrite } from './clinical.js';
-import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
+import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
 import type { ObjectHooks, RecordRow } from '../platform/types.js';
@@ -29,8 +30,15 @@ list('privacy_stage', 'Privacy incident status', [c('reported', 'Reported', 'blu
 list('privacy_category', 'Privacy incident category', ['Sent to the wrong person', 'Seen by the wrong person', 'Lost or stolen device', 'Lost or stolen paper', 'Shared account or password', 'Phishing or malware', 'System outage', 'Vendor incident', 'Improper disposal', 'Attempt, no access', 'Other']);
 list('privacy_severity', 'Severity', [c('1', '1 Critical', 'red'), c('2', '2 High', 'orange'), c('3', '3 Medium', 'gold'), c('4', '4 Low')], true);
 list('privacy_risk', 'Risk level', [c('low', 'Low'), c('medium', 'Medium', 'gold'), c('high', 'High', 'red')], true);
-list('privacy_decision', 'Breach decision', [c('breach', 'Breach', 'red'), c('not_breach', 'Not a breach'), c('exception', 'Exception applies')], true);
-list('privacy_notice_to', 'Outside notice', [c('hhs', 'Federal regulator (HHS)'), c('state', 'State agency'), c('plan', 'Health plan'), c('media', 'Media'), c('other', 'Other')], true);
+// 45 CFR 164.402: a breach is presumed unless the risk assessment shows a low probability of compromise, or one of three exceptions applies.
+list('privacy_decision', 'Breach decision', [c('breach', 'Breach', 'red'), c('low_probability', 'Low probability of compromise'), c('exception', 'Exception applies'), c('not_breach', 'Not a breach')], true);
+list('privacy_exception', 'Breach exception', [c('good_faith', 'Unintentional access by staff in good faith'), c('inadvertent', 'Inadvertent disclosure between authorized people'), c('not_retained', 'Recipient could not have kept the information')], true);
+list('containment_action', 'Containment action', [c('sessions_ended', 'Sessions ended'), c('password_reset', 'Password or credential revoked'), c('integration_off', 'Integration turned off'), c('device_locked', 'Device locked or wiped'), c('return_asked', 'Recipient asked to return or destroy'), c('destruction_confirmed', 'Destruction confirmed by recipient'), c('retrieved', 'Information retrieved'), c('access_removed', 'Access removed'), c('other', 'Other')]);
+list('delay_form', 'Law enforcement request', [c('written', 'In writing'), c('oral', 'Spoken')], true);
+list('outside_method', 'Method sent', [c('plan_portal', 'Website or portal'), c('secure_email', 'Secure email'), c('email', 'Email'), c('phone', 'Phone'), c('fax', 'Fax'), c('mail', 'Mail'), c('in_person', 'In person')], true);
+list('concern_from', 'Reported by', [c('staff', 'Staff'), c('member', 'Member'), c('family', 'Family or helper'), c('outside', 'Someone outside the agency')], true);
+list('grievance_handling', 'Grievances decided by', [c('plan', 'Health plan'), c('agency', 'Agency')], true);
+list('privacy_notice_to', 'Outside notice', [c('hhs', 'Federal regulator (HHS)'), c('ag', 'California Attorney General'), c('state', 'State agency'), c('plan', 'Health plan'), c('owner', 'Owner of the data'), c('media', 'Media'), c('other', 'Other')], true);
 list('records_kind', 'Request type', [c('copies', 'Copies'), c('inspect', 'Inspection'), c('amendment', 'Amendment'), c('accounting', 'Accounting of disclosures')], true);
 list('amendment_decision', 'Amendment decision', [c('accepted', 'Accepted', 'green'), c('denied', 'Denied', 'orange')], true);
 list('second_review_decision', 'Second review decision', [c('upheld', 'Withholding upheld'), c('released', 'Release the records', 'green')], true);
@@ -66,6 +74,43 @@ const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, check
     }
   },
   beforeDelete: () => { throw badRequest(`A ${label} is kept for the record and cannot be deleted. Close it instead.`); },
+});
+
+/** The legal clocks count from the day of discovery, which follows from the moment in the agency's time zone. */
+const dayOfDiscovery = (hooks: ObjectHooks): ObjectHooks => ({
+  ...hooks,
+  beforeSave: async (ctx, next, existing) => {
+    if (next.discovered_at) { if (new Date(String(next.discovered_at)) > now()) throw badRequest('Discovered cannot be in the future.'); next.discovered_on = (await ctx.query<{ d: string }>(`select agency_day($1, $2::timestamptz)::text as d`, [ctx.agencyId, next.discovered_at]))[0]!.d; }
+    return hooks.beforeSave?.(ctx, next, existing);
+  },
+});
+
+// ----- What each health plan asks for -----
+// Set up once for each plan: how fast it wants to hear of a privacy incident, and who decides its members' grievances. Filled in from the
+// plan's own manual or the contract, with the page or section it comes from.
+defineObject({
+  key: 'plan_requirement', label: 'Health plan requirement', plural: 'Health plan requirements', group: 'compliance', icon: 'insurance', hidden: true, noClone: true,
+  description: 'What each health plan requires for incidents, grievances and quality', nameTemplate: '{payer_id}',
+  fields: [
+    ref('payer_id', 'Health plan', 'payer', { required: true }), text('source', 'Source document', { required: true }), text('source_edition', 'Edition'), date('effective_from', 'Effective from'), text('contract_reference', 'Contract reference', { help: 'Without one, the terms are shown as not confirmed.' }), user('confirmed_by', 'Confirmed by', { readOnly: true }), date('confirmed_on', 'Confirmed on', { readOnly: true }),
+    num('incident_hours', 'Report a privacy incident within (hours)', { min: 1, max: 1440 }), phone('incident_phone', 'Incident phone'), email('incident_email', 'Incident email'), url('incident_web', 'Incident report page'), text('incident_fax', 'Incident fax'), area('incident_address', 'Incident address'), text('incident_source', 'Section'),
+    pick('grievances', 'Grievances and appeals decided by', 'grievance_handling', { required: true, default: 'plan' }), phone('grievance_phone', 'Member services phone'), url('grievance_web', 'Grievance page'), area('grievance_address', 'Grievance address'),
+    num('ack_days', 'Acknowledgment (days)', { min: 1, max: 30 }), num('resolution_days', 'Standard decision (days)', { min: 1, max: 90 }), num('expedited_hours', 'Expedited decision (hours)', { min: 1, max: 720 }), num('appeal_days', 'Appeal (days from the notice)', { min: 1, max: 365 }), num('hearing_days', 'State hearing (days from the appeal decision)', { min: 1, max: 365 }), text('grievance_source', 'Section'),
+    email('quality_email', 'Quality issue email'), text('quality_source', 'Section'), num('retention_years', 'Keep records (years)', { min: 1, max: 99 }), text('retention_source', 'Section'),
+  ],
+  sections: [
+    { key: 'plan', label: 'Health plan', columns: 2, fields: ['payer_id', 'source', 'source_edition', 'effective_from', 'contract_reference', 'confirmed_by', 'confirmed_on'] },
+    { key: 'incident', label: 'Privacy incidents', columns: 2, fields: ['incident_hours', 'incident_source', 'incident_phone', 'incident_email', 'incident_web', 'incident_fax', 'incident_address'] },
+    { key: 'grievance', label: 'Grievances and appeals', columns: 2, fields: ['grievances', 'grievance_source', 'grievance_phone', 'grievance_web', 'ack_days', 'resolution_days', 'expedited_hours', 'appeal_days', 'hearing_days', 'grievance_address'] },
+    { key: 'other', label: 'Quality and records', columns: 2, fields: ['quality_email', 'quality_source', 'retention_years', 'retention_source'] },
+  ],
+  listColumns: ['payer_id', 'incident_hours', 'grievances', 'source', 'contract_reference'], defaultSort: { field: 'created_at', dir: 'asc' }, writePermission: 'compliance.manage',
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    // Whoever enters the contract reference confirms the terms, as with the rules of a program.
+    if (next.contract_reference !== undefined && next.contract_reference !== existing?.contract_reference) Object.assign(next, next.contract_reference ? { confirmed_by: ctx.userId, confirmed_on: (await ctx.query<{ d: string }>(`select agency_day($1, $2)::text as d`, [ctx.agencyId, now()]))[0]!.d } : { confirmed_by: null, confirmed_on: null });
+    const payer = next.payer_id ?? existing?.payer_id; if (!payer) return;
+    if ((await ctx.query(`select 1 from o_plan_requirement where agency_id = $1 and payer_id = $2 and deleted_at is null and id is distinct from $3 limit 1`, [ctx.agencyId, payer, existing?.id ?? null])).length) throw badRequest('This health plan already has its requirements on file. Change those instead.');
+  } },
 });
 
 // ----- Grievances and appeals -----
@@ -128,20 +173,24 @@ defineObject({
   key: 'privacy_incident', label: 'Privacy incident', plural: 'Privacy incidents', group: 'compliance', icon: 'lock', numberPrefix: 'PI', noClone: true, hidden: true, route: '/compliance/privacy', dateField: 'discovered_on',
   description: 'Privacy and security incidents', nameTemplate: '{number}',
   fields: [
-    pick('category', 'Category', 'privacy_category', { required: true }), pick('severity', 'Severity', 'privacy_severity', { readOnly: true }), date('occurred_on', 'Incident date'), date('discovered_on', 'Discovery date', { help: 'The first day anyone at the agency knew.' }),
+    pick('category', 'Category', 'privacy_category', { required: true }), pick('severity', 'Severity', 'privacy_severity', { readOnly: true }), date('occurred_on', 'Incident date'), datetime('discovered_at', 'Discovered', { help: 'When anyone at the agency first knew.' }), date('discovered_on', 'Discovery date', { readOnly: true }),
     area('what_happened', 'What happened', { required: true, help: 'No names, birth dates or ID numbers.' }), area('done_so_far', 'Action taken so far'), bool('ongoing', 'Information still exposed'), pick('phi_involved', 'Member information involved', 'compliance_yes_no', { default: 'undecided' }),
-    user('subject_user_id', 'Staff member involved'), ref('vendor_id', 'Vendor', 'organization'), bool('practice', 'Practice exercise'), text('source', 'Source', { readOnly: true }), datetime('reported_at', 'Reported', { readOnly: true }),
+    user('subject_user_id', 'Staff member involved'), ref('vendor_id', 'Vendor', 'organization'), bool('practice', 'Practice exercise'), text('source', 'Source', { readOnly: true }), text('device', 'Device'),
+    pick('reported_from', 'Reported by', 'concern_from'), ref('reporter_member_id', 'Member who reported it', 'member', { visibleWhen: { field: 'reported_from', in: ['member'] } }), text('reporter_name', 'Name', { visibleWhen: { field: 'reported_from', in: ['family', 'outside'] } }), pick('report_method', 'How it was received', 'compliance_method', { visibleWhen: { field: 'reported_from', in: ['member', 'family', 'outside'] } }),
+    text('rule_key', 'Detection rule key', { readOnly: true }), text('rule_name', 'Detected by', { readOnly: true }), json('rule_facts', 'What was detected', { readOnly: true }), bool('false_alarm', 'False alarm', { readOnly: true }), area('false_alarm_reason', 'False alarm reason', { readOnly: true }),
+    num('attempts', 'Attempts', { readOnly: true }), date('attempts_until', 'Last attempt', { readOnly: true }), datetime('reported_at', 'Reported', { readOnly: true }),
     pick('stage', 'Status', 'privacy_stage', { required: true, default: 'reported', readOnly: true }), user('assigned_to', 'Owner', { readOnly: true }), datetime('triage_due', 'Triage due', { readOnly: true }), datetime('triaged_at', 'Triaged', { readOnly: true }),
-    area('containment', 'Containment', { readOnly: true }), date('contained_on', 'Contained date', { readOnly: true }), bool('part2', 'Substance use treatment records (Part 2)', { readOnly: true }), num('affected_count', 'Members affected', { readOnly: true }),
+    area('containment', 'Containment', { readOnly: true }), date('contained_on', 'Contained date', { readOnly: true }), json('containment_actions', 'Containment actions', { readOnly: true }), bool('part2', 'Substance use treatment records (Part 2)', { readOnly: true }), pick('california', 'Unencrypted computer data of California residents', 'compliance_yes_no', { default: 'undecided', readOnly: true }), date('vendor_discovered_on', 'Vendor discovery date', { readOnly: true }), ref('data_owner_id', 'Owner of the data', 'organization', { readOnly: true }),
+    json('payer_ids', 'Health plans involved', { listOf: 'payer', readOnly: true }), json('disclosure_ids', 'Disclosures', { listOf: 'disclosure', readOnly: true }), json('document_ids', 'Documents', { listOf: 'document', readOnly: true }), json('related_ids', 'Related incidents', { listOf: 'privacy_incident', readOnly: true }), num('affected_count', 'Members affected', { readOnly: true }),
     area('risk_information', 'Information involved', { readOnly: true }), pick('risk_information_level', 'Information risk', 'privacy_risk', { readOnly: true }), area('risk_recipient', 'Who received or used it', { readOnly: true }), pick('risk_recipient_level', 'Recipient risk', 'privacy_risk', { readOnly: true }),
     area('risk_acquired', 'Whether it was viewed or acquired', { readOnly: true }), pick('risk_acquired_level', 'Acquisition risk', 'privacy_risk', { readOnly: true }), area('risk_mitigation', 'Mitigation', { readOnly: true }), pick('risk_mitigation_level', 'Remaining risk', 'privacy_risk', { readOnly: true }),
-    pick('decision', 'Breach decision', 'privacy_decision', { readOnly: true }), area('decision_reason', 'Decision reason', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decision date', { readOnly: true }),
-    date('notice_due', 'Member notices due', { readOnly: true }), date('delay_until', 'Law enforcement delay until', { readOnly: true }), text('delay_basis', 'Delay requested by', { readOnly: true }), json('outside_notices', 'Outside notices', { readOnly: true }),
-    area('root_cause', 'Root cause', { readOnly: true }), area('lessons', 'Lessons learned', { readOnly: true }), date('review_due', 'Post-incident review due', { readOnly: true }), date('reviewed_on', 'Post-incident review date', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    pick('decision', 'Breach decision', 'privacy_decision', { readOnly: true }), pick('decision_exception', 'Exception', 'privacy_exception', { readOnly: true }), area('decision_reason', 'Decision reason', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decision date', { readOnly: true }),
+    date('notice_due', 'Member notices due', { readOnly: true }), date('delay_until', 'Law enforcement delay until', { readOnly: true }), text('delay_basis', 'Delay requested by', { readOnly: true }), text('delay_official', 'Official', { readOnly: true }), pick('delay_form', 'Request', 'delay_form', { readOnly: true }), date('delay_stated_on', 'Request date', { readOnly: true }), ref('delay_document_id', 'Written statement', 'document', { readOnly: true }), json('outside_notices', 'Outside notices', { readOnly: true }),
+    area('root_cause', 'Root cause', { readOnly: true }), area('timeline', 'Timeline', { readOnly: true }), area('fixes', 'Fixes made', { readOnly: true }), area('tests_added', 'Tests and checks added', { readOnly: true }), area('lessons', 'Lessons learned', { readOnly: true }), date('review_due', 'Post-incident review due', { readOnly: true }), date('reviewed_on', 'Post-incident review date', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'what', label: 'Privacy incident', columns: 2, fields: ['category', 'occurred_on', 'discovered_on', 'phi_involved', 'ongoing', 'subject_user_id', 'vendor_id', 'what_happened', 'done_so_far', 'practice'] }],
+  sections: [{ key: 'what', label: 'Privacy incident', columns: 2, fields: ['category', 'occurred_on', 'discovered_at', 'phi_involved', 'ongoing', 'subject_user_id', 'vendor_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'what_happened', 'done_so_far', 'practice'] }],
   listColumns: ['number', 'discovered_on', 'category', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'notice_due'], defaultSort: { field: 'created_at', dir: 'desc' },
-  ownAccessRule: true, rowFilter: register('assigned_to'), hooks: viaSteps('privacy incident', (r) => r.stage === 'closed', ['what_happened', 'done_so_far', 'containment', 'risk_information', 'risk_recipient', 'risk_acquired', 'risk_mitigation', 'decision_reason', 'root_cause', 'lessons']),
+  ownAccessRule: true, rowFilter: register('assigned_to'), hooks: dayOfDiscovery(viaSteps('privacy incident', (r) => r.stage === 'closed', ['what_happened', 'done_so_far', 'containment', 'risk_information', 'risk_recipient', 'risk_acquired', 'risk_mitigation', 'decision_reason', 'root_cause', 'lessons', 'timeline', 'fixes', 'tests_added', 'false_alarm_reason'])),
 });
 
 // ----- Records requests -----
@@ -200,9 +249,9 @@ defineObject({
   description: 'Policies and procedures', nameField: 'name',
   fields: [
     text('name', 'Policy', { required: true, searchable: true }), pick('area', 'Area', 'duty_area', { required: true }), num('version', 'Version', { default: 1, readOnly: true }), pick('status', 'Status', 'policy_status', { required: true, default: 'draft', readOnly: true }), date('effective_on', 'Effective date', { readOnly: true }), date('review_due', 'Next review date'),
-    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), bool('needs_ack', 'Staff must acknowledge', { default: true }), user('approved_by', 'Approved by', { readOnly: true }),
+    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), bool('needs_ack', 'Staff must acknowledge', { default: true }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
+  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
   listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
