@@ -7,6 +7,8 @@ import { count } from '../../lib/words.js';
 // the default allowed hours) are agency settings, flagged "not confirmed", never hard-coded facts.
 
 export type Channel = 'secure' | 'sms' | 'email' | 'note';
+/** What a notice is about: the kinds a member can turn off, each for texts and for email. */
+export type NoticeEvent = 'todo' | 'appointment' | 'message' | 'document' | 'bill';
 export type Purpose = 'operational' | 'action_prompt' | 'secure_prompt' | 'sensitive';
 export type RecipientKind = 'member' | 'helper' | 'contact' | 'lead' | 'staff' | 'unknown';
 
@@ -292,7 +294,7 @@ export interface SendInput {
     /** Member or contact permission for this channel (OK to text / OK to email). */
     permission: boolean | null;
     /** For a text to a member or helper: why their agreement does not cover it. */
-    agreement?: string | null; /** The member asked for no texts because they are not safe. */ unsafeToText?: boolean; /** Discreet notifications: the words are the product's own; `problem` says why nothing can go. */ discreet?: { problem: string | null } | null; /** A “Please call us” text goes only to the number the member named as safe. */ noSafePhone?: boolean;
+    agreement?: string | null; /** The member asked for no texts because they are not safe. */ unsafeToText?: boolean; /** Everything that would notify the member is a task for staff instead. */ staffAssisted?: boolean; /** The member turned this kind of notice off for this channel, in words. */ turnedOff?: string | null; /** Discreet notifications: the words are the product's own; `problem` says why nothing can go. */ discreet?: { problem: string | null } | null; /** A “Please call us” text goes only to the number the member named as safe. */ noSafePhone?: boolean;
     /** Someone at the agency confirmed this phone or email belongs to the person. */
     verified: boolean;
     optedOut: boolean;
@@ -324,11 +326,12 @@ export interface SendDecision {
   urgentOverride: boolean;
 }
 
+export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”. Staff tell them instead.';
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
-export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
+export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'staff_assisted', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'own_choice', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
 const CHECK_LABELS: Record<(typeof CHECK_ORDER)[number], string> = {
-  do_not_contact: 'May be contacted', audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', safe_contact: 'Contact details checked for safety', unsafe: 'Texts are safe for the member', discreet: 'Discreet notifications', address: 'Phone number or email on file', agreement: 'Agreement covers this kind of text',
+  do_not_contact: 'May be contacted', audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', staff_assisted: 'Gets notices by text and email', own_choice: 'Wants this kind of notice', safe_contact: 'Contact details checked for safety', unsafe: 'Texts are safe for the member', discreet: 'Discreet notifications', address: 'Phone number or email on file', agreement: 'Agreement covers this kind of text',
   permission: 'Permission for this channel', opt_out: 'Has not opted out', ownership: 'Phone or email confirmed as theirs', wording: 'Approved wording', details: 'No personal details outside the secure inbox',
   agency_name: 'Agency name in the message', length: 'Length', frequency: 'Not too many messages', quiet_hours: 'Quiet hours',
 };
@@ -375,6 +378,8 @@ export function evaluateSend(input: SendInput): SendDecision {
       // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
       if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
       if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”. No text is sent, whatever it says.');
+      if (recipient.staffAssisted) fail('staff_assisted', STAFF_ASSISTED);
+      if (recipient.turnedOff) fail('own_choice', recipient.turnedOff);
       if (recipient.discreet?.problem) fail('discreet', recipient.discreet.problem);
       // 4. Somewhere to send it.
       if (recipient.noSafePhone) fail('address', 'A “Please call us” text goes only to the member’s safe phone number, and none is on file. Record it on the member, or call.');

@@ -16,7 +16,7 @@ export interface Person {
   phone: string | null; email: string | null; language: string | null; okText: boolean | null; okEmail: boolean | null;
   quietStart: string | null; quietEnd: string | null; timeZone: string | null; appAccess: boolean;
   /** The member this is about: the member themself, or the member a helper acts for. */
-  memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; /** The only number for a “Please call us” text. */ safePhone?: string | null; unsafeToText?: boolean; /** Wants notices that say nothing, or has a safety hold (discreet.ts). */ discreet?: boolean; careManagerId: string | null;
+  memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; /** The only number for a “Please call us” text. */ safePhone?: string | null; unsafeToText?: boolean; /** Wants notices that say nothing, or has a safety hold (discreet.ts). */ discreet?: boolean; /** Marked “No app: staff-assisted”. */ staffAssisted?: boolean; /** Kinds of notices the member turned off (picklist notice_choice). */ noticesOff?: string[]; careManagerId: string | null;
   helper: SendInput['helper'];
   /** Nobody may write to or call this person. */
   doNotContact?: boolean;
@@ -30,7 +30,7 @@ const clock = (value: unknown) => (value ? String(value).slice(0, 5) : null);
 export async function loadPerson(agencyId: string, object: string, id: string): Promise<Person | null> {
   if (object === 'member') {
     const [m] = await query<Record<string, unknown>>(
-      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, safe_phone, unsafe_to_text, discreet_notices, (date_of_death is not null or status = 'deceased') as deceased
+      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, safe_phone, unsafe_to_text, discreet_notices, staff_assisted, notices_off, (date_of_death is not null or status = 'deceased') as deceased
          from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!m) return null;
     const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim();
@@ -38,7 +38,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       object: 'member', id, kind: 'member', name, firstName: String(m.first_name ?? ''), lastName: String(m.last_name ?? ''), preferredName: (m.preferred_name as string | null) ?? null,
       phone: memberReach(m, 'screen').phone, email: (m.email as string | null) ?? null, language: (m.written_language as string | null) ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
       quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
-      memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: (m.safe_phone as string | null) ?? null, unsafeToText: m.unsafe_to_text === true, discreet: m.discreet_notices === true || m.safety_hold === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
+      memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: (m.safe_phone as string | null) ?? null, unsafeToText: m.unsafe_to_text === true, discreet: m.discreet_notices === true || m.safety_hold === true, staffAssisted: m.staff_assisted === true, noticesOff: Array.isArray(m.notices_off) ? (m.notices_off as string[]) : [], careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
   }
   if (object === 'member_contact') {

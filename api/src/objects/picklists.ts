@@ -15,6 +15,8 @@ list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA
 list('priority', 'Priority', [c('low', 'Low', 'default'), c('normal', 'Normal', 'blue'), c('high', 'High', 'orange'), c('urgent', 'Urgent', 'red')]);
 list('language', 'Language', ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other']);
 list('reminder_channel', 'Reminder channel', ['Text message', 'Email']);
+// Locked: read by the sending rules. A kind of notice and how it would come; the member chooses, and it can only take notices away.
+list('notice_choice', 'Notices turned off', [c('todo_text', 'To-dos by text'), c('todo_email', 'To-dos by email'), c('appointment_text', 'Appointments by text'), c('appointment_email', 'Appointments by email'), c('message_text', 'Messages by text'), c('message_email', 'Messages by email'), c('document_text', 'Documents by text'), c('document_email', 'Documents by email'), c('bill_text', 'Bills by text'), c('bill_email', 'Bills by email')], true);
 list('contact_method', 'Contact method', ['Phone call', 'Text message', 'Email', 'Mail', 'In person', 'Video', { value: 'member_app', label: 'Member website' }, 'Through a helper']);
 list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('unsure', 'Unsure')], true);
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);

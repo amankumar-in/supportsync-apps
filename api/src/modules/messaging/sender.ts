@@ -20,7 +20,7 @@ import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
-import { langOf, MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
+import { langOf, MAX_ATTEMPTS, type NoticeEvent, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
 import { supervisorFor } from '../workforce/supervisor.js';
@@ -101,7 +101,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const } : {}),
+      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null, ...(typeof row.meta.notice === 'string' ? { notice: row.meta.notice as NoticeEvent } : {}) } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const, notice: true as const } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {

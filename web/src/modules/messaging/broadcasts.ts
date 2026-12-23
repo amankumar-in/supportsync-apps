@@ -2,6 +2,8 @@
 import type { Tone } from '../../ui/Page';
 
 export type Audience = 'contact' | 'organization' | 'member' | 'lead';
+/** Rows ticked in a list, handed over in the state of the address (list/Chosen.tsx). */
+export interface Picked { object: Audience; ids: string[] }
 export interface Broadcast { id: string; name: string; status: string; audience: Audience; channel: 'sms' | 'email'; template_id: string | null; template_name: string | null; throttle_per_minute: number | null; scheduled_at: string | null; started_at: string | null; finished_at: string | null; total_count: number | null; sent_count: number | null; skipped_count: number | null; failed_count: number | null; created_at: string; created_by_name: string | null; campaign_id?: string | null; campaign_name?: string | null }
 export interface Report {
   total: number; /** Organizations without a primary contact. */ noContact: number; send: number; hold: number; skip: number; languageFallback: number; connected: boolean; simulated: boolean; reasons: Array<{ reason: string; count: number }>;

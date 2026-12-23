@@ -6,6 +6,8 @@ import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othe
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
 import { discreetWords, NO_NAME } from './discreet.js';
+import { tellInstead } from './call-instead.js';
+import { turnedOff } from './notices.js';
 import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
@@ -22,7 +24,7 @@ import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
 import { agreementProblem, langOf, TOPICS, topicOf, type Topic, type MergeData,
   type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, emailFoot, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
-  type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
+  type NoticeEvent, type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
 import { askSafeContactFor, safeContactProblem } from '../programs/safe-contact.js';
@@ -525,7 +527,7 @@ export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replac
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
   fromApprovedTemplate: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
-  /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
+  /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** Tells the person that something waits, or is an announcement: not a message that staff write to this person. */ notice?: NoticeEvent | true; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
 export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number; /** The words were replaced: no file, formatting, staff or agency name goes along. */ discreet: boolean }
@@ -545,6 +547,8 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const state = outsideChannel ? await addressState(agency.id, channel, address, person ? { object: person.object, id: person.id } : null) : { verified: false, optedOut: false, sharedWith: 0 };
   const counts = channel === 'sms' && !(input.answer ?? (input.use ? 'answers' in SEND_USES[input.use] : false)) ? await recentCount(agency.id, channel, address, at, input.excludeOutboxId) : { day: 0, week: 0 };
   const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
+  // Staff-assisted members get no notices, and each member may turn kinds of notices off. What the person asked for a moment ago, and what staff write to them, is neither.
+  const asked = input.notice ?? (!use && purpose === 'secure_prompt' ? 'message' : undefined); const notifies = person?.kind === 'member' && (use ? !use.answers : Boolean(asked)); const event = !notifies ? null : typeof asked === 'string' ? asked : use?.event ?? null;
   const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
   const discreet = outsideChannel && person?.object === 'member' && person.discreet === true;
@@ -563,7 +567,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
     agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
-      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
+      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
     member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
@@ -771,7 +775,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   await markRead(ctx, threadId);
 
   let prompt: SendResult | null = null; let noNotice: string[] | undefined;
-  if (input.channel === 'secure' && input.promptBy) {
+  if (input.channel === 'secure' && input.promptBy && person?.kind === 'member' && person.staffAssisted) { await tellInstead(ctx.agency.id, person.id, { what: 'a new secure message', key: `conversation:${threadId}`, fallback: ctx.user.id, again: true }); noNotice = ['The member is marked “No app: staff-assisted”. Their care manager has a task to tell them.']; }
+  else if (input.channel === 'secure' && input.promptBy) {
     const by = input.promptBy === 'auto' ? await noticeChannel(ctx.agency, thread, participant!, person, message.id, at) : { channel: input.promptBy, reasons: [] };
     if (!by.channel) noNotice = by.reasons;
     else prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
@@ -789,7 +794,7 @@ async function noticeChannel(agency: AgencyRow, thread: ThreadRow, participant: 
   if (told.length) return { channel: null, reasons: [] };
   const reasons: string[] = [];
   for (const channel of ['sms', 'email'] as const) {
-    const { decision, connectionReason } = await decide(agency, { person, participant, channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', fromApprovedTemplate: false, at });
+    const { decision, connectionReason } = await decide(agency, { person, participant, channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', fromApprovedTemplate: false, at, notice: 'message' });
     if (decision.outcome !== 'block' && !connectionReason) return { channel, reasons: [] };
     reasons.push(...decision.checks.filter((c) => !c.passed && c.effect === 'block').map((c) => c.message!), ...(connectionReason ? [connectionReason] : []));
   }

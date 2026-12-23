@@ -30,6 +30,11 @@ describe.skipIf(!url)('broadcasts', () => {
     const group = async (filters: unknown) => (await db.query<{ id: string }>(`insert into o_member_group (agency_id, name, kind, filters, match, shared, created_at, updated_at) values ($1,'ZZTEST list','rules',$2,'and',true,now(),now()) returning id`, [headers['x-agency-id'], JSON.stringify(filters)]))[0]!.id;
     expect((await ask([{ field: 'member_group', op: 'in', value: [await group([{ field: 'housing_status', op: 'is_not_empty' }])] }])).body.message).toMatch(/ZZTEST list.*cannot use it/); expect((await ask([{ field: 'member_group', op: 'in', value: [await group([{ field: 'county', op: 'is_not_empty' }])] }])).code).toBe(200);
   });
+  it('takes contacts ticked in a list, with every check for each of them, and no members or leads', async () => {
+    const template = await notice(); await turnOn(['member']); const ids: string[] = []; for (const [last, more] of [['Ticked', {}], ['Refused', { email_opt_out: true }], ['Not ticked', {}]] as const) ids.push((await post('/api/o/contact', { first_name: 'ZZTEST', last_name: last, email: `${last.replace(' ', '')}@${slug}.test`.toLowerCase(), ...more })).body.id);
+    const input = (audience: string) => ({ audience, channel: 'email', templateId: template, filters: [{ field: 'id', op: 'in', value: ids.slice(0, 2) }] }); const report = (await post('/api/messaging/broadcasts/preview', input('contact'))).body; expect(report).toMatchObject({ total: 2, skip: 1 });
+    expect(report.sample.map((r: { name: string; outcome: string }) => [r.name, r.outcome === 'skip']).sort()).toEqual([['ZZTEST Refused', true], ['ZZTEST Ticked', false]]); expect((await post('/api/messaging/broadcasts/preview', input('member'))).body.message).toMatch(/picked in a list/);
+  });
   it('reaches an organization through its primary contact and counts those without one', async () => {
     const template = await notice(); const org = async (name: string) => (await post('/api/o/organization', { name })).body.id as string; const one = await org('ZZTEST Clinic'); await org('ZZTEST Shelter');
     for (const [last, primary] of [['First', true], ['Second', false]] as const) expect((await post('/api/o/contact', { first_name: 'ZZTEST', last_name: last, organization_id: one, is_primary: primary, email: `${last}@${slug}.test`.toLowerCase() })).code).toBe(201);

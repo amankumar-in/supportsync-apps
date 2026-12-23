@@ -30,6 +30,8 @@ export const BROADCAST_LIMIT = 5000;
 async function checkAudience(ctx: Ctx, input: BroadcastInput): Promise<void> {
   if ((input.audience === 'member' || input.audience === 'lead') && !messagingSettings(ctx.agency).broadcastTo.includes(input.audience)) throw badRequest(`Broadcasts to ${input.audience === 'member' ? 'members' : 'leads'} are off for your agency. An administrator can turn them on under Texting and email.`);
   const allowed = LIST_FIELDS[input.audience]; if (!allowed) return; if (input.q?.trim()) throw badRequest('Choose the people with filters, not with a search.'); const filters = input.filters ?? [];
+  // Rows ticked in a list may come from a list of a diagnosis or a plan, and nobody could tell.
+  if (filters.some((f) => f.field === 'id')) throw badRequest(`${input.audience === 'member' ? 'Members' : 'Leads'} picked in a list cannot get a broadcast, because the list may be chosen by health or coverage. Choose them with the filters of the broadcast.`);
   if (filters.some((f) => !allowed.includes(f.field))) throw badRequest(`A broadcast to ${input.audience === 'member' ? 'members' : 'leads'} cannot be filtered by health, coverage or case details. Take that filter out.`);
   const groups = filters.filter((f) => f.field === 'member_group').flatMap((f) => [f.value].flat()).filter((v): v is string => typeof v === 'string');
   const byRules = groups.length ? await query<{ name: string; filters: Array<{ field: string }> | null }>(`select name, filters from o_member_group where agency_id = $1 and id = any($2::uuid[]) and kind = 'rules'`, [ctx.agency.id, groups]) : [];
@@ -56,7 +58,7 @@ async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: 
   if (!person) return { personId: id, name: 'Removed record', address: null, language: null, outcome: 'skip', reasons: ['This record no longer exists.'], body: '', subject: null, sendAt: null, fallback: false, purpose: 'operational', approved: false, checks: [], person: null, rawBody: '', rawSubject: null };
   const rendered = await renderFor(agency, templates, input.templateId, person, me);
   const purpose = rendered.template.purpose;
-  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
+  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', notice: true, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...(rendered.missing.length ? [missingText(rendered.missing)] : [])];
   const skip = built.decision.outcome === 'block' || Boolean(built.connectionReason) || rendered.missing.length > 0;
   return {
