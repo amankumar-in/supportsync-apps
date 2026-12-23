@@ -131,13 +131,13 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           {kind === 'text' && <input className="dx-preview-find" type="search" value={find} placeholder="Find" aria-label="Find in document" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && find) (window as unknown as { find?: (s: string, a?: boolean, b?: boolean, c?: boolean) => boolean }).find?.(find, false, e.shiftKey, true); }} />}
           {zoomable && (
             <>
-              {tool('Zoom out', 'down', () => setZoom(ZOOMS[zoomIndex - 1]!), zoomIndex <= 0)}
+              <Button type="text" className="dx-preview-btn" aria-label="Zoom out" disabled={zoomIndex <= 0} onClick={() => setZoom(ZOOMS[zoomIndex - 1]!)}>−</Button>
               <span className="dx-preview-zoom">{Math.round(zoom * 100)}%</span>
-              {tool('Zoom in', 'up', () => setZoom(ZOOMS[zoomIndex + 1]!), zoomIndex >= ZOOMS.length - 1)}
+              {tool('Zoom in', 'plus', () => setZoom(ZOOMS[zoomIndex + 1]!), zoomIndex >= ZOOMS.length - 1)}
               {tool('Rotate', 'refresh', () => setRotate((rotate + 90) % 360))}
             </>
           )}
-          {tool('Full screen', 'board', full)}
+          <Button type="text" className="dx-preview-btn" onClick={full}>Full screen</Button>
           {(kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
           {tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}

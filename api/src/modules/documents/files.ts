@@ -119,7 +119,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   }
   if (input.inFolder) {
     if (input.folderId) where.push(`(d.folder_id = ${params.p(input.folderId)} or exists (select 1 from doc_shortcut s where s.document_id = d.id and s.folder_id = ${params.p(input.folderId)}))`);
-    else where.push(`d.folder_id is null and d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id)`);
+    else where.push(`d.folder_id is null and d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id) and not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null)`);
   }
   // Several categories, as one folder of a chart can hold.
   if (input.category) where.push(`d.category = any(string_to_array(${params.p(input.category)}, ','))`);

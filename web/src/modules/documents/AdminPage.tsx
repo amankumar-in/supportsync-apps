@@ -88,7 +88,7 @@ export function DocumentAdminPage() {
             </Section>
           </>
         ) },
-        { key: 'usage', label: 'Storage', children: (
+        { key: 'usage', label: 'Usage', children: (
           <>
             {used !== null && <Progress percent={Math.min(100, used)} status={used >= d.settings.storage_warn_percent ? 'exception' : 'normal'} />}
             <Facts items={[['Used', `${formatBytes(d.usage.bytes)}${d.usage.limitBytes ? ` of ${formatBytes(d.usage.limitBytes)}` : ''}`], ['Documents', d.usage.documents.toLocaleString('en-US')], ['Versions', d.usage.versions.toLocaleString('en-US')], ['In trash', d.usage.trashed.toLocaleString('en-US')]]} />
@@ -138,13 +138,13 @@ function Report() {
         </Section>
       )}
       <Section title="Sends" count={r.sends.length}>
-        {r.sends.length ? <DataTable opens={{ to: () => '/o/document_send' }} rowKey="number" dataSource={r.sends} cards={['Recipient', 'Sent']} columns={[{ title: 'Send', render: (_, x) => <b>{x.number}</b> }, { title: 'Document', dataIndex: 'document' }, { title: 'Recipient', dataIndex: 'destination' }, { title: 'Sent', render: (_, x) => formatDate(x.sent_at) }, { title: 'By', dataIndex: 'by_name' }]} /> : <Nothing title="No sends" />}
+        {r.sends.length ? <DataTable pagination={false} opens={{ to: () => '/o/document_send' }} rowKey="number" dataSource={r.sends} cards={['Recipient', 'Sent']} columns={[{ title: 'Send', render: (_, x) => <b>{x.number}</b> }, { title: 'Document', dataIndex: 'document' }, { title: 'Recipient', dataIndex: 'destination' }, { title: 'Sent', render: (_, x) => formatDate(x.sent_at) }, { title: 'By', dataIndex: 'by_name' }]} /> : <p className="dx-quiet">No sends</p>}
       </Section>
       <Section title="Links" count={r.links.length}>
-        {r.links.length ? <DataTable opens={null} rowKey="id" dataSource={r.links} cards={['Ends', 'Made by']} columns={[{ title: 'Link', render: (_, x) => <b>{x.kind === 'view' ? `Anyone: ${x.document ?? 'document'}` : 'Upload link'}</b> }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Used', align: 'right', render: (_, x) => x.opens + x.uploads }, { title: 'Ends', render: (_, x) => (x.revoked_at ? 'Turned off' : formatDate(x.expires_at)) }, { title: '', render: (_, x) => (x.revoked_at ? null : <Button onClick={() => void off(x.id)}>Turn off</Button>) }]} /> : <Nothing title="No links" />}
+        {r.links.length ? <DataTable pagination={false} opens={null} rowKey="id" dataSource={r.links} cards={['Ends', 'Made by']} columns={[{ title: 'Link', render: (_, x) => <b>{x.kind === 'view' ? `Anyone: ${x.document ?? 'document'}` : 'Upload link'}</b> }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Used', align: 'right', render: (_, x) => x.opens + x.uploads }, { title: 'Ends', render: (_, x) => (x.revoked_at ? 'Turned off' : formatDate(x.expires_at)) }, { title: '', render: (_, x) => (x.revoked_at ? null : <Button onClick={() => void off(x.id)}>Turn off</Button>) }]} /> : <p className="dx-quiet">No links</p>}
       </Section>
       <Section title="Large downloads" count={r.downloads.length}>
-        {r.downloads.length ? <DataTable opens={null} rowKey={(x) => `${x.at}-${x.record_label}`} dataSource={r.downloads} cards={['User', 'Date and time']} columns={[{ title: 'Document', render: (_, x) => <b>{x.record_label}</b> }, { title: 'User', dataIndex: 'user_name' }, { title: 'Date and time', render: (_, x) => formatDateTime(x.at) }, { title: 'Size', align: 'right', render: (_, x) => (x.size ? formatBytes(x.size) : null) }]} /> : <Nothing title="No large downloads" />}
+        {r.downloads.length ? <DataTable pagination={false} opens={null} rowKey={(x) => `${x.at}-${x.record_label}`} dataSource={r.downloads} cards={['User', 'Date and time']} columns={[{ title: 'Document', render: (_, x) => <b>{x.record_label}</b> }, { title: 'User', dataIndex: 'user_name' }, { title: 'Date and time', render: (_, x) => formatDateTime(x.at) }, { title: 'Size', align: 'right', render: (_, x) => (x.size ? formatBytes(x.size) : null) }]} /> : <p className="dx-quiet">No large downloads</p>}
       </Section>
     </>
   );

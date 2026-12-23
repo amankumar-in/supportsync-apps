@@ -1,55 +1,137 @@
-// Completed forms across members: filter by form, status, score band and alerts; open or print any.
+// Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
+// each question, and export. Precedents: Jotform Tables and REDCap's reports.
 import { useQuery } from '@tanstack/react-query';
-import { Input, Select, Space, Tag, Typography } from 'antd';
+import { App, Button, Input, Select, Tabs } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { useSearchParams } from 'react-router';
+import { api, download } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import type { Filter } from '../../../lib/types';
-import type { ResponseRow } from '../api';
-import { CATEGORY_LABELS } from '../builder/defs';
-import { LoadError, MemberLink, PageHead, SeverityTag } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DateInput } from '../../../platform/FieldInput';
+import { searchBox } from '../../../ui/Choose';
+import { Chart } from '../../../ui/Chart';
+import { Head, MoreActions, Nothing, Page, Section, Status, type Tone } from '../../../ui/Page';
+import { errorText, useClinical, type FormRow, type ResponseRow } from '../api';
+import { Loadable, MemberLink, SeverityTag } from '../shared';
+import '../../../styles/clinical.css';
 
-const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
+const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
+const statusOptions = Object.entries(STATUS).map(([value, [, label]]) => ({ value, label }));
 
 export function ResponsesPage() {
+  const [params, setParams] = useSearchParams();
+  const formId = params.get('form');
+  const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
+  const options = (forms.data?.forms ?? []).filter((f) => f.published_version).map((f) => ({ value: f.id, label: f.name }));
+  const choose = <Select allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
+  return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} choose={choose} /> : <AllResponses choose={choose} />;
+}
+
+function AllResponses({ choose }: { choose: React.ReactNode }) {
+  const { picklist } = useMeta();
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<string[]>([]);
-  const [category, setCategory] = useState<string | null>(null);
-  const [alerts, setAlerts] = useState(false);
+  const [status, setStatus] = useState<string>();
+  const [category, setCategory] = useState<string>();
   const [page, setPage] = useState(1);
-  const filters: Filter[] = [
-    ...(status.length ? [{ field: 'status', op: 'in', value: status }] : []),
-    ...(category ? [{ field: 'category', op: 'eq', value: category }] : []),
-    ...(alerts ? [{ field: 'flags', op: 'is_not_empty' }] : []),
-  ] as Filter[];
+  const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : [])] as Filter[];
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
-  const rows = (query.data?.records ?? []) as unknown as ResponseRow[];
   return (
-    <div className="ss-page">
-      <PageHead title="Form responses" back="/forms" />
-      <Space wrap className="cl-toolbar">
-        <Input.Search allowClear placeholder="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} className="cl-search" aria-label="Search forms" />
-        <Select mode="multiple" allowClear placeholder="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))} className="cl-filter" aria-label="Status" />
-        <Select allowClear placeholder="Category" value={category} onChange={(v) => { setCategory(v ?? null); setPage(1); }} options={Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))} className="cl-filter" aria-label="Category" />
-        <Select value={alerts ? 'alerts' : 'all'} onChange={(v) => { setAlerts(v === 'alerts'); setPage(1); }} options={[{ value: 'all', label: 'All alerts' }, { value: 'alerts', label: 'With alerts' }]} className="cl-filter" aria-label="Alerts" />
-      </Space>
-      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
-        <DataTable opens={{ to: (r) => `/forms/responses/${r.id}` }}
-          rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 960 }}
-          pagination={{ current: page, pageSize: 50, total: query.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => `${t} ${t === 1 ? 'response' : 'responses'}` }}
-          locale={{ emptyText: 'No form responses' }}
-          columns={[
-            { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <div><Link className="ss-row-link" to={`/forms/responses/${r.id}`}>{r.form_name ?? (r._labels as Record<string, string> | undefined)?.form_id ?? 'Form'}</Link><div className="cl-muted">{r.number}{r.version ? ` · v${r.version}` : ''}</div></div> },
-            { title: 'Member', key: 'm', render: (_, r: ResponseRow) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
-            { title: 'Date administered', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
-            { title: 'Result', key: 's', render: (_, r: ResponseRow) => (r.total_score !== null && r.total_score !== undefined ? <Space size={4}><strong className="ss-num">{r.total_score}</strong>{r.score_band && <Typography.Text type="secondary">{r.score_band}</Typography.Text>}</Space> : r.outcome ?? (r.stop_reason ? 'Stopped early' : '')) },
-            { title: 'Alerts', key: 'a', render: (_, r: ResponseRow) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity}>{a.message.length > 40 ? `${a.message.slice(0, 40)}…` : a.message}</SeverityTag>)}</Space> : null) },
-            { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4} wrap><Tag color={STATUS[r.status]?.color}>{STATUS[r.status]?.label ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}{r.practice_mode && <Tag>Practice</Tag>}</Space> },
-          ]}
-        />
+    <Page>
+      <Head title="Form responses" tab="Form responses" back={{ to: '/forms', label: 'Assessments' }} />
+      <div className="clb-filters">
+        {choose}
+        <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
+        <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
+        <Select allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+      </div>
+      <Loadable query={query}>
+        {(data) => (
+          <DataTable<ResponseRow> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={data.records as unknown as ResponseRow[]} cards={['Member', 'Status']}
+            pagination={{ current: page, pageSize: 50, total: data.total ?? 0, onChange: setPage, hideOnSinglePage: true }} locale={{ emptyText: 'No form responses' }}
+            columns={[
+              { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b><div className="cl-muted">{r.number}</div></> },
+              { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
+              { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
+              { title: 'Result', key: 's', render: (_, r) => (r.total_score != null ? `${r.total_score}${r.score_band ? ` · ${r.score_band}` : ''}` : r.outcome ?? '') },
+              { title: 'Alerts', key: 'a', render: (_, r) => r.alerts?.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />) },
+              { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
+            ]} />
+        )}
+      </Loadable>
+    </Page>
+  );
+}
+
+interface Result { id: string; number: string; member_id: string; member: string; status: string; administered_on: string | null; total_score: number | null; score_band: string | null; comments: number; values: Record<string, string> }
+interface Results { total: number; columns: Array<{ key: string; label: string; type: string }>; rows: Result[] }
+interface Summary { total: number; questions: Array<{ key: string; label: string; answered: number; kind: 'counts' | 'number' | 'text'; counts?: Array<{ label: string; n: number }>; average?: number; min?: number; max?: number }> }
+
+function OneForm({ formId, name, choose }: { formId: string; name?: string; choose: React.ReactNode }) {
+  const { message } = App.useApp();
+  const { can } = useMeta();
+  const [tab, setTab] = useState('table');
+  const [from, setFrom] = useState<string | null>(null);
+  const [to, setTo] = useState<string | null>(null);
+  const [status, setStatus] = useState<string>();
+  const [programId, setProgram] = useState<string>();
+  const [picked, setPicked] = useState<string[] | null>(() => { try { return JSON.parse(localStorage.getItem(`ss-columns:form:${formId}`) ?? 'null') as string[] | null; } catch { return null; } });
+  const [q, setQ] = useState('');
+  const programs = useQuery({ queryKey: ['records', 'program', 'all'], queryFn: () => listRecords('program', { pageSize: 100 }), enabled: can('program.view') });
+  const query = new URLSearchParams(Object.entries({ from, to, status, programId }).filter(([, v]) => v) as Array<[string, string]>).toString();
+  const table = useQuery({ queryKey: ['clinical', 'results', formId, query], queryFn: () => api<Results>(`/api/forms/${formId}/responses?${query}`) });
+  const summary = useQuery({ queryKey: ['clinical', 'summary', formId, query], queryFn: () => api<Summary>(`/api/forms/${formId}/summary?${query}`), enabled: tab === 'summary' });
+  const columns = table.data?.columns ?? [];
+  const shown = columns.filter((c) => (picked ? picked.includes(c.key) : columns.indexOf(c) < 4));
+  const rows = (table.data?.rows ?? []).filter((r) => !q || `${r.number} ${r.member} ${Object.values(r.values).join(' ')}`.toLowerCase().includes(q.toLowerCase()));
+  const pick = (next: string[]) => { setPicked(next); localStorage.setItem(`ss-columns:form:${formId}`, JSON.stringify(next)); };
+  const get = (format: string, values: string) => void download(`/api/forms/${formId}/export?${query}&format=${format}&values=${values}`).catch((e: unknown) => void message.error(errorText(e)));
+  return (
+    <Page>
+      <Head title={name ?? 'Form responses'} tab="Form responses" back={{ to: '/forms/responses', label: 'Form responses' }} actions={<>
+        {can('data.export') && <MoreActions label="Export" items={[
+          { key: 'csv', label: 'CSV with labels', onClick: () => get('csv', 'labels') }, { key: 'csvc', label: 'CSV with codes', onClick: () => get('csv', 'codes') },
+          { key: 'xlsx', label: 'Excel with labels', onClick: () => get('xlsx', 'labels') }, { key: 'xlsxc', label: 'Excel with codes', onClick: () => get('xlsx', 'codes') },
+        ]} />}
+        {tab === 'summary' && <Button onClick={() => window.print()}>Print summary</Button>}
+      </>} />
+      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'table', label: `Responses (${table.data?.total ?? 0})` }, { key: 'summary', label: 'Summary' }]} />
+      <div className="clb-filters cl-no-print">
+        {choose}
+        <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} className="cl-day" />
+        <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} className="cl-day" />
+        <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
+        {(programs.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
+        {tab === 'table' && <><Input.Search allowClear placeholder="Search answers" aria-label="Search answers" onChange={(e) => setQ(e.target.value)} />
+          <Select mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${x.length} columns`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
+      </div>
+      {tab === 'table' ? (
+        <Loadable query={table}>
+          {() => (
+            <DataTable<Result> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No responses' }} cards={['Administered', 'Status']}
+              expandable={{ expandedRowRender: (r) => <dl className="cl-inline">{columns.filter((c) => r.values[c.key]).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{r.values[c.key]}</dd></div>)}</dl> }}
+              columns={[
+                { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member}</b><div className="cl-muted">{r.number}</div></>, sorter: (a, b) => a.member.localeCompare(b.member) },
+                { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on), sorter: (a, b) => (a.administered_on ?? '').localeCompare(b.administered_on ?? '') },
+                ...shown.map((c) => ({ title: c.label, key: c.key, ellipsis: true, render: (_: unknown, r: Result) => r.values[c.key], sorter: (a: Result, b: Result) => (a.values[c.key] ?? '').localeCompare(b.values[c.key] ?? '', undefined, { numeric: true }) })),
+                ...(rows.some((r) => r.total_score != null) ? [{ title: 'Score', key: 'score', render: (_: unknown, r: Result) => r.total_score, sorter: (a: Result, b: Result) => (a.total_score ?? 0) - (b.total_score ?? 0) }] : []),
+                ...(rows.some((r) => r.comments) ? [{ title: 'Comments', key: 'c', render: (_: unknown, r: Result) => r.comments || '' }] : []),
+                { title: 'Status', key: 'st', render: (_, r) => <Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status> },
+              ]} />
+          )}
+        </Loadable>
+      ) : (
+        <Loadable query={summary}>
+          {(d) => (d.total === 0 ? <Nothing title="No completed responses" /> : <>{d.questions.filter((x) => x.kind !== 'text').map((x) => (
+            <Section key={x.key} title={x.label}>
+              {x.kind === 'number' ? <p>{x.average === undefined ? 'Not answered' : `Average ${x.average} · lowest ${x.min} · highest ${x.max}`} · {x.answered} answered</p>
+                : <><Chart kind="bar" whole height={Math.max(120, (x.counts?.length ?? 1) * 36)} words={`${x.label}: ${(x.counts ?? []).map((c) => `${c.label} ${c.n}`).join(', ')}`} points={(x.counts ?? []).map((c) => ({ x: c.label, y: c.n, series: 'Responses' }))} /><p>{x.answered} answered</p></>}
+            </Section>
+          ))}</>)}
+        </Loadable>
       )}
-    </div>
+    </Page>
   );
 }

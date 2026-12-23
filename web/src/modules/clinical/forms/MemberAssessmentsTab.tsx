@@ -1,8 +1,7 @@
 // On the member chart: every form given to this member, newest first, with scores and alerts, the
 // latest result for each screening tool, and starting a new one.
-import { FileAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Segmented, Space, Tag, Typography } from 'antd';
+import { Button, Card, Segmented, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -10,16 +9,18 @@ import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import type { ResponseRow } from '../api';
-import { CATEGORY_LABELS } from '../builder/defs';
 import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
+import { MemberForms } from './MemberForms';
+import { Icon } from '../../../ui/Icon';
+import { Notice } from '../../../ui/Page';
 import { DataTable, useRowOpens } from '../../../platform/DataTable';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   const rowOpens = useRowOpens<ResponseRow>();
-  const { can } = useMeta();
+  const { can, picklist } = useMeta();
   const [start, setStart] = useState(false);
   const [category, setCategory] = useState('all');
   const memberId = member?.id ? String(member.id) : undefined;
@@ -39,10 +40,11 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     <div className="cl-member-forms">
       {planIsAssessment && source.data?.episodeId && (
         <div className="cl-plan-assessment">
-          <Alert type="info" showIcon title={`${source.data.planName} comprehensive assessment`} description={source.data.done ? `Completed: ${source.data.done.number}` : undefined} />
+          <Notice of={[{ tone: 'info', title: `${source.data.planName} has its own comprehensive assessment form`, why: source.data.done ? `Completed: ${source.data.done.number}` : undefined }]} />
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
+      <MemberForms memberId={memberId} memberName={member?._name as string | undefined} />
       {latestByTool.length > 0 && (
         <div className="cl-latest-tools">
           {latestByTool.map((r) => (
@@ -55,9 +57,9 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
         </div>
       )}
       <Space wrap className="cl-toolbar">
-        <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
+        <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template' && (q.data?.records ?? []).some((r) => r.category === o.value)).map((o) => ({ value: o.value, label: o.label }))]} />
         <span className="ss-toolbar-spacer" />
-        {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start form</Button>}
+        {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart(true)}>Start form</Button>}
       </Space>
       <DataTable opens={{ to: (r) => `/forms/responses/${r.id}` }}
         size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms' }}
