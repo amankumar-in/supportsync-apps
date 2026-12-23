@@ -50,8 +50,8 @@ function OperatorDrawer({ value, keys, onClose }: { value: Op | null; keys: Reco
       <Form form={form} layout="vertical" disabled={self} onFinish={(v) => void submit(v)} initialValues={{ role: value?.role ?? 'operator', title: value?.title ?? '', keys: value?.keys ?? [], scope_agency_id: value?.scope_agency_id ?? undefined, ends_on: value?.ends_on ?? '' }}>
         {!value && <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>}
         <Form.Item name="title" label="Title"><Input maxLength={120} /></Form.Item>
-        <Form.Item name="role" label="Access"><Radio.Group options={[{ value: 'operator', label: 'Selected permissions' }, { value: 'admin', label: 'Administrator', disabled: me?.role !== 'admin' }]} /></Form.Item>
-        {role !== 'admin' && <Form.Item name="keys" label="Permissions"><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label }))} /></Form.Item>}
+        <Form.Item name="role" label="Access" required><Radio.Group options={[{ value: 'operator', label: 'Selected permissions' }, { value: 'admin', label: 'Administrator', disabled: me?.role !== 'admin' }]} /></Form.Item>
+        {role !== 'admin' && <Form.Item name="keys" label="Permissions" required><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label }))} /></Form.Item>}
         <Form.Item name="scope_agency_id" label="Limit to one agency"><Select allowClear options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} placeholder="All agencies" /></Form.Item>
         <Form.Item name="ends_on" label="End date"><DayInput /></Form.Item>
       </Form>
