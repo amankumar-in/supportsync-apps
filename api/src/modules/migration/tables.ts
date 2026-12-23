@@ -37,6 +37,8 @@ registerDdl(
   `create table if not exists mig_check (id uuid primary key default gen_random_uuid(), ${PROJECT}, kind text not null, key text not null, label text not null, position integer not null default 0, owner_id text, due_on date, state text not null default 'open', comments text, by_name text, at timestamptz, unique (project_id, kind, key))`,
   `create table if not exists mig_disposal (id uuid primary key default gen_random_uuid(), ${PROJECT}, at timestamptz not null, by_name text not null, method text not null, lines jsonb not null)`,
   `create table if not exists mig_log (id bigserial primary key, ${AGENCY}, project_id uuid, at timestamptz not null, user_id text, user_name text, action text not null, file_name text, detail text, ip text)`,
+  // Who may still read the prior system after the change, until what day. It is read-only there; nothing here signs in to it.
+  `create table if not exists mig_fallback (id uuid primary key default gen_random_uuid(), ${PROJECT}, user_id text not null, until date not null, approved_by_name text not null, approved_at timestamptz not null, ended_at timestamptz, ended_by_name text)`,
   `create index if not exists mig_log_project_idx on mig_log (project_id, id desc)`,
   // Shared by every agency and holds words only: headings, field choices, notes. Never a value from a file.
   `create table if not exists mig_template (id uuid primary key default gen_random_uuid(), source_system text not null, name text not null, content jsonb not null, notes text, made_by_name text not null, made_at timestamptz not null)`,

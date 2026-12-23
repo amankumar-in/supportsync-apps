@@ -4,6 +4,7 @@ import type { Ctx } from '../../lib/context.js';
 import { tableOf } from '../../platform/ddl.js';
 import { nameExpr, visibleIds } from '../../platform/engine.js';
 import { allObjects, getObject } from '../../platform/registry.js';
+import { keptRecord } from '../imports/rows.js';
 import { changedBy } from '../imports/touched.js';
 import type { Run } from './run.js';
 
@@ -18,6 +19,6 @@ export async function keptBecause(run: Run, r: { object: string; record_id: stri
 
 /** Records that had this ID in the system they came from, for the search at the top. Only an exact ID, and only records the person may open. */
 export async function byPriorId(ctx: Ctx, object: string, q: string, not: string[]): Promise<Array<{ id: string; name: string; subtitle: string | null }>> {
-  const rows = await query<{ id: string; system: string; external_id: string }>(`select distinct on (record_key) record_key as id, system, external_id from import_external_id where agency_id = $1 and object = $2 and lower(external_id) = lower($3) limit 6`, [ctx.agency.id, object, q.trim()]); const fresh = rows.filter((r) => !not.includes(r.id)); if (!fresh.length) return [];
+  const rows = await query<{ id: string; system: string; external_id: string }>(`select distinct on (record_key) record_key as id, system, external_id from import_external_id where agency_id = $1 and object = $2 and lower(external_id) = lower($3) limit 6`, [ctx.agency.id, object, q.trim()]); for (const r of rows) r.id = await keptRecord(ctx.agency.id, object, r.id); const fresh = rows.filter((r) => !not.includes(r.id)); if (!fresh.length) return [];
   const open = await visibleIds(ctx, object, fresh.map((r) => r.id)); const out = []; for (const r of fresh) if (open.has(r.id)) out.push({ id: r.id, name: (await query<{ name: string | null }>(`select ${nameExpr(getObject(object)!)} as name from ${tableOf(object)} t where t.id = $1`, [r.id]))[0]?.name || 'Untitled', subtitle: `ID in prior system: ${r.external_id}` }); return out;
 }

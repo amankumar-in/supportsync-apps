@@ -12,7 +12,7 @@ import { createRecord, deleteRecord, resolveObject, updateRecord } from '../../p
 import type { FieldDef } from '../../platform/types.js';
 import { keepBuffer, sha256Of } from '../documents/storage.js';
 import { splitMoment, toIsoDay } from '../imports/detect.js';
-import { cellOf, findLinked, RowReader, type ColumnMap } from '../imports/rows.js';
+import { cellOf, findLinked, RowReader, type ColumnMap, keptRecord } from '../imports/rows.js';
 import { systemCtx } from '../workflow/store.js';
 import { currentFiles, raise, stagedBytes, stagedTable, warnPrivacy } from './files.js';
 import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mapping.js';
@@ -113,7 +113,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   }
   if (target.parents.includes('member_id') && !data.member_id && object !== 'task') return hold(object === 'legacy_record' ? 'orphan' : 'inaccessible', 'The row names no member.');
   const extra = await prepareData(w, u, n, ext, data, read, hold);
-  const [made] = await query<Made>(`select action, record_id, saved, row_hash from mig_record where agency_id = $1 and object = $2 and external_id = $3 and project_id = $4`, [p.agency_id, object, ext, p.id]); const rowHash = hashOf([data, extra.hash]); const dates = { created: read.special('created') || undefined, modified: read.special('modified') || undefined };
+  const [made] = await query<Made>(`select action, record_id, saved, row_hash from mig_record where agency_id = $1 and object = $2 and external_id = $3 and project_id = $4`, [p.agency_id, object, ext, p.id]); if (made) made.record_id = await keptRecord(p.agency_id, object, made.record_id); const rowHash = hashOf([data, extra.hash]); const dates = { created: read.special('created') || undefined, modified: read.special('modified') || undefined };
   if (made) {
     const current = await raw(object, made.record_id, p.agency_id); if (!current) return out('skipped', { reason: 'removed_here', detail: 'The record was deleted here after it was imported.', record_id: made.record_id }); if (made.row_hash === rowHash) return out('unchanged', { record_id: made.record_id });
     return change(w, u, n, ext, made, data, current, rowHash, dates, extra, hold);

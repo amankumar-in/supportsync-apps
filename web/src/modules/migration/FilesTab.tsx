@@ -1,7 +1,7 @@
 // What arrived: the categories an export should cover, the files with what each holds, and the exceptions someone has to answer.
 import { InboxOutlined, MoreOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Flex, Form, Input, Modal, Progress, Select, Space, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Dropdown, Flex, Form, Grid, Input, Modal, Progress, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
@@ -13,13 +13,14 @@ import { useMigration, type Detail, type Exception, type FileRow, type View } fr
 
 type Cat = Detail['categories'][number]; const CAT = { present: ['Present', 'green'], missing: ['Missing', 'gold'], na: ['Not applicable', undefined] } as const;
 export function FilesTab({ view, detail: d }: { view: View; detail: Detail }) {
+  const wide = Boolean(Grid.useBreakpoint().md); // On a phone the page is for reading and approving.
   const p = view.project; const { step, busy, problem } = useMigration(p.id); const client = useQueryClient(); const { message } = App.useApp(); const [sending, setSending] = useState<{ name: string; percent: number } | null>(null); const [wave, setWave] = useState<string | null>(null); const [na, setNa] = useState<Cat | null>(null); const [exception, setException] = useState<Exception | null>(null); const [source, setSource] = useState<FileRow | null>(null); const [old, setOld] = useState(false); const lead = (view.lead || view.my_slots.includes('owner')) && !p.closed_at;
   const send = async (file: File) => { setSending({ name: file.name, percent: 0 }); try { const r = await uploadFile(`/api/migrations/${p.id}/files${wave ? `?wave=${wave}` : ''}`, file, {}, (percent) => setSending({ name: file.name, percent })).done as unknown as { added: number; same: number; unreadable: number }; const said = [r.added && `${r.added} added`, r.same && `${r.same} already there`, r.unreadable && `${r.unreadable} unreadable`].filter(Boolean).join(', '); if (r.unreadable) void message.warning(said); else void message.success(said); await client.invalidateQueries({ queryKey: ['migration', p.id] }); } catch (e) { void message.error(errorText(e)); } finally { setSending(null); } };
   const about = (c: Cat) => d.exceptions.find((e) => e.key === `category:${c.key}`); const others = d.exceptions.filter((e) => !e.key.startsWith('category:')); const rows = d.files.filter((f) => old || !f.replaced_by);
   return (
     <>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
-      {!p.closed_at && !p.signed_off_at && <Flex vertical gap="small" className="ss-gap-bottom">
+      {wide && !p.closed_at && !p.signed_off_at && <Flex vertical gap="small" className="ss-gap-bottom">
         {view.upload_blocked ? <Alert type="warning" showIcon title={view.upload_blocked} /> : <Upload.Dragger multiple showUploadList={false} disabled={Boolean(sending)} accept=".csv,.xlsx,.zip,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.json,.ndjson,.xml,.txt,.docx" beforeUpload={(f) => { void send(f); return false; }}><p className="ant-upload-drag-icon"><InboxOutlined /></p>{sending ? <><p className="ant-upload-text">{sending.name}</p><Progress percent={sending.percent} /></> : <><p className="ant-upload-text">Drop the export here or select files</p><p className="ant-upload-hint">CSV, Excel, PDF, pictures, FHIR or a zip file, up to 512 MB each</p></>}</Upload.Dragger>}
         {d.waves.length > 0 && <Select allowClear className="im-match" placeholder="Wave" aria-label="Wave" value={wave} onChange={(v) => setWave(v ?? null)} options={d.waves.map((w) => ({ value: w.id, label: w.name }))} />}
         {p.kind === 'fictional' && lead && !view.upload_blocked && <div><Button loading={busy === 'load_practice_export'} onClick={() => void step('load_practice_export', { later: d.files.length > 0 })}>{d.files.length ? 'Load later practice export' : 'Load practice export'}</Button></div>}

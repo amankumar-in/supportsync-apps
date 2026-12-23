@@ -14,7 +14,7 @@ import { columnMap } from '../imports/actions.js';
 import { setCategory, setFile, stage, warnPrivacy } from './files.js';
 import { assignItems, decideItems, listItems, openItem, reopenItem } from './items.js';
 import { draftMapping, latestMapping, publishMapping, setSheet, setStaff, staffNames } from './mapping.js';
-import { addCheck, askPerson, changeProject, createProject, cutOver, decideException, decidePerson, disposeNow, postponeDisposal, removeCheck, retire, saveTemplate, setBilling, setCheck, signOff, signOffBlocks } from './project.js';
+import { addCheck, askPerson, changeProject, createProject, cutOver, decideException, decidePerson, disposeNow, postponeDisposal, removeCheck, retire, saveTemplate, setBilling, setCheck, signOff, signOffBlocks, endFallback, saveFallback } from './project.js';
 import { answerSample, drawSample, incompleteRecords, listSamples, openSample, reconcile, snapshotOf, takeSnapshot } from './reconcile.js';
 import { controlRun, rollBack, startRun } from './run.js';
 import { CATEGORIES, loadProject, openProject, REASONS, SLOTS, SPECIALS, type Category, type Slot } from './tables.js';
@@ -82,6 +82,8 @@ step('set_cutover_item', 'Set an item of the cutover checklist', 'change', 'Sets
 step('add_cutover_item', 'Add an item to the cutover checklist', 'change', 'Adds an item of the agency’s own.', { label: z.string().trim().min(1, 'Item is required.').max(200).describe('Item.') }, (ctx, i) => addCheck(ctx, i.migration_id, i.label));
 step('remove_cutover_item', 'Remove an item of the cutover checklist', 'final', 'Removes an item the agency added.', { item_id: uuid('Item') }, (ctx, i) => removeCheck(ctx, i.migration_id, i.item_id));
 step('record_cutover', 'Record the change of system', 'final', 'The agency owner records that staff work in SupportSync. Needs the approvals, the checklist and every daily job passed.', {}, (ctx, i) => cutOver(ctx, i.migration_id));
+step('save_prior_system_reader', 'Approve read access to the prior system', 'change', 'The agency owner names a person who may still read the prior system after the change, until a date. It ends when the prior system is retired.', { user_id: z.string().describe('Staff member.'), until: day.describe('Last day.') }, (ctx, i) => saveFallback(ctx, i.migration_id, i.user_id, i.until));
+step('end_prior_system_reader', 'End read access to the prior system', 'change', 'Ends one person’s access to the prior system.', { reader_id: uuid('Access') }, (ctx, i) => endFallback(ctx, i.migration_id, i.reader_id));
 step('retire_prior_system', 'Mark the prior system as retired', 'final', 'Says the prior system may be switched off, and closes the migration.', {}, (ctx, i) => retire(ctx, i.migration_id));
 step('postpone_disposal', 'Postpone destroying the copies', 'change', 'The privacy approver moves the day on which the staging copies are destroyed.', { to: day.describe('New date.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Reason.') }, (ctx, i) => postponeDisposal(ctx, i.migration_id, i.to, i.reason));
 step('destroy_staging_copies', 'Destroy the staging copies', 'final', 'Destroys the uploaded files now. Imported records and originals stay.', {}, (ctx, i) => disposeNow(ctx, i.migration_id));
