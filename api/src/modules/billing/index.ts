@@ -5,6 +5,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { onBillingRecordEvent } from './lines.js';
 import './agency-checks.js';
+import './claim-hand.js';
 import './charge-work.js';
 
 let started = false;

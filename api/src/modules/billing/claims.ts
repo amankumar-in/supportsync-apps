@@ -9,6 +9,7 @@ import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
+import { routeForHand, WAY_WORDS, wayOf } from './claim-hand.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -348,14 +349,6 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   return { claims, skipped };
 }
 
-async function routeOf(ctx: Ctx, claim: Row): Promise<'edi_837p' | 'portal' | 'invoice' | 'paper'> {
-  if (claim.form === 'invoice') return 'invoice';
-  // One claim can go another way than the payer's usual route, when a person set it (for example a corrected claim on paper).
-  if (['edi_837p', 'portal', 'invoice', 'paper'].includes(String(claim.send_by))) return claim.send_by as 'edi_837p';
-  const payer = await raw(ctx, 'payer', claim.payer_id);
-  return (['edi_837p', 'portal', 'invoice', 'paper'].includes(payer?.claim_route) ? payer!.claim_route : 'edi_837p') as 'edi_837p';
-}
-
 /** Runs the claim checks and stores the result on the claim. */
 export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { claim: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
@@ -383,7 +376,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   const result = scrubClaim(doc, {
     knownPlace: (code) => codeInForce(ctx.agency.id, 'place_of_service', code, doc.serviceFrom ?? null),
     listed: (set, code) => codeListed(ctx.agency.id, set, code, doc.serviceFrom || null),
-    route: await routeOf(ctx, claim), maxLines: doc.facility ? 999 : 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
+    route: (await wayOf(ctx, claim)).way, maxLines: doc.facility ? 999 : 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
     heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive',
   });
   // Lines already accepted as separate contacts are not a duplicate claim.
@@ -418,7 +411,7 @@ export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowled
   if (same && fixed.length < 5) throw new HttpError(409, 'unchanged_after_rejection', 'Nothing on this claim changed since the payer rejected it. Correct it first. If the payer corrected its own setup, say what it changed.');
   const at = now().toISOString();
   return update(ctx, 'claim', claimId, {
-    status: 'approved', approved_by: ctx.user.id, approved_at: at, snapshot: doc, total_charge: doc.totalCharge,
+    status: 'approved', approved_by: ctx.user.id, approved_at: at, approved_way: (await wayOf(ctx, claim)).way, snapshot: doc, total_charge: doc.totalCharge,
     warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings.map((w) => ({ ...w, reason: why(w.code) })), reason: input.reason?.trim() || null } : null,
   }, same ? `Approved unchanged after a rejection. The payer corrected its setup: ${fixed}` : 'Reviewed and approved for sending');
 }
@@ -430,7 +423,7 @@ export async function returnToDraft(ctx: Ctx, claimId: string, reason: string): 
   const claim = await get(ctx, 'claim', claimId);
   if (!['approved', 'rejected'].includes(String(claim.status))) throw badRequest('Only an approved claim that has not been sent, or a rejected claim, can go back to draft.');
   if (claim.frequency === '8') throw badRequest('A void cannot be edited. Discard it instead.');
-  const saved = await update(ctx, 'claim', claimId, { status: 'draft', approved_by: null, approved_at: null, snapshot: null, batch_id: null, scrub_passed: false }, reason);
+  const saved = await update(ctx, 'claim', claimId, { status: 'draft', approved_by: null, approved_at: null, approved_way: null, snapshot: null, batch_id: null, scrub_passed: false }, reason);
   await scrub(ctx, claimId);
   return saved;
 }
@@ -561,12 +554,13 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   for (const c of claims) {
     if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
     if (c.form === 'invoice') throw badRequest(`Claim ${c.number} is an invoice, not an electronic claim.`);
-    if (c.send_by && c.send_by !== 'edi_837p') throw badRequest(`Claim ${c.number} is set to go ${c.send_by === 'paper' ? 'on paper' : c.send_by === 'portal' ? 'through the payer’s portal' : 'as an invoice'}, not in an electronic file. Print or enter it from the claim, then record that it was sent.`);
     if (c.frequency === '7' || c.frequency === '8') {
       const p = await raw(ctx, 'payer', c.payer_id);
       // BILL-125: a correction goes electronically only when the payer's route says it accepts electronic replacements.
       if (p?.correction_method !== 'electronic_replacement') throw badRequest(`Claim ${c.number} is a ${c.frequency === '7' ? 'replacement' : 'void'}, and ${p?.name ?? 'this payer'} is not confirmed to accept electronic corrections. Send it by the payer’s own correction method (website or form), then record that it was sent. An administrator sets the payer’s correction method once the payer confirms it.`);
     }
+    const goes = await wayOf(ctx, c);
+    if (goes.way !== 'edi_837p') throw badRequest(`Claim ${c.number} goes ${WAY_WORDS[goes.way]}, not in an electronic file${goes.because ? ` (${goes.because.charAt(0).toLowerCase()}${goes.because.slice(1)})` : ''}. If it was sent, record that on the claim. If not, choose there how it goes.`);
     const open = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status in ('drafted', 'transmitted', 'received', 'accepted')`, [c.id], 'limit 1');
     if (open[0]) throw conflict(`Claim ${c.number} is already in batch ${open[0].batch_id ?? ''}. A claim is never sent twice.`);
   }
@@ -702,10 +696,10 @@ export async function reportFailure(ctx: Ctx, batch: Row, why: string): Promise<
   for (const who of new Set([owner, String(batch.created_by ?? '')])) if (who) await notify(ctx, who, `Batch ${batch.number} was not sent`, 'Open it to see why and send it again.', `/billing/batches/${batch.id}`);
 }
 
-/** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */
 /** What an invoice says of the member beside the claim: whether they have a home, and their record number. */
 export async function invoiceMember(ctx: Ctx, claim: Row): Promise<{ homelessIndicator: boolean; mrn: string | null }> { const m = await find(ctx, 'member', claim.member_id); return { homelessIndicator: ['unsheltered', 'shelter', 'vehicle'].includes(String(m?.housing_status ?? '')) || Boolean(m?.no_fixed_address), mrn: (m?.mrn as string) ?? null }; }
 
+/** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
@@ -714,9 +708,9 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
   if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
   if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
   if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }
-  // Recording a submission needs the approved route for this way of sending (BILL-029).
-  const register = await requireRoute(ctx, String(claim.payer_id), 'claims_out', [input.route]);
-  await markRouteUsed(ctx, register.id);
+  // Recording a submission needs the approved route for this way of sending (BILL-029), today or on the day it went.
+  const register = await routeForHand(ctx, claim, input.route, input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString());
+  if (register) await markRouteUsed(ctx, register.id);
   const doc = await buildClaimDoc(ctx, claim);
   const invoice = input.route === 'invoice' ? { number: String(await nextControl(ctx.agency.id, 'invoice_number')).padStart(10, '0'), date: today(ctx) } : null;
   const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? (doc.facility ? ub04(doc) : cms1500(doc)) : invoicePayload(doc, { ...invoice!, ...(await invoiceMember(ctx, claim)) });
@@ -1025,7 +1019,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, document: doc, facility: await facilityForm(ctx, claim), lines, difference, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
+    claim, way: await wayOf(ctx, claim), document: doc, facility: await facilityForm(ctx, claim), lines, difference, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }
