@@ -1,0 +1,3 @@
+/* The payment page a member opens from a link, on their own phone. */
+.pay-form { margin-bottom: var(--ss-24); display: grid; gap: var(--ss-16); margin-top: var(--ss-24); }
+.calb-intro p.pay-amount { color: var(--ant-color-text); font-size: var(--ss-32); font-weight: 600; }

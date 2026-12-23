@@ -83,7 +83,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>
         <Money value={charge.charge} strong />
       </div>
-      <Notice of={[...situations,
+      <Notice of={[...(charge.status === 'member_bill' || (charge.self_pay && charge.status === 'paid') ? [] : situations),
         charge.status === 'non_billable' && { tone: 'info' as const, title: charge.non_billable_reason ?? charge.void_reason ?? 'No reason recorded', why: [label(charge, 'non_billable_by', ''), charge.non_billable_at ? formatDateTime(charge.non_billable_at) : ''].filter(Boolean).join(', ') || undefined },
         charge.self_pay && { tone: 'info' as const, title: 'The member is billed for this charge', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/member-accounts/${charge.member_id}`}>Member account</Link> }]} />
       <Section title="Service">
@@ -97,7 +97,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
       </Section>
       <Section title="Payer">
         <Facts items={[
-          ['Payer', link('payer', 'payer_id') ?? 'None'], charge.coverage_id && ['Coverage', link('coverage', 'coverage_id')], ['Authorization', link('authorization', 'authorization_id') ?? 'None'], ['Paid for by', <ChargeFunding key="f" charge={charge} canEdit={canEdit} />], charge.program_id && ['Program', link('program', 'program_id')], charge.episode_id && ['Case', link('episode', 'episode_id')],
+          ['Payer', link('payer', 'payer_id') ?? 'None'], charge.coverage_id && ['Coverage', link('coverage', 'coverage_id')], ['Authorization', link('authorization', 'authorization_id') ?? 'None'], ['Paid for by', charge.self_pay ? 'The member' : <ChargeFunding key="f" charge={charge} canEdit={canEdit} />], charge.program_id && ['Program', link('program', 'program_id')], charge.episode_id && ['Case', link('episode', 'episode_id')],
           charge.contract_id && ['Contract', <Link key="c" to={`${paths.setup}?tab=contracts&contract=${charge.contract_id}`}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], ...(charge.claim_id || !charge.filing_deadline ? [] : steps.length > 1 ? steps.map((s): [string, React.ReactNode] => [s.reduce_percent ? `Paid ${s.reduce_percent}% less if sent by` : 'Paid in full if sent by', <DeadlineTag key={s.until} date={s.until} />]) : [['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />] as [string, React.ReactNode]]),
         ]} />
       </Section>

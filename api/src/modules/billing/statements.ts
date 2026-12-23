@@ -61,7 +61,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   // Money in from the member, one line per receipt or movement; credit moved between a charge and the account nets to nothing and is left out.
   const byRef = new Map<string, { date: string; description: string; amount: number }>();
   for (const e of entries) {
-    const key = String(e.reference ?? e.id);
+    const key = String(e.reference ?? (e.type === 'refund' ? e.id : 'moved'));
     const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: e.reference ? `Payment received, receipt ${e.reference}` : e.type === 'refund' ? 'Refund' : 'Credit moved', amount: 0 };
     cur.amount = round2(cur.amount + n(e.amount)); byRef.set(key, cur);
   }

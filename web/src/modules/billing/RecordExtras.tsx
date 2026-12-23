@@ -97,21 +97,6 @@ export function NoteChargeBanner({ note }: { note: RecordRow }) {
   })} />;
 }
 
-// ----- Authorization: the charges on it -----
-/** The units and where it stands are at the top of the page (`AuthorizationStanding`), worked out by the server. Here are the charges behind them. */
-export function AuthorizationUseTab({ authorization }: { authorization: RecordRow }) {
-  const { can } = useMeta(); const see = can('service_line.view'); const q = useRecords('service_line', { filters: [{ field: 'authorization_id', op: 'eq', value: authorization.id }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, see);
-  if (!see) return <NoRole what="charges" />; if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load charges" />;
-  return (
-    <Section title="Charges" count={q.data?.total}>
-      <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }} rowKey="id" loading={q.isLoading} dataSource={(q.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Units', 'Status']} locale={{ emptyText: <Nothing title="No charges yet" /> }} columns={[
-        { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Status', key: 't', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
-        { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, { title: 'Units', key: 'u', align: 'right', render: (_, r) => <>{r.units}{!r.auth_counted && <span className="bl-under">Not counted yet</span>}</> },
-      ]} />
-    </Section>
-  );
-}
-
 // ----- Payer: contracts and rates -----
 export function PayerContractsTab({ payer }: { payer: RecordRow }) {
   const { can } = useMeta(); const seeContracts = can('payer_contract.view'); const seeRates = can('rate.view'); const day = agencyToday(); const q = useRecords('payer_contract', { filters: [{ field: 'payer_id', op: 'eq', value: payer.id }], sort: [{ field: 'effective_from', dir: 'desc' }], pageSize: 50 }, seeContracts); const list = q.data?.records ?? [];

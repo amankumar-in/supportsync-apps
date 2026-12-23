@@ -28,7 +28,7 @@ export interface Receipt {
 export interface Receipts { receipts: Receipt[]; total: number; count: number }
 export interface Till {
   reopened: Array<{ number: string; explanation: string | null }>; can_reopen: boolean; can_choose: boolean; user_id: string; day: string; expected: { cash: number; check: number; money_order: number }; expected_total: number;
-  receipts: Array<{ id: string; number: string; method: string; amount: number; reference: string | null }>; refunds: Array<{ id: string; number: string; amount: number }>;
+  receipts: Array<{ id: string; number: string; method: string; amount: number; reference: string | null; member: { id: string; name: string } | null }>; refunds: Array<{ id: string; number: string; amount: number }>;
   count: null | { id: string; number: string; status: string; counted_cash: number; counted_check: number; counted_money_order: number; difference: number; explanation: string | null; closed_at: string };
 }
 export interface ReceiptBody { event_id?: string | null; member_id?: string; amount?: number; method?: string; received_on?: string | null; reference?: string | null; payment_for?: string | null; provider_id?: string | null; site_id?: string | null; comment?: string | null; apply?: Array<{ line_id: string; amount: number }> | null }

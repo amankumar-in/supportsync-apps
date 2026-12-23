@@ -9,7 +9,7 @@ import { Facts, Nothing, Notice, Section } from '../../ui/Page';
 import { billingPost, useBilling } from './data';
 import type { Till } from './memberData';
 import { future, useDone, type Filters } from './memberShared';
-import { count, FormDialog, LoadError, Money, money, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
+import { count, FormDialog, LoadError, Money, money, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
 const over = (d: number) => (Math.abs(d) < 0.005 ? 'None' : `${money(Math.abs(d))} ${d > 0 ? 'over' : 'short'}`);
 export function TillTab({ filters, canTake }: { filters: Filters; canTake: boolean }) {
@@ -25,8 +25,8 @@ export function TillTab({ filters, canTake }: { filters: Filters; canTake: boole
       <div className="bl-totals"><Facts items={[['Expected', <b key="e">{money(t.expected_total)}</b>], ['Cash', money(t.expected.cash)], ['Checks', money(t.expected.check)], ['Money orders', money(t.expected.money_order)]]} /></div>
       {c && <Section title="Counted"><Facts items={[['Closed', `${formatDateTime(c.closed_at)}, ${c.number}`], ['Cash', money(c.counted_cash)], ['Checks', money(c.counted_check)], ['Money orders', money(c.counted_money_order)], ['Difference', over(c.difference)], c.explanation && ['Explanation', c.explanation]]} /></Section>}
       <Section title="Receipts" count={t.receipts.length}>
-        <DataTable<Till['receipts'][number]> opens={null} rowKey="id" dataSource={t.receipts} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} scroll={{ x: 'max-content' }} cards={['Payment method', 'Amount']} locale={{ emptyText: <Nothing title={`${personName(t.user_id)} took no cash, check or money order on ${formatDate(t.day)}`} /> }} columns={[
-          { title: 'Receipt', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Payment method', key: 'm', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
+        <DataTable<Till['receipts'][number]> opens={{ to: (r) => (r.member ? paths.memberAccount(r.member.id) : ''), when: (r) => Boolean(r.member) }} rowKey="id" dataSource={t.receipts} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} scroll={{ x: 'max-content' }} cards={['Member', 'Payment method', 'Amount']} locale={{ emptyText: <Nothing title={`${personName(t.user_id)} took no cash, check or money order on ${formatDate(t.day)}`} /> }} columns={[
+          { title: 'Receipt', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Member', key: 'w', render: (_, r) => r.member?.name ?? 'Restricted' }, { title: 'Payment method', key: 'm', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
         ]} />
       </Section>
       {t.refunds.length > 0 && <Section title="Cash given back"><Facts items={t.refunds.map((r) => [r.number, money(r.amount)])} /></Section>}

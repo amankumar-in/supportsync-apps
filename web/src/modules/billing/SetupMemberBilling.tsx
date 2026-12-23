@@ -31,8 +31,8 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
         </Section>
         {on && <>
           <Section title="Card payments">
-            <Form.Item name="processor" label="Processor" extra="Card and bank account numbers never reach this system. The test processor moves no money."><Select className="bl-filter" options={[{ value: 'none', label: 'None' }, { value: 'test', label: 'Test processor' }]} /></Form.Item>
-            {card && <>{flip('payLinks', 'Payment links by text', false, 'The page asks for the date of birth before it shows an amount.')}{links && <Form.Item name="payLinkName" label="Name in the text and on the page" extra="Left empty, the agency’s name is used."><Input maxLength={60} /></Form.Item>}
+            <Form.Item name="processor" label="Processor" extra="Card and bank account numbers never reach this system. The test processor moves no money." rules={[required('Processor')]}><Select className="bl-filter" options={[{ value: 'none', label: 'None' }, { value: 'test', label: 'Test processor' }]} /></Form.Item>
+            {card && <>{flip('payLinks', 'Payment links by text', false, 'The page asks for the date of birth before it shows an amount.')}{links && <Form.Item name="payLinkName" label="Name in the text and on the page" extra="Choose one that says nothing about care." rules={[required('Name')]}><Input maxLength={60} /></Form.Item>}
               {flip('memberPlans', 'Members start payment plans on the member website')}
               <div className="bl-form-row">{amount('planMinPayment', 'Smallest payment of a plan', 0.01)}{amount('planMinTotal', 'Smallest balance for a plan')}</div><Form.Item name="planMaxMonths" label="Longest plan, in months" extra={plans ? undefined : 'These limits also hold for plans that staff set up.'} rules={[{ required: true, message: 'Longest plan is required.' }]}><InputNumber min={1} max={60} precision={0} className="bl-filter" /></Form.Item></>}
           </Section>
@@ -40,11 +40,11 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
             <div className="bl-form-row"><Form.Item name="statementCycleDays" label="Days between statements" rules={[{ required: true, message: 'Days between statements is required.' }]}><InputNumber className="ss-full" min={1} max={120} precision={0} /></Form.Item>{amount('minimumBalance', 'Smallest balance for a statement')}</div>
             <Form.Item name="defaultMessage" label="Message" rules={[required('Message')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={600} /></Form.Item>
             <Form.Item name="paymentOptions" label="How to pay" rules={[required('How to pay')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={600} /></Form.Item>
-            <Fold title="Messages by age of the balance" summary={(() => { const n = data.buckets.filter((b) => data.settings.messages[b]?.trim()).length; return n ? `${n} of ${data.buckets.length} written` : 'The message above is used'; })()}>{data.buckets.map((b) => <Form.Item key={b} name={['messages', b]} label={BUCKET_LABEL[b]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={600} /></Form.Item>)}</Fold>
+            <Fold title="By age" summary={(() => { const n = data.buckets.filter((b) => data.settings.messages[b]?.trim()).length; return n ? `${n} of ${data.buckets.length} written` : 'The message above is used for every age'; })()}>{data.buckets.map((b) => <Form.Item key={b} name={['messages', b]} label={BUCKET_LABEL[b]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={600} /></Form.Item>)}</Fold>
           </Section>
         </>}
       </Form>
-      <FormError>{error}</FormError>{!disabled && <Button type="primary" loading={busy} onClick={() => void save()}>Save</Button>}
+      <FormError>{error}</FormError>{!disabled && <Button type="primary" className="ss-gap-top" loading={busy} onClick={() => void save()}>Save</Button>}
       {data.settings.on && data.settings.classes.includes('sliding_fee') && <SlidingScales readOnly={readOnly} />}
     </div>
   );

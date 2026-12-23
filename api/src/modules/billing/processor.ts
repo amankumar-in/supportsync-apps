@@ -20,7 +20,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { ctxForUser } from '../reports/store.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
-import { createReceipt, memberAccount, memberBillingSettings, moneyAtOnce, whyNotMemberBillable } from './member-billing.js';
+import { createReceipt, memberAccount, memberBillingSettings, moneyAtOnce, onDay, whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { recomputeClaim } from './claims.js';
 import { create, find, get, isoDate, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
@@ -75,11 +75,13 @@ async function assertCanPay(ctx: Ctx, memberId: string, amount: number): Promise
 
 /** Starts a payment on the processor's page and returns the link. Nothing is posted until the processor says it was paid. */
 type PaySource = 'check_in' | 'phone' | 'text_link' | 'portal' | 'staff';
+/** A link that leaves the office, by text or copied by staff: whoever opens it proves who they are first. */
+const isGiven = (source: unknown) => source === 'text_link' || source === 'staff';
 export async function startPayment(ctx: Ctx, input: { memberId: string; amount: number; source: PaySource }): Promise<{ transaction: RecordRow; url: string; test: boolean }> {
   if (input.source !== 'portal' && !canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const adapter = processorFor(ctx);
   if (!adapter.connected) throw badRequest(adapter.status().detail);
-  const { owes } = await assertCanPay(ctx, input.memberId, input.amount);
+  const { owes } = await assertCanPay(ctx, input.memberId, input.amount); if (isGiven(input.source)) await needsBirth(ctx, input.memberId);
   const token = randomBytes(24).toString('base64url');
   const { url, reference } = await adapter.checkoutUrl({ token, amount: round2(input.amount), agencyName: ctx.agency.name });
   const transaction = await create(ctx, 'processor_transaction', {
@@ -89,6 +91,9 @@ export async function startPayment(ctx: Ctx, input: { memberId: string; amount: 
   return { transaction, url, test: adapter.test };
 }
 
+async function needsBirth(ctx: Ctx, memberId: string) {
+  if (!(await get(ctx, 'member', memberId)).date_of_birth) throw badRequest('The member’s date of birth is not on file. The payment page asks for it before it shows an amount, so add it first.');
+}
 /** Texts the member a link to pay. The text says who sends it and nothing about an amount or a service: somebody else may read the phone (PORT-216).
  *  Each link takes one payment, and a new link closes the one before it. */
 export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | null): Promise<{ transaction: RecordRow; url: string; /** Why it goes later, for example quiet hours. */ waits: string | null }> {
@@ -96,9 +101,9 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
   const settings = memberBillingSettings(ctx); if (!settings.payLinks) throw badRequest('Payment links are off. An administrator can turn them on in Billing setup, under Member billing.');
   const pay = round2(amount ?? account.balance);
   if (!(pay > 0)) throw badRequest('The member owes nothing.');
-  if (!(await get(ctx, 'member', memberId)).date_of_birth) throw badRequest('The member’s date of birth is not on file. The payment page asks for it before it shows an amount, so add it first.');
   const text = (link: string, ask: boolean, about?: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'sms', use: 'pay_link', ask, ...(about ? { about: { object: 'processor_transaction', id: about } } : {}),
     words: { en: `You can make a payment securely here: ${link} The link works once, for ${LINK_DAYS} days. Questions? Call us.`, es: `Puede hacer un pago de forma segura aquí: ${link} El enlace funciona una vez, por ${LINK_DAYS} días. ¿Preguntas? Llámenos.` } });
+  await needsBirth(ctx, memberId);
   // Asked first, so that no payment page is opened for a text that may not go.
   const may = await text('https://example.com/pay', true); if (!may.sent) throw badRequest(notSent(may));
   const { transaction, url } = await startPayment(ctx, { memberId, amount: pay, source: 'text_link' });
@@ -114,7 +119,7 @@ export async function publicPayment(token: string, key?: string | null) {
   if (!t) throw notFound('That payment link');
   enterAgency(String(t.agency_id));
   const expired = t.status === 'pending' && new Date(String(t.link_expires_at)) < now(); const status = expired ? 'expired' : String(t.status);
-  const sent = t.source === 'text_link'; const proven = !sent || Boolean(key && t.check_key && key === t.check_key);
+  const sent = isGiven(t.source); const proven = !sent || Boolean(key && t.check_key && key === t.check_key);
   // A link that was sent never says how it ended either, except to the person who proved who they are.
   return { agency: String((sent && t.pay_name) || t.agency_name), amount: proven ? n(t.amount) : null, needs_check: !proven && ['pending', 'failed', 'succeeded'].includes(status), status: proven || ['expired', 'locked', 'pending'].includes(status) ? status : 'pending', test: t.processor === 'test', row: t };
 }
@@ -126,7 +131,7 @@ export async function provePayer(token: string, birth: string): Promise<PayerChe
   return atOnce(async (): Promise<PayerCheck> => {
     await query('select pg_advisory_xact_lock(hashtext($1))', [`pay-link:${id}`]);
     const [t] = await query<Row>(`select t.status, t.source, t.check_tries, t.check_key, t.link_expires_at, to_char(m.date_of_birth, 'YYYY-MM-DD') as born from o_processor_transaction t join o_member m on m.id = t.member_id where t.id = $1 and t.agency_id = $2`, [id, found.row.agency_id]);
-    if (!t || t.source !== 'text_link' || t.status === 'locked' || t.status === 'expired' || (t.status === 'pending' && new Date(String(t.link_expires_at)) < now())) return { closed: true as const };
+    if (!t || !isGiven(t.source) || t.status === 'locked' || t.status === 'expired' || (t.status === 'pending' && new Date(String(t.link_expires_at)) < now())) return { closed: true as const };
     const tries = n(t.check_tries);
     if (t.born && t.born === birth) { const key = (t.check_key as string | null) ?? randomBytes(24).toString('base64url'); await query('update o_processor_transaction set check_key = $2, check_tries = 0 where id = $1', [id, key]); return { key }; }
     const shut = tries + 1 >= LINK_TRIES; await query(`update o_processor_transaction set check_tries = $2, status = case when $3 then 'locked' else status end where id = $1`, [id, tries + 1, shut]);
@@ -279,7 +284,7 @@ export async function paymentLog(ctx: Ctx, filter: { from?: string | null; to?: 
 // ---------- Cards on file and automatic payment plans ----------
 
 const CONSENT_CARD = (agency: string) => `I agree that ${agency} may keep this card on file with its payment processor and charge it for amounts I owe, when I ask or under a payment plan I agree to. I can take this back at any time by telling ${agency}.`;
-const CONSENT_PLAN = (agency: string, installment: number, frequency: string, total: number, start: string) => `I agree that ${agency} will charge my card on file $${installment.toFixed(2)} ${frequency === 'weekly' ? 'every week' : frequency === 'biweekly' ? 'every two weeks' : 'every month'}, starting ${start}, until $${total.toFixed(2)} is paid. If a payment fails it is tried again and I am told. I can stop the plan at any time by telling ${agency}.`;
+const CONSENT_PLAN = (agency: string, installment: number, frequency: string, total: number, start: string) => `I agree that ${agency} will charge my card on file $${installment.toFixed(2)} ${frequency === 'weekly' ? 'every week' : frequency === 'biweekly' ? 'every two weeks' : 'every month'}, starting ${onDay(start, 'en-US')}, until $${total.toFixed(2)} is paid. If a payment fails it is tried again and I am told. I can stop the plan at any time by telling ${agency}.`;
 
 /** Keeps a card on file. `token` is the processor's token from its own page; with the test processor one is made up. */
 export async function addMethod(ctx: Ctx, input: { memberId: string; consentHow: string; consented: boolean; token?: string | null; label?: string | null; decline?: boolean }): Promise<RecordRow> {
