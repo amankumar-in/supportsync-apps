@@ -601,6 +601,13 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/not come yet/);
     const odd = await forms.save(intake, id, { text: { [death]: 'last week' } }); expect(at(odd).text).toBe('last week'); expect(odd.todo.find((t) => t.control === death)?.message).toMatch(/not a date/);
   });
+  it('gives the plan’s ECM forms to ECM after a release from custody, and not to care before the release', async () => {
+    const offered = async (type: string) => { const { member, referral } = await adultCase(); const p = await engine.createRecord(intake, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); await db.query(`update o_referral set program_id = $2 where id = $1`, [referral.id, p.id]);
+      const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: p.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+      const list = async (ref: Record<string, string>) => new Map((await forms.options(intake, ref)).forms.map((f) => [f.id, f.refusal])); return { byCase: await list({ episodeId: String(episode.id) }), byMember: await list({ memberId: String(member.id) }) }; };
+    const after = await offered('reentry'); for (const id of ['FORM-B', 'REF-ADULT']) { expect(after.byCase.get(id), id).toBeNull(); expect(after.byMember.get(id), id).toBeNull(); }
+    const before = await offered('prerelease'); expect(before.byCase.get('FORM-B') ?? 'not offered').toMatch(/This form is for|not offered/);
+  });
   it('keeps clinical approval, billing readiness and the plan’s answer as three statuses, none set from another (CLIN-098)', async () => {
     const actions = await import('../../src/platform/actions.js'); await import('../../src/modules/planforms/steps.js'); const biller = await people('Bo Biller', 'billing_specialist');
     const record = (who: Ctx, input: Record<string, unknown>) => actions.runAction(who, 'record_billing_readiness', input) as Promise<any>;

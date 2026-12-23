@@ -61,4 +61,5 @@ input.pf-input { white-space: nowrap; }
   .pf-row > label { grid-column: 1 / -1; }
   .pf-todo button, .pf-row > .ant-checkbox-wrapper { min-height: 44px; }
   .pf-row > .ant-checkbox-wrapper { align-items: center; }
+  .pf-radios .ant-radio-wrapper { padding: 10px 0; }
 }
