@@ -29,6 +29,10 @@ export interface WorkforceSettings {
   supervisionCategories: string[];
   minSupervisionHoursPerWeek: number | null;
   maxWorkHoursPerWeek: number | null;
+  /** Weekly figures for one supervisee type, where they differ from the agency's own. */
+  supervisionRules: Record<string, { min: number | null; max: number | null }>;
+  /** Whether the licensing law counts the agency as an exempt setting. Unknown until somebody says so. */
+  supervisionSetting: 'exempt' | 'non_exempt' | null;
   timeOffNeedsApproval: boolean;
   /** Which settings a named person has confirmed, and against what source. */
   confirmations: Record<string, Confirmation>;
@@ -37,7 +41,7 @@ export interface WorkforceSettings {
 export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
   reminderDays: [90, 60, 30], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14,
   caqhAttestationDays: null, recredentialMonths: 36, screeningEveryDays: 30, screeningLists: ['oig_leie', 'sam', 'medi_cal_suspended'],
-  supervisionCategories: ['individual_supervision', 'group_supervision'], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null, timeOffNeedsApproval: true, confirmations: {},
+  supervisionCategories: ['individual_supervision', 'group_supervision'], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null, supervisionRules: {}, supervisionSetting: null, timeOffNeedsApproval: true, confirmations: {},
 };
 
 /** Settings whose values came from research or are proposals: each shows "not confirmed" until confirmed. */

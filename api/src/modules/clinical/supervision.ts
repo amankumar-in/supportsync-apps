@@ -1,7 +1,7 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
 import { remindLateCosigns } from './note-corrections.js';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -16,6 +16,8 @@ import { remindPlanReviews } from './plan-work.js';
 import { referralUpkeep } from './referrals.js';
 import { addDays } from './rules.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
+import { assertCountable, assertSupervises, countSession } from '../workforce/supervision.js';
+import { loadWorkforceSettings } from '../workforce/settings.js';
 
 type Row = Record<string, unknown>;
 
@@ -47,6 +49,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
   if (item.status !== 'pending') throw badRequest('This item was already decided.');
   if (item.requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'approved') await assertSupervises(ctx, item.requested_by as string | null);
   const recordId = String(item.record_id);
   if (item.type === 'cosign') return decision === 'approved' ? cosignNote(ctx, recordId, { comment }) : returnNote(ctx, recordId, comment!);
   if (item.type === 'care_plan') return decision === 'approved' ? approveCarePlan(ctx, recordId, comment) : returnCarePlan(ctx, recordId, comment!);
@@ -66,6 +69,7 @@ export async function reassignReview(ctx: Ctx, itemId: string, reviewerId: strin
   if (reviewerId === item.requested_by) throw badRequest('The person who sent it cannot review it.');
   const person = await query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
   if (!person[0]?.permissions.includes('notes.cosign')) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
+  await assertSupervises(ctx, item.requested_by as string | null, reviewerId);
   const history = [...((item.history ?? []) as unknown[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, action: 'reassigned', to: reviewerId }];
   const saved = await sysUpdate(ctx, 'review_item', itemId, { reviewer_id: reviewerId, history, owner_id: reviewerId });
   if (item.object === 'note' && item.type === 'cosign') await sysUpdate(ctx, 'note', String(item.record_id), { cosigner_id: reviewerId });
@@ -137,8 +141,9 @@ export async function signSupervision(ctx: Ctx, id: string) {
   if (session.supervisor_id !== ctx.user.id) throw forbidden('Only the supervisor signs the supervision note.');
   if (session.signed_at) throw badRequest('This supervision note is already signed.');
   if (!String(session.notes ?? '').trim()) throw badRequest('Write the notes before signing.');
-  const saved = await sysUpdate(ctx, 'supervision_session', id, { signed_at: now().toISOString(), signer_name: `${ctx.user.name}${ctx.membership.credentials ? `, ${ctx.membership.credentials}` : ''}` });
-  await notify(ctx, session.supervisee_id as string, 'A supervision note is ready for you to read', 'Open it to acknowledge it.', '/supervision');
+  await assertCountable(ctx, session);
+  const saved = await atOnce(async () => { const s = await sysUpdate(ctx, 'supervision_session', id, { signed_at: now().toISOString(), signer_name: `${ctx.user.name}${ctx.membership.credentials ? `, ${ctx.membership.credentials}` : ''}` }); await countSession(ctx, s); return s; });
+  await notify(ctx, session.supervisee_id as string, 'A supervision note is ready for you to read', 'Open it to acknowledge it.', '/supervision?tab=sessions');
   return { session: saved };
 }
 
@@ -159,8 +164,9 @@ export async function supervisionLog(ctx: Ctx, superviseeId: string, from?: stri
        from o_supervision_session s left join "user" u on u.id = s.supervisor_id
       where s.agency_id = $1 and s.deleted_at is null and s.supervisee_id = $2 and ($3::date is null or s.session_date >= $3::date) and ($4::date is null or s.session_date <= $4::date)
       order by s.session_date desc`, [ctx.agency.id, superviseeId, from ?? null, to ?? null]);
-  const minutes = rows.filter((r) => r.signed_at && r.counts_toward_hours).reduce((sum, r) => sum + Number(r.duration_minutes ?? 0), 0);
-  return { superviseeId, sessions: rows, signedSessions: rows.filter((r) => r.signed_at).length, hoursCounted: Math.round((minutes / 60) * 100) / 100 };
+  // The hours come from the one log, so this figure is the one the supervisee sees there.
+  const [sum] = await query<{ hours: number }>(`select coalesce(sum(hours), 0)::float as hours from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and status = 'approved' and category = any($5::text[]) and ($3::date is null or date >= $3::date) and ($4::date is null or date <= $4::date)`, [ctx.agency.id, superviseeId, from ?? null, to ?? null, (await loadWorkforceSettings(ctx.agency.id)).supervisionCategories]);
+  return { superviseeId, sessions: rows, signedSessions: rows.filter((r) => r.signed_at).length, hoursCounted: Math.round(sum!.hours * 100) / 100 };
 }
 
 // ----- Daily upkeep -----

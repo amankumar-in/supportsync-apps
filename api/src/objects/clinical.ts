@@ -135,7 +135,7 @@ list('referral_out_service', 'Service', ['Housing navigation', 'Housing deposits
 list('referral_loop_status', 'Referral status', [c('pending', 'Pending', 'default'), c('accepted', 'Accepted', 'blue'), c('declined', 'Declined', 'orange'), c('outreach_initiated', 'Outreach Initiated', 'cyan'), c('loop_closed', 'Referral Loop Closed', 'green', true)], true);
 list('referral_loop_closure', 'Loop closure reason', [c('1', '1 Services Received'), c('2', '2 Service Provider Declined'), c('3', '3 Unable to Reach Member'), c('4', '4 Member No Longer Eligible for Services'), c('5', '5 Member No Longer Needs Services or Declines Services'), c('6', '6 Other'), c('7', '7 Authorization Denied (plan only)')], true);
 list('referral_out_outcome', 'Outcome', [c('connected', 'Connected', 'green'), c('declined_by_member', 'Declined by member', 'orange'), c('declined_by_provider', 'Declined by provider', 'orange'), c('unable_to_reach', 'Unable to reach', 'gold'), c('no_longer_needed', 'No longer needed', 'default'), c('other', 'Other', 'default')]);
-list('supervision_format', 'Format', ['Individual', 'Group', 'Case conference', 'Field observation', 'Chart review']);
+list('supervision_format', 'Format', ['Individual', 'Triadic', 'Group', 'Case conference', 'Field observation', 'Chart review']);
 
 // ----- Forms -----
 defineObject({

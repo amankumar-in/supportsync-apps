@@ -4,7 +4,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -19,6 +19,7 @@ import { readableDay,
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
 import { caseCounts } from './caseloads.js';
+import { limitOf, LIMIT, moveWaiting, retireCorrected, watchOf } from './supervision.js';
 import { affectedBy, followCalendar, placeRequest, requestOf } from './time-off.js';
 import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
@@ -564,14 +565,16 @@ export async function supervisionOverview(ctx: Ctx) {
     `select user_id, coalesce(sum(hours), 0)::float as total, coalesce(sum(hours) filter (where category = any($3::text[])), 0)::float as supervision from o_supervision_hours where agency_id = $1 and deleted_at is null and user_id = any($2::text[]) and status = 'approved' group by 1`,
     [ctx.agency.id, superviseeIds, settings.supervisionCategories]) : [];
   const pendingReview = getObject('review_item') && superviseeIds.length ? await query<{ requested_by: string; n: number; oldest: Date | null }>(`select requested_by, count(*)::int as n, min(requested_at) as oldest from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and requested_by = any($2::text[]) group by 1`, [ctx.agency.id, superviseeIds]) : [];
-  const loads = await caseCounts(ctx.agency.id);
+  const loads = await caseCounts(ctx.agency.id); const watch = await watchOf(ctx.agency.id, superviseeIds, today); const limits = await limitOf(ctx.agency.id, today);
+  // Weekly figures are shown once somebody confirmed them with their source; before that they stand in the settings only.
+  const confirmed = Boolean(settings.confirmations.supervisionHours); const figures = (type: unknown) => { const r = settings.supervisionRules[String(type ?? '')]; return confirmed ? { min: r?.min ?? settings.minSupervisionHoursPerWeek, max: r?.max ?? settings.maxWorkHoursPerWeek } : { min: null, max: null }; };
   const cards = superviseeIds.map((id) => {
     const person = byId.get(id);
     const mine = assignments.filter((a) => a.supervisee_id === id);
     const current = mine.filter((a) => dayOf(a.start_date)! <= today && (!a.end_date || dayOf(a.end_date)! >= today));
     const main = current.find((a) => a.is_primary !== false) ?? current[0] ?? mine[0]!;
-    const minHours = main.required_supervision_hours == null ? settings.minSupervisionHoursPerWeek : Number(main.required_supervision_hours);
-    const weeks = supervisionWeeks(hours.filter((h) => h.user_id === id).map((h) => ({ date: dayOf(h.date)!, category: h.category as string | null, hours: Number(h.hours), status: h.status as string | null })), { supervisionCategories: settings.supervisionCategories, minSupervisionHoursPerWeek: minHours, maxWorkHoursPerWeek: settings.maxWorkHoursPerWeek });
+    const figure = figures(main.supervisee_type); const minHours = main.required_supervision_hours == null ? figure.min : Number(main.required_supervision_hours); const seen = watch.get(id)!;
+    const weeks = supervisionWeeks(hours.filter((h) => h.user_id === id && h.status !== 'corrected' && !(h.corrects_id && h.status !== 'approved')).map((h) => ({ date: dayOf(h.date)!, category: h.category as string | null, hours: Number(h.hours), status: h.status as string | null })), { supervisionCategories: settings.supervisionCategories, minSupervisionHoursPerWeek: minHours, maxWorkHoursPerWeek: figure.max });
     const end = dayOf(main.end_date);
     const total = totals.find((t) => t.user_id === id);
     const review = pendingReview.find((r) => r.requested_by === id);
@@ -579,18 +582,22 @@ export async function supervisionOverview(ctx: Ctx) {
     if (!current.length) flags.push({ text: 'No active supervisor of record', rule: 'A trainee needs at least one supervisor of record whose dates cover today.' });
     if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${count(daysBetween(today, end), 'day')}`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
     if (end && end < today) flags.push({ text: 'Placement end date has passed', rule: 'The end date on the supervisor of record entry is before today.' });
-    if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with the licensing board or school.` });
+    if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with your supervisor and the Board's rules.` });
+    if (seen.tasks) flags.push({ text: count(seen.tasks, 'overdue task'), rule: 'Open tasks assigned to this person with a due date before today.' });
+    if (seen.training) flags.push({ text: count(seen.training, 'overdue training'), rule: 'Assigned training with a due date before today that is not finished.' });
+    if (seen.emergency) flags.push({ text: count(seen.emergency, 'emergency access', 'emergency accesses'), rule: 'Records this person opened with emergency access in the last 30 days.' });
+    if (review && review.oldest && daysBetween(today, dayOf(review.oldest)!) <= -7) flags.push({ text: 'Review waiting over 7 days', rule: `The oldest item was sent on ${readableDay(dayOf(review.oldest)!)}.` });
     if (hours.some((h) => h.user_id === id && h.status === 'submitted')) flags.push({ text: 'Hours pending approval', rule: 'At least one hours entry is submitted and not yet decided.' });
     return {
       user_id: id, name: person?.name ?? String(main.supervisee_name ?? ''), role: person?.role_name ?? null, role_key: person?.role_key ?? null, supervisee_type: main.supervisee_type ?? null,
-      supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
-      assignment_id: String(main.id), placement_end: end, required_supervision_hours: minHours, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
+      supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, substitute: a.is_substitute === true, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
+      assignment_id: String(main.id), placement_end: end, required_supervision_hours: minHours, max_hours: figure.max, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
       members_assigned: loads.get(id)?.led ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
-  const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length }));
-  return { today, cards, supervisors, canManage: ctx.can('workforce.manage'), rule: { categories: settings.supervisionCategories, min: settings.minSupervisionHoursPerWeek, max: settings.maxWorkHoursPerWeek, confirmed: Boolean(settings.confirmations.supervisionHours) } };
+  const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length, counted: limits.get(s.user_id) ?? 0, over_limit: settings.supervisionSetting === 'non_exempt' && (limits.get(s.user_id) ?? 0) > LIMIT.persons }));
+  return { today, cards, supervisors, canManage: ctx.can('workforce.manage'), rule: { categories: settings.supervisionCategories, ...figures(null), confirmed }, setting: settings.supervisionSetting, limit: LIMIT };
 }
 
 /** What the Trainee role cannot do, in plain words. The limits themselves are enforced by the role's permissions and by the clinical module. */
@@ -609,9 +616,11 @@ export async function submitHours(ctx: Ctx, input: { userId?: string; week: stri
   const from = weekStart(input.week); const to = addDays(from, 6);
   const rows = await query<{ id: string }>(`select id from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 and status in ('draft', 'returned')`, [ctx.agency.id, userId, from, to]);
   if (!rows.length) throw badRequest('No hours to submit for that week.');
+  const settings = await loadWorkforceSettings(ctx.agency.id); const [open] = await query<{ date: Date }>(`select date from o_supervision_hours where agency_id = $1 and id = any($2::uuid[]) and category = any($3::text[]) and supervisor_id is null order by date limit 1`, [ctx.agency.id, rows.map((r) => r.id), settings.supervisionCategories]);
+  if (open) throw badRequest(`Choose the supervisor of the supervision on ${readableDay(dayOf(open.date)!)}. Only the person who gave it can approve it.`);
   for (const r of rows) await updateRecord(ctx, 'supervision_hours', r.id, own({ status: 'submitted', return_note: null }), SYS);
   const sups = await query<{ supervisor_id: string }>(`select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and start_date <= $3 and (end_date is null or end_date >= $3)`, [ctx.agency.id, userId, to]);
-  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours pending your approval', `${ctx.user.name}, week of ${readableDay(from)}`, '/workforce/supervision');
+  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours pending your approval', `${ctx.user.name}, week of ${readableDay(from)}`, '/supervision?tab=hours');
   return { submitted: rows.length, week: from };
 }
 
@@ -621,17 +630,17 @@ export async function decideHours(ctx: Ctx, input: { userId: string; week: strin
   const [sup] = await query(`select 1 from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and supervisor_id = $3 and deleted_at is null and start_date <= $5 and (end_date is null or end_date >= $4)`, [ctx.agency.id, input.userId, ctx.user.id, from, to]);
   if (!sup) throw forbidden('Only a supervisor of record for that week can approve these hours.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
-  const rows = await query<{ id: string; category: string; supervisor_id: string | null }>(`select id, category, supervisor_id from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 and status = 'submitted'`, [ctx.agency.id, input.userId, from, to]);
+  const rows = await query<{ id: string; category: string; supervisor_id: string | null; corrects_id: string | null; correction_reason: string | null }>(`select id, category, supervisor_id, corrects_id, correction_reason from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 and status = 'submitted'`, [ctx.agency.id, input.userId, from, to]);
   if (!rows.length) throw badRequest('No hours are pending approval for that week.');
   const settings = await loadWorkforceSettings(ctx.agency.id);
   let decided = 0; let skipped = 0;
   for (const r of rows) {
     // A supervisor approves only the supervision they gave themselves.
-    if (input.approve && settings.supervisionCategories.includes(r.category) && r.supervisor_id && r.supervisor_id !== ctx.user.id) { skipped += 1; continue; }
-    await updateRecord(ctx, 'supervision_hours', r.id, own(input.approve ? { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString() } : { status: 'returned', return_note: input.note!.trim() }), SYS);
+    if (input.approve && settings.supervisionCategories.includes(r.category) && r.supervisor_id !== ctx.user.id) { skipped += 1; continue; }
+    await atOnce(async () => { if (input.approve && r.corrects_id) await retireCorrected(ctx, r.corrects_id, r.correction_reason); await updateRecord(ctx, 'supervision_hours', r.id, own(input.approve ? { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString() } : { status: 'returned', return_note: input.note!.trim() }), SYS); });
     decided += 1;
   }
-  await tell(ctx.agency.id, input.userId, input.approve ? 'Your hours were approved' : 'Your hours were returned', `Week of ${from}${input.note ? ` · ${input.note}` : ''}`, '/workforce/supervision');
+  await tell(ctx.agency.id, input.userId, input.approve ? 'Your hours were approved' : 'Your hours were returned', `Week of ${readableDay(from)}${input.note ? ` · ${input.note}` : ''}`, '/supervision?tab=hours');
   return { decided, skipped, week: from };
 }
 
@@ -641,7 +650,7 @@ export async function hoursLog(ctx: Ctx, userId: string) {
     const [sup] = await query(`select 1 from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and supervisor_id = $3 and deleted_at is null`, [ctx.agency.id, userId, ctx.user.id]);
     if (!sup) throw forbidden('You can view your own hours and the hours of staff you supervise.');
   }
-  return rows.map((r) => ({ id: String(r.id), date: dayOf(r.date)!, category: r.category as string | null, hours: Number(r.hours), supervisor: r.supervisor as string | null, supervisor_id: r.supervisor_id as string | null, format: r.format as string | null, status: r.status as string | null, notes: r.notes as string | null, return_note: r.return_note as string | null }));
+  return rows.map((r) => ({ id: String(r.id), date: dayOf(r.date)!, category: r.category as string | null, hours: Number(r.hours), supervisor: r.supervisor as string | null, supervisor_id: r.supervisor_id as string | null, format: r.format as string | null, status: r.status as string | null, notes: r.notes as string | null, return_note: r.return_note as string | null, from_session: r.from_session === true, session_id: r.supervision_session_id as string | null, corrects_id: r.corrects_id as string | null, version: Number(r.version ?? 1), correction_reason: r.correction_reason as string | null }));
 }
 
 // ---------- Time off ----------
@@ -928,6 +937,7 @@ export async function runWorkforceReminders(): Promise<number> {
   for (const agency of agencies) {
     const settings = await loadWorkforceSettings(agency.id);
     const today = todayIn(settings.timezone);
+    await moveWaiting(agency.id, today).catch((e: Error) => console.error('Waiting reviews could not be moved', agency.id, e.message));
     const lead = settings.reminderDays;
     const maxLead = Math.max(...normalizeLeadDays(lead));
     const creds = await query<Record<string, unknown>>(
@@ -975,7 +985,7 @@ export { addMonths };
 // ---------- Settings ----------
 
 /** Which setting keys a change clears the confirmation of. The weekly supervision figures are confirmed as one item. */
-const CONFIRMATION_KEYS: Record<string, string> = { minSupervisionHoursPerWeek: 'supervisionHours', maxWorkHoursPerWeek: 'supervisionHours' };
+const CONFIRMATION_KEYS: Record<string, string> = { minSupervisionHoursPerWeek: 'supervisionHours', maxWorkHoursPerWeek: 'supervisionHours', supervisionRules: 'supervisionHours' };
 
 /** Saves a change to the workforce settings. A changed value is no longer confirmed: the new figure has not been checked against a source. */
 export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> & { confirm?: { key: string; source: string } }) {

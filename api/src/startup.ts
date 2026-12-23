@@ -1,6 +1,7 @@
 // What the server does once at every start, after the tables are there: setup that came with a newer version reaches the agencies that existed before it, and old data takes its new form.
 // Each step is safe to run again. A step that fails never keeps the server from starting, and never passes unseen: the log names it, the console opens an alert (health.ts, `start:<key>`), and
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
+import { countSignedSessions } from './modules/workforce/supervision.js';
 import { query } from './db/client.js';
 import { now } from './lib/clock.js';
 import { repairOldBillingTasks } from './modules/billing/old-tasks.js';
@@ -54,6 +55,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'appointment_types', failed: 'Starter appointment types could not be made', run: ensureStarterAppointmentTypes },
   { key: 'open_invitations', failed: 'Open invitations could not be given staff records', run: adoptOpenInvitations },
   { key: 'time_off', failed: 'Out of office entries could not be made time off requests', run: adoptTimeOff },
+  { key: 'supervision_hours', failed: 'Signed supervision sessions could not be added to the hours', run: countSignedSessions },
   { key: 'first_operator', failed: 'The first Operator could not be set', run: ensureFirstOperator },
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
