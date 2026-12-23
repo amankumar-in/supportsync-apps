@@ -88,6 +88,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'icd10_release') return '/billing/setup/tables';
   if (kind === 'billing_batch') return `/billing/batches/${id}`;
   if (kind === 'credit') return `/billing/unapplied/${id}`;
+  if (kind === 'file_compare') return step === 'billing' ? `/exchange?tab=send&file=${id}` : null;
   if (kind === 'posting-rule') return '/billing/posting-rules';
   if (kind === 'member_refund') return '/billing/member-accounts?tab=refunds';
   if (kind === 'service_line' && (step === 'funding' || step === 'visit') || kind === 'visit_payment') return `/billing/charges?tab=all&charge=${id}`;

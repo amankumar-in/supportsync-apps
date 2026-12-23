@@ -53,6 +53,9 @@ import '../modules/billing/rejection-work.js';
 import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
+import '../modules/billing/positions.js';
+import '../modules/billing/revenue.js';
+import '../modules/billing/plan-contacts.js';
 import { attachToBatch } from '../modules/billing/payment-batches.js';
 import { fieldError } from '../modules/billing/access.js';
 import { primaryRemittance } from '../modules/billing/remittance-work.js';
@@ -931,7 +934,9 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/work-queues', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'claim.view', 'service_line.view');
-    return reports.workQueues(ctx);
+    const found = await reports.workQueues(ctx); if (ctx.can('rate.view')) return found;
+    // Without the right to see rates: how many, never how much.
+    return { ...found, atStake: null, queues: found.queues.map((x) => ({ ...x, amount: null, children: x.children?.map((k) => ({ ...k, amount: null })) })) };
   });
   app.get('/api/billing/reports/dashboard', async (request) => reports.dashboard(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/ar-aging', async (request) => reports.arAging(await report(request), z.object({ by: z.enum(['payer', 'program']).optional(), basis: z.enum(['submission', 'service']).optional(), asOf: date.optional() }).parse(request.query)));

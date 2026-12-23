@@ -276,8 +276,8 @@ class Sql {
   }
 }
 
-/** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids. */
-export interface ListFilter { objects: string[]; sql: (ids: string, agency: string, object: string) => string }
+/** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids, or for the chosen `values` when it has a fixed set of them. */
+export interface ListFilter { objects: string[]; values?: string[]; sql: (ids: string, agency: string, object: string) => string }
 const listFilters = new Map<string, ListFilter>();
 export const registerListFilter = (key: string, filter: ListFilter) => { listFilters.set(key, filter); };
 
@@ -318,8 +318,8 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const added = listFilters.get(filter.field);
   if (added && !object.fieldMap.has(filter.field)) {
     if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
-    const ids = [filter.value].flat().filter(isUuid); if (!ids.length) return 'true';
-    const found = added.sql(`${sql.p(ids)}::uuid[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
+    const ids = [filter.value].flat().filter(added.values ? (v) => added.values!.includes(String(v)) : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
+    const found = added.sql(`${sql.p(ids)}::${added.values ? 'text' : 'uuid'}[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
   const col = askable(ctx, object, field, system, alias);

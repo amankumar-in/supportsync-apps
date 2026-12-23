@@ -1,0 +1,43 @@
+// Where a charge stands on its way to being paid, once for the revenue table and for the list a number opens. Every charge stands in exactly one place;
+// "still open" lies across them, because a payer can owe money on a claim that was sent, denied or paid in part. `l` is the charge, `c` its claim.
+import { registerListFilter } from '../../platform/engine.js';
+import { WITH_PAYER } from './open-balance.js';
+
+export interface Position { key: string; label: string; about: string }
+export const POSITIONS: Position[] = [
+  { key: 'non_billable', label: 'Not billable', about: 'Recorded and never billed: marked not billable, paid by another source, or voided.' },
+  { key: 'held', label: 'On hold', about: 'Stopped by a check or by a person.' },
+  { key: 'ready', label: 'Ready to bill', about: 'Passed the checks and is on no claim yet.' },
+  { key: 'draft', label: 'On a draft claim', about: 'On a claim that nobody approved yet.' },
+  { key: 'approved', label: 'Approved', about: 'On an approved claim that was not sent yet.' },
+  { key: 'submitted', label: 'Sent', about: 'On a claim that was sent. The payer has not taken it in yet.' },
+  { key: 'accepted', label: 'Accepted', about: 'The payer took the claim in and has not decided it.' },
+  { key: 'rejected', label: 'Rejected', about: 'The claim was turned back before the payer processed it.' },
+  { key: 'processed', label: 'Processed, not posted', about: 'The payer decided the claim. Nothing is posted for this charge yet.' },
+  { key: 'paid', label: 'Paid', about: 'Paid, with nothing left open.' },
+  { key: 'partially_paid', label: 'Partly paid', about: 'Money came, and part of the charge is still open.' },
+  { key: 'denied', label: 'Denied', about: 'The payer processed the charge and paid nothing.' },
+  { key: 'written_off', label: 'Written off', about: 'Closed without payment, approved by a second person.' },
+  { key: 'member_bill', label: 'Billed to the member', about: 'Self-pay, copays and what is on a member’s bill.' },
+];
+export const OUTSTANDING: Position = { key: 'outstanding', label: 'Still open with payers', about: 'What payers have on a claim and have not paid. These charges are also counted in their row above.' };
+
+export const POSITION = `(case
+  when l.voided_at is not null or l.status = 'non_billable' then 'non_billable'
+  when l.status = 'held' then 'held'
+  when l.status = 'written_off' then 'written_off'
+  when l.status = 'member_bill' then 'member_bill'
+  when l.status = 'denied' then 'denied'
+  when l.status = 'paid' then case when coalesce(l.balance, 0) > 0.005 then 'partially_paid' else 'paid' end
+  when c.id is null then 'ready'
+  when coalesce(l.paid, 0) > 0.005 then 'partially_paid'
+  when c.status in ('draft', 'approved', 'submitted', 'accepted', 'rejected') then c.status
+  else 'processed' end)`;
+
+// The same places as a filter of the charges list, so that a number and the list behind it cannot differ.
+registerListFilter('position', {
+  objects: ['service_line'], values: [...POSITIONS.map((p) => p.key), OUTSTANDING.key],
+  sql: (keys, agency) => `t.id in (select l.id from o_service_line l left join o_claim c on c.id = l.claim_id where l.agency_id = ${agency} and l.deleted_at is null and (${POSITION} = any(${keys}) or ('outstanding' = any(${keys}) and ${WITH_PAYER})))`,
+});
+// Claims with a charge of a program: a claim to a second payer or a correction has the charges of the first one.
+registerListFilter('claim_program', { objects: ['claim'], sql: (ids, agency) => `exists (select 1 from o_service_line l where l.agency_id = ${agency} and l.deleted_at is null and l.claim_id = coalesce(t.primary_claim_id, t.id) and l.program_id = any(${ids}))` });

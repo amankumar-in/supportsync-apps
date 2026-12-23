@@ -296,7 +296,7 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); }
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); await (await import('./plan-contacts.js')).compareReturnFiles(ctx); }
 
 /** Once a year, from August 1: the diagnosis code release of October 1 has to be in place, and codes in use that end need another one (BILL-037). */
 export async function askForNewCodes(ctx: Ctx): Promise<boolean> {

@@ -107,6 +107,23 @@ describe.skipIf(!url)('contacts in the ECM return file', () => {
     expect(r.members.find((m) => m.memberId === ana.id)!.differences.filter((d) => d.code === 'not_signed').map((d) => d.date)).toEqual(['2026-02-19']);
   });
 
+  it('a month later the differences are tasks, asked for once, and close by themselves', async () => {
+    const { compareReturnFiles, encountersByMember } = await import('../../src/modules/billing/plan-contacts.js'); type T = { source_key: string; status: string; assignee_id: string | null; member_id: string | null; description: string };
+    const tasks = () => db.query<T>(`select source_key, status, assignee_id, member_id, description from o_task where agency_id = $1 and deleted_at is null and source_key like 'file_compare:%' order by source_key`, [ctx.agency.id]);
+    // Not made yet, or too early: nothing is asked.
+    expect(await compareReturnFiles(ctx, '2026-03-20')).toEqual({ files: 0, differences: 0 }); await db.query(`update o_exchange_file set status = 'sent', practice = false where id = $1`, [fileId]); expect(await compareReturnFiles(ctx, '2026-03-05')).toEqual({ files: 0, differences: 0 });
+    const first = await compareReturnFiles(ctx, '2026-03-20'); expect(first).toMatchObject({ files: 1 }); expect(first.differences).toBeGreaterThan(5); const made = await tasks();
+    expect(made.map((t) => t.member_id).sort()).toEqual([ana.id, bo.id, cy.id, null].sort()); const anas = made.find((t) => t.member_id === ana.id)!; expect(anas.assignee_id).toBe(careManagerId); expect(anas.description).toMatch(/1 note not signed, \d+ contacts without a charge/);
+    // The same day nothing runs again; a task a person finished is not asked for again.
+    expect((await compareReturnFiles(ctx, '2026-03-20')).files).toBe(0); await db.query(`update o_task set status = 'done' where agency_id = $1 and source_key = $2`, [ctx.agency.id, anas.source_key]); await compareReturnFiles(ctx, '2026-03-21'); expect(await tasks()).toHaveLength(made.length);
+    // Encounters per member: contacts on file beside what the plan was told, with the program's number.
+    const month = await encountersByMember(ctx, { month: '2026-02' }); const of = (m: RecordRow) => month.members.find((r) => r.member_id === m.id)!; expect(of(ana)).toMatchObject({ contacts: 6, charges: 0, reported: 0, target: 3, below: true }); expect(of(bo).contacts).toBe(2 + 0); expect(month.members.filter((r) => r.member_id === bo.id)).toHaveLength(1);
+    const SYS = Symbol.for('supportsync.system_write'); const claim = await make('claim', { member_id: ana.id, payer_id: payer.id, status: 'submitted', submitted_at: '2026-03-02T10:00:00Z', [SYS]: true } as Record<string, unknown>); const line = (day: string, more: Record<string, unknown> = {}) => make('service_line', { member_id: ana.id, payer_id: payer.id, program_id: ecm.id, service_code: 'G9008', units: 1, status: 'on_claim', claim_id: claim.id, service_date: day, ...more, [SYS]: true } as Record<string, unknown>);
+    for (const d of ['2026-02-05', '2026-02-08', '2026-02-09']) await line(d); await line('2026-02-02', { is_outreach: true }); await line('2026-02-14', { status: 'ready', claim_id: null }); expect((await encountersByMember(ctx, { month: '2026-02' })).members.find((r) => r.member_id === ana.id)).toMatchObject({ charges: 4, reported: 3, below: false });
+    // A corrected file takes the place of this one: its open tasks close.
+    await db.query(`update o_exchange_file set status = 'replaced' where id = $1`, [fileId]); await compareReturnFiles(ctx, '2026-03-22'); expect((await tasks()).every((t) => t.status === 'done')).toBe(true);
+  });
+
   it('a member file finds the open case after a release from custody, and starts new ones in that program', async () => {
     await db.query(`update o_member set cin = '90000001A' where id = $1`, [bo.id]);
     const mine = mifRow(1, { 'Member First Name': 'Bo', 'Member Last Name': 'ZZTEST', 'Member Date of Birth (MM/DD/YYYY)': '05/05/1980' }); const fresh = { ...mifRow(2), 'MIF.T1.33': '1' }; const plain = mifRow(3);

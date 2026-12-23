@@ -91,6 +91,26 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     expect(totals(await report('top_denial_reasons')).count).toBe(3);
   });
 
+  it('the revenue view puts every charge in one place, opens the same charges in the list, and hides amounts and small numbers', async () => {
+    const { revenue } = await import('../../src/modules/billing/revenue.js'); const { POSITIONS, OUTSTANDING } = await import('../../src/modules/billing/positions.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const span = { from: '2020-01-01', to: '2030-12-31' };
+    const all = await revenue(b.ctx, span); const table = await one(`select count(*)::int as n, coalesce(sum(charge), 0)::float as charge, sum(paid)::float as paid from o_service_line where agency_id = $1 and deleted_at is null`);
+    expect(all.recorded).toMatchObject({ charges: table.n, billed: table.charge, paid: table.paid }); expect(all.rows.reduce((s, r) => s + r.charges!, 0)).toBe(table.n); expect(all.rows.reduce((s, r) => s + r.billed!, 0)).toBe(table.charge);
+    expect(all.outstanding.open).toBe((await billing.arAging(b.ctx)).totals.total); expect(all.recorded.open).toBe(all.outstanding.open);
+    for (const r of [...all.rows, all.outstanding]) expect([r.key, (await b.engine.listRecords(b.ctx, 'service_line', { filters: [{ field: 'position', op: 'eq', value: r.key }], pageSize: 1 })).total]).toEqual([r.key, r.charges]);
+    expect((await b.engine.listRecords(b.ctx, 'service_line', { filters: [{ field: 'position', op: 'eq', value: 'nowhere' }], pageSize: 1 })).total).toBe(0);
+    // The measures are the ones of the reports.
+    const measure = (key: string, of = all) => of.measures.find((m) => m.key === key)!; expect(measure('denial_rate').value).toBe((await billing.denialReport(b.ctx, span)).denialRate); expect(measure('first_pass').basis).toMatch(/of 10 claims$/); expect(measure('net_collection').value).toBeGreaterThan(0);
+    // One payer: the other payer's charges are not in it.
+    const only = await revenue(b.ctx, { ...span, payer_id: b.payer2.id }); expect(only.recorded.charges).toBe((await one(`select count(*)::int as n from o_service_line where agency_id = $1 and deleted_at is null and payer_id = '${b.payer2.id}'`)).n);
+    // Without the right to see rates: how many, never how much. Without the right to open charges: totals only, and nothing that rests on a few people.
+    const as = (gone: string[]) => ({ ...b.ctx, can: (p: string) => !gone.includes(p) && b.ctx.can(p) }) as typeof b.ctx; const counts = await revenue(as(['rate.view']), span);
+    expect([counts.recorded, ...counts.rows].every((r) => r.charges !== null && r.billed === null && r.paid === null && r.open === null)).toBe(true); expect(counts.measures.some((m) => m.unit === 'money')).toBe(false);
+    const outside = await revenue(as(['service_line.view']), span); const small = all.rows.filter((r) => r.charges! > 0 && r.charges! < 11); expect(small.length).toBeGreaterThan(1);
+    for (const r of small) expect([r.key, outside.rows.find((x) => x.key === r.key)!.charges]).toEqual([r.key, null]); expect(outside.note).toBeTruthy(); expect(outside.unpriced).toBeNull(); expect(measure('denial_rate', outside)).toMatchObject({ shown: false, value: null, basis: null });
+    // The list's own words for the places are the server's.
+    const web = (await import('node:fs')).readFileSync(new URL('../../../web/src/modules/billing/Period.tsx', import.meta.url), 'utf8'); for (const p of [...POSITIONS, OUTSTANDING]) expect(web).toContain(`{ value: '${p.key}', label: '${p.label}' }`);
+  });
+
   it('counts a note once, by where it really stands', async () => {
     const m = await b.member(); const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString(); const today = (await import('../../src/lib/agency-date.js')).agencyToday(b.ctx); const before = totals(await report('notes_signed_on_time')).notes!;
     const note = (over: Record<string, unknown>) => b.signedNote(m.member.id, { billable: false, service_date: today, signed_at: day(0), ...over });

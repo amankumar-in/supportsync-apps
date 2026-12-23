@@ -24,6 +24,7 @@ import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } fro
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
+import { STANDS } from './Period';
 import type { Charge } from './types';
 import { UnbilledEligibilityDialog } from './UnbilledEligibility';
 
@@ -60,7 +61,7 @@ function ChargeList() {
   const { can, picklist, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const step = useChargeStep();
   const [params, setParams] = useSearchParams(); const settings = useSettings(); const warnDays = settings.data?.settings.filingWarnDays ?? 30; const approval = Boolean(settings.data?.settings.chargeApproval);
   const asked = params.get('tab') ?? params.get('show') ?? params.get('status'); const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : params.get('charge') || params.get('batch') || params.get('member') || params.get('authorization') ? 'all' : 'ready';
-  const p = { member: params.get('member'), payer: params.get('payer'), program: params.get('program'), staff: params.get('staff'), hold: params.get('hold'), authorization: params.get('authorization'), batch: params.get('batch'), from: params.get('from'), to: params.get('to'), state: params.get('state') };
+  const p = { member: params.get('member'), payer: params.get('payer'), program: params.get('program'), staff: params.get('staff'), hold: params.get('hold'), authorization: params.get('authorization'), batch: params.get('batch'), from: params.get('from'), to: params.get('to'), state: params.get('state'), position: params.get('position') };
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<Charge[]>([]); const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<ChargeStep | null>(null); const [adding, setAdding] = useState(params.get('add') === '1'); const [built, setBuilt] = useState<BuildResult | null>(null); const [eligibility, setEligibility] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
@@ -68,15 +69,15 @@ function ChargeList() {
 
   const update = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; });
   const narrow = (changes: Record<string, string | null | undefined>) => { update(changes); setPage(1); setChosen([]); };
-  const go = (next: string) => narrow({ tab: next, show: null, status: null, hold: null, state: null, sort: null });
+  const go = (next: string) => narrow({ tab: next, show: null, status: null, hold: null, state: null, position: null, sort: null });
   const payers = usePayers();
   // The agency's own target for putting a charge on a claim: the contract's, or the one in Claim settings (the same rule as Missing charges).
   const contracts = useAll('payer_contract', { filters: [{ field: 'filing_target_days', op: 'gt', value: 0 }] }, can('payer_contract.view')).data;
   const late = (r: Charge) => { const target = Number(contracts?.find((x) => x.id === r.contract_id)?.filing_target_days ?? settings.data?.settings.claimTargetDays ?? 0); return target > 0 && ['ready', 'encounter_only'].includes(r.status) && !r.claim_id ? agencyDay().diff(String(r.service_date).slice(0, 10), 'day') - target : 0; };
   const filters = useMemo<Filter[]>(() => {
     const eq = (field: string, value: string | null) => (value ? [{ field, op: 'eq' as const, value }] : []);
-    return [...stateFilters(tab, warnDays, approval), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('program_id', p.program), ...eq('rendering_user_id', p.staff), ...eq('authorization_id', p.authorization), ...eq('charge_batch_id', p.batch), ...(tab === 'all' ? eq('status', p.state) : []), ...(p.hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: p.hold }] : []), ...(p.from && p.to ? [{ field: 'service_date', op: 'between' as const, value: [p.from, p.to] }] : [])];
-  }, [tab, warnDays, approval, p.member, payers, p.payer, p.program, p.staff, p.authorization, p.batch, p.state, p.hold, p.from, p.to]);
+    return [...stateFilters(tab, warnDays, approval), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('program_id', p.program), ...eq('rendering_user_id', p.staff), ...eq('authorization_id', p.authorization), ...eq('charge_batch_id', p.batch), ...(tab === 'all' ? [...eq('status', p.state), ...eq('position', p.position)] : []), ...(p.hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: p.hold }] : []), ...(p.from && p.to ? [{ field: 'service_date', op: 'between' as const, value: [p.from, p.to] }] : [])];
+  }, [tab, warnDays, approval, p.member, payers, p.payer, p.program, p.staff, p.authorization, p.batch, p.state, p.position, p.hold, p.from, p.to]);
   const sort: Sort[] = tab === 'held' ? [{ field: 'held_at', dir: 'asc' }] : [{ field: tab === 'deadline' ? 'filing_deadline' : 'service_date', dir: tab === 'deadline' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
   const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own); const queue = useQueue(); const c = queue.data?.charges;
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
@@ -114,12 +115,12 @@ function ChargeList() {
     ...(['approve', 'ready', 'encounter_only'].includes(tab) ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Charge) => { const n = warningsOf(r).length; return n ? <Status tone="warn">{count(n, 'warning')}</Status> : 'Passed'; } }] : []),
   ];
   const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name }));
-  const pickOne = (key: 'program' | 'staff' | 'state' | 'hold', name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
+  const pickOne = (key: 'program' | 'staff' | 'state' | 'hold' | 'position', name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
   const holdOptions = tab === 'held' ? (queue.data?.holds ?? []).map((h) => ({ value: h.reason, label: `${pick('hold_reason', h.reason) ?? h.reason} (${h.charges})` })) : (picklist('hold_reason')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const main = [tab === 'held' ? pickOne('hold', 'Hold reason', holdOptions) : <PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />, pickOne('program', 'Program', nameOf(programs))];
-  const rest = [...(tab === 'held' ? [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />] : tab === 'all' ? [pickOne('state', 'Status', (picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label })))] : []), pickOne('staff', 'Rendering provider', people),
+  const rest = [...(tab === 'held' ? [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />] : tab === 'all' ? [pickOne('state', 'Status', (picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))), pickOne('position', 'Where it stands', STANDS)] : []), pickOne('staff', 'Rendering provider', people),
     <DatePicker.RangePicker key="dates" aria-label="Date of service" format={DATE_FORMATS} placeholder={['Service from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
-  const restOn = [tab === 'held' ? p.payer : tab === 'all' ? p.state : null, p.staff, p.from].filter(Boolean).length; const mainOn = [tab === 'held' ? p.hold : p.payer, p.program].filter(Boolean).length;
+  const restOn = [tab === 'held' ? p.payer : tab === 'all' ? p.state : null, tab === 'all' ? p.position : null, p.staff, p.from].filter(Boolean).length; const mainOn = [tab === 'held' ? p.hold : p.payer, p.program].filter(Boolean).length;
   const about = p.member ? `Member ${named ? label(named, 'member_id', '') : ''}` : p.authorization ? `Authorization ${named ? label(named, 'authorization_id', '') : ''}` : p.batch ? `Batch ${named ? label(named, 'charge_batch_id', '') : ''}` : null;
 
   const open = chosen.filter(isOpen); const billable = open.filter((r) => r.status !== 'held' && !r.self_pay && (!approval || r.approved_at)); const held = open.filter((r) => r.status === 'held'); const toApprove = approval ? open.filter((r) => r.status !== 'held' && !r.approved_at) : []; const byHand = open.filter((r) => r.manual_hold);
@@ -142,7 +143,7 @@ function ChargeList() {
             <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search charges" aria-label="Search charges" value={text} onChange={(e) => setText(e.target.value)} />
             {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
             {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, authorization: null, batch: null })}>{about}</Button>}
-            {filtered && <Button type="text" onClick={() => { setText(''); narrow({ state: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, batch: null, from: null, to: null }); }}>Clear</Button>}
+            {filtered && <Button type="text" onClick={() => { setText(''); narrow({ state: null, position: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, batch: null, from: null, to: null }); }}>Clear</Button>}
           </div>
           {chosen.length > 0 && (
             <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen charges">
