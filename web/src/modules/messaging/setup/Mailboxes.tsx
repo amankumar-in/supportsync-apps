@@ -32,7 +32,6 @@ export function Mailboxes() {
   if (list.error) return <Nothing title="The mailboxes could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />;
   return (
     <Section title="Mailboxes and lines" extra={<Button onClick={() => { setProblem(null); setAdding(true); }}>Add mailbox or line</Button>}>
-      <Notice of={[{ tone: 'info', title: 'No mailbox or line is connected yet', why: 'Nothing arrives by itself. Add a saved email, a fax PDF or a voicemail recording here.' }]} />
       <DataTable<Mailbox> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.mailboxes ?? []} cards={['Used for', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No mailboxes' }} columns={[
         { title: 'Address', dataIndex: 'address', render: (v: string) => <strong>{v}</strong> },
         { title: 'Used for', render: (_, b) => used(b) },

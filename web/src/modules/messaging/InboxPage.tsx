@@ -27,8 +27,11 @@ import '../../styles/messaging.css';
 
 /** The views of the day, and those behind "More". Drafts are not conversations and have a list of their own. */
 type Shown = View | 'drafts';
-const DAILY: Shown[] = ['mine', 'unassigned', 'team', 'mentions', 'shared', 'escalated', 'drafts'];
-const REST: Shown[] = ['all', 'waiting', 'snoozed', 'scheduled', 'sent', 'failed', 'unmatched', 'closed', 'spam', 'trash'];
+const DAILY: Shown[] = ['mine', 'unassigned', 'team', 'waiting', 'all'];
+/** Shown among the daily ones only while there is something in it. */
+const WHEN_ANY: Shown = 'failed';
+const REST: Shown[] = ['mentions', 'shared', 'escalated', 'drafts', 'snoozed', 'scheduled', 'sent', 'failed', 'unmatched', 'closed', 'spam', 'trash'];
+const MORE_KEY = 'supportsync.inbox.more';
 const LABELS: Record<Shown, string> = { ...VIEW_LABELS, drafts: 'Drafts' };
 /** Counted because somebody has to do something about it. */
 const COUNTED: Shown[] = ['mine', 'unassigned', 'team', 'mentions', 'shared', 'escalated', 'drafts', 'waiting', 'snoozed', 'scheduled', 'failed', 'unmatched'];
@@ -54,8 +57,9 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
         <span className="msg-row-tags">
           {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
           <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
-          {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Waits {waitWords(t.waiting_since)}</span> : null}
-          {t.status === 'pending' ? <Tag color="gold" variant="filled">Waiting for reply</Tag> : t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
+          {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Needs reply · {waitWords(t.waiting_since)}</span>
+            : t.status === 'pending' ? <span className="msg-quiet">Waiting for reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
+          {t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
           {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
           {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}
           {(t.tags ?? []).slice(0, 2).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
@@ -93,7 +97,8 @@ export function InboxPage() {
   const size = useSize(); const wide = size === 'web'; const phone = size === 'phone' || size === 'upright';
   const [params, setParams] = useSearchParams();
   const view = ([...DAILY, ...REST].includes(params.get('view') as Shown) ? params.get('view') : 'mine') as Shown;
-  const [allViews, setAllViews] = useState(false); const [everything, setEverything] = useState(false);
+  const [allViews, setAllViewsState] = useState(() => localStorage.getItem(MORE_KEY) === '1');
+  const setAllViews = (open: boolean) => { localStorage.setItem(MORE_KEY, open ? '1' : '0'); setAllViewsState(open); }; const [everything, setEverything] = useState(false);
   const openId = params.get('c');
   const [q, setQ] = useState(params.get('q') ?? '');
   const [sort, setSort] = useState('newest');
@@ -191,12 +196,12 @@ export function InboxPage() {
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
       <ul className="msg-view-list">
-        {[...DAILY, ...(allViews || REST.includes(view) ? REST : [])].map((v) => (
+        {[...DAILY, ...(countOf(WHEN_ANY) || view === WHEN_ANY ? [WHEN_ANY] : []), ...(allViews || (REST.includes(view) && view !== WHEN_ANY) ? REST.filter((v) => v !== WHEN_ANY || !(countOf(WHEN_ANY) || view === WHEN_ANY)) : [])].map((v) => (
           <li key={v}><button type="button" className={`msg-view ${v === view ? 'msg-view-active' : ''}`} onClick={() => setView(v)} aria-current={v === view ? 'page' : undefined}>
             <span>{LABELS[v]}</span>{countOf(v) ? <Count n={countOf(v)} tone={v === 'mine' || v === 'unassigned' || v === 'mentions' || v === 'escalated' ? 'fresh' : undefined} /> : null}
           </button></li>
         ))}
-        {!REST.includes(view) && <li><button type="button" className="msg-view" aria-expanded={allViews} onClick={() => setAllViews(!allViews)}><span>{allViews ? 'Less' : 'More'}</span><Icon name={allViews ? 'up' : 'down'} size={12} /></button></li>}
+        {(!REST.includes(view) || view === WHEN_ANY) && <li><button type="button" className="msg-view" aria-expanded={allViews} onClick={() => setAllViews(!allViews)}><span>{allViews ? 'Less' : 'More'}</span><Icon name={allViews ? 'up' : 'down'} size={12} /></button></li>}
       </ul>
       {(boot?.queues.length ?? 0) > 1 && (
         <>
@@ -241,7 +246,7 @@ export function InboxPage() {
           <header className="msg-list-head">
             {!wide && (
               <div className="msg-list-top">
-                <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
+                <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
                 {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }] }}><Button aria-label="More">More</Button></Dropdown>
               </div>

@@ -36,7 +36,7 @@ defineObject({
   key: 'message_queue', label: 'Team inbox', plural: 'Team inboxes', group: 'messaging', icon: 'inbox', hidden: true, nameField: 'name',
   description: 'Shared team inbox',
   fields: [
-    text('name', 'Name', { required: true, searchable: true }), area('description', 'Description'),
+    text('name', 'Name', { required: true, searchable: true, unique: true }), area('description', 'Description'),
     json('member_ids', 'Members'), json('role_access', 'Access by role'), pick('assignment_method', 'Assignment method', 'queue_assignment', { default: 'manual' }),
     num('first_response_minutes', 'First response target (minutes)', { min: 1, max: 43200 }),
     num('next_response_minutes', 'Next reply target (minutes)', { min: 1, max: 43200 }),
