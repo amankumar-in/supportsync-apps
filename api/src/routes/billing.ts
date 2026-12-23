@@ -10,6 +10,7 @@ import * as mb from '../modules/billing/member-billing.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
@@ -20,9 +21,10 @@ import '../modules/billing/index.js';
 import { withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
+import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
-import { parse277CA, parse999 } from '../modules/billing/edi-acks.js';
+import { describe999Error, parse277CA, parse999 } from '../modules/billing/edi-acks.js';
 import { parse835 } from '../modules/billing/edi835.js';
 import { templateFor } from '../modules/billing/claim-invoice.js';
 import { cms1500, invoicePayload, portalWorksheet } from '../modules/billing/forms.js';
@@ -689,7 +691,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Batches and files out -----
   app.post('/api/billing/batches', async (request, reply) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ claimIds: z.array(id).min(1).max(500), transport: z.enum(['download', 'stedi', 'sftp']).optional(), idempotencyKey: z.string().min(8).max(120).optional() }).parse(request.body);
+    const body = z.object({ claimIds: z.array(id).min(1).max(500), transport: z.enum(['partner', 'download', 'stedi', 'sftp']).optional(), idempotencyKey: z.string().min(8).max(120).optional() }).parse(request.body);
     reply.code(201);
     const { file_content: _file, ...batch } = await claims.createBatch(ctx, body);
     return { batch };
@@ -697,9 +699,17 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/batches/:id', async (request) => {
     const ctx = await member(request, 'claim.view');
-    const { file_content: _file, ...batch } = await get(ctx, 'billing_batch', params(request));
-    const submissions = await rows(ctx, 'claim_submission', 't.batch_record_id = $2', [batch.id], 'order by t.number asc');
-    return { batch, submissions: submissions.map(({ file_content: _content, ...s }) => s) };
+    const { file_content: content, ...batch } = await get(ctx, 'billing_batch', params(request));
+    const named = await getRecord(ctx, 'billing_batch', batch.id);
+    return { batch: { ...batch, _labels: named._labels }, ...(await batchClaims(ctx, batch.id)), can: await batchState(ctx, { ...batch, file_content: content } as RecordRow) };
+  });
+
+  /** Any file sent to or received from a payer, exactly as it was. */
+  app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
+    const ctx = await member(request, 'claim.view');
+    const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/batches/:id/file', async (request, reply) => {
@@ -735,7 +745,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = ediBody.parse(request.body);
     try {
       const kind = detectKind(body.content);
-      return { kind, parsed: kind === '999' ? parse999(body.content) : kind === '277ca' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
+      return { kind, parsed: kind === '999' ? parse999(body.content).map((a) => ({ ...a, sets: a.sets.map((s) => ({ ...s, message: [...s.reasons, ...s.errors.map(describe999Error)].join(' ') })) })) : kind === '277ca' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
     } catch (error) { throw badRequest((error as Error).message); }
   });
 

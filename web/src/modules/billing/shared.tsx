@@ -35,7 +35,7 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 
 // ----- Paths -----
 export const paths = {
-  home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', batch: (id: string) => `/billing/batches/${id}`,
+  home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
   remittances: '/billing/remittances', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up?item=${id}`,
   reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', record: (object: string, id: string) => `/o/${object}/${id}`,
 };

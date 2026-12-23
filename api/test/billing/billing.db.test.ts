@@ -467,7 +467,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const isa = `ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261210*1200*^*00501*000000077*0*P*:~`; const ta1 = (code: string, note: string, n: string) => `${isa.replace('000000077', n)}TA1*${icn}*261210*1200*${code}*${note}~IEA*0*${n}~`;
     expect((await inbound.importEdi(ctx, ta1('A', '000', '000000076'))).summary).toMatchObject({ accepted: 1, rejected: 0 }); expect((await read('claim', s.claimId)).status).toBe('submitted');
     const r = await inbound.importEdi(ctx, ta1('R', '006', '000000077')); expect(r.kind).toBe('ta1'); expect(r.summary.results[0].message).toBe('Envelope rejected: The sender ID is not valid'); expect(await read('claim', s.claimId)).toMatchObject({ status: 'approved', batch_id: null });
-    expect(await read('billing_batch', s.batch.id)).toMatchObject({ status: 'failed', ack_ta1_result: 'Envelope rejected: The sender ID is not valid' }); expect((await sql(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [ctx.agency.id, `billing_batch:${s.batch.id}:failed`])).length).toBe(1);
+    expect(await read('billing_batch', s.batch.id)).toMatchObject({ status: 'rejected', ack_ta1_result: 'Envelope rejected: The sender ID is not valid' }); expect((await sql(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [ctx.agency.id, `billing_batch:${s.batch.id}:failed`])).length).toBe(1);
     expect((await claims.createBatch(approver, { claimIds: [s.claimId] })).id).not.toBe(s.batch.id);
   });
 
@@ -773,20 +773,15 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('remittance', rb.summary.remittances[0].remittanceId))).toMatchObject({ status: 'posted', deposit_amount: null });
   });
 
-  it('puts charges entered by hand in a charge batch per person and day, closed against the day’s count and total', async () => {
-    const m = await member();
-    const before = await lines.recountChargeBatch(ctx, String((await lines.openChargeBatch(ctx)).id));
+  it('saves a charge entered by hand without a charge batch, and keeps the batches already made', async () => {
+    const m = await member(); const batch = await lines.openChargeBatch(ctx);
     const one = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-12', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    const two = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-13', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    expect(one.charge_batch_id).toBeTruthy();
-    expect(two.charge_batch_id).toBe(one.charge_batch_id);
-    const batch = await lines.recountChargeBatch(ctx, String(one.charge_batch_id));
-    expect(batch).toMatchObject({ id: before.id, status: 'open', charge_count: n2(before.charge_count) + 2, charge_total: n2(before.charge_total) + n2(one.charge) + n2(two.charge) });
-    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count) + 1, controlTotal: 0 })).rejects.toThrow('does not match');
-    const closed = await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count), controlTotal: Number(batch.charge_total) });
-    expect(closed).toMatchObject({ matches: true, batch: { status: 'closed', control_count: n2(batch.charge_count) } });
-    const three = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-14', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    expect(three.charge_batch_id).not.toBe(one.charge_batch_id);
+    expect(one.charge_batch_id ?? null).toBeNull();
+    await engine.updateRecord(ctx, 'service_line', String(one.id), { charge_batch_id: batch.id, [SYSTEM]: true }, { system: true });
+    const counted = await lines.recountChargeBatch(ctx, String(batch.id));
+    expect(counted).toMatchObject({ charge_count: 1, charge_total: n2(one.charge) });
+    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 2, controlTotal: 0 })).rejects.toThrow('does not match');
+    expect(await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 1, controlTotal: n2(one.charge) })).toMatchObject({ matches: true, batch: { status: 'closed' } });
     expect((await lines.reopenChargeBatch(ctx, String(batch.id), 'Found one more form')).status).toBe('open');
   });
 

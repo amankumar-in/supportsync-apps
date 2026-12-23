@@ -821,7 +821,7 @@ export interface ManualCharge {
   no_claim?: boolean;
 }
 
-/** The open charge batch for this person and day, made when the first charge of the day is entered by hand. */
+/** The open charge batch for this person and day. Charge batches are out of the screens by the owner's decision (2026-12-23): a charge entered by hand gets none. */
 export async function openChargeBatch(ctx: Ctx): Promise<RecordRow> {
   const day = today(ctx);
   const found = await rows(ctx, 'charge_batch', `t.user_id = $2 and t.batch_date = $3 and t.status = 'open'`, [ctx.user.id, day], 'order by t.created_at desc limit 1');
@@ -880,7 +880,6 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   const site = await find(ctx, 'site', input.site_id);
   const staffId = input.rendering_user_id ?? ctx.user.id;
   const staff = await staffFacts(ctx, staffId);
-  const batch = await openChargeBatch(ctx);
   const overrides: Row[] = [];
   if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered by hand' });
   if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered by hand' });
@@ -892,10 +891,9 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
     supervising_user_id: input.supervising_user_id ?? await supervisorOfRecord(ctx.agency.id, staffId, input.service_date), referring_provider_id: input.referring_provider_id ?? null, diagnosis_1: input.diagnoses?.[0] ?? null, diagnosis_2: input.diagnoses?.[1] ?? null, diagnosis_3: input.diagnoses?.[2] ?? null, diagnosis_4: input.diagnoses?.[3] ?? null,
     rendering_user_id: staffId, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     charge: input.charge ?? null, balance: input.charge ?? null, expected: null, paid: 0, adjusted: 0, status: 'held', hold_detail: 'Being checked.', is_outreach: Boolean(input.is_outreach), telehealth: Boolean(input.telehealth),
-    start_time: input.start_time ?? null, end_time: input.end_time ?? null, calendar_event_id: input.calendar_event_id ?? null, overrides, charge_batch_id: batch.id,
+    start_time: input.start_time ?? null, end_time: input.end_time ?? null, calendar_event_id: input.calendar_event_id ?? null, overrides,
   });
   const checked = await recheckLine(ctx, line.id);
-  await recountChargeBatch(ctx, String(batch.id));
   return input.no_claim ? setNonBillable(ctx, line.id, 'Kept for the record, no claim') : checked;
 }
 
