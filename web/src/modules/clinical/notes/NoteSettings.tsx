@@ -13,13 +13,13 @@ function Editor({ values, onClose }: { values: Values; onClose: () => void }) {
   return (
     <Modal open title="Note settings" okText="Save" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={values} onFinish={(v) => void save(v)}>
+      <Form form={form} layout="vertical" initialValues={values} onFinish={(v) => void save(v)}>
         <Form.Item name="noteSignDueHours" label="Sign notes within" rules={[{ required: true, message: 'Sign notes within is required.' }]}><InputNumber min={1} max={2160} precision={0} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="noteLateEntryHours" label="Late entry after" rules={[{ required: true, message: 'Late entry after is required.' }]}><InputNumber min={1} max={720} precision={0} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="cosignRoles" label="Roles that need a co-signature"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
         <Form.Item name="cosignNoteTypes" label="Note types that need a co-signature"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(picklist('note_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="cosignDays" label="Remind the co-signer after" extra="An administrator is told after twice as long. Leave empty for no reminders."><InputNumber min={1} max={90} precision={0} suffix="days" className="ss-full" /></Form.Item>
-        <Form.Item name="signWithoutPlan" label="Signing a service note without an active care plan"><Select options={[{ value: 'warn', label: 'Show a warning' }, { value: 'block', label: 'Not allowed' }, { value: 'off', label: 'Allowed' }]} /></Form.Item>
+        <Form.Item name="signWithoutPlan" required label="Signing a service note without an active care plan"><Select options={[{ value: 'warn', label: 'Show a warning' }, { value: 'block', label: 'Not allowed' }, { value: 'off', label: 'Allowed' }]} /></Form.Item>
       </Form>
     </Modal>
   );

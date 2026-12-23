@@ -27,7 +27,8 @@ export interface SignRequest {
 }
 export interface RequestDetail {
   request: SignRequest; document: { id: string; name: string; sha256: string; pages: Array<{ width: number; height: number }> } | null; signers: Signer[]; fields: PlacedField[];
-  questions: Array<{ id: string; signer_id: string; question: string; asked_at: string; answer: string | null; answered_name: string | null; answered_at: string | null }>; authority: string | null; offers: Array<{ field_id: string; target: string; label: string; value: string; current: string }>;
+  questions: Array<{ id: string; signer_id: string; question: string; asked_at: string; answer: string | null; answered_name: string | null; answered_at: string | null }>; authority: { why: string; short: string } | null; offers: Array<{ field_id: string; target: string; label: string; value: string; current: string }>;
+  paper_only: string[]; /** Who can no longer open their link, and why. */ stopped?: Array<{ signer_id: string; why: string }>;
   events: Array<{ at: string; kind: string; label: string; who: string; hash: string; detail: string | null }>;
   settings: { verbal_consent_allowed: boolean; signing_expiry_days: number; reminder_days: number };
 }

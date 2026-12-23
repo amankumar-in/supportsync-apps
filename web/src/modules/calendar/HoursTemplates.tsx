@@ -53,8 +53,8 @@ function EditTemplate({ template, onClose, onSaved }: { template: Template | nul
   };
   return (
     <Modal open title={template ? 'Edit template' : 'New template'} width={880} okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} destroyOnHidden>
-      <Form layout="vertical" requiredMark={false}>
-        <Form.Item label="Name" htmlFor="tpl-name" validateStatus={tried && !name.trim() ? 'error' : undefined} help={tried && !name.trim() ? 'Name is required.' : undefined}><Input id="tpl-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Form.Item>
+      <Form layout="vertical">
+        <Form.Item required label="Name" htmlFor="tpl-name" validateStatus={tried && !name.trim() ? 'error' : undefined} help={tried && !name.trim() ? 'Name is required.' : undefined}><Input id="tpl-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Form.Item>
         <Space size={16} wrap>
           <Form.Item label="Maximum per day" htmlFor="tpl-day"><InputNumber id="tpl-day" min={1} max={50} placeholder="No limit" value={perDay} onChange={setPerDay} /></Form.Item>
           <Form.Item label="Maximum per week" htmlFor="tpl-week"><InputNumber id="tpl-week" min={1} max={200} placeholder="No limit" value={perWeek} onChange={setPerWeek} /></Form.Item>
@@ -82,7 +82,7 @@ function ApplyTemplate({ template, onClose, onApplied }: { template: Template; o
     <Modal open title={`Apply ${template.name}`} okText="Apply" okButtonProps={{ disabled: !staff.length, loading: busy }} onCancel={onClose} onOk={() => void apply()} destroyOnHidden>
       <Typography.Paragraph type="secondary">{hoursSummary(template.hours, format)}</Typography.Paragraph>
       <Form layout="vertical">
-        <Form.Item label="Staff" htmlFor="apply-staff"><StaffSelect id="apply-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} placeholder="Select staff" /></Form.Item>
+        <Form.Item required label="Staff" htmlFor="apply-staff"><StaffSelect id="apply-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} placeholder="Select staff" /></Form.Item>
         <Form.Item label="Starts" htmlFor="apply-from"><DayPicker id="apply-from" ariaLabel="Starts" allowClear placeholder="Now" value={from} onChange={setFrom} /></Form.Item>
         <Checkbox checked={replace} onChange={(e) => setReplace(e.target.checked)}>Replace the hours they have now</Checkbox>
       </Form>

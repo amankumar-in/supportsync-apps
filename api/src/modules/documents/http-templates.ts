@@ -7,7 +7,7 @@ import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { disposition } from './http-files.js';
-import { mergeCatalog } from './merge.js';
+import { fieldNames, mergeCatalog } from './merge.js';
 import { TRANSFORMS } from './pdf.js';
 import { FILTERS } from './template.js';
 import { createDraft, createStarterContent, draftDetail, finalizeDraft, formControls, generateLetter, getTemplate, listDrafts, previewText, rejectDraft, renderLetter, reviseDraft, saveMapping } from './templates.js';
@@ -26,7 +26,8 @@ export async function templateRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
     const body = subject.extend({ body: z.string().max(200_000) }).parse(request.body);
-    return previewText(ctx, body.body, toSubject(body));
+    const p = await previewText(ctx, body.body, toSubject(body));
+    return { ...p, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
   });
 
   app.post('/api/documents/templates/preview-pdf', async (request, reply) => {

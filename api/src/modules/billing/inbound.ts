@@ -14,15 +14,15 @@ import { parseX12 } from './x12.js';
 
 const SENT = ['submitted', 'accepted'];
 
-async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA', codes: string, text: string): Promise<void> {
+export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the message names, approve it and put it in a new batch.'): Promise<RecordRow | null> {
   const claim = await get(ctx, 'claim', submission.claim_id);
   // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
-  if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return;
+  if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return null;
   const { contentOf } = await import('./claims.js'); await update(ctx, 'claim', claim.id, { status: 'rejected', rejected_content: claim.snapshot ? contentOf(claim.snapshot) : null }, `${source} rejection`);
   const contract = await find(ctx, 'payer_contract', claim.contract_id);
-  await openWorkItem(ctx, {
+  return openWorkItem(ctx, {
     type: 'rejection', claim, lineId: null, remittanceLineId: null, submissionId: submission.id, codes, text, rootCause: 'missing_information',
-    suggestion: 'The claim was rejected before the payer processed it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the message names, approve it and put it in a new batch.',
+    suggestion,
     amount: n(claim.total_charge), receivedOn: today(ctx), deadlineDays: n(contract?.correction_days) || null,
   });
 }

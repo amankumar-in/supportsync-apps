@@ -50,6 +50,7 @@ export interface ClinicalSettings {
   referralFollowUpDays: number;
   /** The plan has designated the agency in writing to use the DHCS screening tools for real referrals. */
   screeningDesignated: boolean;
+  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
@@ -61,7 +62,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
-  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null,
+  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
 };
 
@@ -89,6 +90,11 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   referralStaleDays: { label: 'Days without an update before a referral is flagged', confirmed: true, source: 'Product scope CM-R80 (31 days).' },
   referralFollowUpDays: { label: 'Default days until the first follow-up on a referral', confirmed: false, source: 'Agency policy.' },
   screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 says “designated MCP staff”. Until recorded, screening runs in practice mode, marked NOT FOR REFERRAL (scope CM-064).' },
+  crisisProtocol: { label: 'The agency’s crisis protocol, shown when a screening stops for an emergency', confirmed: false, source: 'The agency’s own protocol. DHCS 8765: handle according to existing emergency or crisis protocols.' },
+  flagTaskRoles: { label: 'Role that gets the urgent task for a flagged answer, by tool', confirmed: false, source: 'Agency choice. Without one, the tool’s own assignment is used.' },
+  under21AssessmentReminderDays: { label: 'Reminder after the authorization decision for a member under 21 (days)', confirmed: false, source: 'Agency choice. The plan has published no due date; this is never shown as a deadline.' },
+  assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. Without one, the supervisor is asked.' },
+  riskFormula: { label: 'The formula for the risk level', confirmed: false, source: 'The agency’s own. SupportSync ships none and computes nothing until one is written.' },
   consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy (scope CM-054). A declined optional item is recorded and blocks nothing.' },
   reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'No annual reassessment is required for ECM (scope CM-R50). Reminders are the agency’s choice.' },
 };
@@ -184,8 +190,10 @@ export function noteAging(dueAt: Date, at: Date): { bucket: AgingBucket; hoursLe
 export const signedNoteFields = [
   'member_id', 'episode_id', 'program_id', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service',
   'site_id', 'participants', 'core_services', 'narrative', 'member_response', 'plan', 'billable', 'service_code', 'modifiers', 'units', 'diagnosis_code',
-  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id',
+  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached',
 ] as const;
+/** Added later: left out of the hash while they are empty, so that notes signed before keep their hash. */
+const LATER = new Set<string>(['next_steps', 'attached']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -201,7 +209,7 @@ export const hashOf = (content: unknown): string => createHash('sha256').update(
 export function noteContentHash(note: Record<string, unknown>): string {
   const content: Record<string, unknown> = {};
   for (const key of signedNoteFields) {
-    let value = note[key];
+    let value = note[key]; if (LATER.has(key) && (!Array.isArray(value) || !value.length)) continue;
     if (key === 'service_date') value = toDay(value);
     if ((key === 'start_time' || key === 'end_time') && typeof value === 'string') value = value.slice(0, 5);
     if ((key === 'duration_minutes' || key === 'units' || key === 'template_version') && value !== null && value !== undefined && value !== '') value = Number(value);

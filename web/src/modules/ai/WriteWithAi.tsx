@@ -16,16 +16,17 @@ export function useAiButtons(): boolean { const on = useAssistant().data?.proble
 export const isOwnWords = (field: string, label: string) => /member_(words|response)|own_words|quote|signature|attest/i.test(field) || /own words|member.{0,3}s words|in the member|quote|member response|signature/i.test(label);
 
 interface Props {
+  /** The page has a place of its own for next steps: every field here is running text. */ textOnly?: boolean;
   place: Place; recordId?: string | null; memberId?: string | null; field: string; name: string; value: string; onChange: (v: string) => void; /** The label as the form shows it. */ label: ReactNode; children: ReactNode; /** Care plan goals ticked on the note. */ goals?: () => Array<{ goal_id: string; progress_note?: string | null; status?: string | null; progress_pct?: number | null }>; /** Other fields on the screen. */ around?: () => Record<string, string>;
   /** Without words the text can come from what the record holds. */ canStartEmpty?: boolean; off?: boolean; className?: string;
 }
 type How = 'write' | 'shorter' | 'again';
 /** The label row with the button, the field, and the line under it once the AI wrote. */
-export function WriteWithAi({ place, recordId, memberId, field, name, value, onChange, label, children, around, goals, canStartEmpty, off, className }: Props) {
+export function WriteWithAi({ textOnly, place, recordId, memberId, field, name, value, onChange, label, children, around, goals, canStartEmpty, off, className }: Props) {
   const buttons = useAiButtons(); const { message } = App.useApp(); const [busy, setBusy] = useState<How | null>(null); const [wrote, setWrote] = useState<{ words: string; text: string } | null>(null); const [mine, setMine] = useState(false); const now = useRef(value); useEffect(() => { now.current = value; }, [value]);
   const { componentDisabled } = ConfigProvider.useConfig(); const shown = buttons && !off && !componentDisabled && !isOwnWords(field, name); const words = value ?? '';
   // A field for next steps takes a list: the AI proposes items there and the person keeps or removes each one.
-  const steps = place === 'note' && Boolean(recordId) && /plan|next.?steps|follow.?up/i.test(`${field} ${name}`); const hasSource = steps && !off && (Object.entries(around?.() ?? {}).some(([k, v]) => k !== name && k !== field && v.trim() !== '') || (goals?.().length ?? 0) > 0);
+  const steps = !textOnly && place === 'note' && Boolean(recordId) && /plan|next.?steps|follow.?up/i.test(`${field} ${name}`); const hasSource = steps && !off && (Object.entries(around?.() ?? {}).some(([k, v]) => k !== name && k !== field && v.trim() !== '') || (goals?.().length ?? 0) > 0);
   const run = async (how: How) => {
     const start = wrote && how !== 'write' ? wrote.words : words; const seen = now.current; setBusy(how);
     try {

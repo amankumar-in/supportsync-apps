@@ -273,6 +273,17 @@ export async function listForms(view: View) {
   });
 }
 
+/** Opens one of the member's own waiting forms: a link for this sitting, to the same page a form link leads to. */
+export async function openForm(view: View, id: string) {
+  noPreview(view);
+  const form = (await listForms(view)).find((f) => f.id === id);
+  if (!form) throw neutral();
+  const { token, hash } = newToken();
+  await query(`update o_form_response set link_token_hash = $3, link_expires_at = $4, link_used_at = null where agency_id = $1 and id = $2 and status = 'draft'`, [view.agency.id, id, hash, new Date(now().getTime() + 2 * 3600_000)]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'form_opened', detail: { form: id } });
+  return { path: `/form/${token}` };
+}
+
 export async function callMeAboutForm(view: View, id: string) {
   noPreview(view);
   const form = (await listForms(view)).find((f) => f.id === id);
