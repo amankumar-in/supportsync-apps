@@ -1429,7 +1429,7 @@
 {"method":"GET","path":"/api/workforce/checklists"},
 {"method":"POST","path":"/api/workforce/checklists","body":{"type":"object","properties":{"userId":{"type":"string","minLength":1,"maxLength":80},"templateId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"},"anchorDate":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},"hrUserId":{"anyOf":[{"type":"string","maxLength":80},{"type":"null"}]},"itUserId":{"anyOf":[{"type":"string","maxLength":80},{"type":"null"}]}},"required":["userId","templateId","anchorDate"]}},
 {"method":"GET","path":"/api/workforce/credentials"},
-{"method":"POST","path":"/api/workforce/credentials/:id/verify","body":{"type":"object","properties":{"verified":{"type":"boolean"},"source":{"anyOf":[{"type":"string","maxLength":300},{"type":"null"}]}},"required":["verified"]}},
+{"method":"POST","path":"/api/workforce/credentials/:id/verify","body":{"type":"object","properties":{"verified":{"type":"boolean"},"source":{"anyOf":[{"type":"string","maxLength":300},{"type":"null"}]},"expiry_date":{"anyOf":[{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},{"type":"null"}]},"license_type":{"anyOf":[{"type":"string","enum":["physician","np","psych_np","pa","psych_pa","rn","lvn","pharmacist","lcsw","lpcc","lmft","psychologist","lep","other"]},{"type":"null"}]},"license_standing":{"anyOf":[{"type":"string","enum":["licensed","waivered","registered","clinical_trainee"]},{"type":"null"}]}},"required":["verified"]}},
 {"method":"GET","path":"/api/workforce/directory"},
 {"method":"GET","path":"/api/workforce/enrollments"},
 {"method":"GET","path":"/api/workforce/home"},

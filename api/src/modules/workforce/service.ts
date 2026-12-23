@@ -79,7 +79,7 @@ export async function orgChart(ctx: Ctx): Promise<{ roots: Array<OrgNode<OrgCard
 
 // ---------- Credentials ----------
 
-export interface CredentialView { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; site_id: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; document_id: string | null; lookup_url: string | null; state: CredentialState; days_left: number | null; expiry_label: string; rule: string }
+export interface CredentialView { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; site_id: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; license_type: string | null; license_standing: string | null; verification_status: string | null; verified_on: string | null; document_id: string | null; lookup_url: string | null; state: CredentialState; days_left: number | null; expiry_label: string; rule: string }
 
 export async function credentialViews(agencyId: string, settings: WorkforceSettings & { timezone: string }, userId?: string): Promise<CredentialView[]> {
   const rows = await query<Record<string, unknown>>(
@@ -92,7 +92,7 @@ export async function credentialViews(agencyId: string, settings: WorkforceSetti
     const { state, expiry } = credentialState(cred, today, settings.reminderDays);
     return {
       id: String(r.id), number: r.number as string | null, subject: String(r.subject ?? 'staff'), user_id: r.user_id as string | null, person: r.person as string | null, site_id: r.site_id as string | null, type: cred.type,
-      name: String(r.name ?? ''), identifier: r.identifier as string | null, issuing_body: r.issuing_body as string | null, state_code: r.state as string | null, expiry_date: cred.expiry_date, essential: r.essential === true,
+      name: String(r.name ?? ''), identifier: r.identifier as string | null, issuing_body: r.issuing_body as string | null, state_code: r.state as string | null, expiry_date: cred.expiry_date, essential: r.essential === true, license_type: cred.license_type, license_standing: cred.license_standing,
       verification_status: cred.verification_status, verified_on: dayOf(r.verified_on), document_id: cred.document_id, lookup_url: r.lookup_url as string | null, state, days_left: expiry.daysLeft, expiry_label: expiry.label,
       rule: settings.credentialRules[cred.type ?? ''] ?? 'warn',
     };
@@ -128,15 +128,16 @@ export async function credentialDashboard(ctx: Ctx) {
   };
 }
 
-export async function verifyCredential(ctx: Ctx, id: string, input: { source?: string | null; verified: boolean }) {
+/** What the license lacks can be given with the verification: whoever looks it up has the date, type and standing in front of them. */
+export async function verifyCredential(ctx: Ctx, id: string, input: { source?: string | null; verified: boolean; expiry_date?: string | null; license_type?: string | null; license_standing?: string | null }) {
   if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to verify credentials.');
   const [row] = await query<{ user_id: string | null; type: string; expiry_date: Date | null; license_type: string | null; license_standing: string | null }>(`select user_id, type, expiry_date, license_type, license_standing from o_staff_credential where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Credential');
   if (row.user_id === ctx.user.id) throw badRequest('You can’t verify your own credential. Another staff member must verify it.');
   if (input.verified && !input.source?.trim()) throw badRequest('Verification source is required.');
-  if (input.verified && row.type === 'professional_license') { const missing = [!row.expiry_date && 'expiration date', !row.license_type && 'license type', !row.license_standing && 'standing'].filter(Boolean); if (missing.length) throw badRequest(`Enter the ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} first. Without ${missing.length > 1 ? 'them' : 'it'} the license does not count.`); }
+  if (input.verified && row.type === 'professional_license') { const missing = [!row.expiry_date && !input.expiry_date && 'expiration date', !row.license_type && !input.license_type && 'license type', !row.license_standing && !input.license_standing && 'standing'].filter(Boolean); if (missing.length) throw badRequest(`Enter the ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Without ${missing.length > 1 ? 'them' : 'it'} the license does not count.`); }
   return updateRecord(ctx, 'staff_credential', id, own(input.verified
-    ? { verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
+    ? { ...Object.fromEntries((['expiry_date', 'license_type', 'license_standing'] as const).filter((k) => input[k] && !row[k]).map((k) => [k, input[k]])), verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
     : { verification_status: 'not_verified', verified_on: null, verified_by: null }), SYS);
 }
 

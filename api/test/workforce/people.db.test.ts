@@ -68,8 +68,8 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(board.counts.total).toBe(1);
     expect((await error(() => people.verifyCredential(cara, String(cred.id), { verified: true, source: 'Board lookup' }))).message).toMatch(/credentialing permission|Another staff member/);
     expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: ' ' }))).message).toMatch(/Verification source/);
-    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST lookup' }))).message).toMatch(/license type and standing first/); await engine.updateRecord(admin, 'staff_credential', cred.id, { license_type: 'lcsw', license_standing: 'licensed' });
-    await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup' });
+    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST lookup' }))).message).toMatch(/license type and standing/);
+    await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup', license_type: 'lcsw', license_standing: 'licensed' });
     board = await people.credentialDashboard(admin);
     expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ verification_status: 'verified', state: 'due_60' });
     // The gate: with a rule that blocks scheduling, an expired essential credential says so.

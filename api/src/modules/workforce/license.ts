@@ -7,6 +7,8 @@ import type { Ctx } from '../../lib/context.js';
 import { getPicklist } from '../../platform/registry.js';
 import { licenseProblem } from './logic.js';
 
+/** The values of the list wf_override_license. */
+export const LICENSE_TYPES = ['physician', 'np', 'psych_np', 'pa', 'psych_pa', 'rn', 'lvn', 'pharmacist', 'lcsw', 'lpcc', 'lmft', 'psychologist', 'lep', 'other'] as const;
 export type LicenseStanding = 'licensed' | 'waivered' | 'registered' | 'clinical_trainee';
 export interface License {
   id: string; name: string; /** A value of the list wf_override_license; empty when nobody chose it. */ type: string | null; type_label: string; number: string | null; state: string | null; issued_on: string | null; expires_on: string | null;

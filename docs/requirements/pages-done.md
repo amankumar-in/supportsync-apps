@@ -54,5 +54,5 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
 | `/workforce/time` (My time card, Team, Staff time, Reports, Payroll files) | 2026-12-23 | Walked by hand: a day, add hours, add a row; web, phone, dark | The clock is one button, also on a phone |
 | `/workforce/time-off` with its five tabs | 2026-12-23 | Walked by hand: request, decide; web, phone, dark | |
-| `/supervision`: Supervisees, Sessions, Hours, Caseloads | 2026-12-23 | Walked by hand as supervisor, administrator and supervisee: sign, correct, approve with password, versions, change supervisor, export (web, phone, dark) | Review queue and Documentation due are the design thread’s |
+| `/supervision`: Supervisees, Sessions, Hours, Caseloads | 2026-12-23 | Walked by hand as supervisor, administrator and supervisee: correct, approve with password, return, submit, versions, session for several, acknowledge, substitute, export (web); looked at on phone and dark | Review queue and Documentation due are the design thread’s |
 | `/admin/time-cards` (General, Staff) | 2026-12-23 | Web, phone | The other three tabs restyled, not looked at |

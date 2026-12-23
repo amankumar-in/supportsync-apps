@@ -1,12 +1,12 @@
 // Supervision › Supervisees: each person with a supervisor of record, what needs attention, and who supervises whom.
-import { Form, Input, Modal, Tooltip } from 'antd';
+import { Form, Input, Modal, Select, Tooltip } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
-import { DateInput, UserInput } from '../../../platform/FieldInput';
+import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Fold, Folds, MoreActions, Notice, Section, Status } from '../../../ui/Page';
 import { RecordsCard } from '../../billing/RecordsCard';
@@ -47,17 +47,19 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
           <Folds><Fold title="All assignments"><RecordsCard object="supervision_assignment" title="Supervisors of record" columns={['supervisee_id', 'supervisor_id', 'supervisee_type', 'start_date', 'end_date', 'is_primary', 'is_substitute']} empty="No supervisors of record" addText="Add supervisor of record" /></Fold></Folds>
         </Section>
       )}
-      {changing && <ChangeSupervisor card={changing} onClose={() => setChanging(null)} />}
+      {changing && <ChangeSupervisor card={changing} supervisors={overview.supervisors} onClose={() => setChanging(null)} />}
     </div>
   );
 }
 
-function ChangeSupervisor({ card, onClose }: { card: Card; onClose: () => void }) {
+/** Offers only staff who may be a supervisor of record, and nobody who is one for this person already. */
+function ChangeSupervisor({ card, supervisors, onClose }: { card: Card; supervisors: Overview['supervisors']; onClose: () => void }) {
   const act = useActions();
   const refresh = useWorkforceRefresh();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const kind = Form.useWatch('kind', form) as string | undefined;
+  const options = supervisors.filter((s) => s.user_id !== card.user_id && !card.supervisors.some((x) => x.user_id === s.user_id)).map((s) => ({ value: s.user_id, label: s.name }));
   return (
     <Modal open title={`Change supervisor of ${card.name}`} okText="Save" confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then(async (v) => {
@@ -66,7 +68,7 @@ function ChangeSupervisor({ card, onClose }: { card: Card; onClose: () => void }
       }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ kind: 'new', start_on: agencyToday() }}>
         <Form.Item name="kind" required label="Type"><Choose options={[{ value: 'new', label: 'New supervisor' }, { value: 'substitute', label: 'Substitute' }]} label="Type" /></Form.Item>
-        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><UserInput /></Form.Item>
+        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><Select options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} notFoundContent={<>No other supervisors. Turn on “May be a supervisor of record” on a <Link to="/workforce/staff">staff profile</Link>.</>} /></Form.Item>
         <Form.Item name="start_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item>
         {kind === 'substitute' && <Form.Item name="end_on" label="End date" rules={[{ required: true, message: 'End date is required.' }]}><DateInput /></Form.Item>}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={300} /></Form.Item>

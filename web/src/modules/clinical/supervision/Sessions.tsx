@@ -1,6 +1,6 @@
 // Supervision session notes: write, sign (supervisor), acknowledge (staff member), and each person's log with hours counted.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography, type SelectProps } from 'antd';
 import { Section, Status } from '../../../ui/Page';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
@@ -36,6 +36,11 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
   const canEdit = !signed && mine && can(session ? 'supervision_session.edit' : 'supervision_session.create');
   const format = Form.useWatch('format', form) as string | undefined; const together = !session && TOGETHER.includes(format ?? '');
   const counts = Form.useWatch('counts_toward_hours', form) as boolean | undefined;
+  const supervisorId = Form.useWatch('supervisor_id', form) as string | undefined;
+  // Said while choosing, because the note can't be signed as counting otherwise. A warning only: the server looks at the day of the session.
+  const supervised = { warningOnly: true, validator: async (_: unknown, v: string | string[] | undefined) => { if (!form.getFieldValue('counts_toward_hours') || supervisorId !== meta.user.id) return; const not = [v ?? []].flat().filter((id) => !supervises.includes(id)); if (not.length) throw new Error(`You are not the supervisor of record of ${not.map((id) => personName(id)).join(', ')}. The session can’t count toward hours.`); } };
+  const people = meta.people.filter((p) => p.status === 'active' && p.id !== supervisorId).map((p) => ({ value: p.id, label: p.name })); const mineOf = people.filter((p) => supervises.includes(p.value));
+  const groups: SelectProps['options'] = mineOf.length ? [{ label: 'My supervisees', options: mineOf }, { label: 'Other staff', options: people.filter((p) => !supervises.includes(p.value)) }] : people;
   const memberLabels: Record<string, string> = Object.fromEntries(((session?.cases_discussed ?? []) as CaseDiscussed[]).filter((c) => c.member_id).map((c) => [c.member_id!, c.member_name ?? 'Member']));
 
   useEffect(() => {
@@ -146,8 +151,8 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
           <div className="cls-form-grid">
             <Form.Item name="supervisor_id" label="Supervisor" rules={[{ required: true, message: 'Supervisor is required.' }]}><UserInput /></Form.Item>
             {together
-              ? <Form.Item name="supervisees" label="Supervisees" rules={[{ required: true, message: 'Supervisees are required.' }]}><Select mode="multiple" optionFilterProp="label" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-              : <Form.Item name="supervisee_id" label="Supervisee" rules={[{ required: true, message: 'Supervisee is required.' }]}><UserInput /></Form.Item>}
+              ? <Form.Item name="supervisees" label="Supervisees" dependencies={['counts_toward_hours']} rules={[{ required: true, message: 'Supervisees are required.' }, supervised]}><Select mode="multiple" optionFilterProp="label" options={groups} /></Form.Item>
+              : <Form.Item name="supervisee_id" label="Supervisee" dependencies={['counts_toward_hours']} rules={[{ required: true, message: 'Supervisee is required.' }, supervised]}><Select showSearch optionFilterProp="label" options={groups} /></Form.Item>}
             <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
             <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
             <Form.Item name="duration_minutes" label="Duration (minutes)" dependencies={['counts_toward_hours']} rules={counts ? [{ required: true, message: 'Duration is required.' }] : []}><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>

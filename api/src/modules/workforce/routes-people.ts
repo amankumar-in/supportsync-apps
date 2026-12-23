@@ -10,6 +10,7 @@ import { forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { addStaffMember, cancelInvitation, renewInvitation, staffAccess } from './access.js';
 import * as people from './service.js';
+import { LICENSE_TYPES } from './license.js';
 import * as supervision from './supervision.js';
 import { CONFIRMABLE, loadWorkforceSettings } from './settings.js';
 import { assignable, staffWork } from './work.js';
@@ -56,7 +57,7 @@ export async function peopleRoutes(app: FastifyInstance) {
     return people.credentialDashboard(ctx);
   });
   app.post<{ Params: { id: string } }>('/api/workforce/credentials/:id/verify', async (request) =>
-    people.verifyCredential(await requireMember(request), idParam.parse(request.params).id, z.object({ verified: z.boolean(), source: z.string().max(300).nullish() }).parse(request.body)));
+    people.verifyCredential(await requireMember(request), idParam.parse(request.params).id, z.object({ verified: z.boolean(), source: z.string().max(300).nullish(), expiry_date: day.nullish(), license_type: z.enum(LICENSE_TYPES).nullish(), license_standing: z.enum(['licensed', 'waivered', 'registered', 'clinical_trainee']).nullish() }).parse(request.body)));
   app.get('/api/workforce/screening', async (request) => {
     const ctx = await requireMember(request);
     if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage')) throw forbidden();
