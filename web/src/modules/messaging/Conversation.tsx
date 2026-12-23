@@ -210,6 +210,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         ...(t.member_id && can('referral.create') ? [{ key: 'new:referral', label: 'Referral' }] : []), ...(t.member_id && can('episode.create') ? [{ key: 'new:episode', label: 'Episode' }] : []),
         ...(!t.member_id && can('lead.create') ? [{ key: 'new:lead', label: 'Lead' }] : []),
       ] },
+      ...(t.member_id ? [{ key: 'replies', label: t.replies_off ? 'Turn replies on' : 'Turn replies off' }] : []),
       ...(detail.sensitive_because ? [] : [{ key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }]), ...sensitive.items,
       ...(ofMember ? [] : [{ type: 'divider' as const }, t.spam_at ? { key: 'notspam', label: 'Not spam' } : { key: 'spam', label: 'Mark as spam', icon: <Icon name="warning" /> }, t.trashed_at ? { key: 'restore', label: 'Take out of the trash' } : { key: 'trash', label: 'Move to trash', icon: <Icon name="trash" /> }]),
       ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
@@ -225,6 +226,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key.startsWith('new:')) setAdding(key.slice(4) as 'referral' | 'episode' | 'lead');
     else if (key === 'tags') { setTagDraft(t.tags ?? []); setDialog('tags'); }
     else if (key === 'pending') void patch({ status: t.status === 'pending' ? 'open' : 'pending' });
+    else if (key === 'replies') void patch({ repliesOff: !t.replies_off }, t.replies_off ? 'Replies are on' : 'Replies are off');
     else if (key === 'sensitive') modal.confirm({ title: t.sensitive ? 'Clear sensitive mark?' : 'Mark this conversation as sensitive?', content: t.sensitive ? 'Previews will show in lists again and texts may carry operational wording.' : 'Previews are hidden in lists. Texts and email can only say “Please call us”.', okText: t.sensitive ? 'Clear mark' : 'Mark as sensitive', onOk: () => patch({ sensitive: !t.sensitive }) });
     else if (key === 'unread') void api(`/api/messaging/threads/${id}/read`, { json: { read: false } }).then(() => { message.success('Marked as unread'); void refresh(); });
     else if (key.startsWith('priority:')) void patch({ priority: key.slice(9) });
@@ -260,6 +262,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       </header>
       <Notice of={[
         detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },
+        t.replies_off && { tone: 'info' as const, title: 'Replies are off', why: 'The member can read this and ask for a call.' },
         detail.care_warning && { tone: 'warn' as const, title: 'Do not write care details', why: detail.care_warning },
         t.trashed_at ? { tone: 'info', title: 'In the trash', action: canEdit && <Button size="small" onClick={() => void patch({ trash: false }, 'Moved to the inbox')}>Take out</Button> }
           : t.spam_at ? { tone: 'warn', title: 'In spam', why: 'Do not open links or files you did not expect.', action: canEdit && <Button size="small" onClick={() => void patch({ spam: false }, 'Moved to the inbox')}>Not spam</Button> }

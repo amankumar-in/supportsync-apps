@@ -168,6 +168,7 @@ export async function portalRoutes(app: FastifyInstance) {
     body: z.string().max(4000), thread_id: uuid.nullable().optional(), topic: z.enum(portal.MESSAGE_TOPICS).nullable().optional(), uploads: z.array(uuid).max(5).optional(), key: z.string().max(60).nullable().optional(),
   }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/messages/threads/:id', async (request) => portal.markThread(await portal.requireView(request), uuid.parse(request.params.id), z.object({ saved: z.boolean().optional(), hidden: z.boolean().optional() }).parse(request.body)));
+  app.post('/api/portal/messages/call-me', async (request) => portal.callInstead(await portal.requireView(request), z.object({ thread_id: z.string().uuid().nullable().optional() }).parse(request.body ?? {}).thread_id));
   app.post('/api/portal/messages/uploads', async (request) => {
     const file = z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body);
     return startUpload(await portal.requireView(request), null, file, true);

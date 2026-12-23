@@ -13,7 +13,7 @@ import { say } from './say';
 import { Row } from './todos';
 
 interface Message { id: string; thread_id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; files: Array<{ id: string; name: string; mime: string | null }> }
-interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
+interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; replies_off: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
 interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string }
 
 export function MessagesPage({ me }: { me: Me }) {
@@ -44,6 +44,7 @@ export function MessagesPage({ me }: { me: Me }) {
         {data.threads.length === 0 && <p className="pt-quiet">{t.noMessages}</p>}
         {data.can_write ? <Composer topics={data.topics} onSent={(id) => void sent(id)} /> : <p className="pt-quiet">{t.messagesEnded}</p>}
         {data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}
+        {data.can_write && <CallInstead />}
       </Card>
     </>
   );
@@ -65,6 +66,12 @@ export function MessagesPage({ me }: { me: Me }) {
       {data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}
     </>
   );
+}
+
+function CallInstead({ threadId }: { threadId?: string }) {
+  const { t } = usePortal(); const { message } = App.useApp(); const [asked, setAsked] = useState(false); const [busy, setBusy] = useState(false);
+  if (asked) return <p className="pt-quiet" role="status">{t.callAsked}</p>;
+  return <Button size="large" block loading={busy} onClick={() => { setBusy(true); papi('/api/portal/messages/call-me', { json: { thread_id: threadId ?? null } }).then(() => setAsked(true)).catch((e: unknown) => { void message.error(say(e, t)); }).finally(() => setBusy(false)); }}>{t.callMe}</Button>;
 }
 
 function Conversation({ data, thread, title, emergency, onSent, onBack }: { data: Data; thread: Thread; title: string; emergency: React.ReactNode; onSent: () => void; onBack: () => void }) {
@@ -89,7 +96,8 @@ function Conversation({ data, thread, title, emergency, onSent, onBack }: { data
           ))}
         </ol>
         <div ref={end} />
-        {data.can_write ? <Composer threadId={thread.id} onSent={onSent} /> : <p className="pt-quiet">{t.messagesEnded}</p>}
+        {!data.can_write ? <p className="pt-quiet">{t.messagesEnded}</p> : thread.replies_off ? <><p className="pt-emergency">{t.repliesOff}</p>{data.response_time_text && <p className="pt-quiet">{data.response_time_text}</p>}</> : <Composer threadId={thread.id} onSent={onSent} />}
+        {data.can_write && <CallInstead threadId={thread.id} />}
       </Card>
       <div className="pt-actions pt-no-print">
         <Button size="large" onClick={() => window.print()}>{t.print}</Button>

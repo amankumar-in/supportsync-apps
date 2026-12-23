@@ -107,4 +107,16 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(figures.opt_outs).toBeGreaterThanOrEqual(0);
     await expect(messageFigures(await ctxOf('billing_specialist'), 30)).rejects.toThrow('cannot see figures');
   });
+
+  it('takes no reply where replies are off, and a new message goes to a new conversation', async () => {
+    const app = await import('../../src/modules/messaging/member-app.js'); const svc = await import('../../src/modules/messaging/service.js'); const admin = await ctxOf('agency_admin');
+    const memberId = (await svc.threadFor(admin, threadId)).member_id!;
+    const who = { object: 'member' as const, id: memberId, memberId };
+    const first = await app.fromApp(admin.agency.id, who, 'ZZTEST first', { category: 'Billing' });
+    const thread = (await app.appMessages(admin.agency.id, who)).find((m) => m.id === first)!.thread_id;
+    await svc.updateThread(admin, thread, { repliesOff: true });
+    await expect(app.fromApp(admin.agency.id, who, 'ZZTEST again', { threadId: thread })).rejects.toThrow('turned replies off');
+    const next = await app.fromApp(admin.agency.id, who, 'ZZTEST new one');
+    expect((await app.appMessages(admin.agency.id, who)).find((m) => m.id === next)!.thread_id).not.toBe(thread);
+  });
 });

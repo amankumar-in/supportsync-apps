@@ -1155,6 +1155,7 @@
 {"method":"GET","path":"/api/portal/me"},
 {"method":"GET","path":"/api/portal/messages"},
 {"method":"POST","path":"/api/portal/messages"},
+{"method":"POST","path":"/api/portal/messages/call-me"},
 {"method":"GET","path":"/api/portal/messages/files/:id"},
 {"method":"POST","path":"/api/portal/messages/read"},
 {"method":"POST","path":"/api/portal/messages/threads/:id"},
