@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name)] : []));
+const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 describe('the doors to the outside', () => {
   // A new file that opens a connection fails here until it asks, or is listed with the reason why it does not have to.
   const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts'];
@@ -14,7 +14,7 @@ describe('the doors to the outside', () => {
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
   };
   it('are all known, and each asks right before it opens', () => {
-    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f));
+    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
     expect(open.filter((f) => !ASKS.includes(f) && !REASON[f])).toEqual([]); for (const f of ASKS) expect(readFileSync(join('src', f), 'utf8'), f).toMatch(/beforeLeaving\(|reachesOutside\(/);
   });
 });
