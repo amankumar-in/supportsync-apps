@@ -838,6 +838,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect(event!.n).toBe(1);
   });
 
+  it('lets staff give a one-time code only after checking who the person is', async () => {
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);
+    const given = (await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: 'photo_id' })).json();
+    expect(given.code).toMatch(/^\d{6}$/);
+    expect((await (await import('../../src/modules/portal/recovery.js')).checkCode(account!.user_id, given.code))?.channel).toBe('staff');
+  });
+
   it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
     const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;

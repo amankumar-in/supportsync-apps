@@ -311,6 +311,7 @@ export function SettingsPage({ me }: { me: Me }) {
               <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
             ))}
           </ul>
+          <ul className="pt-switches"><li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li></ul>
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
           <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />

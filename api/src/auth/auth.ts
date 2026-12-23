@@ -13,6 +13,9 @@ import { env } from '../env.js';
 
 const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null });
 
+// The proof a reset was let through with, until the answer says whether the password was changed.
+const recoveries = new Map<string, { userId: string; id: string; channel: string }>();
+
 export const auth = betterAuth({
   appName: 'SupportSync',
   baseURL: env.BETTER_AUTH_URL,
@@ -53,6 +56,16 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       const body = (ctx.body ?? {}) as { email?: string; newPassword?: string; token?: string };
       await passkeyBefore(ctx);
+      // A member's or helper's emailed link needs a second proof with it (modules/portal/recovery.ts).
+      let proof: { userId: string; id: string; channel: string } | null = null;
+      if (ctx.path === '/reset-password' && body.token) {
+        const recovery = await import('../modules/portal/recovery.js'); const userId = await recovery.userOfToken(body.token);
+        if (userId && await recovery.needsProof(userId)) {
+          const found = await recovery.checkCode(userId, (ctx.body as { code?: unknown }).code);
+          if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask for a new code, or call your care team.' });
+          proof = { userId, ...found }; recoveries.set(body.token, proof);
+        }
+      }
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
         if (!until) return;
@@ -71,6 +84,11 @@ export const auth = betterAuth({
     }),
     after: createAuthMiddleware(async (ctx) => {
       await passkeyAfter(ctx, visitor(ctx.request));
+      if (ctx.path === '/reset-password') {
+        const token = (ctx.body as { token?: string } | undefined)?.token; const proof = token ? recoveries.get(token) : undefined;
+        if (proof && !(ctx.context.returned instanceof Error)) { recoveries.delete(token!); await (await import('../modules/portal/recovery.js')).recovered(proof.userId, proof).catch((error: unknown) => console.error('A recovery could not be recorded', error)); }
+        return;
+      }
       if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;
       const returned = ctx.context.returned as unknown;
       const failed = returned instanceof Error || (returned && typeof returned === 'object' && 'status' in returned && typeof (returned as { status: unknown }).status === 'number' && Number((returned as { status: number }).status) >= 400);

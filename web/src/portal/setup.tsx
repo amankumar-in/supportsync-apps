@@ -44,13 +44,25 @@ export function ForgotPage() {
 }
 export function NewPasswordPage() {
   const { t } = usePortal(); const [params] = useSearchParams(); const token = params.get('token'); const [busy, setBusy] = useState(false); const [done, setDone] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [dead, setDead] = useState(!token || params.has('error'));
-  const submit = async (v: { password: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/reset-password', { json: { newPassword: v.password, token } }); setDone(true); } catch (e) { const error = e as PortalError; if (/token/i.test(error.message)) setDead(true); else setProblem(error.status === 0 ? t.offline : error.message || t.problem); } finally { setBusy(false); } };
+  const submit = async (v: { password: string; code?: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/reset-password', { json: { newPassword: v.password, token, code: v.code } }); setDone(true); } catch (e) { const error = e as PortalError; if (/token/i.test(error.message)) setDead(true); else setProblem(error.status === 0 ? t.offline : error.message || t.problem); } finally { setBusy(false); } };
+  // The link alone changes nothing: a code texted to the number on file, or one a staff member gives (PORT-035).
+  const proof = useQuery({ queryKey: ['portal-recovery', token], enabled: Boolean(token), queryFn: () => papi<{ code_needed: boolean; can_text: boolean }>('/api/portal/recovery/start', { json: { token } }) });
+  const [texted, setTexted] = useState<boolean | null>(null);
+  const text = () => void papi<{ sent: boolean }>('/api/portal/recovery/text-code', { json: { token } }).then((r) => setTexted(r.sent)).catch((e: unknown) => setProblem(say(e, t)));
   return (
     <Frame title={t.resetTitle}>
       {done ? <Result status="success" title={t.resetDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /> : dead ? <Result status="info" title={t.resetDead} extra={<Link to="/my/forgot-password"><Button type="primary" size="large">{t.resetSend}</Button></Link>} /> : (
-        <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string })}>
+        <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string; code?: string })}>
           {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: 12, max: 128, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.save}</Button>
+          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: 12, max: 128, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          {proof.data?.code_needed && (
+            <>
+              <Form.Item name="code" label={t.recoveryCode} extra={proof.data.can_text ? t.recoveryCodeWhy : t.recoveryCodeStaff} rules={[{ required: true, message: t.recoveryCode }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
+              {proof.data.can_text && <Button size="large" block className="pt-gate-alt" onClick={text}>{t.textMeCode}</Button>}
+              {texted !== null && <Alert className="pt-alert" type={texted ? 'success' : 'warning'} showIcon title={texted ? t.codeSent : t.codeNotSent} />}
+            </>
+          )}
+          <Button type="primary" htmlType="submit" block loading={busy}>{t.save}</Button>
         </Form>
       )}
     </Frame>

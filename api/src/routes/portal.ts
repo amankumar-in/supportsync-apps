@@ -2,6 +2,7 @@
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
 import * as security from '../modules/portal/security.js';
+import * as recovery from '../modules/portal/recovery.js';
 import { auth } from '../auth/auth.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import { sharedRecords } from '../modules/portal/shared.js';
@@ -238,6 +239,10 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/security', async (request) => security.signIns(await portal.requireView(request), (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null));
   app.post('/api/portal/security/sign-out-all', async (request) => security.signOutEverywhere(await portal.requireView(request)));
   app.post('/api/portal/service/stop', async (request) => security.askToStop(await portal.requireView(request)));
+  // Before sign-in, for the page a reset link opens: the link's token is what these answer to.
+  const link = z.object({ token: z.string().min(10).max(200) });
+  app.post('/api/portal/recovery/start', async (request) => recovery.recoveryStart(link.parse(request.body).token));
+  app.post('/api/portal/recovery/text-code', async (request) => recovery.textCode(link.parse(request.body).token));
   app.post('/api/portal/account/close', async (request) => portal.closeOwnAccount(await portal.requireView(request)));
 
   // ----- Staff: a member's app access -----
@@ -264,6 +269,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // The invitation, grant or to-do named in the address must be this member's: access was checked for this member only.
   const ofMember = async (request: { params: { id: string } }, table: 'portal_invite' | 'portal_grant' | 'portal_todo', value: string) => { const id = uuid.parse(value); if (!(await query(`select 1 from ${table} where id = $1 and member_id = $2`, [id, uuid.parse(request.params.id)])).length) throw notFound(table === 'portal_todo' ? 'To-do' : table === 'portal_grant' ? 'Grant' : 'Invitation'); return id; };
   app.post<{ Params: { id: string; invite: string } }>('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_invite', request.params.invite)); return { ok: true }; });
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/recovery-code', async (request) => recovery.staffCode(await staff(request, member(request), 'edit'), member(request), z.object({ account_id: uuid, identity_method: z.string().max(40) }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/revoke', async (request) => portal.revokeAccess(await staff(request, member(request), 'edit'), member(request), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
   const grant = z.object({ contact_id: uuid.optional(), scopes: z.array(z.string().max(40)).max(12).optional(), basis: z.string().max(60).optional(), starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), episodes: z.array(uuid).max(50).optional(), proof: z.string().max(1000).nullable().optional() });
