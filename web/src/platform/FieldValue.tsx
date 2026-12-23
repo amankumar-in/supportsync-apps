@@ -34,8 +34,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       const name = record._labels?.[field.key] ?? personName(value);
       return <span className="ss-person"><Avatar size={compact ? 20 : 24} className="ss-avatar">{initials(name)}</Avatar><span>{name}</span></span>;
     }
-    case 'date': return <>{formatDate(value)}</>;
-    case 'datetime': return <>{formatDateTime(value)}</>;
+    case 'date': return <span className="ss-keep">{formatDate(value)}</span>;
+    case 'datetime': return <span className="ss-keep">{formatDateTime(value)}</span>;
     case 'time': return <>{formatTime(value)}</>;
     case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
     case 'number': return <span className="ss-num">{formatNumber(value)}</span>;

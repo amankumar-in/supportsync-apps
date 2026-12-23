@@ -3,6 +3,7 @@
 .ch-plot { position: relative; min-width: 0; }
 .ch-plot svg { display: block; overflow: visible; font-family: var(--ss-font); font-variant-numeric: tabular-nums; }
 .is-c1 { --c: var(--ss-chart-1); } .is-c2 { --c: var(--ss-chart-2); } .is-c3 { --c: var(--ss-chart-3); } .is-c4 { --c: var(--ss-chart-4); } .is-c5 { --c: var(--ss-chart-5); } .is-c6 { --c: var(--ss-chart-6); } .is-c7 { --c: var(--ss-chart-7); } .is-crest { --c: var(--ss-chart-rest); }
+.is-s1 { --c: var(--ss-chart-step-1); } .is-s2 { --c: var(--ss-chart-step-2); } .is-s3 { --c: var(--ss-chart-step-3); } .is-s4 { --c: var(--ss-chart-step-4); } .is-s5 { --c: var(--ss-chart-step-5); }
 .ch-legend { display: flex; flex-wrap: nowrap; gap: var(--ss-16); height: 20px; margin-bottom: var(--ss-8); overflow-x: auto; scrollbar-width: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
 .ch-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ch-legend i, .ch-tip i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }

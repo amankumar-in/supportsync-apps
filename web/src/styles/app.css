@@ -273,6 +273,12 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
 .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 
+/* What stays on one line in a table (platform/DataTable.tsx). */
+.ss-keep, .ant-table-wrapper .ant-table-cell :is(.ant-tag, .ss-num, .ant-btn, time, a[href^='tel:']) { white-space: nowrap; }
+
+.ss-table-away { margin: 0; padding: var(--ss-8) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.ss-table-away .ant-btn { padding: 0; height: auto; font-size: inherit; }
+
 /* An empty table says so in readable words. */
 .ant-table-wrapper .ant-table-placeholder .ant-table-cell, .ant-table-wrapper .ant-table-expanded-row-fixed { color: var(--ant-color-text-tertiary); }
 
@@ -303,6 +309,18 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* A solid red button keeps white words readable in dark mode too. */
 .ant-btn-color-dangerous.ant-btn-variant-solid:not(:disabled) { background: var(--ss-bad-fill); }
 .ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { font-weight: 600; }
+
+/* The one you are on, in any list of places or people: gray, as in the menu. A ticked row, taken along for an action, is blue. */
+.ss-here, .ant-list .ant-list-item.ss-here { background: var(--ss-selected); }
+/* What AI prepared is coral, wherever its mark stands. */
+.ss-icon-ai { color: var(--ss-coral); }
+/* A notice with a button: on a phone the button goes under the words. */
+@media (max-width: 600px) {
+  .ant-alert:has(.ant-alert-actions) { flex-wrap: wrap; }
+  .ant-alert:has(.ant-alert-actions) :is(.ant-alert-section, .ant-alert-content) { flex: 1 1 70%; min-width: 0; }
+  .ant-alert .ant-alert-actions { flex: 1 1 100%; margin: var(--ss-8) 0 0; }
+  .ant-alert .ant-alert-actions .ant-btn { width: 100%; min-height: 44px; }
+}
 
 /* Touch: every control is large enough for a finger, and a switch never stretches to the width of its row. */
 .ant-switch { flex: none; justify-self: start; width: fit-content; }

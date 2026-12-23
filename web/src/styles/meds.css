@@ -5,7 +5,7 @@
 .rx-people li + li { border-top: 1px solid var(--ant-color-border-secondary); }
 .rx-people button { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .rx-people button:hover { background: var(--ant-color-fill-quaternary); }
-.rx-people button.is-on { background: var(--ant-color-primary-bg); }
+.rx-people button.is-on { background: var(--ss-selected); }
 .rx-people button:focus-visible, .rx-done:focus-visible, .rx-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 .rx-doses { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 4px 16px; background: var(--ant-color-bg-container); }
 .rx-member { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 0; }

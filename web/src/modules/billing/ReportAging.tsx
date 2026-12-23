@@ -16,7 +16,7 @@ interface AgingRow extends Record<AgingKey | 'total', number> { id: string | nul
 interface AgingReport { asOf: string; by: 'payer' | 'program'; basis: 'submission' | 'service'; buckets: Array<{ key: AgingKey; label: string }>; rows: AgingRow[]; totals: Record<AgingKey | 'total', number> }
 interface DaysInAr { asOf: string; outstanding: number; chargesLast90Days: number; averageDailyCharges: number; daysInAr: number | null; daysToPayment: { median: number | null; p90: number | null; claims: number } }
 
-const TONES: Record<AgingKey, string> = { '0_30': 'good', '31_60': 'info', '61_90': 'warn', '91_120': 'high', over_120: 'bad' };
+const TONES: Record<AgingKey, string> = { '0_30': 's1', '31_60': 's2', '61_90': 's3', '91_120': 's4', over_120: 's5' };
 const WINDOWS: Record<AgingKey, [number, number | null]> = { '0_30': [0, 30], '31_60': [31, 60], '61_90': [61, 90], '91_120': [91, 120], over_120: [121, null] };
 
 interface Drill { row: AgingRow; bucket: AgingKey | null }

@@ -9,7 +9,7 @@
 .mw-strip-end { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 10px; }
 .mw-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .mw-day { display: grid; gap: 2px; align-content: start; padding: 6px 8px; border-radius: var(--ant-border-radius); border: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); color: var(--ant-color-text); min-height: 64px; font-size: 12px; }
-.mw-day.is-today { border-color: var(--ant-color-primary); }
+.mw-day.is-today { border-color: var(--ss-coral); }
 .mw-day-name { font-weight: 600; }
 .mw-appt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-primary-text); }
 .mw-more, .mw-none { color: var(--ant-color-text-tertiary); }
@@ -22,7 +22,8 @@
 .mw-section-count { font-weight: 400; margin-inline-start: 4px; }
 .mw-empty.ant-typography { display: block; padding: 2px 14px 8px; font-size: 13px; }
 .mw-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto 64px 16px; align-items: center; gap: 10px; padding: 8px 14px; border: 0; background: none; text-align: start; font: inherit; color: var(--ant-color-text); cursor: pointer; }
-.mw-row:hover, .mw-row.is-open { background: var(--ant-color-fill-quaternary); }
+.mw-row:hover { background: var(--ss-hover); }
+.mw-row.is-open { background: var(--ss-selected); }
 .mw-row-main { display: grid; min-width: 0; }
 .mw-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mw-row-who { font-size: 12px; color: var(--ant-color-text-secondary); }

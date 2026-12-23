@@ -49,7 +49,7 @@
 .msg-view-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .msg-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 10px; border-radius: var(--ant-border-radius); font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; min-height: 32px; }
 .msg-view:hover { background: var(--ant-color-fill-tertiary); }
-.msg-view-active { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
+.msg-view-active { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .msg-views-label { font-size: 12px; padding: 8px 10px 0; text-transform: uppercase; letter-spacing: 0.04em; }
 .msg-views-foot { margin-top: auto; display: grid; gap: 6px; padding: 12px 10px 4px; border-top: 1px solid var(--ant-color-border-secondary); font-size: 13px; }
 .msg-help-link.ant-btn { padding: 0; justify-content: flex-start; height: auto; }
@@ -69,7 +69,7 @@
 .msg-row { position: relative; display: flex; border-bottom: 1px solid var(--ant-color-border-secondary); border-inline-start: 3px solid transparent; }
 .msg-row:hover { background: var(--ant-color-fill-quaternary); }
 .msg-row-cursor { border-inline-start-color: var(--ant-color-border); }
-.msg-row-active { background: var(--ant-color-primary-bg); border-inline-start-color: var(--ant-color-primary); }
+.msg-row-active { background: var(--ss-selected); border-inline-start-color: transparent; }
 .msg-row-active:hover { background: var(--ant-color-primary-bg-hover); }
 .msg-row-check { padding: 12px 0 0 10px; align-self: flex-start; }
 .msg-row-button { flex: 1; min-width: 0; display: grid; gap: 2px; border: 0; background: none; padding: 10px 12px; font: inherit; color: inherit; text-align: start; cursor: pointer; }

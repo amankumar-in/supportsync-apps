@@ -324,14 +324,13 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
         { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}</span> },
         { title: 'Date of service', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> },
         ...(revenue ? [{ title: 'Revenue code', key: 'rev', render: (_: unknown, l: Charge) => (revenue.get(l.id) ? <span className="bl-code">{revenue.get(l.id)}</span> : <Typography.Text type="warning">None</Typography.Text>) }] : []),
-        { title: revenue ? 'Procedure code' : 'Code and modifiers', key: 'code', render: (_, l) => (revenue && !l.service_code) ? <span className="ss-empty">—</span> : <span className="bl-code bl-nowrap">{codeText(l)}</span> },
-        { title: 'Units', key: 'units', align: 'right', render: (_, l) => l.units },
-        ...(revenue ? [] : [
-          { title: 'Dx pointer', key: 'dx', render: (_: unknown, l: Charge) => pointer(l) || <Typography.Text type="warning">None</Typography.Text> },
-          { title: 'Place of service', key: 'pos', render: (_: unknown, l: Charge) => l.place_of_service ?? '—' },
-        ]),
-        { title: 'Rendering provider', key: 'staff', render: (_, l) => label(l, 'rendering_user_id') },
-        { title: 'Authorization', key: 'auth', render: (_, l) => (l.authorization_id ? <Link to={paths.record('authorization', l.authorization_id)}>{label(l, 'authorization_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
+        { title: revenue ? 'Procedure code' : 'Code and modifiers', key: 'code', render: (_, l) => (
+          <span className="bl-stack-tight">
+            {(revenue && !l.service_code) ? <span className="ss-empty">—</span> : <span className="bl-code bl-nowrap">{codeText(l)}</span>}
+            <span className="bl-hint">{count(Number(l.units ?? 0), 'unit')}{revenue ? '' : <>, Dx pointer {pointer(l) || <Typography.Text type="warning">none</Typography.Text>}, place {l.place_of_service ?? '—'}</>}</span>
+          </span>
+        ) },
+        { title: 'Rendering provider and authorization', key: 'staff', render: (_, l) => <span className="bl-stack-tight"><span>{label(l, 'rendering_user_id')}</span>{l.authorization_id ? <Link to={paths.record('authorization', l.authorization_id)} className="bl-hint">{label(l, 'authorization_id', 'Open')}</Link> : <span className="bl-hint">No authorization</span>}</span> },
         { title: 'Charge', key: 'amt', align: 'right', render: (_, l) => <Money value={l.charge} /> },
         { title: 'Expected', key: 'exp', align: 'right', render: (_, l) => <Money value={l.expected} /> },
         { title: 'Paid', key: 'paid', align: 'right', render: (_, l) => <Money value={l.paid} /> },
@@ -341,7 +340,7 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
       ]}
       summary={() => (
         <DataTable.Summary.Row>
-          <DataTable.Summary.Cell index={0} colSpan={(revenue ? 9 : 10) + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={0} colSpan={(revenue ? 7 : 6) + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></DataTable.Summary.Cell>

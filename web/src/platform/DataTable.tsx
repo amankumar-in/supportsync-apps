@@ -9,9 +9,11 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
-import { Grid, Table, type TableProps } from 'antd';
-import type { HTMLAttributes, KeyboardEvent, MouseEvent } from 'react';
+import { Button, Table, type TableProps } from 'antd';
+import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
+import { useSize } from '../ui/size';
 
 export interface RowOpens<T> {
   /** The page of the row's record. */
@@ -68,21 +70,62 @@ export function useRowOpens<T>() {
   };
 }
 
+/** Dates, times, money, phone and record numbers, and short words stay on one line; a longer text gives way first. */
+const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
+/** The words of a cell that holds nothing but words, however they are wrapped. */
+const wordsOf = (value: ReactNode, deep = 0): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : deep < 4 && isValidElement<{ children?: ReactNode }>(value) ? wordsOf(value.props.children, deep + 1) : null);
+const kept = (value: ReactNode): ReactNode => { const words = wordsOf(value); return words !== null && KEEP.test(words) ? <span className="ss-keep">{value}</span> : value; };
+type Columns<T> = NonNullable<TableProps<T>['columns']>;
+/** Columns drawn so that a table fits its page: only what may break does. */
+function fitted<T>(columns: Columns<T>): Columns<T> {
+  return columns.map((column) => {
+    if ('children' in column && column.children) return { ...column, children: fitted(column.children) };
+    const { render, dataIndex, align } = column as Exclude<Columns<T>[number], { children: unknown }>;
+    // A plain cell without a render function is drawn by the library from its field.
+    if (!render && dataIndex === undefined) return column;
+    return {
+      ...column, ellipsis: false, className: [column.className, align === 'right' && 'ss-keep'].filter(Boolean).join(' ') || undefined,
+      render: (value, record, index) => { const drawn = render ? render(value, record, index) : (value as ReactNode); return drawn !== null && typeof drawn === 'object' && 'props' in drawn && 'children' in drawn && !('type' in drawn) ? drawn : kept(drawn as ReactNode); },
+    };
+  });
+}
+
+/** Columns that are never put away: the row's name, its status, money, and the actions at the end. */
+const STAYS = /status|stage|approv|name|member|date of birth|amount|balance|due|total/i;
+const mayFold = <T,>(column: Columns<T>[number], index: number) => index > 0 && !column.fixed && column.align !== 'right' && typeof column.title === 'string' && column.title !== '' && column.title !== 'Actions' && !STAYS.test(column.title);
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, ...props }: DataTableProps<T>) {
-  const rowOpens = useRowOpens<T>(); const wide = Boolean(Grid.useBreakpoint().md);
-  // A table that scrolls sideways keeps its first column, the name of the row, in view. On a phone it would take half the screen.
-  const [first, ...rest] = props.columns ?? []; const pin = wide && props.scroll?.x && first && rest.length > 3 && !props.columns!.some((c) => c.fixed);
+export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTableProps<T>) {
+  const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone';
+  // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
+  // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
+  const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
+  const table = useRef<TableRef>(null); const [away, setAway] = useState(0); const [all, setAll] = useState(false); const width = useRef(0);
+  const drawn = fits && props.columns ? fitted(props.columns) : props.columns;
+  const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => (mayFold(c, i) ? i : -1)).filter((i) => i >= 0) : [];
+  const put = new Set(all || away === 0 ? [] : foldable.slice(-Math.min(away, foldable.length)));
+  const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
+  useLayoutEffect(() => {
+    const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || all) return;
+    if (Math.abs(box.clientWidth - width.current) > 24) { const first = width.current === 0; width.current = box.clientWidth; if (!first && away) { setAway(0); return; } }
+    if (box.scrollWidth > box.clientWidth + 2 && away < foldable.length) setAway(away + 1);
+  });
+  const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
+  const hidden = [...put].map((i) => String(drawn![i]!.title));
   return (
-    <Table<T>
-      {...props}
-      columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : props.columns}
-      onRow={(record, index) => {
-        const own = onRow?.(record, index) ?? {};
-        const open = rowOpens(record, opens);
-        return { ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
-      }}
-    />
+    <>
+      <Table<T>
+        {...props} ref={table}
+        scroll={fits ? { ...scroll, x: true } : scroll}
+        columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
+        onRow={(record, index) => {
+          const own = onRow?.(record, index) ?? {};
+          const open = rowOpens(record, opens);
+          return { ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
+        }}
+      />
+      {(hidden.length > 0 || (all && away > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
+    </>
   );
 }
 

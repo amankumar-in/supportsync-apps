@@ -6,7 +6,7 @@
 .tk-view-minor { color: var(--ant-color-text-secondary); font-size: 13px; }
 .tk-view { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none; text-align: start; padding: 7px 12px; border-radius: 16px; font: inherit; color: var(--ant-color-text); cursor: pointer; }
 .tk-view:hover { background: var(--ant-color-fill-tertiary); }
-.tk-view.is-on { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
+.tk-view.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .tk-count { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-count.is-bad { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-content { min-width: 0; display: grid; gap: 10px; }
@@ -27,7 +27,8 @@
 .tk-group-title.is-bad { color: var(--ant-color-error-text); }
 .tk-group-count { font-weight: 400; margin-inline-start: 4px; }
 .tk-row { display: grid; grid-template-columns: 24px 24px minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
-.tk-row:hover, .tk-row.is-open { background: var(--ant-color-fill-quaternary); }
+.tk-row:hover { background: var(--ss-hover); }
+.tk-row.is-open { background: var(--ss-selected); }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
 .tk-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: 11px; }
 .tk-check:hover { border-color: var(--ant-color-success); }

@@ -34,8 +34,12 @@ export function scaleOf(low: number, high: number, whole: boolean, wanted = 4): 
   return ticks;
 }
 
-interface Tip { x: number; y: number; title: string; rows: Array<{ series: string; value: string; color: number }> }
-const colorClass = (index: number) => `is-c${index < MAX_SERIES ? index + 1 : 'rest'}`;
+interface Tip { x: number; y: number; title: string; rows: Array<{ series: string; value: string; color: string }> }
+const plainColor = (index: number) => `is-c${index < MAX_SERIES ? index + 1 : 'rest'}`;
+/** Steps of one thing (up to five) get one hue that grows stronger; the last step is always the strongest. */
+const stepColor = (count: number) => (index: number) => `is-s${count < 2 ? 3 : count <= 5 ? Math.min(5, index + (count < 4 ? 2 : 1) + (count === 2 && index ? 1 : 0)) : Math.min(5, 1 + Math.floor((index * 5) / count))}`;
+/** Series that say how long something has waited: "0-3 days", "31 to 60", "Over 14 days", "90+". */
+const AGE = /^(?:current|(?:over|under|less than|more than)? ?\d+(?: ?(?:-|–|to) ?\d+)?\+? ?(?:days?|weeks?|months?|years?)?(?: or more)?)$/i;
 
 export function Chart({ kind, points, height, words, short, order, whole = false, labels, onPick, axes, acrossWords = words }: ChartProps) {
   const frame = useRef<HTMLDivElement>(null); const [width, setWidth] = useState(0); const [tip, setTip] = useState<Tip | null>(null);
@@ -47,6 +51,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
   const cats = useMemo(() => { const has = new Set(points.map((p) => p.x)); return order ? [...new Set(order)].filter((x) => has.has(x)) : [...has]; }, [points, order]);
   const series = useMemo(() => (round ? cats : [...new Set(points.map((p) => p.series))]), [points, cats, round]);
   const many = series.length > 1; const legend = many && kind !== 'funnel' && kind !== 'scatter';
+  const colorClass = many && !round && series.every((s) => AGE.test(s)) ? stepColor(series.length) : plainColor;
   const seriesAt = new Map(series.map((s, i) => [s, i])); const catAt = new Map(cats.map((c, i) => [c, i]));
   const room = height - (legend ? 28 : 0);
 
@@ -55,7 +60,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
     onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(index); } },
   } : {});
   const name = (p: ChartPoint) => `${p.x}${many && !round ? `, ${p.series}` : ''}: ${words(p.y)}`;
-  const show = (x: number, y: number, cat: string) => setTip((was) => (was?.title === cat && was.x === x ? was : { x, y, title: cat, rows: points.filter((p) => p.x === cat).map((p) => ({ series: p.series, value: words(p.y), color: seriesAt.get(p.series)! })) }));
+  const show = (x: number, y: number, cat: string) => setTip((was) => (was?.title === cat && was.x === x ? was : { x, y, title: cat, rows: points.filter((p) => p.x === cat).map((p) => ({ series: p.series, value: words(p.y), color: colorClass(seriesAt.get(p.series)!) })) }));
 
   let drawing: ReactNode = null; let tall = room; let track: ((x: number, y: number) => void) | null = null;
   if (width > 0 && points.length) {
@@ -72,7 +77,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
       const gutter = Math.max(40, ...ticks.map((t) => widthOf(short(t)) + 12), ...(flat && labels ? [...(stacked ? [...sums.values()].map(([a, b]) => a + b) : points.map((p) => p.y))].map((v) => widthOf(short(v)) + 12) : []));
       const W = Math.max(40, width - gutter);
       if (flat) {
-        const inRow = stacked ? 1 : series.length; const bar = inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : 12; const apart = labels && inRow > 1 ? 4 : 2; const row = Math.max(Math.min((room - 24) / cats.length, 56), 20 + (bar + apart) * inRow + 6);
+        const inRow = stacked ? 1 : series.length; const bar = inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
         const H = Math.ceil(row * cats.length); tall = Math.max(room, H + 24); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
         track = (_px, py) => { const i = Math.max(0, Math.min(cats.length - 1, Math.floor(py / row))); show(Math.min(W * 0.6, width - 200), row * i + row, cats[i]!); };
         // Few figures across a narrow plot: a tick whose words would touch the one before is left out.
@@ -101,7 +106,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
           drawing = (
             <>
               {grid}{marks.map((t) => <text key={t} className="ch-tick" x={ax(t)} y={H + 18} textAnchor={t === l ? 'start' : 'middle'}>{short(t)}</text>)}
-              {points.map((p, index) => <g key={index} {...pick(index, `${p.x}: ${words(p.y)}`)} onPointerEnter={() => setTip({ x: ax(p.across ?? 0), y: at(p.y), title: p.x, rows: [{ series: axes?.[0] ?? '', value: acrossWords(p.across ?? 0), color: 0 }, { series: axes?.[1] ?? '', value: words(p.y), color: 0 }] })}><circle className="ch-ring is-c1" cx={ax(p.across ?? 0)} cy={at(p.y)} r={5} /></g>)}
+              {points.map((p, index) => <g key={index} {...pick(index, `${p.x}: ${words(p.y)}`)} onPointerEnter={() => setTip({ x: ax(p.across ?? 0), y: at(p.y), title: p.x, rows: [{ series: axes?.[0] ?? '', value: acrossWords(p.across ?? 0), color: plainColor(0) }, { series: axes?.[1] ?? '', value: words(p.y), color: plainColor(0) }] })}><circle className="ch-ring is-c1" cx={ax(p.across ?? 0)} cy={at(p.y)} r={5} /></g>)}
             </>
           );
         } else {
@@ -157,7 +162,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
             {drawing}
             {tip && (
               <foreignObject className="ch-tip-at" x={Math.max(0, Math.min(width - tipWide, tip.x + 10))} y={Math.max(0, Math.min(tall - tipTall, tip.y - tipTall / 2))} width={tipWide} height={tipTall}>
-                <div className="ch-tip"><b>{tip.title}</b>{tip.rows.slice(0, 9).map((r, i) => <span key={i}>{(many || kind === 'scatter') && <><i className={colorClass(r.color)} /><em>{round ? '' : r.series}</em></>}<strong>{r.value}</strong></span>)}</div>
+                <div className="ch-tip"><b>{tip.title}</b>{tip.rows.slice(0, 9).map((r, i) => <span key={i}>{(many || kind === 'scatter') && <><i className={r.color} /><em>{round ? '' : r.series}</em></>}<strong>{r.value}</strong></span>)}</div>
               </foreignObject>
             )}
           </svg>
@@ -176,8 +181,8 @@ function Round({ points, width, room, donut, short, words, pick, name, setTip, l
         const share = Math.max(0, p.y) / total; const a = turns[i]!; const b = a + share * Math.PI * 2; const m = (a + b) / 2; const spot = (r: number, t: number) => `${cx + r * Math.cos(t)} ${cy + r * Math.sin(t)}`;
         const whole = share > 0.9999; const big = b - a > Math.PI ? 1 : 0; const back = inner ? `L${spot(inner, b)}A${inner} ${inner} 0 ${big} 0 ${spot(inner, a)}Z` : `L${cx} ${cy}Z`;
         return (
-          <g key={i} {...pick(i, name(p))} onPointerEnter={() => setTip({ x: cx + R * 0.7 * Math.cos(m), y: cy + R * 0.7 * Math.sin(m), title: p.x, rows: [{ series: '', value: `${words(p.y)} (${Math.round(share * 100)}%)`, color: i }] })}>
-            {whole ? <circle className={`ch-whole ${colorClass(i)}`} cx={cx} cy={cy} r={inner ? (R + inner) / 2 : R / 2} strokeWidth={inner ? R - inner : R} /> : share > 0 && <path className={`ch-mark ch-slice ${colorClass(i)}`} d={`M${spot(R, a)}A${R} ${R} 0 ${big} 1 ${spot(R, b)}${back}`} />}
+          <g key={i} {...pick(i, name(p))} onPointerEnter={() => setTip({ x: cx + R * 0.7 * Math.cos(m), y: cy + R * 0.7 * Math.sin(m), title: p.x, rows: [{ series: '', value: `${words(p.y)} (${Math.round(share * 100)}%)`, color: plainColor(i) }] })}>
+            {whole ? <circle className={`ch-whole ${plainColor(i)}`} cx={cx} cy={cy} r={inner ? (R + inner) / 2 : R / 2} strokeWidth={inner ? R - inner : R} /> : share > 0 && <path className={`ch-mark ch-slice ${plainColor(i)}`} d={`M${spot(R, a)}A${R} ${R} 0 ${big} 1 ${spot(R, b)}${back}`} />}
             {labels !== false && share > 0.03 && <text className="ch-value" x={cx + (R + 12) * Math.cos(m)} y={cy + (R + 12) * Math.sin(m) + 4} textAnchor={Math.cos(m) > 0.2 ? 'start' : Math.cos(m) < -0.2 ? 'end' : 'middle'}>{short(p.y)}</text>}
           </g>
         );

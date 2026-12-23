@@ -11,6 +11,8 @@
   --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #4f5d73; --ss-none-bg: #eef1f5;
   /* Charts, in this order. Checked for color blindness and contrast on both surfaces. */
   --ss-chart-1: #2a62d6; --ss-chart-2: #e2583c; --ss-chart-3: #0f9c8c; --ss-chart-4: #c48a10; --ss-chart-5: #8a4fb0; --ss-chart-6: #5f8f22; --ss-chart-7: #d0488a; --ss-chart-rest: #8391a6; --ss-chart-grid: #d6dde7; --ss-chart-base: #7f8ca1;
+  /* Steps of one thing, such as days waiting: stronger as it gets older */
+  --ss-chart-step-1: #9dbbf1; --ss-chart-step-2: #6b96e8; --ss-chart-step-3: #2a62d6; --ss-chart-step-4: #1a3f8f; --ss-chart-step-5: #0b1f3a;
   --ss-focus: #2258c9; --ss-mask: rgba(16, 28, 48, 0.5);
   --ss-shadow: 0 0 0 1px rgba(16, 32, 56, 0.07), 0 4px 10px rgba(16, 32, 56, 0.07), 0 14px 32px rgba(16, 32, 56, 0.12);
   /* Text: six sizes on screens, one more in a document */
@@ -32,6 +34,7 @@
   --ss-coral: #f0785f; --ss-coral-fill: #c9452e; --ss-coral-text: #ff9d87; --ss-coral-soft: #4a2a23; --ss-coral-tint: #2d1c19;
   --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #aab5c6; --ss-none-bg: #222d3a;
   --ss-chart-1: #4f86ee; --ss-chart-2: #e8694e; --ss-chart-3: #22a897; --ss-chart-4: #c79320; --ss-chart-5: #a87bd0; --ss-chart-6: #7ba83a; --ss-chart-7: #e067a0; --ss-chart-rest: #7c8aa0; --ss-chart-grid: #2c3848; --ss-chart-base: #6b7890;
+  --ss-chart-step-1: #2f5296; --ss-chart-step-2: #4676d3; --ss-chart-step-3: #6f9cf3; --ss-chart-step-4: #a9c5f8; --ss-chart-step-5: #e3edff;
   --ss-focus: #86adf5; --ss-mask: rgba(4, 8, 14, 0.66); --ss-frame: #0c1219;
   --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5);
 }

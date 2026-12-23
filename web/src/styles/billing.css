@@ -66,6 +66,11 @@
 .bl-rep-fill-info { fill: var(--ant-color-primary); }
 .bl-rep-fill-warn { fill: var(--ant-color-warning); }
 .bl-rep-fill-high { fill: color-mix(in srgb, var(--ant-color-warning) 45%, var(--ant-color-error)); }
+.bl-rep-fill-s1 { fill: var(--ss-chart-step-1); }
+.bl-rep-fill-s2 { fill: var(--ss-chart-step-2); }
+.bl-rep-fill-s3 { fill: var(--ss-chart-step-3); }
+.bl-rep-fill-s4 { fill: var(--ss-chart-step-4); }
+.bl-rep-fill-s5 { fill: var(--ss-chart-step-5); }
 .bl-rep-fill-bad { fill: var(--ant-color-error); }
 .bl-rep-legend { display: flex; gap: 4px 16px; flex-wrap: wrap; list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; color: var(--ant-color-text-secondary); }
 .bl-rep-legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -515,3 +520,4 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-credit-facts dd { margin: 0; }
 .bl-credit-moves { list-style: none; margin: 0; padding: 0; }
 .bl-credit-moves li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.bl-stack-tight > .ss-row-link { white-space: nowrap; }
