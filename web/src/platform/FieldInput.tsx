@@ -8,7 +8,7 @@ import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
-import { useMeta } from '../lib/meta';
+import { useAgencyZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
@@ -19,8 +19,7 @@ interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => v
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
 export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
-  const { meta } = useMeta();
-  const tz = meta.agency.timezone;
+  const tz = useAgencyZone();
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);

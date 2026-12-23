@@ -1,7 +1,7 @@
 // What the lead form screens share.
 export interface Question { key: string; label?: string; required?: boolean; hidden?: boolean; value?: string; param?: string; showIf?: { key: string; value: string }; once?: boolean }
 export interface FormConfig {
-  kind: 'member' | 'partner'; questions: Question[]; heading?: string; intro?: string; thanks?: string; redirectUrl?: string | null; ownerId?: string | null; queueId?: string | null; campaignId?: string | null; consentText?: string; privacyNoticeUrl?: string | null; source?: string;
+  kind: 'member' | 'partner' | 'referral'; programs?: string[]; questions: Question[]; heading?: string; intro?: string; thanks?: string; redirectUrl?: string | null; ownerId?: string | null; queueId?: string | null; campaignId?: string | null; consentText?: string; privacyNoticeUrl?: string | null; source?: string;
 }
 export interface LeadForm { id: string; name: string; token: string; active: boolean; submissions: number; created_at: string; config: FormConfig; approval: 'not_needed' | 'approved' | 'needed'; approver: string | null; approved_at: string | null }
 export interface FormField { key: string; label: string; type: string; health: boolean; options?: Array<{ value: string; label: string }> }
@@ -15,5 +15,6 @@ export const popupCode = (f: LeadForm) => { const id = `form-${f.token.slice(0, 
 
 export const STARTERS: Record<FormConfig['kind'], { name: string; config: FormConfig }> = {
   member: { name: 'Contact us', config: { kind: 'member', heading: 'Ask about our services', intro: 'Tell us how to reach you and someone from our team will call you back.', thanks: 'Thank you. We will contact you soon.', questions: [{ key: 'last_name' }, { key: 'phone' }, { key: 'email' }, { key: 'preferred_contact' }, { key: 'language' }] } },
+  referral: { name: 'Referral form', config: { kind: 'referral', heading: 'Ask for help or refer someone', intro: '', thanks: '', programs: [], questions: [] } },
   partner: { name: 'Partner inquiry', config: { kind: 'partner', heading: 'Work with us', intro: '', thanks: 'Thank you. We will contact you soon.', questions: [{ key: 'last_name', required: true }, { key: 'company', required: true }, { key: 'job_title' }, { key: 'phone' }, { key: 'email', required: true }, { key: 'need', label: 'Message' }] } },
 };

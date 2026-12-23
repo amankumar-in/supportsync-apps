@@ -16,6 +16,7 @@ import type { FieldDef } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
 import { systemCtx } from '../workflow/store.js';
+import { REFERRAL_CONSENT, referralQuestions, takeWebReferral, type Lang } from '../intake/web-referral.js';
 import { takeInquiry } from './inquiries.js';
 
 registerDdl(
@@ -28,7 +29,7 @@ registerDdl(
   `alter table lead_form add column if not exists approved_config jsonb`,
 );
 
-export type FormKind = 'member' | 'partner';
+export type FormKind = 'member' | 'partner' | 'referral';
 /** What a business writes about itself. Everything else is about a person. */
 const BUSINESS = ['last_name', 'company', 'job_title', 'phone', 'email', 'need'];
 const PERSON = ['last_name', 'phone', 'email', 'preferred_contact', 'best_time', 'language', 'zip', 'county', 'interests', 'need', 'date_of_birth', 'health_plan'];
@@ -46,11 +47,13 @@ const question = z.object({
 });
 export type Question = z.infer<typeof question>;
 export const formConfig = z.object({
-  kind: z.enum(['member', 'partner']).default('member'), heading: z.string().max(120).optional(), intro: z.string().max(600).optional(), thanks: z.string().max(400).optional(),
+  kind: z.enum(['member', 'partner', 'referral']).default('member'), heading: z.string().max(120).optional(), intro: z.string().max(600).optional(), thanks: z.string().max(400).optional(),
   redirectUrl: z.union([z.literal(''), z.string().url('Enter a full web address.').max(500).refine((v) => v.startsWith('https://'), 'The page must start with https://.')]).nullable().optional(),
   questions: z.array(question).max(30).optional(),
   /** Forms from before questions had their own settings. */
   fields: z.array(z.string()).max(12).optional(),
+  /** A referral form: the programs a sender can choose. Its questions are fixed (modules/intake/web-referral.ts). */
+  programs: z.array(z.string().uuid()).max(20).optional(),
   source: z.string().max(60).optional(), ownerId: z.string().nullable().optional(), queueId: z.string().uuid().nullable().optional(), campaignId: z.string().uuid().nullable().optional(),
   consentText: z.string().max(600).optional(), privacyNoticeUrl: z.union([z.literal(''), z.string().url('Enter a full web address.').max(500).refine((v) => v.startsWith('https://'), 'The notice must start with https://.')]).nullable().optional(),
 });
@@ -59,6 +62,8 @@ interface FormRow { id: string; agency_id: string; name: string; token: string; 
 
 export const DEFAULT_CONSENT = 'I agree to be contacted.';
 export const questionsOf = (config: FormConfig): Question[] => {
+  // What a referral form's approval covers: the programs it names to the public.
+  if (config.kind === 'referral') return (config.programs ?? []).map((id) => ({ key: `program:${id}` }));
   if (config.questions) return config.questions;
   const old = config.fields ?? []; return [...old, ...(old.includes('phone') || old.includes('email') ? [] : ['phone'])].map((key) => ({ key }));
 };
@@ -68,17 +73,24 @@ const fieldsFor = async (agencyId: string, kind: FormKind) => {
   return fields.filter((f) => allowed.includes(f.key) || (f.custom === true && !f.sensitive && !f.readOnly && ['text', 'textarea', 'picklist', 'multipicklist', 'boolean', 'date', 'number', 'email', 'phone'].includes(f.type)));
 };
 /** An agency's own field may hold anything, so on a form about a person it counts as health information. */
-const healthKeys = (config: FormConfig, fields: FieldDef[]) => (kindOf(config) === 'partner' ? [] : questionsOf(config).filter((q) => HEALTH.includes(q.key) || fields.find((f) => f.key === q.key)?.custom).map((q) => q.key).sort());
+const healthKeys = (config: FormConfig, fields: FieldDef[]) => (kindOf(config) === 'referral' ? ['referral', ...questionsOf(config).map((q) => q.key)] : kindOf(config) === 'partner' ? [] : questionsOf(config).filter((q) => HEALTH.includes(q.key) || fields.find((f) => f.key === q.key)?.custom).map((q) => q.key).sort());
 
 /** What still stands between this form and the public. */
 async function approvalOf(form: Pick<FormRow, 'agency_id' | 'config' | 'approved_at' | 'approved_config'>): Promise<'not_needed' | 'approved' | 'needed'> {
   const asked = healthKeys(form.config, await fieldsFor(form.agency_id, kindOf(form.config)));
   if (!asked.length) return 'not_needed';
-  const agreed = new Set((form.approved_config ?? []).map((q) => q.key));
+  // A referral form always asks about health: 'referral' itself is agreed with any approval.
+  const agreed = new Set(['referral', ...(form.approved_config ?? []).map((q) => q.key)]);
   return form.approved_at && form.config.privacyNoticeUrl && asked.every((k) => agreed.has(k)) ? 'approved' : 'needed';
 }
 
 async function check(ctx: Ctx, config: FormConfig): Promise<void> {
+  if (config.kind === 'referral') {
+    const ids = config.programs ?? []; if (!ids.length) throw fieldError('programs', 'Choose at least one program.');
+    const [n] = await query<{ n: number }>(`select count(*)::int as n from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, ids]);
+    if (n!.n !== ids.length) throw fieldError('programs', 'Programs: choose from the list.');
+    return;
+  }
   const fields = await fieldsFor(ctx.agency.id, kindOf(config)); const asked = questionsOf(config); const keys = asked.map((q) => q.key);
   const label = (key: string) => fields.find((f) => f.key === key)?.label ?? key;
   for (const q of asked) {
@@ -146,14 +158,18 @@ const publicForm = async (token: string) => {
   if (!form) throw notFound('Form');
   enterAgency(form.agency_id); return form;
 };
-export async function showForm(token: string) {
-  const form = await publicForm(token); const c = form.config; const fields = await fieldsFor(form.agency_id, kindOf(c));
+export async function showForm(token: string, lang: Lang = 'en') {
+  const form = await publicForm(token); const c = form.config;
+  const said = { agency: form.agency, primaryColor: form.branding?.primaryColor ?? null, kind: kindOf(c), heading: c.heading ?? null, intro: c.intro ?? null, thanks: c.thanks ?? null, redirectUrl: c.redirectUrl || null, privacyNoticeUrl: c.privacyNoticeUrl || null };
+  // The agency's own heading and words are shown as written; the form's own words come in the chosen language.
+  if (c.kind === 'referral') return { ...said, lang, consentText: c.consentText || REFERRAL_CONSENT[lang === 'es' ? 1 : 0], questions: await referralQuestions(form.agency_id, c.programs ?? [], lang) };
+  const fields = await fieldsFor(form.agency_id, kindOf(c));
   const questions = await Promise.all(questionsOf(c).filter((q) => !q.hidden || q.param).map(async (q) => {
     const f = fields.find((x) => x.key === q.key);
     return { key: q.key, label: q.label || (q.key === 'need' && kindOf(c) === 'partner' ? 'Message' : f?.label) || q.key, type: f?.type ?? 'text', required: q.required === true, hidden: q.hidden === true, param: q.param, showIf: q.showIf, once: q.once,
       options: f?.picklist ? (await picklistOptions(form.agency_id, f.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) : undefined };
   }));
-  return { agency: form.agency, primaryColor: form.branding?.primaryColor ?? null, kind: kindOf(c), heading: c.heading ?? null, intro: c.intro ?? null, thanks: c.thanks ?? null, redirectUrl: c.redirectUrl || null, consentText: c.consentText || DEFAULT_CONSENT, privacyNoticeUrl: c.privacyNoticeUrl || null, questions };
+  return { ...said, lang: 'en' as Lang, consentText: c.consentText || DEFAULT_CONSENT, questions };
 }
 
 const shown = (q: Question, answers: Record<string, unknown>) => { if (!q.showIf) return true; const given = answers[q.showIf.key]; return Array.isArray(given) ? given.includes(q.showIf.value) : String(given ?? '') === q.showIf.value; };
@@ -175,14 +191,19 @@ export async function readAnswers(agencyId: string, config: FormConfig, raw: Rec
   return facts;
 }
 
-export async function submitForm(token: string, raw: Record<string, unknown>, from: { ip: string; userAgent: string }) {
+export async function submitForm(token: string, raw: Record<string, unknown>, from: { ip: string; userAgent: string }, lang: Lang = 'en'): Promise<{ ok: true; reference?: string | null }> {
   const form = await publicForm(token);
   // "website" is a field people never see; anything in it means a robot filled the form.
   if (raw.website) return { ok: true };
   if (raw.consent !== true) throw fieldError('consent', 'Consent is required.');
   const before = Array.isArray(raw.answered) ? raw.answered.filter((k): k is string => typeof k === 'string').slice(0, 30) : [];
-  const facts = await readAnswers(form.agency_id, form.config, raw, before);
   const base = await systemCtx(form.agency_id); const ctx: Ctx = { ...base, ip: from.ip, userAgent: from.userAgent };
+  if (form.config.kind === 'referral') {
+    const taken = await takeWebReferral(ctx, form, raw, lang, form.config.consentText || REFERRAL_CONSENT[lang === 'es' ? 1 : 0]);
+    await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
+    return { ok: true, ...taken };
+  }
+  const facts = await readAnswers(form.agency_id, form.config, raw, before);
   const c = form.config; const wording = c.consentText || DEFAULT_CONSENT; const text = typeof facts.need === 'string' ? facts.need : null;
   // Refused answers come back beside their question instead of making half a lead.
   const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: facts.source_detail ?? form.name, campaign_id: c.campaignId ?? undefined, consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
