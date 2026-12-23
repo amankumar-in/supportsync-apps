@@ -26,6 +26,12 @@ describe.skipIf(!url)('names, words and figures', () => {
     const { repairSignatureNames, SIGNATURES } = await import('../../src/platform/signatures.js'); await repairSignatureNames(); expect((await engine.getRecord(ctx, 'note', String(old.id))).signer_name).toBe('Ana Ortiz'); const { getObject } = await import('../../src/platform/registry.js'); for (const [o, list] of Object.entries(SIGNATURES)) for (const [at, name, by] of list) for (const k of [at, name, by]) if (k) expect(getObject(o)?.fields.some((f) => f.key === k), `${o}.${k}`).toBe(true);
   });
 
+  it('answers the picker of every record type, with and without words typed', async () => {
+    const { allObjects } = await import('../../src/platform/registry.js'); const failed: string[] = [];
+    for (const o of allObjects()) for (const words of ['', 'zz']) await engine.lookupSearch(ctx, o.key, words).catch((e: Error) => failed.push(`${o.key}: ${e.message}`));
+    expect(failed).toEqual([]); expect((await engine.lookupSearch(ctx, 'program', '')).map((r) => r.name)).toContain('ZZTEST ECM');
+  });
+
   it('refuses a task of the product that shows a code, and rewords the old billing tasks', async () => {
     const { createTask } = await import('../../src/modules/clinical/common.js'); await expect(createTask(ctx, { subject: 'Fix (rate_not_set)', source: 'Billing', source_key: 'zz:1:a' })).rejects.toThrow('internal id or code');
     const payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' }); const c = await make('payer_contract', { name: 'ZZTEST Contract', payer_id: payer.id, effective_from: '2026-01-01' }); const task = async (subject: string) => String((await make('task', { subject, status: 'open', source: 'Billing', assignee_id: ana })).id); const a = await task(`Billing setup needed (rate_not_set) for contract ${c.id} — The rate is empty.`); const b = await task(`Finish the payer contract setup (${String(c.id).slice(0, 8)}): The terms are not confirmed.`); const h = await task('Billing hold on CHG-000022: possible_duplicate — Same member and date.');
