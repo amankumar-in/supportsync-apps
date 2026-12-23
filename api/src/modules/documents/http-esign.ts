@@ -16,7 +16,7 @@ import {
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
 import { faxAdapter } from './fax.js';
-import { getDocument, logAccess } from './files.js';
+import { getDocument, logAccess, mayName } from './files.js';
 import { disposition } from './http-files.js';
 import { internal } from './internal.js';
 import { readBlob } from './storage.js';
@@ -243,7 +243,7 @@ export async function esignRoutes(app: FastifyInstance) {
     if (request.query.route) add('s.route = ?', request.query.route);
     if (request.query.member) add('s.member_id = ?', request.query.member);
     if (request.query.q?.trim()) add(`(s.destination ilike ? or s.number ilike $${params.length + 1} or s.ack_reference ilike $${params.length + 1} or d.name ilike $${params.length + 1})`, `%${request.query.q.trim()}%`);
-    if (!ctx.can('phi.sensitive')) where.push('coalesce(d.sensitive, false) = false');
+    where.push(mayName(ctx, (v) => { params.push(v); return `$${params.length}`; }));
     if (ctx.role.record_access !== 'all') add('(s.owner_id = ? or s.sent_by = $' + (params.length + 1) + ')', ctx.user.id);
     const sends = await query(
       `select s.id, s.number, s.document_id, d.name as document_name, d.version as current_version, s.document_version, s.file_sha256, s.member_id, s.destination, s.destination_detail, s.route, s.status, s.sent_by, s.sent_at,

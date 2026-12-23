@@ -59,6 +59,13 @@ describe.skipIf(!url)('document library', () => {
     // When the signed copy is in Trash, the original stands for itself again.
     await db.query(`update o_document set deleted_at = now() where id = $1`, [signed.id]); expect(await listed({ q: 'agreement' })).toEqual([original.id]);
   });
+  it('leaves protected documents out of lists that only name them', async () => {
+    const open = await add(admin, 'open.pdf', await pdfOf('Open')); const hidden = await add(admin, 'hidden.pdf', await pdfOf('Hidden'), { sensitive: true });
+    const named = async (ctx: any) => { const params: unknown[] = [[open.id, hidden.id]]; const rule = files.mayName(ctx, (v: unknown) => { params.push(v); return `$${params.length}`; }); return (await db.query(`select d.id from o_document d where d.id = any($1::uuid[]) and ${rule}`, params)).map((r: any) => r.id).sort(); };
+    const without = { ...cam, can: (key: string) => key !== 'phi.sensitive' && key !== 'compliance.manage' && cam.can(key) };
+    expect(await named(admin)).toEqual([open.id, hidden.id].sort()); expect(await named(without)).toEqual([open.id]);
+    await db.query(`insert into doc_link (document_id, object, record_id, agency_id, created_at) values ($1, 'incident_report', $2, $3, now())`, [open.id, open.id, agencyId]); expect(await named(without)).toEqual([]);
+  });
   it('moves the earlier folder limits into sharing', async () => {
     const folder = await make('document_folder', { name: 'ZZ Old limit' });
     await db.query(`update o_document_folder set allowed_users = $2 where id = $1`, [folder.id, JSON.stringify([ana.user.id])]);

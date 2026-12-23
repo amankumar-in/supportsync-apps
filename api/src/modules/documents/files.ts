@@ -62,6 +62,14 @@ export const canSeeSensitive = (ctx: Ctx) => ctx.can('phi.sensitive');
 /** Registers whose files stay off the member's chart. */
 const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 'records_request'];
 
+/** For a list that names documents (alias d) without being the list of documents: leaves out what this person may not open because of what it is about. */
+export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
+  const where = canSeeSensitive(ctx) ? [] : ['coalesce(d.sensitive, false) = false'];
+  const copies = copyClause(ctx, 'd', p); if (copies) where.push(copies);
+  if (!ctx.can('compliance.manage')) where.push(`(d.created_by = ${p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${p([...COMPLIANCE_RECORDS])}::text[])))`);
+  return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
+}
+
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
 function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean } = {}): string[] {
   const blocked = blockedFolderIds(ctx, folders);
