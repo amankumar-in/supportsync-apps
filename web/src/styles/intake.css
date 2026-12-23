@@ -71,3 +71,5 @@
 .ri-program-row { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; }
 .ri-program-row > span:first-child { flex: 1 1 260px; min-width: 0; }
 .ri-crit-foot { margin-top: 12px; }
+.ri-original { max-height: 80vh; overflow: auto; }
+.ri-original-image { max-width: 100%; }

@@ -24,6 +24,7 @@ import { DataTable } from '../../platform/DataTable';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
+import { Original } from './Original';
 import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
@@ -133,6 +134,7 @@ export function ReferralPage() {
       ]} />
 
       <Columns side={<div className="ri-side">
+          <Original referralId={id} />
           <section className="ri-card" aria-label="Member">
             <Typography.Title level={5}>Member</Typography.Title>
             {d.member

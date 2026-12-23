@@ -83,6 +83,8 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   const filters = [{ field: 'direction', op: 'ne' as const, value: 'out' }, ...(input.programId ? [{ field: 'program_id', op: 'eq' as const, value: input.programId }] : [])];
   const { records } = await listRecords(ctx, 'referral', { q: input.q, filters, pageSize: 5000, sort: [{ field: 'received_at', dir: 'desc' }] });
   const dupes = await duplicateMap(ctx, records);
+  const sources = new Map((await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and id = any($2::uuid[])`,
+    [ctx.agency.id, records.map((r) => r.source_organization_id).filter(Boolean)])).map((o) => [o.id, o.name]));
   const today = agencyToday(ctx);
   const rows = records.map((r) => {
     const open = isOpen(r.status);
@@ -90,7 +92,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
     const ackLate = open && !r.acknowledged_at && Boolean(r.acknowledge_by) && String(r.acknowledge_by).slice(0, 10) < today;
     const notOpened = open && !r.opened_at && settings.notOpenedHours !== null && ageHours > settings.notOpenedHours;
     return {
-      id: String(r.id), number: r.number, status: r.status, urgency: r.urgency, origin: r.origin, program_id: r.program_id, payer_id: r.payer_id,
+      id: String(r.id), number: r.number, status: r.status, urgency: r.urgency, origin: r.origin, program_id: r.program_id, payer_id: r.payer_id, source_name: sources.get(String(r.source_organization_id)) ?? null,
       name: [r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not given', dob: r.person_dob ?? null, member_id: r.member_id ?? null,
       received_at: r.received_at, age_hours: Math.round(ageHours), owner_id: r.owner_id ?? null, backup_owner_id: r.backup_owner_id ?? null,
       acknowledge_by: r.acknowledge_by ?? null, acknowledged_at: r.acknowledged_at ?? null, decision_due: r.decision_due ?? null, opened_at: r.opened_at ?? null,

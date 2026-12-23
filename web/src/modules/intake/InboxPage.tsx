@@ -19,7 +19,7 @@ import '../../styles/intake.css';
 
 type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all' | 'status';
 export interface InboxRow {
-  id: string; number: string; status: string; urgency: string | null; origin: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
+  id: string; number: string; status: string; urgency: string | null; origin: string | null; source_name: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
   episode_id: string | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
 }
@@ -123,6 +123,7 @@ export function InboxPage() {
             columns={[
               { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
               { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', sorter: (a, b) => a.name.localeCompare(b.name), filters: [{ text: 'Expedited', value: 'expedited' }, { text: 'Routine', value: 'routine' }], onFilter: (v, r) => (r.urgency ?? 'routine') === v, render: (v: string, r) => <div><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text></div> },
+              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.source_name).filter(Boolean) as string[])].map((v) => ({ text: v, value: v })), onFilter: (v, r) => r.source_name === v, render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
               { title: 'Origin', dataIndex: 'origin', width: 150, filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.origin).filter(Boolean) as string[])].map((v) => ({ text: option('referral_origin', v)?.label ?? v, value: v })), onFilter: (v, r) => r.origin === v, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
               { title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') },
               { title: 'Owner', dataIndex: 'owner_id', width: 170, filters: [...new Set((inbox.data?.rows ?? []).map((r) => r.owner_id).filter(Boolean) as string[])].map((v) => ({ text: personName(v), value: v })), onFilter: (v, r) => r.owner_id === v, render: (v: string | null) => person(v, 'Owner') },
