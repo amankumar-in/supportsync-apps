@@ -40,8 +40,9 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<string>();
   const [category, setCategory] = useState<string>();
+  const [alerts, setAlerts] = useState<string>();
   const [page, setPage] = useState(1);
-  const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : [])] as Filter[];
+  const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : []), ...(alerts ? [{ field: 'flags', op: 'is_not_empty' }] : [])] as Filter[];
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
   return (
     <Page>
@@ -49,7 +50,8 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
       <div className="clb-filters">
         {choose}
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
-        <Filters on={[status, category].filter(Boolean).length}>
+        <Filters on={[status, category, alerts].filter(Boolean).length}>
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Alerts" aria-label="Alerts" value={alerts} onChange={(v) => { setAlerts(v); setPage(1); }} options={[{ value: 'flagged', label: 'With alerts' }]} />
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
         <Select virtual={false} popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
         </Filters>

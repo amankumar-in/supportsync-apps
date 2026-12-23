@@ -42,7 +42,7 @@ export function FormLibraryPage() {
   const all = useMemo(() => query.data?.forms ?? [], [query.data]);
   const categoryLabel = (v: string) => option('form_category', v)?.label ?? v;
   const found = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
-  const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
+  const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : tab === 'drafts' ? f.status === 'draft' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
   const templates: Template[] = [
     ...all.filter((f) => f.standard && f.license_status !== 'permission_needed').map((f) => ({ id: f.id, name: f.name, standard: true, form: f })),
     ...(blocks.data?.blocks ?? []).filter((b) => b.kind === 'form').map((b) => ({ id: b.id, name: b.name, standard: false, content: b.content as FormDefinition })),
@@ -73,7 +73,7 @@ export function FormLibraryPage() {
         ]} />
         {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setCopyFrom(null); setImporting(false); setNewOpen(true); }}>New form</Button>}
       </>} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'drafts', label: `Drafts (${all.filter((f) => f.status === 'draft').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
       <div className="clb-filters">
         <Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} />
         {tab !== 'templates' && <Select virtual={false} allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}

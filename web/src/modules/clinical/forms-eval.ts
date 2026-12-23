@@ -1086,6 +1086,9 @@ export function ageOn(birth: unknown, today: string): number | null {
   return years >= 0 && years < 150 ? years : null;
 }
 
+/** A whole date written as it is stored reads as a date wherever it turns up: a typed cell, a hidden value, a short answer filled from the record. */
+const written = (value: unknown, lang: Lang) => (typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? dayWords(value, lang) : String(value));
+
 export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'): string {
   if (isEmpty(value)) return '';
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
@@ -1106,7 +1109,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'body_map': return (value as BodyMark[]).map((m, i) => `${i + 1}. ${m.side}${m.note ? `: ${m.note}` : ''}`).join('; ');
     case 'grid': return (field.rows ?? []).map((r) => {
       const a = (value as Record<string, unknown>)[r.key]; const cell = field.grid?.cell ?? 'single';
-      const words = isEmpty(a) ? '—' : cell === 'single' ? optionLabel(a) : cell === 'checkbox' ? (a as unknown[]).map(optionLabel).join(', ') : (field.grid?.cols ?? []).map((c) => `${tr(c.label, lang)}: ${cell === 'dropdown' ? optionLabel((a as Record<string, unknown>)[c.key] ?? '—') : (a as Record<string, unknown>)[c.key] ?? '—'}`).join(', ');
+      const words = isEmpty(a) ? '—' : cell === 'single' ? optionLabel(a) : cell === 'checkbox' ? (a as unknown[]).map(optionLabel).join(', ') : (field.grid?.cols ?? []).map((c) => `${tr(c.label, lang)}: ${cell === 'dropdown' ? optionLabel((a as Record<string, unknown>)[c.key] ?? '—') : written((a as Record<string, unknown>)[c.key] ?? '—', lang)}`).join(', ');
       return `${tr(r.label, lang)}: ${words}`;
     }).join('\n');
     case 'initials': return String((value as Record<string, unknown>).name ?? '');
@@ -1118,7 +1121,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');
     case 'lookup': return typeof value === 'object' ? String((value as Record<string, unknown>).name ?? (value as Record<string, unknown>).id ?? '') : String(value);
-    default: return String(value);
+    default: return written(value, lang);
   }
 }
 
