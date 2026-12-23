@@ -44,7 +44,7 @@ function PackageDrawer({ value, modules, may, onClose }: { value: Package | null
       <Form form={form} layout="vertical" disabled={!may} onFinish={(v) => void submit(v)} initialValues={{ name: value?.name ?? '', description: value?.description ?? '', active: value?.active ?? true, modules: [...new Set([...fixed, ...(value?.modules ?? [])])] }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
         <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
-        <Form.Item name="modules" label="Modules"><Checkbox.Group className="pc-modules" options={modules.map((m) => ({ value: m.key, label: m.name, disabled: m.neverGated }))} /></Form.Item>
+        <Form.Item name="modules" label="Modules" required><Checkbox.Group className="pc-modules" options={modules.map((m) => ({ value: m.key, label: m.name, disabled: m.neverGated }))} /></Form.Item>
         <Form.Item name="active" valuePropName="checked"><Checkbox>Active</Checkbox></Form.Item>
       </Form>
     </Drawer>
