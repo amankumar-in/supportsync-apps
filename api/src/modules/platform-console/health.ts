@@ -2,7 +2,8 @@
 // never a name, a message or a record's content. Each rule below that finds something opens one alert, which closes by itself when the cause is gone.
 // Precedents: Datadog monitors (one open alert per cause, recovery), PagerDuty (acknowledge, assign, incident).
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { env } from '../../env.js';
@@ -30,7 +31,7 @@ export function watchTraffic(app: FastifyInstance): void {
   app.addHook('onResponse', async (r, reply) => { const route = patternOf(r); const agency = agencyIn(r); const ms = Date.now() - (starts.get(r) ?? Date.now()); const k = `${route}|${agency ?? ''}`; const b = buckets.get(k) ?? { route, agency, n: 0, failed: 0, slow: 0, ms: 0, worst: 0 }; b.n++; if (reply.statusCode >= 500) b.failed++; if (ms > SLOW_MS) b.slow++; b.ms += ms; b.worst = Math.max(b.worst, ms); buckets.set(k, b); });
 }
 /** The kind of a failure and the place in our code. Its message is left out: it can quote what a person typed. */
-export async function noteServerError(r: FastifyRequest, error: unknown): Promise<void> { const e = error as Error & { code?: unknown }; const place = /\(?((?:src|dist)\/[^\s:)]+:\d+)/.exec(String(e?.stack ?? '').replace(process.cwd() + '/', ''))?.[1] ?? null; await query(`insert into pc_server_error (at, route, agency_id, kind, code, place) values ($1,$2,(select id from agency where id = $3::uuid),$4,$5,$6)`, [now(), patternOf(r), agencyIn(r), String(e?.name ?? 'Error').slice(0, 60), typeof e?.code === 'string' ? e.code.slice(0, 40) : null, place?.slice(0, 200) ?? null]).catch(() => undefined); }
+export async function noteServerError(r: FastifyRequest, error: unknown): Promise<void> { const e = error as Error & { code?: unknown }; const place = /\(?((?:src|dist)\/[^\s:)]+:\d+)/.exec(String(e?.stack ?? '').replace(process.cwd() + '/', ''))?.[1] ?? null; await queryAs('controls', `insert into pc_server_error (at, route, agency_id, kind, code, place) values ($1,$2,(select id from agency where id = $3::uuid),$4,$5,$6)`, [now(), patternOf(r), agencyIn(r), String(e?.name ?? 'Error').slice(0, 60), typeof e?.code === 'string' ? e.code.slice(0, 40) : null, place?.slice(0, 200) ?? null]).catch(() => undefined); }
 export async function flushTraffic(): Promise<void> { const list = [...buckets.values()]; buckets = new Map(); const at = now(); const hour = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000); for (const b of list) await query(`insert into pc_traffic (hour, route, agency_id, n, failed, slow, ms, worst) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [hour, b.route, b.agency, b.n, b.failed, b.slow, Math.round(b.ms), b.worst]); }
 
 // ---------- Queues and connections ----------
@@ -63,7 +64,7 @@ const check = (name: string, agencyId: string | null, ok: boolean, n: number | n
 /** The chains of the console, of go-live and of signatures are recomputed. One changed entry anywhere is the most serious alert there is. */
 export async function dailyChecks(): Promise<void> {
   const own = await verifyConsoleAudit(); await check('audit_chain', null, own.intact, own.entries, own.intact ? null : `Entry ${own.brokenAt}`); const { verifyAgencyChain } = await import('../documents/chain.js'); const { goLiveChains } = await import('./readiness/golive.js');
-  for (const a of await query<{ id: string }>(`select id from agency`)) { const c = await verifyAgencyChain(query, a.id); await check('signature_chain', a.id, c.ok, null, null); const g = await goLiveChains(a.id); await check('golive_chain', a.id, g.every((x) => x.intact), g.length, null); }
+  for (const a of await query<{ id: string }>(`select id from agency`)) await inAgency(a.id, async () => { const c = await verifyAgencyChain(query, a.id); await check('signature_chain', a.id, c.ok, null, null); const g = await goLiveChains(a.id); await check('golive_chain', a.id, g.every((x) => x.intact), g.length, null); });
   const big = await query<{ t: string; bytes: string; rows: string }>(`select c.relname as t, pg_total_relation_size(c.oid) as bytes, greatest(c.reltuples, 0)::bigint as rows from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by 2 desc limit 40`); await check('table_sizes', null, true, big.length, JSON.stringify(big.map((b) => [b.t, Number(b.bytes), Number(b.rows)]))); await query(`delete from pc_traffic where hour < $1`, [minutes(90 * 24 * 60)]); await query(`delete from pc_server_error where at < $1`, [minutes(30 * 24 * 60)]);
 }
 

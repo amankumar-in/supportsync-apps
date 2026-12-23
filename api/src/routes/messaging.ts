@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
@@ -647,7 +648,7 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-    const agencyId = await agencyForAddress('sms', params.To ?? null);
+    const agencyId = await agencyForAddress('sms', params.To ?? null); if (agencyId) enterAgency(agencyId);
     let answer: string | null = null;
     if (agencyId && params.From) {
       const result = await svc.receiveInbound(agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body ?? '', providerId: params.MessageSid ?? null }).catch((error) => { request.log.warn({ err: String(error) }, 'inbound text not filed'); return null; });
@@ -681,11 +682,12 @@ async function webhookRoutes(app: FastifyInstance) {
     if (event.type === 'email.received' && data.email_id && data.from) {
       const intake = await agencyForIntake([...(data.to ?? []), ...(data.cc ?? []), ...(data.bcc ?? [])]);
       if (intake) {
+        enterAgency(intake);
         const [content, attached] = await Promise.all([fetchReceivedEmail(data.email_id), fetchReceivedFiles(data.email_id)]);
         await takeIntakeMail(intake, { from: data.from, subject: data.subject ?? null, text: content?.text || '(The email had no text.)', providerId: data.message_id ?? data.email_id, files: attached.files, lost: attached.lost });
         return reply.code(204).send();
       }
-      const agencyId = await agencyForAddress('email', data.to?.[0] ?? null);
+      const agencyId = await agencyForAddress('email', data.to?.[0] ?? null); if (agencyId) enterAgency(agencyId);
       const content = await fetchReceivedEmail(data.email_id);
       const text = stripQuotedReply(content?.text ?? '') || '(The email had no text.)';
       if (agencyId) {

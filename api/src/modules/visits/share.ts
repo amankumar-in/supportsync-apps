@@ -2,7 +2,7 @@
 // on the member's own screen, an interpreter, and the closing screen. Precedent: Doxy.me (file transfer, photo capture with consent) and Epic's telehealth visit.
 // Requirements: docs/requirements, TELE-017, 029, 033, 040, 041, 044, 045.
 import { Readable } from 'node:stream';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -165,4 +165,4 @@ export async function addWaitingMedia(ctx: Ctx, input: { name: string; data: Buf
   const [row] = await query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [ctx.agency.id, name, type.mime, input.data, input.data.length, ctx.user.id, now()]);
   return { id: row!.id, name, kind: video ? 'video' : 'image' };
 }
-export const waitingMedia = (id: string) => query<{ mime: string; bytes: Buffer }>(`select mime, bytes from visit_media where id = $1`, [id]).then((r) => r[0] ?? null);
+export const waitingMedia = (id: string) => queryAs<{ mime: string; bytes: Buffer }>('public', `select mime, bytes from visit_media where id = $1`, [id]).then((r) => r[0] ?? null);

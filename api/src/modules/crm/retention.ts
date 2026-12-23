@@ -1,6 +1,7 @@
 // A person who asked for care and did not become a member does not stay on file for ever. After the time the agency set, the lead keeps its
 // number, source, dates and reason, so that reports stay right, and loses everything that says who it was.
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { audit } from '../../platform/audit.js';
 import { systemCtx } from '../workflow/store.js';
@@ -10,8 +11,8 @@ const PERSONAL = ['last_name', 'company', 'job_title', 'phone', 'email', 'best_t
 
 export async function removeOldLeadDetails(): Promise<number> {
   let done = 0;
-  for (const agency of await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status = 'active' and (settings #>> '{crm,closed_lead_months}') is not null`)) {
-    const months = crmSettings(agency.settings).closed_lead_months; if (!months) continue;
+  for (const agency of await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status = 'active' and (settings #>> '{crm,closed_lead_months}') is not null`)) await inAgency(agency.id, async () => {
+    const months = crmSettings(agency.settings).closed_lead_months; if (!months) return;
     const ctx = await systemCtx(agency.id); const today = agencyToday(ctx);
     const old = await query<{ id: string; number: string }>(`select id, number from o_lead where agency_id = $1 and type = 'member' and result = 'lost' and details_removed_on is null and closed_on < ($2::date - make_interval(months => $3))::date limit 500`, [agency.id, today, months]);
     for (const lead of old) {
@@ -22,6 +23,6 @@ export async function removeOldLeadDetails(): Promise<number> {
       await audit({ agencyId: agency.id, userId: null, userName: ctx.user.name, action: 'update', object: 'lead', recordId: lead.id, recordLabel: lead.number, summary: `Personal details removed ${months} months after the lead was closed` });
       done++;
     }
-  }
+  });
   return done;
 }

@@ -4,6 +4,7 @@
 // contract and the staff member's type when the note is signed. An agency renames, changes or retires them under
 // Calendar settings; once an agency has any type of its own this never runs for it again.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { createRecord } from '../../platform/engine.js';
 import { systemCtx } from '../workflow/store.js';
 
@@ -22,9 +23,9 @@ const STARTER: Array<Record<string, unknown>> = [
 /** Gives every agency that has no appointment type the starter set. Returns how many agencies were set up. */
 export async function ensureStarterAppointmentTypes(): Promise<number> {
   const agencies = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const ctx = await systemCtx(agency.id);
     for (const [position, type] of STARTER.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });
-  }
+  });
   return agencies.length;
 }

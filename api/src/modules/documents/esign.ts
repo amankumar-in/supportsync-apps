@@ -9,7 +9,8 @@
 import { completedListeners, declinedListeners } from './sign-events.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
-import { query, transaction } from '../../db/client.js';
+import { query, queryAs, transaction } from '../../db/client.js';
+import { enterAgency, inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
@@ -802,6 +803,7 @@ async function session(token: string): Promise<Session> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
   const [signer] = await query<SignerRow>(`select * from sig_signer where token_hash = $1`, [hashToken(token)]);
   if (!signer) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
+  enterAgency(signer.agency_id);
   const [request] = await query<RequestRow>(`select * from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [signer.request_id, signer.agency_id]);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [signer.agency_id]);
   if (!request || !agency) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
@@ -856,7 +858,7 @@ export async function publicState(token: string) {
   const at = (page: number) => seen.indexOf(page) + 1;
   const fields = all.filter((f) => f.signer_id === signer.id && at(f.page));
   const questions = await query(`select id, question, asked_at, answer, answered_name, answered_at from sig_question where agency_id = $1 and signer_id = $2 order by asked_at`, [agency.id, signer.id]);
-  const [saved] = signer.kind === 'staff' && signer.user_id ? await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]) : [];
+  const [saved] = signer.kind === 'staff' && signer.user_id ? await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [signer.user_id]) : [];
   const doc = await query<{ sha256: string }>(`select sha256 from o_document where id = $1 and agency_id = $2`, [request.document_id, signer.agency_id]);
   // Before any signature control the signer reads the plain summary and what signing means (PORT-104). Nothing is asked.
   const about = signer.kind !== 'staff' && !signer.explained_at && (request.explanation?.summary || request.explanation?.what_it_means);
@@ -930,7 +932,7 @@ export async function publicIdentity(token: string, input: { date_of_birth?: str
     if (ok) ok = (await query(`delete from sig_code where signer_id = $1 returning signer_id`, [signer.id])).length > 0;
   } else if (signer.identity_check === 'password') {
     // Opened from the member website: the signed-in person enters their password again for this document (FORM-202).
-    const [account] = await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
+    const [account] = await queryAs<{ password: string | null }>('sign-in', `select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
     ok = Boolean(account?.password) && await verifyPassword({ hash: account!.password!, password: String(input.password ?? '') });
   } else ok = true;
   if (!ok) {
@@ -1043,7 +1045,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
     image = await pngFrom(input.image, input.method === 'draw' ? 'Draw your signature in the box.' : 'Choose a picture of your signature.');
   } else if (input.method === 'saved') {
     if (signer.kind !== 'staff' || !signer.user_id) throw badRequest('Only staff can use a saved signature. Members sign each time.');
-    const [saved] = await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]);
+    const [saved] = await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [signer.user_id]);
     if (!saved) throw badRequest('You have no saved signature.');
     await checkIdentity(await systemCtx(agency.id, signer.user_id), String(input.secret ?? ''), `sign:${signer.id}`);
     image = saved.image;
@@ -1299,24 +1301,24 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
 export async function signatureSweep(): Promise<{ expired: number; reminded: number }> {
   const at = now();
   const overdue = await query<{ id: string; agency_id: string; document_id: string; owner_id: string | null }>(`select id, agency_id, document_id, owner_id from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and expires_at is not null and expires_at <= $1`, [at]);
-  for (const row of overdue) {
+  for (const row of overdue) await inAgency(row.agency_id, async () => {
     await query(`update o_signature_request set status = 'expired', updated_at = $2 where id = $1`, [row.id, at]);
     // The links are kept, so that a signer who opens one is told it has expired (and not that it never worked). Nothing can be done with it.
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
     await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'Nobody finished signing in time. Send a new request if it is still needed.', link: `/documents/signing/${row.id}` });
-  }
+  });
   const soon = await query<{ id: string; agency_id: string; owner_id: string | null; number: string }>(`update o_signature_request set expiry_warned_at = $1 where deleted_at is null and status in ('sent','viewed','partly_signed') and expiry_warned_at is null and coalesce(expiry_warning_days, 0) > 0 and expires_at - make_interval(days => expiry_warning_days::int) <= $1::timestamptz returning id, agency_id, owner_id, number`, [at]);
-  for (const row of soon) await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` });
+  for (const row of soon) await inAgency(row.agency_id, async () => { await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` }); });
   const due = await query<RequestRow & { agency_id: string }>(
     `select * from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and coalesce(remind_every_days, 0) > 0 and coalesce(last_reminded_at, sent_at) <= $1::timestamptz - make_interval(days => (case when last_reminded_at is null then coalesce(first_reminder_days, remind_every_days) else remind_every_days end)::int)`, [at]);
   let reminded = 0;
-  for (const request of due) {
+  for (const request of due) await inAgency(request.agency_id, async () => {
     // Several documents sent together are signed one after another, so only the first that is still open is mentioned.
-    if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) continue;
+    if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) return;
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [request.agency_id]);
     if (agency) reminded += await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' });
-  }
+  });
   await anchorChains(at);
   return { expired: overdue.length, reminded };
 }
@@ -1325,11 +1327,11 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
 export async function anchorChains(at: Date = now()): Promise<number> {
   const rows = await query<{ agency_id: string; hash: string; events: string; timezone: string }>(`select distinct on (e.agency_id) e.agency_id, e.hash, count(*) over (partition by e.agency_id) as events, a.timezone from sig_event e join agency a on a.id = e.agency_id order by e.agency_id, e.id desc`);
   let made = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     const fresh = await query(`insert into sig_anchor (agency_id, day, hash, events, at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [row.agency_id, todayIn(row.timezone, at), row.hash, Number(row.events), at]);
-    if (!fresh.length) continue;
+    if (!fresh.length) return;
     made++;
     await audit({ agencyId: row.agency_id, userName: 'SupportSync', action: 'update', object: 'signature_request', summary: `Signing trail anchor: ${row.events} events, newest hash ${row.hash}` });
-  }
+  });
   return made;
 }

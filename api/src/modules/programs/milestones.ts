@@ -1,6 +1,7 @@
 // Dates that come from the member and not from a record someone saves: the 21st birthday, where adult forms and tools begin (PROG-104, PROG-105), and a post-hospital housing stay
 // still open when that service ends (PROG-147). Runs with the other daily work; every task is asked for once.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { createTask } from '../clinical/common.js';
@@ -15,13 +16,13 @@ export async function askAtAge21(agencyId?: string): Promise<number> {
         and m.date_of_birth + interval '21 years' between agency_day(e.agency_id, $1::timestamptz) and agency_day(e.agency_id, $1::timestamptz) + 365 ${agencyId ? 'and e.agency_id = $2' : ''}
         and not exists (select 1 from o_task t where t.agency_id = e.agency_id and t.source_key = 'episode:' || e.id::text || ':age21')`, agencyId ? [now(), agencyId] : [now()]);
   let n = 0;
-  for (const r of rows) {
-    const ctx = await systemCtx(r.agency_id); const today = dayIn(ctx.agency.timezone, now()); const lead = ruleNumber(await ruleFor(query, r.agency_id, r, 'adult_forms_lead_days', today)) ?? 60; if ((Date.parse(r.turns) - Date.parse(today)) / 86_400_000 > lead) continue;
+  for (const r of rows) await inAgency(r.agency_id, async () => {
+    const ctx = await systemCtx(r.agency_id); const today = dayIn(ctx.agency.timezone, now()); const lead = ruleNumber(await ruleFor(query, r.agency_id, r, 'adult_forms_lead_days', today)) ?? 60; if ((Date.parse(r.turns) - Date.parse(today)) / 86_400_000 > lead) return;
     await createTask(ctx, { subject: 'Adult forms and screening tools apply from age 21', assignee_id: r.lead, member_id: r.member_id, episode_id: r.id, due_date: r.turns, source: 'Case', source_key: `episode:${r.id}:age21`, description: `The member turns 21 on ${r.turns.slice(5, 7)}/${r.turns.slice(8, 10)}/${r.turns.slice(0, 4)}. Ask the plan how it treats a member who turns 21 during an open stage.${r.form ? ` “${r.form}” is in progress and stays as it is until the plan answers.` : ''}` }); n += 1;
-  }
+  });
   return n;
 }
 export async function reviewPostHospitalStays(agencyId?: string): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; member_id: string; number: string; lead: string | null }>(`select e.id, e.agency_id, e.member_id, e.number, e.care_manager_id as lead from o_episode e where e.deleted_at is null and e.service_key = 'post_hospital_housing' and e.stage in ('outreach', 'enrolled') and agency_day(e.agency_id, $1::timestamptz) >= $2::date - 60 ${agencyId ? 'and e.agency_id = $3' : ''} and not exists (select 1 from o_task t where t.agency_id = e.agency_id and t.source_key = 'episode:' || e.id::text || ':post-hospital')`, agencyId ? [now(), POST_HOSPITAL_ENDS, agencyId] : [now(), POST_HOSPITAL_ENDS]);
-  for (const r of rows) await createTask(await systemCtx(r.agency_id), { subject: `Review the open post-hospital housing stay ${r.number}`, assignee_id: r.lead, member_id: r.member_id, episode_id: r.id, due_date: POST_HOSPITAL_ENDS, priority: 'high', source: 'Case', source_key: `episode:${r.id}:post-hospital`, description: 'This service has no service dates from January 1, 2027. The stay does not become another service by itself.' }); return rows.length;
+  for (const r of rows) await inAgency(r.agency_id, async () => { await createTask(await systemCtx(r.agency_id), { subject: `Review the open post-hospital housing stay ${r.number}`, assignee_id: r.lead, member_id: r.member_id, episode_id: r.id, due_date: POST_HOSPITAL_ENDS, priority: 'high', source: 'Case', source_key: `episode:${r.id}:post-hospital`, description: 'This service has no service dates from January 1, 2027. The stay does not become another service by itself.' }); }); return rows.length;
 }

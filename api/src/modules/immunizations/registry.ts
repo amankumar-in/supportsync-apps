@@ -9,6 +9,7 @@ import { moduleOpen } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -124,11 +125,11 @@ let timer: NodeJS.Timeout | null = null;
 export function startImmunizationJobs(log: { error: (o: object, m: string) => void }): void {
   if (timer) return;
   timer = setInterval(() => void (async () => {
-    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) {
+    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) await inAgency(a.id, async () => {
       // A send cut off by a restart goes back in line; the registry treats a repeated dose as the same dose.
       await query(`update immunization_report set state = 'ready' where agency_id = $1 and state = 'sending' and changed_at < $2`, [a.id, new Date(now().getTime() - 15 * 60_000)]);
       const ctx = await systemCtx(a.id); const s = registrySettings(ctx.agency); if (s.auto && connected(s)) await sendReady(ctx);
-    }
+    });
   })().catch((e: Error) => log.error({ error: e.message }, 'Immunization registry job failed')), 5 * 60_000); timer.unref();
 }
 

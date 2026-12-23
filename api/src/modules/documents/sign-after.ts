@@ -2,7 +2,8 @@
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
 import { createHash, randomBytes } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
@@ -167,12 +168,12 @@ export async function publicAttach(token: string, input: { key: string; name: st
 
 /** Only ever the signed-in person's own picture, and placed only by their own click with their password (FORM-214). */
 export async function mySignature(ctx: Ctx): Promise<{ image: string | null }> {
-  const [row] = await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [ctx.user.id]);
+  const [row] = await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [ctx.user.id]);
   return { image: row ? `data:image/png;base64,${row.image.toString('base64')}` : null };
 }
 export async function saveMySignature(ctx: Ctx, image: string | null) {
-  if (image === null) await query(`delete from sig_staff_signature where user_id = $1`, [ctx.user.id]);
-  else await query(`insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await pngFrom(image, 'Draw your signature in the box.'), now()]);
+  if (image === null) await queryAs('sign-in', `delete from sig_staff_signature where user_id = $1`, [ctx.user.id]);
+  else await queryAs('sign-in', `insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await pngFrom(image, 'Draw your signature in the box.'), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: image ? 'Saved their own signature' : 'Removed their saved signature', ip: ctx.ip, userAgent: ctx.userAgent });
   return { saved: Boolean(image) };
 }
@@ -272,6 +273,7 @@ async function openLink(token: string) {
   const [agency] = link ? await query<AgencyRow>(`select * from agency where id = $1 and status <> 'closed'`, [link.agency_id]) : [];
   const [template] = link ? await query<{ name: string; language: string | null; status: string }>(`select name, language, status from o_document_template where id = $1 and agency_id = $2 and deleted_at is null`, [link.template_id, link.agency_id]) : [];
   if (!link || !agency || template?.status !== 'active') throw notFound('Link');
+  enterAgency(link.agency_id);
   return { link, agency, template };
 }
 export async function publicLinkState(token: string) {

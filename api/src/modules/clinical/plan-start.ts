@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -188,13 +189,13 @@ const EDITION = 1;
 /** Gives every agency the starter goals and plan templates once. What an agency changed or retired is never touched or brought back. */
 export async function ensurePlanLibrary(agencyId?: string): Promise<number> {
   const agencies = await query<{ id: string }>(`select id from agency where coalesce((settings->>'planLibraryEdition')::int, 0) < $1 ${agencyId ? 'and id = $2' : ''}`, agencyId ? [EDITION, agencyId] : [EDITION]);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const ctx = await systemCtx(a.id); const have = new Set((await query<{ k: string }>(`select library_key as k from o_care_plan_template where agency_id = $1 and library_key is not null union all select library_key from o_care_plan_set where agency_id = $1 and library_key is not null`, [a.id])).map((x) => x.k));
     // The first starter goals (before editions) spoke in the member's voice. They go, unless somebody changed them.
     await query(`update o_care_plan_template set status = 'inactive' where agency_id = $1 and library_key is null and updated_at = created_at and title = any($2::text[])`, [a.id, ['Connect with a primary care provider', 'Stable housing', 'Take medications as prescribed', 'Connect with mental health services', 'Enough food at home', 'Reliable transportation to care']]);
     for (const { key, ...g } of LIBRARY_GOALS) if (!have.has(key)) await sysCreate(ctx, 'care_plan_template', { ...g, kind: 'goal', status: 'active', library_key: key });
     for (const p of LIBRARY_PLANS) if (!have.has(`plan:${p.key}`)) await sysCreate(ctx, 'care_plan_set', { name: p.name, version: 1, status: 'active', lineage_id: randomUUID(), program_type: p.program, population: p.population, condition: p.condition, summary: p.summary, source: p.source, consider: p.consider, library_key: `plan:${p.key}`, published_on: todayOf(ctx), goals: p.goals.map((k) => { const { key: _k, source: _s, ...g } = LIBRARY_GOALS.find((x) => x.key === k)!; return g; }) });
     await query(`update agency set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('planLibraryEdition', $2::int) where id = $1`, [a.id, EDITION]);
-  }
+  });
   return agencies.length;
 }

@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { query } from '../../db/client.js';
+import { enterAgency, requestScope, runScope } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
@@ -158,20 +159,23 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
 export function attach(socket: WebSocket, ticket: string): void {
   let conn: Conn | null = null; let room: Room | null = null;
   const queued: string[] = [];
-  socket.on('message', (raw, isBinary) => {
+  // What comes over the connection later belongs to no request, so the connection keeps the agency of its ticket.
+  const scope = requestScope('public'); const within = <T extends unknown[]>(run: (...args: T) => void) => (...args: T) => runScope(scope, () => run(...args));
+  socket.on('message', within((raw, isBinary) => {
     // A binary message is one stretch of a person's speech, for live captions.
     if (isBinary) { if (conn && room) void speech(room, conn, Buffer.isBuffer(raw) ? raw : Buffer.concat(raw as Buffer[])).catch(() => undefined); return; }
     const body = raw.toString();
     if (body.length > 64_000) return;
     if (!conn) { if (queued.length < 50) queued.push(body); return; }
     void handle(room!, conn, body).catch(() => send(conn!, { t: 'error', message: 'That did not work. Please try again.' }));
-  });
-  socket.on('close', () => { if (conn && room) void depart(room, conn, false).catch(() => undefined); });
+  }));
+  socket.on('close', within(() => { if (conn && room) void depart(room, conn, false).catch(() => undefined); }));
   socket.on('pong', () => { if (conn) conn.alive = true; });
-  void (async () => {
+  void runScope(scope, async () => {
     const found = await seatByTicket(ticket);
     if (!found) { socket.send(JSON.stringify({ t: 'gone', reason: 'invalid' })); socket.close(); return; }
     let { seat } = found; const { visit } = found;
+    enterAgency(visit.agency_id);
     if (seat.state === 'removed') { socket.send(JSON.stringify({ t: 'removed' })); socket.close(); return; }
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
@@ -196,7 +200,7 @@ export function attach(socket: WebSocket, ticket: string): void {
       if (!earlier && !returning) await arrived(visit, seat, room);
     }
     for (const body of queued.splice(0)) await handle(room, conn, body).catch(() => undefined);
-  })().catch(() => { try { socket.close(); } catch { /* closed */ } });
+  }).catch(() => { try { socket.close(); } catch { /* closed */ } });
 }
 
 /** A new arrival: the waiting list updates, and the appointment's staff get a notification with no health detail. */

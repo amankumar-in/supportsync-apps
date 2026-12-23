@@ -514,7 +514,7 @@
 {"method":"POST","path":"/api/console/cells/:cell/production"},
 {"method":"POST","path":"/api/console/cells/:cell/reopen"},
 {"method":"POST","path":"/api/console/company"},
-{"method":"POST","path":"/api/console/confirm","body":{"type":"object","properties":{"password":{"type":"string","minLength":1,"maxLength":200}},"required":["password"]}},
+{"method":"POST","path":"/api/console/confirm"},
 {"method":"GET","path":"/api/console/controls"},
 {"method":"POST","path":"/api/console/flags"},
 {"method":"DELETE","path":"/api/console/flags/:key"},

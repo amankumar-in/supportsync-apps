@@ -15,6 +15,7 @@ import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count, usDays, usMonth } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -768,11 +769,11 @@ export async function restoreSeparateContacts(agencyId?: string): Promise<number
   const apart = stopped.filter((l) => !sameContact(clockIn(l.timezone, new Date(l.attempted_at)), l.duration_minutes, l.start_time, l.end_time));
   if (!apart.length) return 0;
   const { systemCtx } = await import('../workflow/store.js');
-  for (const l of apart) {
+  for (const l of apart) await inAgency(l.agency_id, async () => {
     const ctx = await systemCtx(l.agency_id);
     await update(ctx, 'service_line', l.id, { status: 'held', non_billable_reason: null, hold_detail: 'Being checked.' }, 'The attempt and the note were separate contacts that day');
     await recheckLine(ctx, l.id);
-  }
+  });
   return apart.length;
 }
 

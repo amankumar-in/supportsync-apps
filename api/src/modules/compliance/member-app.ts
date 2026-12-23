@@ -6,6 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
@@ -145,12 +146,12 @@ export async function adoptPortalRequests(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; member_id: string; account_id: string | null; entered_as: string; entered_name: string; want: string; format: string | null; for_benefits_claim: boolean; note: string | null; requested_at: Date }>(
     `select p.* from portal_records_request p join o_member m on m.id = p.member_id and m.deleted_at is null where p.records_request_id is null and p.status = 'received' order by p.requested_at`);
   let made = 0;
-  for (const p of rows) {
+  for (const p of rows) await inAgency(p.agency_id, async () => {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [p.agency_id]);
-    if (!agency) continue;
+    if (!agency) return;
     // Claimed first, so two servers starting together do not both make the request.
     const [mine] = await query(`update portal_records_request set status = 'moved', updated_at = $2 where id = $1 and status = 'received' returning id`, [p.id, now()]);
-    if (!mine) continue;
+    if (!mine) return;
     const self = p.entered_as === 'member';
     const row = await sysCreate(portalCtx(agency, 'Member website'), 'records_request', {
       member_id: p.member_id, kind: p.want === 'inspect' ? 'inspect' : 'copies', requester: self ? 'member' : 'representative', ...(self ? {} : { requester_name: p.entered_name }),
@@ -158,6 +159,6 @@ export async function adoptPortalRequests(): Promise<number> {
     });
     await query(`update portal_records_request set records_request_id = $2 where id = $1`, [p.id, row.id]);
     made += 1;
-  }
+  });
   return made;
 }

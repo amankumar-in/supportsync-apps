@@ -7,6 +7,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
@@ -69,6 +70,7 @@ export function systemCtx(agency: AgencyRow, name: string, ip = '', responsibleU
 async function agencyBySlug(slug: string): Promise<AgencyRow> {
   const [agency] = await query<AgencyRow>(`select * from agency where slug = $1 and ${moduleOn('id', 'scheduling')}`, [slug]);
   if (!agency) throw notFound('Booking page');
+  enterAgency(agency.id);
   return agency;
 }
 
@@ -413,6 +415,7 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) throw notFound('Appointment');
   const [row] = await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null`, [token]);
   if (!row || row.kind !== 'appointment') throw notFound('Appointment');
+  enterAgency(row.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]);
   const [page] = row.booking_page_id ? await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, row.agency_id]) : [];
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
@@ -602,6 +605,7 @@ async function offerByToken(token: string): Promise<{ offer: OfferRow; agency: A
   await ensureSchedulingTables();
   const [offer] = await query<OfferRow>(`select * from calendar_slot_offer where token = $1`, [token]);
   if (!offer) throw notFound('Offer');
+  enterAgency(offer.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [offer.agency_id]);
   return { offer, agency: agency! };
 }

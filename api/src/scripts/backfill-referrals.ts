@@ -1,6 +1,7 @@
 // One-off: open referrals from before owners were set on arrival get an owner and a backup (intake coordinators in
 // turn, a supervisor as backup), the language the member record already holds, and their member's coverage.
 // node dist/scripts/backfill-referrals.js
+import '../db/as-script.js';
 import { query } from '../db/client.js';
 import '../objects/index.js';
 import { carryToMember } from '../modules/intake/inbox.js';

@@ -2,6 +2,7 @@
 // file with a date that is not in the past; then one step closes the first case and opens the second, so that never two are live (PROG-036, PROG-200 to PROG-202).
 import { z } from 'zod';
 import { atOnce } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -64,7 +65,7 @@ export async function switchPrograms(ctx: Ctx, transferId: string): Promise<stri
 /** Accepted transfers whose date has come. Runs with the other daily work. */
 export async function runDueTransfers(): Promise<number> {
   const due = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_care_transfer where status = 'accepted' and deleted_at is null and effective_on <= agency_day(agency_id, $1::timestamptz)`, [now()]); let n = 0;
-  for (const t of due) { try { await switchPrograms(await (await import('../workflow/store.js')).systemCtx(t.agency_id), t.id); n += 1; } catch (error) { console.error('Transfer could not take effect', t.id, error); } }
+  for (const t of due) await inAgency(t.agency_id, async () => { try { await switchPrograms(await (await import('../workflow/store.js')).systemCtx(t.agency_id), t.id); n += 1; } catch (error) { console.error('Transfer could not take effect', t.id, error); } });
   return n;
 }
 export async function transferOf(ctx: Ctx, episodeId: string) {

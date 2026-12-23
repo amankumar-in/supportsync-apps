@@ -8,7 +8,8 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { across, enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
@@ -215,6 +216,11 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  * sign-in on its own never opens member data through these routes.
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
+  const view = await across('member-website', () => viewOf(request));
+  enterAgency(view.agency.id);
+  return view;
+}
+async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
@@ -263,7 +269,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
 
 /** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
 async function awaitingApproval(userId: string): Promise<boolean> {
-  const rows = await query(`select 1 from portal_account pa
+  const rows = await queryAs('member-website', `select 1 from portal_account pa
     join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null and g.approved_at is null
     join o_member m on m.agency_id = g.agency_id and m.id = g.member_id and m.deleted_at is null
    where pa.user_id = $1 and pa.status = 'active' and g.expires_on > agency_day(pa.agency_id, $2::timestamptz)
@@ -369,10 +375,10 @@ export async function flagOverdueTodos(): Promise<number> {
     `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on, t.created_by from portal_todo t join agency a on a.id = t.agency_id
       where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < agency_day(t.agency_id, $1::timestamptz) limit 500`, [now()]);
   let made = 0;
-  for (const todo of due) {
+  for (const todo of due) await inAgency(todo.agency_id, async () => {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);
     const member = agency ? await loadMember(agency.id, todo.member_id) : null;
-    if (!agency || !member) continue;
+    if (!agency || !member) return;
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
@@ -380,7 +386,7 @@ export async function flagOverdueTodos(): Promise<number> {
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
-  }
+  });
   return made;
 }
 
@@ -786,16 +792,17 @@ async function assertEmailFree(agencyId: string, email: string, forMemberId: str
 
 async function inviteByToken(token: string): Promise<InviteRow & { agency: AgencyRow }> {
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw expiredLink();
-  const [invite] = await query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]);
+  const [invite] = await across('public', () => query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]));
   // Expired, used, taken back, locked or unknown: one answer, with no personal detail (PORT-015).
   if (!invite || !inviteUsable(invite, now()) || invite.agency.status === 'suspended' || !agencyHas(invite.agency, 'portal')) throw expiredLink();
+  enterAgency(invite.agency.id);
   return invite;
 }
 
 /** Whose member website this is, for the pages before sign-in: the agency named in the address, or the only one here. An agency without a member website, a closed one
  *  and a name nobody has give the same answer: nothing. */
 export async function faceOf(slug: string | null) {
-  const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
+  const rows = await across('public', () => query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]));
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
 const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
@@ -954,8 +961,8 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   await query(`update portal_invite set revoked_at = $3, revoked_by = $4 where agency_id = $1 and member_id = $2 and contact_id is null and used_at is null and revoked_at is null`, [ctx.agency.id, memberId, at, ctx.user.id]);
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
-    const [other] = await query(`select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
-    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
+    const [other] = await queryAs('sign-in', `select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
+    if (!other) await queryAs('sign-in', `delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member website access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });

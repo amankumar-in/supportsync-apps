@@ -6,6 +6,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
+import { across, enterAgency } from '../db/scope.js';
 import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
 import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
@@ -44,7 +45,9 @@ const TWO_STEP_OPEN = ['/api/meta', '/api/me/', '/api/session', '/api/notificati
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value);
 
-export async function requireUser(request: FastifyRequest): Promise<SessionUser> {
+/** Who is signed in. The sessions and the limits of all the person's agencies are looked at, and nothing else is opened by it. */
+export const requireUser = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request));
+async function signedIn(request: FastifyRequest): Promise<SessionUser> {
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
   const verdict = await checkSession(result.session, request.headers['x-activity-at']);
@@ -54,6 +57,12 @@ export async function requireUser(request: FastifyRequest): Promise<SessionUser>
 
 /** The signed-in person's access inside one agency. The web app names the agency in the x-agency-id header. */
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
+  const ctx = await across('sign-in', () => memberOf(request));
+  // From here on the database shows this request nothing but this agency.
+  enterAgency(ctx.agency.id);
+  return ctx;
+}
+async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const user = await requireUser(request);
   const fromQuery = (request.query as Record<string, unknown> | undefined)?.agency;
   const header = request.headers[AGENCY_HEADER] ?? (typeof fromQuery === 'string' ? fromQuery : undefined);
@@ -122,7 +131,7 @@ export const personId = (ctx: Ctx): string | null => (['system', 'system-automat
 
 export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
   const user = await requireUser(request);
-  const rows = await query(`select 1 from platform_admin where user_id = $1`, [user.id]);
+  const rows = await across('sign-in', () => query(`select 1 from platform_admin where user_id = $1`, [user.id]));
   if (!rows.length) throw forbidden('This area is for SupportSync staff.');
   return user;
 }

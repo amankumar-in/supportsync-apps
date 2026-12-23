@@ -3,6 +3,7 @@
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -364,7 +365,7 @@ export async function sealOld(agencyId: string): Promise<number> {
 export async function tendRecordings(): Promise<void> {
   // A run whose visit ended without a stop, for example after a restart of the server.
   await query(`update visit_capture c set ended_at = v.ended_at, ended_reason = 'the visit ended' from video_visit v where v.id = c.visit_id and c.ended_at is null and v.status = 'ended'`);
-  for (const a of await query<{ agency_id: string }>(`select distinct agency_id from video_visit`)) { const agency = await agencyOf(a.agency_id); if (agency) await (async () => { await sealOld(agency.id); await deleteDue(agency); })().catch((e) => console.error('Recordings of an agency:', e)); }
+  for (const a of await query<{ agency_id: string }>(`select distinct agency_id from video_visit`)) { const agency = await agencyOf(a.agency_id); if (agency) await inAgency(agency.id, async () => { await sealOld(agency.id); await deleteDue(agency); }).catch((e) => console.error('Recordings of an agency:', e)); }
 }
 
 /** How much is kept, by program and by age, and what the schedule deletes in the next 30 days. */

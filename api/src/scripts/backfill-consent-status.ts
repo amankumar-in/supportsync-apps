@@ -2,6 +2,7 @@
 // (signed or declined), through the same path a new consent takes, so the case screen and the workflow's consent steps
 // catch up. Cases whose member has no such consent are left alone. Safe to run again.
 // Usage: tsx --env-file-if-exists=.env src/scripts/backfill-consent-status.ts   (node dist/scripts/backfill-consent-status.js in production)
+import '../db/as-script.js';
 import '../objects/index.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';

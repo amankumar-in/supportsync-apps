@@ -16,7 +16,7 @@ import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
 import { hoursFor } from '../modules/security/sign-in.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
 import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js';
@@ -68,7 +68,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/setup/users', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const users = await query(
+    const users = await queryAs('sign-in', 
       `select m.id, m.user_id, u.name, u.email, m.status, m.title, m.credentials, m.npi, m.phone, m.languages, m.role_id, r.name as role_name, m.team_id, t.name as team_name, m.supervisor_user_id, s.name as supervisor_name, m.created_at,
               m.staff_classification, m.is_external,
               (select max(se.updated_at) from session se where se.user_id = m.user_id) as last_active
@@ -111,7 +111,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!target) throw notFound('Person');
     await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
-    if (body.signOutEverywhere) await query(`delete from session where user_id = $1`, [target.user_id]);
+    if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
     return { ok: true, email: target.email };
   });
@@ -148,7 +148,7 @@ export async function setupRoutes(app: FastifyInstance) {
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
       await (await import('../modules/workforce/handover.js')).afterLeaving(ctx.agency.id, String(target.user_id), ctx.user.id);
-      await query(`delete from session where user_id = $1`, [target.user_id]);
+      await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
       await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, target.email, now()]);
       await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
@@ -312,12 +312,12 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { policyOf, DEFAULT_POLICY } = await import('../auth/policy.js');
-    const people = await query<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>(
+    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
       `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
-    const failing = new Set((await query<{ email: string }>(`select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
+    const failing = new Set((await queryAs<{ email: string }>('sign-in', `select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
     for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
     return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
@@ -345,7 +345,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.outcome) { params.push(request.query.outcome); where += ` and e.outcome = $${params.length}`; }
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
-    const rows = await query(
+    const rows = await queryAs('sign-in', 
       `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
         where true ${where} order by e.at desc limit 200`, params);
@@ -390,9 +390,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/me/sessions/:id/revoke', async (request) => {
     const ctx = await requireUser(request);
     const id = (request.params as { id: string }).id;
-    const rows = await query<{ id: string }>(`delete from session where id = $1 and user_id = $2 returning id`, [id, ctx.id]);
+    const rows = await queryAs<{ id: string }>('sign-in', `delete from session where id = $1 and user_id = $2 returning id`, [id, ctx.id]);
     if (!rows.length) throw notFound('Session');
-    await query(`delete from session_activity where session_id = $1`, [id]);
+    await queryAs('sign-in', `delete from session_activity where session_id = $1`, [id]);
     return { ok: true };
   });
 

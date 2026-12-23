@@ -13,6 +13,7 @@ import './lib/zod-messages.js';
 import './objects/index.js';
 import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
+import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { HttpError } from './lib/errors.js';
@@ -21,10 +22,20 @@ import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
 import { registerHandover } from './modules/documents/handover.js';
 
+/** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
+const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
+const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
+
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
   const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+
+  // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
+  const scopes = new WeakMap<object, Scope>();
+  app.addHook('onRequest', (request, _reply, done) => { const scope = requestScope(openWay(request.url)); scopes.set(request, scope); runScope(scope, done); });
+  // Reading the body of a request happens on the connection, which knows nothing of the request, so its scope is taken up again.
+  app.addHook('preValidation', (request, _reply, done) => runScope(scopes.get(request)!, done));
 
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
@@ -81,7 +92,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   // The host asks here whether this server may take traffic: the database answers and files can be written.
   app.get('/health', async () => {
-    await query('select 1'); const { access, mkdir, constants } = await import('node:fs/promises'); await mkdir(env.UPLOAD_DIR, { recursive: true }); await access(env.UPLOAD_DIR, constants.W_OK);
+    await across('start-up', () => query('select 1')); const { access, mkdir, constants } = await import('node:fs/promises'); await mkdir(env.UPLOAD_DIR, { recursive: true }); await access(env.UPLOAD_DIR, constants.W_OK);
     return { status: 'ok' };
   });
 

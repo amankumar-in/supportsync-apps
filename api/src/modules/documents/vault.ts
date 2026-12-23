@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
@@ -47,10 +48,10 @@ export async function rehashVault(limit = 40): Promise<{ checked: number; failed
         and exists (select 1 from o_document d where d.agency_id = b.agency_id and d.sha256 = b.sha256 and (d.locked or d.kind in ('signed', 'form_final', 'blank', 'record_copy')))
       order by b.verified_at nulls first limit $2`, [new Date(now().getTime() - 7 * 86400_000), limit]);
   let failed = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     if (await matches(row.agency_id, row.sha256)) await query(`update doc_blob set verified_at = $3 where agency_id = $1 and sha256 = $2`, [row.agency_id, row.sha256, now()]);
     else { failed++; await recordMismatch(row.agency_id, row.sha256); }
-  }
+  });
   return { checked: rows.length, failed };
 }
 

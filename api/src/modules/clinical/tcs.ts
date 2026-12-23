@@ -5,6 +5,7 @@
 // research TCS steps TC01 to TC15 and maternal steps MT01 to MT10. No payment is inferred from any of this.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -400,19 +401,19 @@ export async function pregnancyWorklist(ctx: Ctx) {
 /** Deadlines that passed: the owner and the supervisor hear about each one once, and the day is kept on the record. */
 export async function escalateMissed(): Promise<number> {
   let told = 0; const agencies = await query<{ id: string; timezone: string | null }>(`select id, timezone from agency`);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const today = dayIn(a.timezone, now());
     const late = await query<{ id: string; number: string; kind: Kind; clock: 'contact' | 'visit'; owner: string | null; episode_id: string | null; due: string }>(
       `select id, number, '${STAY}' as kind, 'contact' as clock, owner_user_id as owner, episode_id, to_char(follow_up_due, 'YYYY-MM-DD') as due from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'maternal_high') and follow_up_done_on is null and contact_missed_on is null and discharge_date is not null and follow_up_due < $2::date
        union all select id, number, '${STAY}', 'visit', owner_user_id, episode_id, to_char(visit_due, 'YYYY-MM-DD') from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'lower') and pcp_visit_on is null and visit_moved_to_id is null and visit_missed_on is null and visit_due < $2::date
        union all select id, number, '${PREG}', 'contact', owner_user_id, episode_id, to_char(contact_due, 'YYYY-MM-DD') from o_pregnancy where agency_id = $1 and deleted_at is null and status = 'open' and contact_on is null and contact_missed_on is null and contact_due < $2::date`, [a.id, today]);
-    if (!late.length) continue; const ctx = await systemCtx(a.id);
+    if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
       await sysUpdate(ctx, l.kind, l.id, { [l.clock === 'visit' ? 'visit_missed_on' : 'contact_missed_on']: today }, l.clock === 'visit' ? 'The provider visit deadline passed' : 'The contact deadline passed');
       const people = new Set([l.owner, l.owner ? await supervisorOf(ctx, l.owner, l.episode_id) : null].filter((x): x is string => Boolean(x)));
       for (const p of people) await notifyFrom(a.id, p, { title: `${l.number}: ${l.clock === 'visit' ? 'the provider visit' : 'the live contact'} is overdue`, body: `It was due ${l.due.slice(5, 7)}/${l.due.slice(8, 10)}/${l.due.slice(0, 4)}. Keep trying, and record each attempt.`, link: carePath(l.kind, l.id), kind: 'action' });
       told += 1;
     }
-  }
+  });
   return told;
 }

@@ -4,7 +4,9 @@
 // Not started when DISABLE_JOBS is set or under test.
 import { logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { query, transaction } from '../../db/client.js';
+import { query } from '../../db/client.js';
+import { type LockName, onOneServer } from '../../db/locks.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { audit } from '../../platform/audit.js';
@@ -129,10 +131,10 @@ async function activeAgencies(): Promise<AgencyRow[]> {
 
 export async function runMinuteJobs(at: Date = now()): Promise<void> {
   await ensureSchedulingTables();
-  for (const agency of await activeAgencies()) {
+  for (const agency of await activeAgencies()) await inAgency(agency.id, async () => {
     try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
-  }
+  });
   await runSnoozed(at).catch((error) => console.error('Snoozed reminders failed', error));
   await import('../crm/lead-response.js').then((m) => m.alertLateLeads(at)).catch((error) => console.error('Lead alerts failed', error));
   const [{ closeFinishedVisits }, { __rooms }] = await Promise.all([import('../visits/service.js'), import('../visits/hub.js')]);
@@ -143,14 +145,14 @@ export async function runMinuteJobs(at: Date = now()): Promise<void> {
 export async function runOutsideCalendarJobs(): Promise<void> {
   await ensureSchedulingTables();
   await emptyOldTrash().catch((error) => console.error('Emptying the calendar trash failed', error));
-  for (const agency of await activeAgencies()) {
-    if (!outsideRules(agency).ics.on) continue;
+  for (const agency of await activeAgencies()) await inAgency(agency.id, async () => {
+    if (!outsideRules(agency).ics.on) return;
     const calendars = (await loadCalendars(agency.id)).filter((c) => c.type === 'external' && c.external_url && c.status !== 'inactive');
     for (const calendar of calendars) {
       if (calendar.external_synced_at && now().getTime() - calendar.external_synced_at.getTime() < schedulingSettings(agency).feed_refresh_minutes * 60000) continue;
       await refreshSubscription(systemCtx(agency, 'Calendar subscription', '', calendar.staff_id ?? calendar.owner_id ?? calendar.created_by), calendar).catch(logFailure('Refreshing a calendar subscription'));
     }
-  }
+  });
 }
 
 let started = false;
@@ -159,21 +161,16 @@ let started = false;
 export function startSchedulingJobs(log: { error: (o: object, m: string) => void }): void {
   if (started || process.env.NODE_ENV === 'test' || ['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) return;
   started = true;
-  const guarded = (lock: number, work: () => Promise<void>) => async () => {
-    try {
-      await transaction(async (q) => {
-        const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [lock]);
-        if (got?.ok) await work();
-      });
-    } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
+  const guarded = (lock: LockName, work: () => Promise<void>) => async () => {
+    try { await onOneServer(lock, work); } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
   };
-  setInterval(guarded(81501, () => runMinuteJobs()), 60_000).unref();
-  setInterval(guarded(81503, async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
-  setInterval(guarded(81502, () => runOutsideCalendarJobs()), 15 * 60_000).unref();
-  setInterval(guarded(81507, async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
-  setInterval(guarded(81505, async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }), 60 * 60_000).unref();
-  setInterval(guarded(81506, async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await fileRecordCopies(typeof x === 'string' ? x : x.id); }), 60_000).unref();
-  setInterval(guarded(81508, async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }), 60 * 60_000).unref();
-  setInterval(guarded(81519, async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
-  setInterval(guarded(81504, async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
+  setInterval(guarded('calendar every minute', () => runMinuteJobs()), 60_000).unref();
+  setInterval(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
+  setInterval(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000).unref();
+  setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
+  setInterval(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000).unref();
+  setInterval(guarded('record copies', async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await fileRecordCopies(typeof x === 'string' ? x : x.id); }); }), 60_000).unref();
+  setInterval(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000).unref();
+  setInterval(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
+  setInterval(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
 }

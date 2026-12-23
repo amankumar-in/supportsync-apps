@@ -4,7 +4,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { auth } from '../auth/auth.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { requireMember } from '../lib/context.js';
 import { forbidden } from '../lib/errors.js';
@@ -30,7 +30,7 @@ export async function rxRoutes(app: FastifyInstance) {
     const headers = fromNodeHeaders(request.headers);
     const session = (await auth.api.getSession({ headers }))?.session.id ?? null;
     // Proven with a password or signing PIN in the last two minutes, whatever the agency chose for other signatures.
-    const [ok] = await query<{ at: Date }>(`select at from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, session]);
+    const [ok] = await queryAs<{ at: Date }>('sign-in', `select at from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, session]);
     const fresh = Boolean(ok && new Date(ok.at).getTime() >= now().getTime() - 2 * 60_000);
     const verifyCode = (code: string) => auth.api.verifyTOTP({ body: { code }, headers }).then(() => true, () => false);
     return { record: await approveRx(ctx, id(request), body, { fresh, verifyCode }) };

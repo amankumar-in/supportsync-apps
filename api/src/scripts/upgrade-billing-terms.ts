@@ -4,6 +4,7 @@
 // Earlier seeds stored "180 days from the date of service". Only unconfirmed terms are changed: a contract an agency
 // has checked against its signed agreement is left alone. Open charges are checked again so their "file by" dates move.
 // Usage: tsx --env-file-if-exists=.env src/scripts/upgrade-billing-terms.ts   (node dist/scripts/upgrade-billing-terms.js in production)
+import '../db/as-script.js';
 import '../objects/index.js';
 import { pool, query } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';

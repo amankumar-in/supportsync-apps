@@ -1,6 +1,6 @@
 // Cells: one agency x one health plan x one program. Stores each cell's facts and level, the statewide components
 // recorded as built, the form research per plan and program, and the history of every level change.
-import { query } from '../../../db/client.js';
+import { query, queryAs } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
@@ -48,7 +48,7 @@ export async function recordChange(actor: Actor, entry: ConsoleAuditEntry, fromA
 
 // ---- settings ----
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  const [row] = await query<{ value: T }>(`select value from pc_readiness_setting where key = $1`, [key]);
+  const [row] = await queryAs<{ value: T }>('controls', `select value from pc_readiness_setting where key = $1`, [key]);
   return row ? row.value : fallback;
 }
 export async function setSetting(key: string, value: unknown, actor: Actor): Promise<void> {
@@ -77,7 +77,7 @@ export async function setStatewideBuilt(key: string, built: boolean, note: strin
 // ---- form research per plan and program ----
 const researchKey = (planId: string, program: string) => `${planId}|${program}`;
 export async function researchMap(): Promise<Map<string, PlanResearch & { recorded: boolean; updatedBy?: string | null; updatedAt?: string | null }>> {
-  const rows = await query<{ plan_id: string; program: string; status: ResearchStatus; forms: KnownForm[]; note: string | null; updated_by_name: string | null; updated_at: Date }>(`select * from pc_plan_research`);
+  const rows = await queryAs<{ plan_id: string; program: string; status: ResearchStatus; forms: KnownForm[]; note: string | null; updated_by_name: string | null; updated_at: Date }>('controls', `select * from pc_plan_research`);
   const map = new Map<string, PlanResearch & { recorded: boolean; updatedBy?: string | null; updatedAt?: string | null }>();
   for (const plan of PLANS) for (const program of PROGRAMS) {
     const fallback = researchDefault(plan.id, program.key);

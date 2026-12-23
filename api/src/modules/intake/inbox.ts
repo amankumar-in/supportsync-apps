@@ -6,6 +6,7 @@
 import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
@@ -323,14 +324,14 @@ export async function detail(ctx: Ctx, id: string) {
 export async function escalateUnopened(): Promise<number> {
   const agencies = await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status <> 'suspended'`);
   let sent = 0;
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const hours = intakeSettings({ agency } as unknown as Ctx).notOpenedHours;
-    if (!hours) continue;
+    if (!hours) return;
     const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null }>(
       `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and opened_at is null and escalated_at is null
           and coalesce(direction, 'in') <> 'out' and received_at < $3::timestamptz - ($4 || ' hours')::interval returning id, backup_owner_id, owner_id`,
       [agency.id, OPEN, now(), String(hours)]);
-    if (!late.length) continue;
+    if (!late.length) return;
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [agency.id]);
     for (const r of late) {
       const people = new Set([r.backup_owner_id, ...supervisors.map((s) => s.user_id)].filter((x): x is string => Boolean(x)));
@@ -339,6 +340,6 @@ export async function escalateUnopened(): Promise<number> {
         sent++;
       }
     }
-  }
+  });
   return sent;
 }
