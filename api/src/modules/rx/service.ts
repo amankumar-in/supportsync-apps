@@ -18,6 +18,7 @@ import { credentialGate } from '../workforce/checks.js';
 import { logRx } from './log.js';
 import { network, type HistoryLine } from './network.js';
 import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
+import { continueMatch, RESTRICTED_MATCH, sameOnChart } from '../meds/chart-check.js';
 import { chartChecks, directionsOf, refillProblem, seriesProblem, weightDose, type TaperStep, type Warning } from './rules.js';
 import { assertRxOn, type RxSettings } from './settings.js';
 
@@ -46,15 +47,15 @@ export async function labelsFor(agencyId: string) {
 }
 
 /** What the chart can say about this medication for this member. `lineId` and `selfId` are the line and prescription being renewed or written. */
-export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id: string; name: string; medication_id?: string | null; replaces_id?: string | null; id?: string | null; weight_on?: unknown }): Promise<Warning[]> {
+export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id: string; name: string; medication_id?: string | null; replaces_id?: string | null; med_order_id?: string | null; id?: string | null; weight_on?: unknown }): Promise<Warning[]> {
   const A = ctx.agency.id;
   const severities = await picklistOptions(A, 'allergy_severity');
   const allergies = (await query<{ allergen: string; reaction: string | null; severity: string | null }>(`select allergen, reaction, severity from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true`, [A, r.member_id]))
     .map((a) => ({ ...a, severityLabel: severities.find((o) => o.value === a.severity)?.label ?? null }));
-  const listed = await query<{ name: string; number: string }>(`select name, '' as number from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active','on_hold') and ($3::uuid is null or id <> $3) ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'}`, [A, r.member_id, r.medication_id ?? null]);
-  const waiting = await query<{ name: string; number: string }>(`select name, number from o_prescription where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('draft','pending','signed','error') and ($3::uuid is null or id <> $3) and ($4::uuid is null or id <> $4) ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'}`, [A, r.member_id, r.id ?? null, r.replaces_id ?? null]);
+  const found = await sameOnChart(ctx, r.member_id, r.name, { medication_id: r.medication_id, order_id: r.med_order_id, prescription_ids: [r.id, r.replaces_id] });
   const weighed = day(r.weight_on);
-  const own = chartChecks(r.name, { allergies, taking: [...listed, ...waiting], weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
+  const own: Warning[] = chartChecks(r.name, { allergies, taking: found.shown, weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
+  if (found.restricted) own.push({ kind: 'restricted', severity: null, text: RESTRICTED_MATCH, restricted: true });
   if (!network().connected) return own;
   // The connected vendor's drug checks. A check that could not be made is said, never read as "no warning".
   try { return [...own, ...(await network().drugWarnings({ agencyId: A, memberId: r.member_id, name: r.name }))]; }
@@ -101,7 +102,7 @@ async function facts(ctx: Ctx, settings: RxSettings, input: RxInput, id: string 
     medication_id: input.medication_id ?? order?.medication_id ?? found.get(RX)?.medication_id ?? null, episode_id: episode?.id ?? null,
     sensitive: input.sensitive === true || line?.sensitive === true || order?.sensitive === true || member.is_minor_consent === true,
   };
-  return { ...full, warnings: await rxWarnings(ctx, settings, { ...full, id } as Parameters<typeof rxWarnings>[2]) };
+  return { ...full, warnings: (await rxWarnings(ctx, settings, { ...full, id } as Parameters<typeof rxWarnings>[2])).filter((w) => !w.restricted) };
 }
 
 async function askApproval(ctx: Ctx, r: RecordRow): Promise<void> {
@@ -216,6 +217,7 @@ export async function approveRx(ctx: Ctx, id: string, input: { route: string; ov
   const warnings = await rxWarnings(ctx, settings, r as unknown as Parameters<typeof rxWarnings>[2]);
   const reason = input.override_reason?.trim() || null;
   if (warnings.length && !reason) throw badRequest(`${warnings.map((w) => w.text).join('. ')}. Enter a reason for continuing.`);
+  const kept = warnings.filter((w) => !w.restricted);
   await routeProblem(ctx, r, input.route);
   const controlled = Boolean(r.controlled_schedule); let dea: string | null = null; let license: string | null = null;
   if (controlled) {
@@ -228,7 +230,8 @@ export async function approveRx(ctx: Ctx, id: string, input: { route: string; ov
   }
   const at = now().toISOString(); const today = agencyToday(ctx);
   if (r.earliest_fill_on && day(r.earliest_fill_on)! < today) throw badRequest('The earliest fill date has passed. Change it before approving.');
-  await sysUpdate(ctx, RX, id, { status: input.route === 'chart' ? 'on_chart' : 'signed', approved_by: ctx.user.id, approved_at: at, prescriber_name: ctx.user.name, written_on: today, route_chosen: input.route, warnings, override_reason: warnings.length ? reason : null, second_factor_at: controlled ? at : null, dea_number: dea, license_number: license, return_reason: null }, 'Prescription approved');
+  await sysUpdate(ctx, RX, id, { status: input.route === 'chart' ? 'on_chart' : 'signed', approved_by: ctx.user.id, approved_at: at, prescriber_name: ctx.user.name, written_on: today, route_chosen: input.route, warnings: kept, override_reason: kept.length ? reason : null, second_factor_at: controlled ? at : null, dea_number: dea, license_number: license, return_reason: null }, 'Prescription approved');
+  if (warnings.some((w) => w.kind === 'restricted')) await continueMatch(ctx, String(r.member_id), String(r.name), { object: RX, id }, reason!);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'sign', object: RX, recordId: id, recordLabel: String(r.number), summary: controlled ? 'Signed a controlled substance prescription with a second factor' : 'Signed a prescription', ip: ctx.ip, userAgent: ctx.userAgent });
   await logRx(ctx, { kind: 'signed', detail: `${r.number} approved and signed`, prescriber_id: ctx.user.id, prescription_id: id, member_id: String(r.member_id), controlled });
   await closeTask(ctx, `${RX}:${id}:approve`); await closeTask(ctx, `${RX}:${id}:returned`);
@@ -255,7 +258,7 @@ export async function toMedicationList(ctx: Ctx, r: RecordRow): Promise<void> {
   if (!id) id = (await query<{ id: string }>(`select id from o_medication where agency_id = $1 and member_id = $2 and lower(name) = lower($3) and deleted_at is null and status in ('active','on_hold') order by updated_at desc limit 1`, [A, r.member_id, r.name]))[0]?.id ?? null;
   const dose = [r.strength, r.dose_amount ? amountText(Number(r.dose_amount), labels.unit(r.dose_unit)) : null].filter(Boolean).join(', ') || null;
   const common = { pharmacy: pharmacy?.name ?? null, prescriber: r.prescriber_name, erx_reference: r.number, last_verified_on: agencyToday(ctx) };
-  const directions = { dose, route: r.route ?? null, frequency: r.sig_text || r.steps_schedule ? r.directions : [labels.frequency(r.frequency), r.duration_days ? `for ${r.duration_days} days` : ''].filter(Boolean).join(' '), as_needed: r.as_needed === true, indication: r.indication ?? null, status: 'active', stop_date: null, stop_reason: null, source: 'prescriber', controlled: Boolean(r.controlled_schedule), sensitive: r.sensitive === true };
+  const directions = { dose, route: r.route ?? null, frequency: r.sig_text || r.steps_schedule ? r.directions : [labels.frequency(r.frequency), r.duration_days ? `for ${r.duration_days} days` : ''].filter(Boolean).join(' '), as_needed: r.as_needed === true, indication: r.indication ?? null, status: 'active', stop_date: null, stop_reason: null, source: 'prescriber', controlled: Boolean(r.controlled_schedule), ...(r.sensitive === true ? { sensitive: true } : {}) };
   // A line a medication order keeps right says what the order says. A different dose there is for a person to sort out.
   const [order] = id ? await query<{ number: string; dose_amount: string; dose_unit: string; episode_id: string | null }>(`select number, dose_amount, dose_unit, episode_id from o_med_order where agency_id = $1 and medication_id = $2 and deleted_at is null and status in ('active','held') limit 1`, [A, id]) : [];
   if (id) {

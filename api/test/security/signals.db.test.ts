@@ -36,6 +36,8 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
     expect(seen).toMatchObject({ user_name: 'ZZTEST Sam Super', facts: [{ name: 'Country', value: 'France' }, { name: 'Countries before', value: 'United States' }] });
     const told = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and link = '/compliance?tab=signals'`, [agencyId, people.pat!.id]);
     expect(told).toHaveLength(1); expect(JSON.stringify(told)).not.toContain('ZZTEST');
+    const known = async () => (await call('pat', 'POST', '/api/actions/list_privacy_signals', { status: 'to_review' })).b.country_known; expect(await known()).toBe(true);
+    await db.query(`update auth_event set country = null where user_id = $1`, [people.bo!.id]); expect(await known()).toBe(true);
   });
 
   it('counts restricted records opened against the person’s own usual number', async () => {

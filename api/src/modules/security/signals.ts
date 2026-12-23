@@ -2,7 +2,7 @@
 // from a new country, or keeps failing the identity check. A signal states facts about work with records. It opens no incident, stops nobody
 // and names no member; the privacy officer decides. Precedent: the access alerts in Imprivata FairWarning. Rule: 45 CFR 164.308(a)(1)(ii)(D).
 import { z } from 'zod';
-import { onNewCountry } from '../../auth/events.js';
+import { countryKnown, onNewCountry } from '../../auth/events.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -25,7 +25,7 @@ registerDdl(
 );
 
 export const KINDS = {
-  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated wrong identity checks',
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated wrong identity checks', restricted_matches: 'Several orders tried against restricted information',
 } as const;
 type Kind = keyof typeof KINDS;
 interface Fact { name: string; value: string | number }
@@ -63,8 +63,16 @@ async function manyExported(agencyId: string, userId: string, whole: boolean): P
   await raise(agencyId, userId, 'bulk_export', [...(whole ? [{ name: 'Whole data file', value: 'Downloaded' }] : []), { name: 'Records exported today', value: n?.rows ?? 0 }, { name: 'Files today', value: (n?.files ?? 0) + (whole ? 1 : 0) }]);
 }
 
+/** Different medications typed for one member that met something restricted: by trying names, a person could find out what it is. */
+async function manyMatches(agencyId: string, userId: string): Promise<void> {
+  const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
+  const [n] = await query<{ tried: number }>(`select count(*)::int as tried from restricted_match where agency_id = $1 and user_id = $2 and first_at >= ${SINCE} group by member_id order by 1 desc limit 1`, [agencyId, userId, dayIn(zone, now()), zone, 'restricted_matches']);
+  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medications tried for one member today', value: n.tried }]);
+}
+
 watchAudit(async (e) => {
   if (!e.agencyId || !e.userId) return;
+  if (e.action === 'restricted_match' && e.object === 'member') await manyMatches(e.agencyId, e.userId);
   if (e.restricted) await manyOpens(e.agencyId, e.userId);
   if (e.rows === 'all' || (e.rows && e.rows > 0)) await manyExported(e.agencyId, e.userId, e.rows === 'all');
 });
@@ -82,7 +90,8 @@ defineAction({
   name: 'list_privacy_signals', title: 'List privacy signals', effect: 'read', permission: ['compliance.manage'], duty: true,
   description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks. Newest first. Signals about yourself are not shown.',
   input: z.object({ status: z.enum(['to_review', 'all']).default('to_review').describe('to_review: not decided yet. all: also the reviewed ones.') }),
-  run: async (ctx, i) => ({ signals: (await query<Signal & { user_name: string | null; reviewed_by_name: string | null; incident_number: string | null }>(
+  // Without the country from the network in front of the server, the signal for a new country can never come. That is said, not left silent.
+  run: async (ctx, i) => ({ country_known: await countryKnown(ctx.agency.id), signals: (await query<Signal & { user_name: string | null; reviewed_by_name: string | null; incident_number: string | null }>(
     `select s.*, u.name as user_name, r.name as reviewed_by_name, p.number as incident_number from privacy_signal s left join "user" u on u.id = s.user_id left join "user" r on r.id = s.reviewed_by left join o_privacy_incident p on p.id = s.incident_id
       where s.agency_id = $1 and s.user_id <> $2 and ($3 or s.reviewed_at is null) order by s.last_at desc limit 300`, [ctx.agency.id, ctx.user.id, i.status === 'all'])).map((s) => ({ ...s, title: KINDS[s.kind] })) }),
 });

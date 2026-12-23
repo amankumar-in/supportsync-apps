@@ -8,7 +8,7 @@ export const problem = (e: unknown) => (e instanceof ApiError ? e.message : 'Cou
 export const TONE: Record<string, Tone> = { draft: 'none', pending: 'warn', signed: 'warn', sent: 'info', verified: 'good', error: 'bad', printed: 'good', faxed: 'good', on_chart: 'good', cancelled: 'none' };
 
 export interface Person { id: string; name: string }
-export interface Warning { kind: string; severity: string | null; text: string }
+export interface Warning { kind: string; severity: string | null; text: string; reason?: string }
 export interface State { on: boolean; problem: string | null; network_connected: boolean; pdmp_name: string | null; pdmp_url: string | null }
 export type RxRow = RecordRow & { prescriber: string };
 export interface RxList extends State { rows: RxRow[]; total: number; counts: Record<string, number>; can_prepare: boolean }

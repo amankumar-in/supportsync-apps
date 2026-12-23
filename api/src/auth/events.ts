@@ -19,6 +19,12 @@ export const countryOf = (header: string | null | undefined): string | null => (
 let newCountry: ((userId: string, country: string, before: string[]) => Promise<void>) | null = null;
 export const onNewCountry = (listener: NonNullable<typeof newCountry>) => { newCountry = listener; };
 
+/** Whether the country came with a sign-in of the agency's staff in the last 30 days. Null: nobody signed in. */
+export async function countryKnown(agencyId: string): Promise<boolean | null> {
+  const [r] = await queryAs<{ known: boolean | null }>('sign-in', `select bool_or(e.country is not null) as known from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 where e.outcome = 'success' and e.at >= $2`, [agencyId, new Date(now().getTime() - 30 * 86_400_000)]);
+  return r?.known ?? null;
+}
+
 export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; country?: string | null }): Promise<void> {
   let userId = e.userId;
   if (!userId && e.email) userId = (await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [e.email]))[0]?.id ?? null;

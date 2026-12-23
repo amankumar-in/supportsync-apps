@@ -89,6 +89,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
             Boolean(labelOf(r, 'medication_id')) && ['Medication on the list', labelOf(r, 'medication_id')], Boolean(r.sensitive) && ['Restricted', 'Yes'], Boolean(r.notes) && ['Notes', String(r.notes)],
           ]} />
         </Section>
+        {d.continued.length > 0 && <Notice of={d.continued.map((m) => ({ tone: 'info' as const, title: m.text, why: `Reason for continuing: ${m.reason}` }))} />}
         {warnings.length > 0 && <Section title="Warnings when ordered"><ul className="md-plain">{warnings.map((w) => <li key={w.text}>{w.text}</li>)}</ul><Facts items={[['Reason for continuing', String(r.override_reason ?? '')]]} /></Section>}
         <Section title="Order and signature">
           <Facts items={[

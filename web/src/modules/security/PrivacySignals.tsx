@@ -20,7 +20,7 @@ const OUTCOME: Record<string, [string, string]> = { explained: ['Explained', 'gr
 export function PrivacySignals() {
   const { picklist } = useMeta(); const { message } = App.useApp(); const client = useQueryClient();
   const [status, setStatus] = useState<'to_review' | 'all'>('to_review');
-  const q = useQuery({ queryKey: ['privacy-signals', status], queryFn: () => act<{ signals: Signal[] }>('list_privacy_signals', { status }) });
+  const q = useQuery({ queryKey: ['privacy-signals', status], queryFn: () => act<{ signals: Signal[]; country_known: boolean | null }>('list_privacy_signals', { status }) });
   const [picked, setPicked] = useState<Signal | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [form] = Form.useForm(); const outcome = Form.useWatch('outcome', form) as string | undefined;
   const open = picked && !picked.reviewed_at;
@@ -40,6 +40,7 @@ export function PrivacySignals() {
     <>
       <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_review', label: 'To review' }, { value: 'all', label: 'All' }]} /></div>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The signals could not be loaded. Try again." />}
+      {q.data?.country_known === false && <Alert type="warning" showIcon className="ss-gap-bottom" title="Country not available" description="The country of a sign-in is not passed on to SupportSync, so a sign-in from a new country is not noticed." />}
       <DataTable<Signal> rowKey="id" loading={q.isLoading} dataSource={q.data?.signals ?? []} cards={['title', 'user']} opens={{ run: (s) => setPicked(s) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No signals' }} columns={[
         { title: 'Signal', key: 'title', render: (_, s) => <strong>{s.title}</strong> }, { title: 'Staff', key: 'user', render: (_, s) => s.user_name },
         { title: 'What was noticed', key: 'facts', render: (_, s) => s.facts.map((f) => `${f.name}: ${f.value}`).join('. ') }, { title: 'Last noticed', key: 'last', render: (_, s) => formatDateTime(s.last_at) },

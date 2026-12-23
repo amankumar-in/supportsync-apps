@@ -15,6 +15,7 @@ import { takeStep, type Step } from '../compliance/flow.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
+import { continueMatch, RESTRICTED_MATCH, sameOnChart } from './chart-check.js';
 import { amountText, chartWarnings, directions, frequency, planProblem, type Hold, type MedSettings, type Plan, type Warning } from './rules.js';
 import { assertMedsOn, mayDo, medManager } from './settings.js';
 
@@ -33,11 +34,12 @@ export const planOf = (r: Record<string, unknown>): Plan => ({
 });
 
 /** What the chart can say about a medication before it is ordered. */
-export async function checkMedication(ctx: Ctx, memberId: string, name: string, replacing: string | null): Promise<Warning[]> {
+export async function checkMedication(ctx: Ctx, memberId: string, name: string, same: { replaces_id?: string | null; medication_id?: string | null }): Promise<Warning[]> {
+  if (!works(ctx) || !ctx.can('med_order.create')) throw forbidden('Your role does not allow you to write medication orders.');
   await getRecord(ctx, 'member', memberId);
   const allergies = await query<{ allergen: string; reaction: string | null }>(`select allergen, reaction from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true`, [ctx.agency.id, memberId]);
-  const orders = await query<{ id: string; name: string; number: string }>(`select id, name, number from o_med_order where agency_id = $1 and member_id = $2 and deleted_at is null and status = any($3) ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'}`, [ctx.agency.id, memberId, OPEN]);
-  return chartWarnings(name, allergies, orders.filter((o) => o.id !== replacing));
+  const found = await sameOnChart(ctx, memberId, name, { order_id: same.replaces_id, medication_id: same.medication_id });
+  return [...chartWarnings(name, allergies, []), ...found.shown.map((t) => ({ kind: 'duplicate' as const, text: t.number ? `Already ordered: ${t.name}, ${t.number}` : `Already on the medication list: ${t.name}`, ...(t.sensitive ? { restricted: true as const } : {}) })), ...(found.restricted ? [{ kind: 'restricted' as const, text: RESTRICTED_MATCH, restricted: true as const }] : [])];
 }
 
 export interface OrderInput {
@@ -75,7 +77,7 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
     if (input.authorization_on > today) throw badRequest('Authorization date cannot be in the future.');
     if (input.authorization_expires && input.authorization_expires < today) throw badRequest('This authorization has expired.');
   }
-  const warnings = await checkMedication(ctx, member.id, input.name, input.replaces_id ?? null);
+  const warnings = await checkMedication(ctx, member.id, input.name, input); const open = warnings.filter((w) => !w.restricted);
   if (warnings.length && !input.override_reason?.trim()) throw badRequest(`${warnings.map((w) => w.text).join('. ')}. Enter a reason for continuing.`);
   const [unit, route] = [await label(ctx, 'med_unit', input.dose_unit, 'Dose unit'), await label(ctx, 'med_route', input.route, 'Route')];
   const prescriberName = staff ? (await query<{ name: string }>(`select name from "user" where id = $1`, [input.prescriber_id]))[0]!.name : input.prescriber_name!.trim();
@@ -83,8 +85,10 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
   const status = staff ? 'unsigned' : s.second_check ? 'unchecked' : 'active';
   const order = await sysCreate(ctx, MED_ORDER, {
     ...input, name: input.name.trim(), units_per_dose: input.units_per_dose ?? input.dose_amount, episode_id: episode?.id ?? null, prescriber_id: staff ? input.prescriber_id : null, prescriber_name: prescriberName, directions: directions({ ...plan, ...input } as Parameters<typeof directions>[0], unit, route),
-    signed_copy_due: input.origin === 'phone' && s.phone_sign_days ? addDays(input.ordered_on, s.phone_sign_days) : null, warnings, override_reason: warnings.length ? input.override_reason : null, holds: [], entered_by: ctx.user.id, status, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true,
+    signed_copy_due: input.origin === 'phone' && s.phone_sign_days ? addDays(input.ordered_on, s.phone_sign_days) : null, warnings: open, override_reason: open.length ? input.override_reason : null, holds: [], entered_by: ctx.user.id, status, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true,
   });
+  // What is restricted stays out of the order, which more people read than the person who wrote it.
+  if (warnings.some((w) => w.kind === 'restricted')) await continueMatch(ctx, member.id, input.name, { object: MED_ORDER, id: order.id }, input.override_reason!.trim());
   await onWaiting(ctx, order);
   if (status === 'active') await activate(ctx, order);
   if (input.authorization === 'emergency') await createTask(ctx, { subject: `Request court authorization for ${order.number}`, member_id: member.id, assignee_id: ctx.user.id, priority: 'urgent', due_date: addBusinessDays(input.ordered_on, 2, (await agencySetup(ctx.agency.id)).calendar), source: 'Medications', source_key: `${MED_ORDER}:${order.id}:authorization` });
@@ -111,7 +115,7 @@ async function listed(ctx: Ctx, id: string, patch: Record<string, unknown>, why:
 /** The order starts: the medication list says the same, and the order it replaces ends where this one begins. */
 export async function activate(ctx: Ctx, r: RecordRow): Promise<void> {
   const unit = (await picklistOptions(ctx.agency.id, 'med_unit')).find((o) => o.value === r.dose_unit)?.label ?? ''; const old = r.replaces_id ? await getRecord(ctx, MED_ORDER, String(r.replaces_id), { system: true }) : null;
-  const facts = { name: r.name, dose: [amountText(Number(r.dose_amount), unit), r.strength].filter(Boolean).join(', '), route: r.route, frequency: frequency({ ...planOf(r), prn_symptoms: r.prn_symptoms as string | null, prn_min_hours: r.prn_min_hours == null ? null : Number(r.prn_min_hours), prn_max_doses: r.prn_max_doses == null ? null : Number(r.prn_max_doses) }), as_needed: r.schedule === 'prn', indication: r.indication, prescriber: r.prescriber_name, status: 'active', stop_date: null, stop_reason: null, source: 'prescriber', last_verified_on: agencyToday(ctx), controlled: Boolean(r.controlled_schedule), sensitive: r.sensitive === true };
+  const facts = { name: r.name, dose: [amountText(Number(r.dose_amount), unit), r.strength].filter(Boolean).join(', '), route: r.route, frequency: frequency({ ...planOf(r), prn_symptoms: r.prn_symptoms as string | null, prn_min_hours: r.prn_min_hours == null ? null : Number(r.prn_min_hours), prn_max_doses: r.prn_max_doses == null ? null : Number(r.prn_max_doses) }), as_needed: r.schedule === 'prn', indication: r.indication, prescriber: r.prescriber_name, status: 'active', stop_date: null, stop_reason: null, source: 'prescriber', last_verified_on: agencyToday(ctx), controlled: Boolean(r.controlled_schedule), ...(r.sensitive === true ? { sensitive: true } : {}) };
   let medicationId = (r.medication_id ?? old?.medication_id ?? null) as string | null;
   if (medicationId) await listed(ctx, medicationId, facts, `Medication order ${r.number}`);
   else medicationId = (await sysCreate(ctx, 'medication', { ...facts, member_id: r.member_id, start_date: dayIn(ctx.agency.timezone, new Date(iso(r.start_at))) })).id;

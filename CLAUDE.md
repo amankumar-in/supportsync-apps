@@ -109,6 +109,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
 - A file about a member opens with another record only when the person may open the member or the record is part of that member's chart. A task, a lead or an organization the file hangs on is not enough (`memberFileSql` in `documents/files.ts`); code that opens a file through a record passes `via`.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
+- A check never stays silent because something was hidden. A new medication or prescription is compared with everything on the chart by `sameOnChart` (`modules/meds/chart-check.ts`): a match with something restricted
+  is told in neutral words to the person who orders, needs a reason, and is logged. A list, date, measure or count that leaves restricted records out says so with `LeftOut` (`web/src/platform/LeftOut.tsx`), always in the same words, and an AI text with `NotRead`.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
 - Compliance items (grievance, incident report, privacy incident, records request) are never seen by the staff member they are

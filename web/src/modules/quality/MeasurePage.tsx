@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Collapse, Dropdown, Form, Input, Modal, Select, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { LeftOut } from '../../platform/LeftOut';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -33,6 +34,7 @@ export function MeasurePage() {
     <div className="ss-page">
       <header className="ss-page-head"><div><Link to={`/reports/quality${search}`} className="mb-back">Quality measures</Link><Typography.Title level={3} className="ss-page-title">{m.name}</Typography.Title><Typography.Text type="secondary">{m.about}</Typography.Text></div>{can('data.export') && <Button onClick={csv}>Export CSV</Button>}</header>
       <ScopeBar scope={scope} set={set} />
+      <LeftOut />
       <dl className="qm-facts"><div><dt>Rate</dt><dd>{data.rate === null ? '—' : `${data.rate}%`}</dd></div>{data.target !== null && <div><dt>Target</dt><dd>{m.higher ? '' : 'up to '}{data.target}%</dd></div>}{data.parts.map((p) => <div key={p.key}><dt>{p.label}</dt><dd>{p.rate === null ? '—' : `${p.rate}%`}</dd></div>)}<div><dt>Counted</dt><dd>{data.met + data.gap}</dd></div></dl>
       <Collapse ghost size="small" className="qm-how" items={[{ key: 'how', label: 'How it is calculated', children: <How m={m} /> }]} />
       <Tabs activeKey={tab} onChange={(k) => { setPicked([]); const next = new URLSearchParams(params); next.set('tab', k); setParams(next, { replace: true }); }} items={[{ key: 'gap', label: `Gaps (${n('gap')})` }, { key: 'met', label: `Met (${n('met')})` }, { key: 'other', label: `Not counted (${n('other')})` }]} />
