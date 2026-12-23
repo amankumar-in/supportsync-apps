@@ -855,7 +855,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
       nextPages[page.key] = pageOn;
       for (const section of page.sections) {
         const sectionOn = pageOn && testCondition(section.showIf, scope);
-        for (const field of section.fields) nextVisible[field.key] = sectionOn && !field.hidden && testCondition(field.showIf, scope);
+        for (const field of section.fields) nextVisible[field.key] = sectionOn && !field.hidden && field.type !== 'hidden' && testCondition(field.showIf, scope);
       }
     }
     const nextEffective: Answers = {};

@@ -2,21 +2,23 @@
 // preview and the public member page, so it must not depend on being signed in (no useMeta here).
 // Show/hide, required, validation, calculated values and scores come from forms-eval.ts, the same code the server runs.
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
-import { DeleteOutlined, PaperClipOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Grid, Input, InputNumber, Rate, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Fold } from '../../ui/Page';
 import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
-import { displayValue, evaluateForm, isEmpty, isInput, normalizeYesNo, tr, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
+import { applyMask, displayValue, evaluateForm, isEmpty, isInput, isSignature, maskPattern, normalizeYesNo, otherKey, pipe, tr, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
 import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
 const TEXT: Record<Lang, Record<string, string>> = {
-  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'questions still to answer', prefilled: 'Filled in from', check: 'Check that it is still right.' },
-  es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.' },
+  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'questions still to answer', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
+  es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.', other: 'Especifique', accept: 'Acepto', signLater: 'Usted firma después de enviar el formulario', signStaff: 'Se firma cuando el personal firma el formulario', up: 'Subir', down: 'Bajar', front: 'Frente', back: 'Espalda', mark: 'Toque el dibujo para marcar un lugar', note: '¿Qué hay allí?', scan: 'Escanear una foto', noCode: 'No se encontró un código en esa foto.', from: 'Desde', to: 'Hasta', first: 'Nombre', middle: 'Segundo nombre', last: 'Apellido', prefix: 'Tratamiento', suffix: 'Sufijo', photo: 'Tomar una foto', audio: 'Grabar audio', video: 'Grabar video', filesStaff: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', filesNone: 'No se puede adjuntar un archivo aquí.', saveFail: 'No se pudo guardar el archivo.', lines: 'Pregunta' },
 };
 
 const PREFILL_SOURCE: Array<[string, string]> = [['member.', 'the member’s record'], ['episode.', 'the episode'], ['staff.', 'your profile'], ['agency.', 'the agency’s settings'], ['today', 'today’s date']];
@@ -49,6 +51,8 @@ export interface FormRendererProps {
   signedIn?: boolean;
   /** The record that attached files are filed on. */
   attachTo?: { object: string; id: string };
+  /** Where the person is not signed in to the staff app: sends one file and answers what was stored. */
+  upload?: (field: string, file: File) => Promise<FileValue>;
   /** Keys of fields that were carried forward or prefilled, with the words to show under them. */
   marks?: Record<string, ReactNode>; /** Why a question has no answer, by field. */ openWords?: Map<string, string>;
   /** Staff forms: “Write with AI” on long answers. */
@@ -74,61 +78,10 @@ export function focusFormField(prefix: string, key: string) {
   window.setTimeout(() => target?.focus({ preventScroll: true }), 250);
 }
 
-// ----- Signature -----
 export interface SignatureValue { name?: string; image?: string; signedAt?: string }
-export function SignaturePad({ value, onChange, disabled, lang = 'en', id }: { value?: SignatureValue | null; onChange?: (value: SignatureValue | null) => void; disabled?: boolean; lang?: Lang; id?: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef(false);
-  const t = TEXT[lang];
-  const current = value ?? {};
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const ratio = window.devicePixelRatio || 1;
-    el.width = Math.max(200, el.clientWidth) * ratio; el.height = 140 * ratio;
-    const g = el.getContext('2d');
-    if (!g) return;
-    g.scale(ratio, ratio); g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
-    g.strokeStyle = getComputedStyle(el).color;
-    if (value?.image) { const img = new Image(); img.onload = () => g.drawImage(img, 0, 0, el.clientWidth, 140); img.src = value.image; }
-    // Drawn once when the pad appears; later strokes are kept on the canvas itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const point = (e: React.PointerEvent<HTMLCanvasElement>) => { const r = e.currentTarget.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const start = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (disabled) return;
-    const g = e.currentTarget.getContext('2d'); if (!g) return;
-    e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true;
-    const p = point(e); g.beginPath(); g.moveTo(p.x, p.y);
-  };
-  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return;
-    const g = e.currentTarget.getContext('2d'); if (!g) return;
-    const p = point(e); g.lineTo(p.x, p.y); g.stroke();
-  };
-  const end = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return;
-    drawing.current = false;
-    onChange?.({ ...current, image: e.currentTarget.toDataURL('image/png'), signedAt: new Date().toISOString() });
-  };
-  const clear = () => {
-    const el = canvas.current; const g = el?.getContext('2d');
-    if (el && g) g.clearRect(0, 0, el.width, el.height);
-    onChange?.(current.name ? { name: current.name } : null);
-  };
-  return (
-    <div className="cl-sign">
-      <div className="cl-sign-box">
-        <canvas ref={canvas} className="cl-sign-canvas" aria-label={t.signHere} onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerLeave={end} />
-        <span className="cl-sign-hint" aria-hidden>{t.signHere}</span>
-      </div>
-      <div className="cl-sign-row">
-        <Input id={id} disabled={disabled} size="large" autoComplete="off" placeholder={t.typedName} aria-label={t.typedName} value={current.name ?? ''} onChange={(e) => onChange?.(e.target.value || current.image ? { ...current, name: e.target.value, signedAt: current.signedAt ?? new Date().toISOString() } : null)} />
-        <Button icon={<UndoOutlined />} disabled={disabled || !current.image} onClick={clear}>{t.clear}</Button>
-      </div>
-    </div>
-  );
-}
+export interface FileValue { id?: string; name: string; size?: number; type?: string }
+/** A signature is never drawn into a form: it is given afterwards, in the signer's own signing session. */
+const SignLater = ({ field, lang }: { field: FormField; lang: Lang }) => <div className="cl-sign-later"><Icon name="signature" />{field.signer === 'staff' ? TEXT[lang].signStaff : TEXT[lang].signLater}</div>;
 
 // ----- Record lookup (stores the id and the name shown) -----
 function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
@@ -139,7 +92,7 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (
     <Select
-      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} loading={query.isFetching}
+      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} aria-label={TEXT[lang].search} loading={query.isFetching}
       value={picked?.id} options={options.map((o) => ({ value: o.id, label: o.name }))} notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
       onChange={(next) => onChange(next ? { id: next, name: options.find((o) => o.id === next)?.name } : null)}
     />
@@ -147,7 +100,7 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
 }
 
 // ----- One input -----
-interface InputCtx { lang: Lang; touch: boolean; narrow: boolean; signedIn: boolean; evaluation: FormEvaluation | null; attachTo?: { object: string; id: string } }
+interface InputCtx { lang: Lang; touch: boolean; narrow: boolean; signedIn: boolean; evaluation: FormEvaluation | null; attachTo?: { object: string; id: string }; upload?: FormRendererProps['upload'] }
 const optionValue = (o: FormOption) => o.value;
 const sameValue = (a: unknown, b: unknown) => String(a) === String(b);
 
@@ -220,15 +173,129 @@ function ChoiceGrid({ rows, options, values, onPick, c, errors, idFor }: { rows:
   );
 }
 
-/** Files belong to the record the form is on. Where the person is not signed in there is nowhere safe to put one, so none is taken. */
+/** Files belong to the record the form is on. Where there is nowhere safe to put one, none is taken. */
 function FileAnswer({ field, value, onChange, id, size, disabled, c }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; size?: 'large' | 'middle' | 'small'; disabled?: boolean; c: InputCtx }) {
-  const { message } = App.useApp(); const [busy, setBusy] = useState(false); const files = Array.isArray(value) ? (value as Array<{ id?: string; name: string; size?: number }>) : []; const max = field.validation?.maxFiles; const now = useRef(files); useEffect(() => { now.current = files; });
-  if (!c.attachTo) return <Typography.Text type="secondary" id={id}>{files.length ? files.map((f) => f.name).join(', ') : c.signedIn ? 'No file can be attached here.' : c.lang === 'es' ? 'Entregue los archivos al personal. No se pueden adjuntar aquí.' : 'Give files to staff. They can’t be attached here.'}</Typography.Text>;
-  const add = async (file: File) => { setBusy(true); try { const r = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: c.attachTo!.object, record_id: c.attachTo!.id, description: tr(field.label, 'en') }, () => undefined).done; const d = (r.results ?? [])[0] as { document?: { id: string; name: string }; message?: string } | undefined; if (!d?.document) throw new Error(d?.message ?? 'The file could not be saved.'); onChange([...now.current, { id: d.document.id, name: d.document.name, size: file.size, type: file.type }]); } catch (e) { void message.error(e instanceof Error ? e.message : 'The file could not be saved.'); } finally { setBusy(false); } };
+  const { message } = App.useApp(); const [busy, setBusy] = useState(false); const files = Array.isArray(value) ? (value as FileValue[]) : []; const max = field.validation?.maxFiles; const now = useRef(files); useEffect(() => { now.current = files; });
+  const t = TEXT[c.lang];
+  if (!c.attachTo && !c.upload) return <Typography.Text type="secondary" id={id}>{files.length ? files.map((f) => f.name).join(', ') : c.signedIn ? t.filesNone : t.filesStaff}</Typography.Text>;
+  const send = async (file: File): Promise<FileValue> => {
+    if (c.upload) return c.upload(field.key, file);
+    const r = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: c.attachTo!.object, record_id: c.attachTo!.id, description: tr(field.label, 'en') }, () => undefined).done;
+    const d = (r.results ?? [])[0] as { document?: { id: string; name: string }; message?: string } | undefined;
+    if (!d?.document) throw new Error(d?.message ?? t.saveFail);
+    return { id: d.document.id, name: d.document.name, size: file.size, type: file.type };
+  };
+  const add = async (file: File) => { setBusy(true); try { onChange([...now.current, await send(file)]); } catch (e) { void message.error(e instanceof Error ? e.message : t.saveFail); } finally { setBusy(false); } };
+  const accept = field.capture ? { photo: 'image/*', audio: 'audio/*', video: 'video/*' }[field.capture] : field.validation?.fileTypes?.join(',');
   return (
     <div className="cl-files">
-      {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable={!disabled} onClose={() => onChange(files.filter((_, j) => j !== i))} icon={<PaperClipOutlined />}>{f.id ? <a href={`/documents?doc=${f.id}`} target="_blank" rel="noreferrer">{f.name}</a> : f.name}</Tag>)}
-      <Upload showUploadList={false} accept={field.validation?.fileTypes?.join(',')} beforeUpload={(file) => { void add(file); return false; }}><Button id={id} icon={<PaperClipOutlined />} size={size} loading={busy} disabled={disabled || (max !== undefined && files.length >= max)}>{TEXT[c.lang].attach}</Button></Upload>
+      {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable={!disabled} onClose={() => onChange(files.filter((_, j) => j !== i))} icon={<Icon name="attach" />}>{f.id && c.attachTo ? <a href={`/documents?doc=${f.id}`} target="_blank" rel="noreferrer">{f.name}</a> : f.name}</Tag>)}
+      <Upload showUploadList={false} accept={accept} {...(field.capture ? { capture: 'environment' as const } : {})} beforeUpload={(file) => { void add(file); return false; }}><Button id={id} icon={<Icon name={field.capture === 'photo' || field.capture === 'video' ? 'video' : field.capture === 'audio' ? 'mic' : 'attach'} />} size={size} loading={busy} disabled={disabled || (max !== undefined && files.length >= max)}>{field.capture ? t[field.capture] : t.attach}</Button></Upload>
+    </div>
+  );
+}
+
+/** A choice marked "Other" asks for the words. */
+function OtherWords({ field, value, c, words, onWords }: { field: FormField; value: unknown; c: InputCtx; words: string; onWords: (v: string) => void }) {
+  const picked = (Array.isArray(value) ? value : [value]).map(String);
+  if (!field.options?.some((o) => o.other && picked.includes(String(o.value)))) return null;
+  return <Input size={c.touch ? 'large' : 'middle'} aria-label={TEXT[c.lang].other} placeholder={TEXT[c.lang].other} maxLength={500} value={words} onChange={(e) => onWords(e.target.value)} />;
+}
+
+function Ranking({ field, value, onChange, c, id }: { field: FormField; value: unknown; onChange: (v: unknown) => void; c: InputCtx; id: string }) {
+  const options = field.options ?? [];
+  const given = Array.isArray(value) ? value.map(String) : [];
+  // Until the person moves something, the order shown is not an answer.
+  const order = [...given, ...options.map((o) => String(o.value)).filter((v) => !given.includes(v))];
+  const move = (i: number, by: number) => { const next = [...order]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x!); onChange(next.map((v) => options.find((o) => String(o.value) === v)!.value)); };
+  const t = TEXT[c.lang];
+  return (
+    <ol className={`cl-rank${given.length ? '' : ' is-unset'}`} id={id}>
+      {order.map((v, i) => { const label = tr(options.find((o) => String(o.value) === v)?.label, c.lang); return (
+        <li key={v}><span className="cl-rank-n ss-num">{i + 1}</span><span className="cl-rank-name">{label}</span>
+          <Button size={c.touch ? 'large' : 'small'} type="text" icon={<Icon name="up" />} aria-label={`${t.up}: ${label}`} disabled={i === 0} onClick={() => move(i, -1)} />
+          <Button size={c.touch ? 'large' : 'small'} type="text" icon={<Icon name="down" />} aria-label={`${t.down}: ${label}`} disabled={i === order.length - 1} onClick={() => move(i, 1)} />
+        </li>
+      ); })}
+    </ol>
+  );
+}
+
+function CellGrid({ field, value, onChange, c, id }: { field: FormField; value: unknown; onChange: (v: unknown) => void; c: InputCtx; id: string }) {
+  const cell = field.grid?.cell ?? 'single';
+  const current = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const choices = (field.options ?? []).map((o) => ({ value: o.value, label: tr(o.label, c.lang) }));
+  const columns = cell === 'single' || cell === 'checkbox' ? choices.map((o) => ({ key: String(o.value), label: o.label })) : (field.grid?.cols ?? []).map((x) => ({ key: x.key, label: tr(x.label, c.lang) }));
+  const set = (row: string, v: unknown) => onChange({ ...current, [row]: v });
+  const control = (row: string, col: { key: string; label: string }, rowLabel: string) => {
+    const name = `${rowLabel}: ${col.label}`;
+    if (cell === 'single') return <input type="radio" className="cl-grid-radio" name={`${id}-${row}`} aria-label={name} checked={String(current[row] ?? '') === col.key} onChange={() => set(row, choices.find((o) => String(o.value) === col.key)!.value)} />;
+    if (cell === 'checkbox') { const list = (Array.isArray(current[row]) ? current[row] : []) as unknown[]; return <Checkbox aria-label={name} checked={list.map(String).includes(col.key)} onChange={(e) => set(row, e.target.checked ? [...list, choices.find((o) => String(o.value) === col.key)!.value] : list.filter((x) => String(x) !== col.key))} />; }
+    const line = (current[row] ?? {}) as Record<string, unknown>;
+    return cell === 'dropdown'
+      ? <Select aria-label={name} className="ss-full" allowClear showSearch={searchBox(choices.length)} value={(line[col.key] as string) ?? undefined} onChange={(v) => set(row, { ...line, [col.key]: v })} options={choices} />
+      : <Input aria-label={name} value={(line[col.key] as string) ?? ''} onChange={(e) => set(row, { ...line, [col.key]: e.target.value })} />;
+  };
+  const marks = cell === 'single' || cell === 'checkbox';
+  return (
+    <div className={`cl-grid-wrap${c.narrow ? ' is-stacked' : ''}`} id={id}>
+      <table className="cl-grid">
+        <thead><tr><th scope="col"><span className="ss-sr-only">{TEXT[c.lang].lines}</span></th>{columns.map((x) => <th key={x.key} scope="col">{x.label}</th>)}</tr></thead>
+        <tbody>{(field.rows ?? []).map((r) => (
+          <tr key={r.key}><th scope="row">{tr(r.label, c.lang)}</th>
+            {columns.map((x) => <td key={x.key} data-col={x.label}><label className={marks ? 'cl-grid-cell' : undefined}>{control(r.key, x, tr(r.label, c.lang))}</label></td>)}
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Front and back of a body, drawn here, or the form's own picture. A press puts a numbered mark. */
+function BodyMap({ field, value, onChange, c, id, disabled }: { field: FormField; value: unknown; onChange?: (v: unknown) => void; c: InputCtx; id: string; disabled?: boolean }) {
+  const marks = (Array.isArray(value) ? value : []) as BodyMark[];
+  const t = TEXT[c.lang];
+  const sides = field.image ? (['front'] as const) : (['front', 'back'] as const);
+  const add = (side: 'front' | 'back', e: React.MouseEvent<SVGSVGElement>) => {
+    if (disabled || !onChange || marks.length >= 40) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    onChange([...marks, { side, x: Math.round(((e.clientX - r.left) / r.width) * 1000) / 1000, y: Math.round(((e.clientY - r.top) / r.height) * 1000) / 1000 }]);
+  };
+  return (
+    <div className="cl-body" id={id}>
+      <div className="cl-body-sides">
+        {sides.map((side) => (
+          <figure key={side}>
+            <svg viewBox="0 0 100 220" role="img" tabIndex={onChange ? 0 : undefined} aria-label={`${field.image ? '' : t[side]} ${onChange ? t.mark : ''}`} onClick={(e) => add(side, e)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && onChange && !disabled) onChange([...marks, { side, x: 0.5, y: 0.4 }]); }}>
+              {field.image ? <image href={field.image} width="100" height="220" preserveAspectRatio="xMidYMid meet" /> : <path className="cl-body-line" d="M50 6a13 13 0 1 1 0 26a13 13 0 1 1 0-26M44 34h12l2 6l18 6l5 18l8 42l-7 3l-11-36l-4-9l-2 30l6 26l-3 48l-3 42h-11l-1-44l-3-36l-3 36l-1 44H35l-3-42l-3-48l6-26l-2-30l-4 9l-11 36l-7-3l8-42l5-18l18-6z" />}
+              {!field.image && side === 'back' && <path className="cl-body-line" d="M50 46v60M38 108q12 8 24 0" />}
+              {marks.map((m, i) => (m.side === side ? <g key={i} className="cl-body-mark"><circle cx={m.x * 100} cy={m.y * 220} r="5" /><text x={m.x * 100} y={m.y * 220 + 2.5} textAnchor="middle">{i + 1}</text></g> : null))}
+            </svg>
+            {!field.image && <figcaption>{t[side]}</figcaption>}
+          </figure>
+        ))}
+      </div>
+      {marks.map((m, i) => (
+        <div key={i} className="cl-body-row"><span className="ss-num">{i + 1}</span><span>{field.image ? '' : t[m.side]}</span>
+          {onChange ? <><Input aria-label={`${t.note} ${i + 1}`} placeholder={t.note} maxLength={200} value={m.note ?? ''} onChange={(e) => onChange(marks.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))} />
+            <Button type="text" icon={<Icon name="trash" />} aria-label={`${t.remove} ${i + 1}`} onClick={() => onChange(marks.filter((_, j) => j !== i))} /></> : <span>{m.note}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CodeInput({ value, onChange, id, size, c, disabled }: { value: unknown; onChange: (v: unknown) => void; id: string; size: 'large' | 'middle'; c: InputCtx; disabled?: boolean }) {
+  const { message } = App.useApp(); const [busy, setBusy] = useState(false); const t = TEXT[c.lang];
+  const scan = async (file: File) => {
+    setBusy(true);
+    try { const r = (await uploadFile('/api/forms/scan-code', file, {}, () => undefined).done) as { text?: string | null }; if (r.text) onChange(r.text); else void message.warning(t.noCode); }
+    catch (e) { void message.error(e instanceof Error ? e.message : t.noCode); } finally { setBusy(false); }
+  };
+  return (
+    <div className="cl-code"><Input id={id} size={size} disabled={disabled} maxLength={500} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />
+      {c.signedIn && !disabled && <Upload showUploadList={false} accept="image/*" capture="environment" beforeUpload={(f) => { void scan(f); return false; }}><Button size={size} loading={busy}>{t.scan}</Button></Upload>}
     </div>
   );
 }
@@ -243,7 +310,7 @@ function RepeatingGroup({ field, value, onChange, c, id }: { field: FormField; v
     <div className="cl-rows" id={id}>
       {rows.map((row, index) => (
         <div key={index} className="cl-row-card">
-          <div className="cl-row-head"><Typography.Text strong>{t.row} {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => onChange(rows.filter((_, i) => i !== index))}>{t.remove}</Button></div>
+          <div className="cl-row-head"><Typography.Text strong>{t.row} {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => onChange(rows.filter((_, i) => i !== index))}>{t.remove}</Button></div>
           <div className="cl-row-grid">
             {columns.map((column) => {
               const cid = `${id}-${index}-${column.key}`;
@@ -257,7 +324,7 @@ function RepeatingGroup({ field, value, onChange, c, id }: { field: FormField; v
           </div>
         </div>
       ))}
-      <Button icon={<PlusOutlined />} size={c.touch ? 'large' : 'middle'} disabled={max !== undefined && rows.length >= max} onClick={() => onChange([...rows, {}])}>{t.addRow}</Button>
+      <Button icon={<Icon name="plus" />} size={c.touch ? 'large' : 'middle'} disabled={max !== undefined && rows.length >= max} onClick={() => onChange([...rows, {}])}>{t.addRow}</Button>
     </div>
   );
 }
@@ -267,8 +334,38 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
   const size = c.touch ? 'large' : 'middle';
   const placeholder = tr(field.placeholder, c.lang) || undefined;
   const disabled = field.readOnly;
+  const mask = field.validation?.mask;
   switch (field.type) {
-    case 'short_text': return <Input id={id} size={size} disabled={disabled} placeholder={placeholder} maxLength={field.validation?.maxLength ?? 500} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
+    case 'short_text': return <Input id={id} size={size} disabled={disabled} placeholder={placeholder ?? (mask ? maskPattern(mask) : undefined)} maxLength={field.validation?.maxLength ?? 500} value={(value as string) ?? ''} onChange={(e) => onChange(mask ? applyMask(mask, e.target.value) : e.target.value)} />;
+    case 'url': return <Input id={id} size={size} type="url" inputMode="url" autoComplete="off" disabled={disabled} placeholder={placeholder ?? 'https://'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
+    case 'barcode': return <CodeInput id={id} size={size} c={c} disabled={disabled} value={value} onChange={onChange} />;
+    case 'currency': return <InputNumber id={id} size={size} className="cl-number" prefix="$" disabled={disabled} inputMode="decimal" precision={2} min={field.validation?.min} max={field.validation?.max} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
+    case 'datetime': {
+      const [day = '', at = ''] = String(value ?? '').split('T');
+      return <div className="cl-pair"><DateInput id={id} disabled={disabled} value={day || undefined} onChange={(v) => onChange(v ? `${v}T${at}` : null)} /><TimeInput id={`${id}-t`} disabled={disabled || !day} value={at || undefined} onChange={(v) => onChange(`${day}T${v ?? ''}`)} /></div>;
+    }
+    case 'date_range': {
+      const r = (value ?? {}) as { from?: string; to?: string };
+      const set = (k: 'from' | 'to', v: unknown) => { const next = { ...r, [k]: v || undefined }; onChange(next.from || next.to ? next : null); };
+      return <div className="cl-pair" role="group" aria-labelledby={labelledBy}><label>{t.from}<DateInput id={id} disabled={disabled} value={r.from} onChange={(v) => set('from', v)} /></label><label>{t.to}<DateInput id={`${id}-to`} disabled={disabled} value={r.to} onChange={(v) => set('to', v)} /></label></div>;
+    }
+    case 'person_name': {
+      const p = (value ?? {}) as Record<string, string>;
+      return <div className="cl-person" role="group" aria-labelledby={labelledBy}>{(['prefix', 'first', 'middle', 'last', 'suffix'] as const).map((k) => <Input key={k} id={k === 'first' ? id : undefined} className={`cl-person-${k}`} size={size} autoComplete="off" disabled={disabled} aria-label={t[k]} placeholder={t[k]} value={p[k] ?? ''} onChange={(e) => onChange({ ...p, [k]: e.target.value })} />)}</div>;
+    }
+    case 'rating': {
+      const max = field.scale?.max ?? 5;
+      if (field.icon === 'smileys') { const faces = ['😞', '🙁', '😐', '🙂', '😀']; return <Radio.Group id={id} aria-labelledby={labelledBy} size="large" optionType="button" disabled={disabled} value={value === undefined ? undefined : Number(value)} onChange={(e) => onChange(e.target.value)} options={faces.map((f, i) => ({ value: i + 1, label: <span role="img" aria-label={`${i + 1}`}>{f}</span> }))} />; }
+      return <div id={id}><Rate count={max} disabled={disabled} value={Number(value ?? 0)} onChange={(v) => onChange(v || null)} /></div>;
+    }
+    case 'slider': {
+      const scale = field.scale ?? { min: 0, max: 10 };
+      return <div className="cl-scale-slider"><Slider aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} step={scale.step ?? 1} value={value === undefined ? undefined : Number(value)} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} value={value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} /></div>;
+    }
+    case 'ranking': return <Ranking field={field} value={value} onChange={onChange} c={c} id={id} />;
+    case 'grid': return <CellGrid field={field} value={value} onChange={onChange} c={c} id={id} />;
+    case 'terms': return <div className="cl-terms">{field.help && <div className="cl-terms-text" tabIndex={0}>{tr(field.help, c.lang)}</div>}<Checkbox id={id} disabled={disabled} checked={value === 'accepted'} onChange={(e) => onChange(e.target.checked ? 'accepted' : null)}>{t.accept}</Checkbox></div>;
+    case 'body_map': return <BodyMap field={field} value={value} onChange={onChange} c={c} id={id} disabled={disabled} />;
     case 'email': return <Input id={id} size={size} type="email" inputMode="email" autoComplete="off" disabled={disabled} placeholder={placeholder ?? 'name@example.com'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'phone': return <Input id={id} size={size} type="tel" inputMode="tel" autoComplete="off" disabled={disabled} placeholder={placeholder ?? '(555) 555-0100'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'long_text': return <PhraseArea id={id} size={size} disabled={disabled} placeholder={placeholder} autoSize={{ minRows: 3, maxRows: 16 }} spellCheck value={(value as string) ?? ''} onChange={onChange} />;
@@ -288,7 +385,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'dropdown': {
       const options = field.options ?? [];
       const selected = options.find((o) => sameValue(o.value, value));
-      return <Select id={id} size={size} className="ss-full" allowClear disabled={disabled} placeholder={placeholder ?? t.choose} showSearch={{ optionFilterProp: 'label' }} value={selected?.value} onChange={(v) => onChange(v ?? null)} options={options.map((o) => ({ value: o.value, label: tr(o.label, c.lang) }))} />;
+      return <Select id={id} size={size} className="ss-full" allowClear disabled={disabled} placeholder={placeholder ?? t.choose} showSearch={searchBox(options.length)} value={selected?.value} onChange={(v) => onChange(v ?? null)} options={options.map((o) => ({ value: o.value, label: tr(o.label, c.lang) }))} />;
     }
     case 'scale': {
       const scale = field.scale ?? { min: 0, max: 10 };
@@ -309,7 +406,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
       return <ChoiceGrid rows={(field.rows ?? []).map((r) => ({ ...r }))} options={field.options ?? []} values={current} onPick={(rowKey, v) => onChange({ ...current, [rowKey]: v })} c={c} idFor={(rowKey) => `${id}-${rowKey}`} />;
     }
     case 'table': return <RepeatingGroup field={field} value={value} onChange={onChange} c={c} id={id} />;
-    case 'signature': return <SignaturePad id={id} lang={c.lang} disabled={disabled} value={value as SignatureValue | null} onChange={onChange} />;
+    case 'signature': case 'initials': return <SignLater field={field} lang={c.lang} />;
     case 'file': return <FileAnswer field={field} value={value} onChange={onChange} id={id} size={size} disabled={disabled} c={c} />;
     case 'lookup':
       return c.signedIn && field.lookup ? <FormLookup object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
@@ -331,7 +428,9 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
 }
 
 function ReadValue({ field, value, lang, open }: { field: FormField; value: unknown; lang: Lang; open?: string }) {
+  if (isSignature(field) && isEmpty(value)) return <SignLater field={field} lang={lang} />;
   if (isEmpty(value)) return <span className="ss-empty">{open ?? TEXT[lang].notAnswered}</span>;
+  if (field.type === 'body_map') return <BodyMap field={field} value={value} c={{ lang, touch: false, narrow: false, signedIn: true, evaluation: null }} id={`read-${field.key}`} />;
   if (field.type === 'signature') {
     const s = value as SignatureValue;
     return <div className="cl-sign-read">{s.image && <img src={s.image} alt={`Signature of ${s.name ?? 'the signer'}`} className="cl-sign-image" />}<div>{s.name}{s.signedAt ? `, ${formatDate(s.signedAt)}` : ''}</div></div>;
@@ -361,13 +460,14 @@ const stripLabel = (message: string, label: string) => {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
-export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo }: FormRendererProps) {
+export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, upload }: FormRendererProps) {
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const local = useFormEvaluation(given ? undefined : def, answers, { ctx, today, lang });
   const evaluation = given ?? local;
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
-  const c: InputCtx = { lang, touch: touch ?? narrow, narrow, signedIn, evaluation, attachTo };
+  const c: InputCtx = { lang, touch: touch ?? narrow, narrow, signedIn, evaluation, attachTo, upload };
+  const words = (text: LText | undefined) => pipe(tr(text, lang), def, evaluation?.values ?? answers, ctx, lang);
   const t = TEXT[lang];
   const errors = useMemo(() => {
     const map: Record<string, string> = {};
@@ -384,6 +484,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     onChange(next, key);
   };
   const visible = (key: string) => evaluation?.visible[key] !== false;
+  const warnings = new Map((evaluation?.warnings ?? []).map((w) => [w.field, w.message]));
   const errorFor = (field: FormField) => {
     const message = errors[field.key];
     if (!message || !(showErrors || touched.has(field.key))) return undefined;
@@ -392,39 +493,47 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
 
   const renderField = (field: FormField) => {
     const id = fieldDomId(idPrefix, field.key);
-    const label = tr(field.label, lang);
+    const label = words(field.label);
     if (field.type === 'heading') return <Typography.Title key={field.key} level={5} className="cl-ff-heading cl-span-4">{label}</Typography.Title>;
-    if (field.type === 'instructions') return <div key={field.key} className="cl-ff-instructions cl-span-4">{label}{field.help ? <div>{tr(field.help, lang)}</div> : null}</div>;
+    if (field.type === 'instructions') return <div key={field.key} className="cl-ff-instructions cl-span-4">{label}{field.help ? <div>{words(field.help)}</div> : null}</div>;
+    if (field.type === 'divider') return <hr key={field.key} className="cl-ff-divider cl-span-4" />;
+    if (field.type === 'image') return <figure key={field.key} className="cl-ff-image cl-span-4"><img src={field.image} alt={label} /></figure>;
     const required = evaluation?.required[field.key] ?? field.required;
     const error = errorFor(field);
     const mark = marks?.[field.key] ?? (prefill.has(field.key) && !isEmpty(answers[field.key]) && editable ? `${t.prefilled} ${prefillSourceLabel(prefill.get(field.key)!.source)}. ${t.check}` : null);
-    const locked = !editable || (prefill.get(field.key)?.editable === false && !isEmpty(answers[field.key]));
-    const span = field.layout?.span ?? (['long_text', 'matrix', 'table', 'signature', 'address', 'multi_choice', 'single_choice', 'scale', 'file'].includes(field.type) ? 4 : 2);
+    const locked = !editable || Boolean(evaluation?.readOnly?.[field.key]) || ['unique_id', 'sequence', 'timestamp'].includes(field.type) || (prefill.get(field.key)?.editable === false && !isEmpty(answers[field.key]));
+    const span = field.layout?.span ?? (['long_text', 'matrix', 'table', 'signature', 'initials', 'address', 'multi_choice', 'single_choice', 'scale', 'file', 'person_name', 'grid', 'ranking', 'body_map', 'terms'].includes(field.type) ? 4 : 2);
     let body: ReactNode;
     if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
     else if (field.type === 'score') body = <div id={id}><ScoreDisplay evaluation={evaluation} scoreKey={field.score} lang={lang} /></div>;
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
     else if (locked) body = <div id={id} className="cl-ff-read"><ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} /></div>;
-    else body = <FieldControl field={field} value={answers[field.key]} onChange={(v) => set(field.key, v)} id={id} c={c} labelledBy={`${id}-l`} />;
+    else {
+      const offered = evaluation?.options?.[field.key];
+      const shown = offered ? { ...field, options: field.options?.filter((o) => offered.includes(o.value)) } : field;
+      const other = otherKey(field.key);
+      body = <><FieldControl field={shown} value={answers[field.key]} onChange={(v) => set(field.key, v)} id={id} c={c} labelledBy={`${id}-l`} /><OtherWords field={field} value={answers[field.key]} c={c} words={String(answers[other] ?? '')} onWords={(v) => set(other, v)} /></>;
+    }
     const head = (
-        <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
+        <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'currency', 'url', 'barcode', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
           {field.number && <span className="cl-ff-num">{field.number}.</span>} {label}
           {required && isInput(field) && editable ? <span className="cl-ff-req" title={t.required} aria-label={t.required}> *</span> : null}
-          {field.sensitive && <Tag className="cl-ff-tag" color="purple" variant="outlined">Restricted</Tag>}
+          {field.sensitive && <Tag className="cl-ff-tag" variant="outlined">Restricted</Tag>}
         </label>
     );
     return (
       <div key={field.key} className={`cl-ff cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
         {ai && field.type === 'long_text' && !locked && !field.sensitive ? <WriteWithAi {...ai} field={field.key} name={label} value={(answers[field.key] as string) ?? ''} onChange={(v) => set(field.key, v)} label={head}>
-          {field.help && <div className="cl-ff-help">{tr(field.help, lang)}</div>}
+          {field.help && <div className="cl-ff-help">{words(field.help)}</div>}
           {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
           {body}
         </WriteWithAi> : <>{head}
-        {field.help && <div className="cl-ff-help">{tr(field.help, lang)}</div>}
+        {field.help && field.type !== 'terms' && <div className="cl-ff-help">{words(field.help)}</div>}
         {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
         {body}</>}
         {mark && <div className="cl-ff-mark">{mark}</div>}
         {error && <div className="cl-ff-error" role="alert">{error}</div>}
+        {!error && editable && warnings.has(field.key) && <div className="cl-ff-warn">{stripLabel(warnings.get(field.key)!, tr(field.label, lang))}</div>}
       </div>
     );
   };
@@ -463,10 +572,12 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   const renderSection = (section: FormSection) => {
     const fields = section.fields.filter((f) => visible(f.key));
     if (!fields.length) return null;
+    // A section marked collapsible opens in place; one with a problem stays open.
+    if (section.collapsible && section.title) return <Fold key={section.key} title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold>;
     return (
       <section key={section.key} className="cl-form-section">
-        {section.title && <Typography.Title level={5} className="cl-form-section-title">{tr(section.title, lang)}</Typography.Title>}
-        {section.description && <Typography.Paragraph type="secondary" className="cl-form-section-desc">{tr(section.description, lang)}</Typography.Paragraph>}
+        {section.title && <Typography.Title level={5} className="cl-form-section-title">{words(section.title)}</Typography.Title>}
+        {section.description && <Typography.Paragraph type="secondary" className="cl-form-section-desc">{words(section.description)}</Typography.Paragraph>}
         <div className="cl-form-grid">{renderFields(fields)}</div>
       </section>
     );

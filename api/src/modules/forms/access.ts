@@ -38,7 +38,7 @@ export async function gate(given: string, proof: string | undefined): Promise<vo
   if (!link || link.identity_check === 'none') return;
   if (link.attempts >= MAX_TRIES) throw new HttpError(410, 'link_locked', 'This link is locked after too many tries. Ask your care team for a new one.');
   if (proof && link.session_hash && timingSafeEqual(Buffer.from(sha(proof)), Buffer.from(link.session_hash))) return;
-  throw new HttpError(401, link.identity_check === 'dob' ? 'needs_birth_date' : 'needs_code', link.identity_check === 'dob' ? 'Enter your date of birth to open this form.' : 'Enter the code your care team gave you.');
+  throw new HttpError(403, link.identity_check === 'dob' ? 'needs_birth_date' : 'needs_code', link.identity_check === 'dob' ? 'Enter your date of birth to open this form.' : 'Enter the code your care team gave you.');
 }
 
 export async function proveIdentity(given: string, input: { date_of_birth?: string; code?: string }): Promise<{ proof: string }> {

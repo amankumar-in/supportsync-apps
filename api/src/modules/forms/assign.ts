@@ -162,7 +162,7 @@ async function tellMember(ctx: Ctx, member: RecordRow, assignment: RecordRow, ho
     throw fieldError('send', reach.hold ? 'This member has a safety hold, so nothing is sent. Choose Don’t send, or hand over this device.' : how === 'text' ? 'The member has no phone number, or has not agreed to texts.' : 'The member has no email address, or has not agreed to email.');
   }
   const es = assignment.language === 'es';
-  const url = path ? `${publicBaseUrl()}${path}` : memberLink({ slug: ctx.agency.slug! }, '/to-do');
+  const url = path ? `${publicBaseUrl()}${path}` : memberLink({ slug: ctx.agency.slug! });
   await query(`insert into outbox_message (agency_id, channel, "to", subject, body, status, related_object, related_id, member_id, kind, meta, created_at) values ($1,$2,$3,$4,$5,'queued','form_assignment',$6,$7,'form_request','{}',$8)`,
     [ctx.agency.id, reach.channel, reach.to, es ? `Formularios de ${ctx.agency.name}` : `Forms from ${ctx.agency.name}`, es ? `${ctx.agency.name} le pide completar unos formularios: ${url}` : `${ctx.agency.name} asks you to complete some forms: ${url}`, assignment.id, member.id, now()]);
   return true;

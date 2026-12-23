@@ -2,12 +2,14 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
@@ -46,7 +48,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     { to: '/my/settings', label: t.settings, icon: 'settings', show: true },
   ];
   const tabs = all.filter((x) => x.show);
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   const leave = () => leaveQuickly(me.quick_exit_url); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
   // every page at every width: it is a safety control.
@@ -118,6 +120,7 @@ function SignedIn() {
         <Route path="insurance" element={<InsurancePage />} />
         <Route path="bills" element={<BillsPage />} />
         <Route path="settings" element={<SettingsPage me={data} />} />
+        <Route path="forms/:id" element={<FormFillPage />} />
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>
     </Shell>

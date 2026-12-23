@@ -1,0 +1,64 @@
+// Recording a document that leaves the agency, or faxing it. A member's document needs its recipient, purpose, and the
+// kinds of information in it: the sharing check runs and the disclosure is logged.
+import { App, Button, Form, Input, Modal, Select } from 'antd';
+import { useState } from 'react';
+import { useMeta } from '../../../lib/meta';
+import { LookupInput } from '../../../platform/FieldInput';
+import { act, errorText, type DocumentRow } from '../api';
+import { useOverview, useRefreshDocuments } from './data';
+
+const ROUTES = [{ value: 'portal', label: 'Uploaded to a portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'mail', label: 'Mail' }, { value: 'sftp', label: 'Secure file transfer' }, { value: 'hand', label: 'Hand delivery' }, { value: 'fax', label: 'Fax, sent from another machine' }, { value: 'other', label: 'Another way' }];
+
+export function SendDialog({ doc, mode, onClose }: { doc: DocumentRow; mode: 'record' | 'fax'; onClose: () => void }) {
+  const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const fax = useOverview().data?.fax;
+  const refresh = useRefreshDocuments();
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const member = Boolean(doc.member_id);
+  const off = mode === 'fax' && fax && !fax.connected;
+  const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+
+  const save = async (values: Record<string, unknown>) => {
+    setBusy(true); setProblem(null);
+    try {
+      const body = Object.fromEntries(Object.entries({ document_id: doc.id, ...values }).filter(([, v]) => v !== undefined && v !== ''));
+      const result = await act<{ number: string; notice: string | null }>(mode === 'fax' ? 'fax_document' : 'send_document_outside', body);
+      void message.success(`${mode === 'fax' ? 'Fax sent' : 'Send recorded'}: ${result.number}`);
+      await refresh(); onClose();
+    } catch (error) { setProblem(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal open title={mode === 'fax' ? 'Send by fax' : 'Record a send'} width={640} onCancel={onClose} destroyOnHidden
+      footer={off ? <Button onClick={onClose}>Close</Button> : [<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="s" type="primary" loading={busy} onClick={() => form.submit()}>{mode === 'fax' ? 'Send fax' : 'Record send'}</Button>]}>
+      {off ? <p>Fax is not connected. Send it from your fax machine, then record the send.</p> : (
+        <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v as Record<string, unknown>)}>
+          {problem && <p className="dx-problem" role="alert">{problem}</p>}
+          <Form.Item name="recipient" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
+          {mode === 'fax' ? (
+            <>
+              <Form.Item name="number" label="Fax number" extra="For a health plan, choose it below instead."><Input maxLength={30} inputMode="tel" /></Form.Item>
+              <Form.Item name="payer_id" label="Health plan"><LookupInput object="payer" placeholder="Search health plans" /></Form.Item>
+            </>
+          ) : (
+            <>
+              <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
+              <Form.Item name="detail" label="Address or portal"><Input maxLength={300} /></Form.Item>
+            </>
+          )}
+          {member && (
+            <>
+              <Form.Item name="purpose" label="Purpose" rules={[{ required: true, message: 'Purpose is required.' }]}><Select options={options('disclosure_purpose')} /></Form.Item>
+              <Form.Item name="categories" label="Information shared" rules={[{ required: true, message: 'Information shared is required.' }]}><Select mode="multiple" options={options('disclosure_category')} optionFilterProp="label" /></Form.Item>
+              <Form.Item name="required_by_law" label="Required by law" extra="The law or order, only when no consent applies."><Input maxLength={300} /></Form.Item>
+            </>
+          )}
+          <Form.Item name="retry_reason" label="Reason for sending again"><Input maxLength={500} /></Form.Item>
+        </Form>
+      )}
+    </Modal>
+  );
+}

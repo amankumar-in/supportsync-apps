@@ -2,7 +2,7 @@
 export type Lang = 'en' | 'es';
 
 const en = {
-  appName: 'My care', quickExit: 'Leave quickly', signOut: 'Sign out', back: 'Back', loading: 'Loading…', tryAgain: 'Try again', save: 'Save', saved: 'Saved.', send: 'Send', cancel: 'Cancel', close: 'Close', yes: 'Yes', no: 'No',
+  openForm: 'Open form', appName: 'My care', quickExit: 'Leave quickly', signOut: 'Sign out', back: 'Back', loading: 'Loading…', tryAgain: 'Try again', save: 'Save', saved: 'Saved.', send: 'Send', cancel: 'Cancel', close: 'Close', yes: 'Yes', no: 'No',
   problem: 'Something went wrong. Please try again.', offline: 'We could not reach the server. Check your connection and try again.',
   home: 'Home', messages: 'Messages', appointments: 'Visits', documents: 'Documents', carePlan: 'Care plan', more: 'More', tabDocuments: 'Documents', tabPlan: 'Care plan',
   hello: (name: string) => `Hello, ${name}`, helping: (name: string) => `You are helping ${name}`, switchPerson: 'Who are you helping?',
@@ -10,7 +10,7 @@ const en = {
   todo: 'To do', todoNone: 'Nothing to do right now', due: (d: string) => `By ${d}`, onlyYou: 'Only you can see this',
   answer: 'Your answer', sendAnswer: 'Send my answer', correct: 'This is correct', needsChange: 'Something needs to change', whatChange: 'What needs to change?', iRead: 'I have read this', markRead: 'I have read it',
   chooseFile: 'Choose a file or take a photo', sendFile: 'Send it', callMe: 'Call me about this instead', callAsked: 'We will call you about this.', sentBack: 'We sent this back to you:', youSent: 'You sent this', waitingCall: 'Waiting for a call',
-  sign: 'Sign', signThis: 'Read and sign', needsStaff: 'A staff member will go over this with you first.', fillForm: 'A form to fill in', formByPhone: 'We will help you fill this in by phone.',
+  sign: 'Sign', signThis: 'Read and sign', needsStaff: 'A staff member will go over this with you first.', fillForm: 'A form to fill in',
   nextVisit: 'Your next visit', noVisit: 'No visit is planned.', allVisits: 'See all visits', with: (n: string) => `With ${n}`, confirm: 'Confirm', confirmed: 'Confirmed', askChange: 'Request a change', askCancel: 'Request to cancel', askCall: 'Request a call', noteOptional: 'Anything we should know? (optional)', asked: 'We got your request. We will be in touch.', past: 'Past visits', upcoming: 'Upcoming', videoLink: 'Join by video', offered: 'Proposed time', waitingApproval: 'Not confirmed yet',
   newMessages: (n: number) => (n === 1 ? '1 new message' : `${n} new messages`), noMessages: 'No messages yet. Write to your care team here.', messagesEnded: 'Messages can no longer be sent here. Please call your care team.', writeMessage: 'Write a message', team: 'Care team', you: 'You',
   docsNone: 'No documents have been shared with you yet.', docNew: 'New', docSigned: 'Signed', download: 'Download', docsOff: 'Documents are not available here. Please call your care team.',
@@ -48,7 +48,7 @@ const en = {
 type Strings = typeof en;
 
 const es: Strings = {
-  appName: 'Mi cuidado', quickExit: 'Salir rápido', signOut: 'Cerrar sesión', back: 'Atrás', loading: 'Cargando…', tryAgain: 'Intentar de nuevo', save: 'Guardar', saved: 'Guardado.', send: 'Enviar', cancel: 'Cancelar', close: 'Cerrar', yes: 'Sí', no: 'No',
+  openForm: 'Abrir formulario', appName: 'Mi cuidado', quickExit: 'Salir rápido', signOut: 'Cerrar sesión', back: 'Atrás', loading: 'Cargando…', tryAgain: 'Intentar de nuevo', save: 'Guardar', saved: 'Guardado.', send: 'Enviar', cancel: 'Cancelar', close: 'Cerrar', yes: 'Sí', no: 'No',
   problem: 'Algo salió mal. Inténtelo de nuevo.', offline: 'No pudimos conectar con el servidor. Revise su conexión e inténtelo de nuevo.',
   home: 'Inicio', messages: 'Mensajes', appointments: 'Citas', documents: 'Documentos', carePlan: 'Plan de cuidado', more: 'Más', tabDocuments: 'Archivos', tabPlan: 'Mi plan',
   hello: (name) => `Hola, ${name}`, helping: (name) => `Usted está ayudando a ${name}`, switchPerson: '¿A quién está ayudando?',
@@ -56,7 +56,7 @@ const es: Strings = {
   todo: 'Pendientes', todoNone: 'No tiene nada pendiente en este momento', due: (d) => `Antes del ${d}`, onlyYou: 'Solo usted puede ver esto',
   answer: 'Su respuesta', sendAnswer: 'Enviar mi respuesta', correct: 'Esto es correcto', needsChange: 'Algo debe cambiar', whatChange: '¿Qué debe cambiar?', iRead: 'He leído esto', markRead: 'Ya lo leí',
   chooseFile: 'Elija un archivo o tome una foto', sendFile: 'Enviar', callMe: 'Prefiero que me llamen', callAsked: 'Le llamaremos sobre esto.', sentBack: 'Le devolvimos esto:', youSent: 'Usted envió esto', waitingCall: 'Esperando una llamada',
-  sign: 'Firmar', signThis: 'Leer y firmar', needsStaff: 'Un miembro del personal lo revisará con usted primero.', fillForm: 'Un formulario para llenar', formByPhone: 'Le ayudaremos a llenarlo por teléfono.',
+  sign: 'Firmar', signThis: 'Leer y firmar', needsStaff: 'Un miembro del personal lo revisará con usted primero.', fillForm: 'Un formulario para llenar',
   nextVisit: 'Su próxima cita', noVisit: 'No hay ninguna cita programada.', allVisits: 'Ver todas las citas', with: (n) => `Con ${n}`, confirm: 'Confirmar', confirmed: 'Confirmada', askChange: 'Solicitar un cambio', askCancel: 'Solicitar cancelación', askCall: 'Solicitar una llamada', noteOptional: '¿Algo que debamos saber? (opcional)', asked: 'Recibimos su solicitud. Nos comunicaremos con usted.', past: 'Citas pasadas', upcoming: 'Próximas', videoLink: 'Entrar por video', offered: 'Horario propuesto', waitingApproval: 'Aún sin confirmar',
   newMessages: (n) => (n === 1 ? '1 mensaje nuevo' : `${n} mensajes nuevos`), noMessages: 'Aún no hay mensajes. Escriba aquí a su equipo de cuidado.', messagesEnded: 'Ya no se pueden enviar mensajes aquí. Llame a su equipo de cuidado.', writeMessage: 'Escriba un mensaje', team: 'Equipo de cuidado', you: 'Usted',
   docsNone: 'Aún no se han compartido documentos con usted.', docNew: 'Nuevo', docSigned: 'Firmado', download: 'Descargar', docsOff: 'Los documentos no están disponibles aquí. Por favor llame a su equipo de cuidado.',

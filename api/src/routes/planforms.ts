@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
+import { disclosureCategories } from '../modules/clinical/rules.js';
 import { badRequest } from '../lib/errors.js';
 import '../modules/planforms/steps.js';
 import '../modules/planforms/boxes.js';
@@ -78,7 +79,7 @@ export async function planFormRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/episodes/:id/form-holds', async (request) => forms.caseHolds(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/correct', async (request) => forms.correct(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(2000) }).parse(request.body).reason));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/send', async (request) => forms.send(await requireMember(request), id.parse(request.params).id,
-    z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), proofDocumentId: uuid.nullable().optional(), portalUser: z.string().max(120).nullable().optional(), editionReason: z.string().max(500).nullable().optional() }).parse(request.body)));
+    z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), proofDocumentId: uuid.nullable().optional(), portalUser: z.string().max(120).nullable().optional(), categories: z.array(z.enum(disclosureCategories)).max(12).optional(), editionReason: z.string().max(500).nullable().optional() }).parse(request.body)));
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id/copy-sheet', async (request, reply) => {
     const { copySheet } = await import('../modules/planforms/copy-sheet.js'); const file = await copySheet(await requireMember(request), id.parse(request.params).id);
     return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `inline; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"`).send(Buffer.from(file.bytes));

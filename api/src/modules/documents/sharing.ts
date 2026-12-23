@@ -198,6 +198,8 @@ export const PART2_NOTICE = '42 CFR part 2 prohibits unauthorized use or disclos
 
 export interface SendInput {
   documentId: string; recipient: string; detail?: string | null; route: string; purpose?: string | null; categories?: DisclosureCategory[]; requiredByLaw?: string | null; retryReason?: string | null; note?: string | null;
+  /** When it left, if not now. */
+  sentAt?: Date;
 }
 
 /**
@@ -221,7 +223,7 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
     if (input.categories.includes('sud_part2')) notice = PART2_NOTICE;
   }
   const send = await createRecord(ctx, 'document_send', internal({
-    document_id: doc.id, disclosure_id: disclosureId, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null,
+    document_id: doc.id, disclosure_id: disclosureId, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
     note: [input.note?.trim(), notice ? `Sent with the notice: ${notice}` : null].filter(Boolean).join('\n') || null,
     // The disclosure field is set only here, so the save runs as the system's own; the permission was checked above.
   }), { system: true });

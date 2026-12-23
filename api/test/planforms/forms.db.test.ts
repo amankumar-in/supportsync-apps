@@ -350,7 +350,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
     const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
-    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member' });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
     expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
   });
@@ -540,7 +540,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
-    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member' });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
     // Final: the assessment is no longer among what the plan still needs.
     const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);

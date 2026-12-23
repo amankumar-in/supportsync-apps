@@ -21,6 +21,7 @@ import { Refused } from '../platform-console/readiness/golive-rules.js';
 import { attachBlank, MANUAL_LABEL, MANUAL_STEP_LABEL, newManualItem, recordStep, signedCopyUnchanged, type ManualEvent, type ManualItem, type ManualStep } from '../platform-console/readiness/manual.js';
 import { loadSubject, type Subject } from './facts.js';
 import { internal } from './internal.js';
+import type { Via } from './routes-register.js';
 import './tables.js';
 
 /** The fields of a form are read-only everywhere else; the permission was checked before. */
@@ -111,7 +112,10 @@ export async function stepByHand(ctx: Ctx, id: string, i: StepInput): Promise<Re
   if (i.step === 'sent') Object.assign(set, { status: 'sent', sent_at: at, sent_by: ctx.user.id, sent_via: i.via, sent_reference: step.reference, proof_document_id: proof?.id ?? null, acknowledge_by: by(payer?.form_ack_days, i.on) });
   if (i.step === 'receipt') Object.assign(set, { status: 'acknowledged', acknowledged_at: at, acknowledged_by: ctx.user.id, ack_reference: step.reference ?? 'File attached', answer_by: by(payer?.form_answer_days, i.on) });
   if (i.step === 'accepted' || i.step === 'rejected') Object.assign(set, { answer: i.step, answered_on: i.on, answer_reference: step.reference, answer_note: i.note?.trim() || null, status: i.step === 'rejected' ? 'rejected' : 'acknowledged' });
-  const saved = await updateRecord(ctx, 'plan_form', id, internal(set), { reason: MANUAL_STEP_LABEL[i.step] }); const title = text(r.form_title);
+  // The same list of sends as a form completed on the screen: the same file never goes to the same place twice, and only the approved way.
+  if (i.step === 'sent') { const { ledger } = await import('./steps.js'); await ledger(ctx, r, { payer: await getRecord(ctx, 'payer', text(r.payer_id), { system: true }) }, { via: i.via as Via, reference: i.reference, at: new Date(at), proofId: proof?.id ?? null }); }
+  const saved = await updateRecord(ctx, 'plan_form', id, internal(set), { reason: MANUAL_STEP_LABEL[i.step] });
+  if (i.step === 'receipt' || i.step === 'accepted' || i.step === 'rejected') await (await import('./steps.js')).ledgerAnswer(ctx, r, { step: i.step, reference: i.reference, note: i.note }); const title = text(r.form_title);
   if (file && i.step === 'signed') await query(`update o_document set locked = true, lock_reason = $3 where id = $1 and agency_id = $2`, [file.id, ctx.agency.id, 'The signed copy of a plan form. A correction is a new form.']);
   if (i.step === 'signed') {
     // The case's own dates follow the signed form, and the version it corrects stops being the current one: the same as for a form completed on the screen.
