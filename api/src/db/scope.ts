@@ -18,7 +18,24 @@ export const WAYS = {
 } as const;
 export type Way = keyof typeof WAYS;
 
-export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean }
+export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
+  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string }
+
+/** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
+ *  unless the reason says so. A new one is a decision: name it here with its reason. */
+export const TAG_WAYS = {
+  opening: 'Which tags a member has, to ask for a reason, and opening them for an approved person',
+  tagging: 'Putting a tag on and taking it off, by the people who may',
+  inherit: 'What is added to a tagged case, conversation or document gets its tags',
+  'medication check': 'A new order is compared with everything on the chart; the answer is neutral (modules/meds/chart-check.ts)',
+  billing: 'A tagged visit still becomes a charge and a claim; billing staff see what billing needs, with the code hidden (modules/billing/restricted.ts)',
+  'plan and state figures': 'Files and counts that a health plan, the state or the federal government is owed cover every service, and name no kind of record',
+  'follow-up': 'What the product does by itself after a save: deadlines, steps, tasks, copies',
+  keeping: 'Legal holds, retention, deletion and merging must reach every record',
+  export: 'The agency’s own complete export, which holds tagged records apart',
+  'own records': 'The member themselves on the member website, never a helper',
+} as const;
+export type TagWay = keyof typeof TAG_WAYS;
 
 const current = new AsyncLocalStorage<Scope>();
 let fallback: Way | null = null;
@@ -29,18 +46,30 @@ export const setDefaultWay = (way: 'script' | 'test'): void => { fallback = way;
 
 export const scopeNow = (): Scope | null => current.getStore() ?? (fallback ? { agency: null, way: fallback } : null);
 
+/** What a request may not see stays closed in everything it starts. Work without a request (jobs, start-up) counts every record: its rules are about deadlines and keeping, and what it writes names no kind of record. */
+const kept = (): Pick<Scope, 'tags'> => { const at = current.getStore(); return at?.tags === undefined ? {} : { tags: at.tags }; };
+export const tagsOf = (scope: Scope): string => scope.tags ?? '*';
+/** Runs a piece of work with every tag open, by one of the named ways. Keep what runs inside as small as the reason for it. */
+export function openTags<T>(_way: TagWay, run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '*' }, run) : run(); }
+/** Runs a piece of work with no tag open, also where the rest of it has them open: a report, an AI text, anything that a wider circle reads. */
+export function closedTags<T>(run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '' }, run) : run(); }
+/** What this request opened, as `<member>:<tags>`; nothing where a named way has everything open for work of the product. */
+export const openedTags = (): string => { const t = scopeNow()?.tags; return t && t !== '*' ? t : ''; };
+/** This person opened these tags of this member, for the rest of this request (platform/sensitive.ts, which checked it). */
+export function enterTags(memberId: string, tags: string[]): void { const at = current.getStore(); if (at?.request && uuid.test(memberId)) at.tags = `${memberId.toLowerCase()}:${tags.join(',')}`; }
+
 /** Work for one agency: the database shows and accepts only its rows. */
 export function inAgency<T>(agencyId: string, run: () => T): T {
   if (!uuid.test(agencyId)) throw new Error('An agency is named by its ID');
-  return current.run({ agency: agencyId, way: null }, run);
+  return current.run({ agency: agencyId, way: null, ...kept() }, run);
 }
 /** Work over all agencies, by one of the named ways. Keep what runs inside as small as the reason for it. */
-export const across = <T>(way: Way, run: () => T): T => current.run({ agency: null, way }, run);
+export const across = <T>(way: Way, run: () => T): T => current.run({ agency: null, way, ...kept() }, run);
 /** Creating and changing tables, with the account that owns them. Used by db/migrate.ts and platform/ddl.ts only; a test refuses other places. */
 export const asOwner = <T>(run: () => T): T => current.run({ agency: null, way: null, owner: true }, run);
 
 /** A request starts closed: until someone is recognized it reaches no agency at all. `way` is for addresses that have no sign-in. */
-export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true });
+export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true, tags: '' });
 export const runScope = <T>(scope: Scope, run: () => T): T => current.run(scope, run);
 /** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along.
  *  Outside a request it changes nothing: a job names the agency with inAgency. */

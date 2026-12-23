@@ -3,6 +3,7 @@
 // stays silent because something was hidden. Precedent: the break-the-glass alert Epic shows when a hidden medication interacts with a new order.
 import { createHmac } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -23,16 +24,16 @@ registerDdl(
 );
 
 export const RESTRICTED_MATCH = 'Restricted information on this chart matters for this order. Review it before you continue.';
-export interface Taking { object: 'medication' | 'med_order' | 'prescription'; id: string; name: string; number: string; medication_id: string | null; sensitive: boolean; mine: boolean }
+export interface Taking { object: 'medication' | 'med_order' | 'prescription'; id: string; name: string; number: string; medication_id: string | null; sensitive: boolean; mine: boolean; /** Carries a sensitive tag: open only to who opened it, whatever their role. */ tagged: boolean }
 /** What the new order renews, replaces or comes from: it is not a second medication. */
 export interface Same { medication_id?: string | null; order_id?: string | null; prescription_ids?: Array<string | null | undefined> }
 
 /** Every medication the member takes or is about to take, restricted ones as well. Only for a check: what comes back is not shown as it is. */
 async function taking(ctx: Ctx, memberId: string): Promise<Taking[]> {
-  return query<Taking>(
-    `select 'medication' as object, id, name, '' as number, id as medication_id, sensitive is true as sensitive, created_by is not distinct from $3 as mine from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active','on_hold')
-     union all select 'med_order', id, name, number, medication_id, sensitive is true, created_by is not distinct from $3 from o_med_order where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('unsigned','unchecked','active','held')
-     union all select 'prescription', id, name, number, medication_id, sensitive is true, created_by is not distinct from $3 from o_prescription where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('draft','pending','signed','error')`, [ctx.agency.id, memberId, ctx.user.id]);
+  return openTags('medication check', () => query<Taking>(
+    `select 'medication' as object, id, name, '' as number, id as medication_id, sensitive is true as sensitive, created_by is not distinct from $3 as mine, sensitive_tags is not null as tagged from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active','on_hold')
+     union all select 'med_order', id, name, number, medication_id, sensitive is true, created_by is not distinct from $3, sensitive_tags is not null from o_med_order where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('unsigned','unchecked','active','held')
+     union all select 'prescription', id, name, number, medication_id, sensitive is true, created_by is not distinct from $3, sensitive_tags is not null from o_prescription where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('draft','pending','signed','error')`, [ctx.agency.id, memberId, ctx.user.id]));
 }
 
 /** The medications with the same name that this person may see, and whether something restricted matches as well. */
@@ -41,7 +42,8 @@ export async function sameOnChart(ctx: Ctx, memberId: string, name: string, same
   const found = all.filter((t) => !(t.medication_id && lines.has(t.medication_id)) && t.id !== same.order_id && !(same.prescription_ids ?? []).includes(t.id) && chartWarnings(name, [], [t]).length);
   // An order and the line of the medication list it keeps are one medication.
   const once = found.filter((t) => t.object !== 'medication' || !found.some((o) => o.object !== 'medication' && o.medication_id === t.id && (o.sensitive || !t.sensitive)));
-  const open = (t: Taking) => !t.sensitive || ctx.can('phi.sensitive') || (t.mine && t.object !== 'medication');
+  const seen = found.some((t) => t.tagged) ? new Set((await query<{ id: string }>(`select id from o_medication where agency_id = $1 and id = any($2::uuid[]) union all select id from o_med_order where agency_id = $1 and id = any($2::uuid[]) union all select id from o_prescription where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((t) => t.id)])).map((r) => r.id)) : null;
+  const open = (t: Taking) => (t.tagged ? seen!.has(t.id) : false) || !t.tagged && (!t.sensitive || ctx.can('phi.sensitive') || (t.mine && t.object !== 'medication'));
   const hidden = once.filter((t) => !open(t)); const match_id = hidden.length ? await keepMatch(ctx, memberId, name, hidden) : null;
   return { shown: once.filter(open), restricted: hidden.length > 0, match_id };
 }

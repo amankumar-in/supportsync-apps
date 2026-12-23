@@ -6,6 +6,7 @@ import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { careTeamClause, emergencyClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
+import { inAgency, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
@@ -391,8 +392,12 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
 export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }): string | null {
   const parts: string[] = [];
+  // A tagged record is shown only to someone who opened its tags for this request. The database keeps it back by itself (db/tags.ts); this keeps it
+  // out also where work of the product has the tags open and answers a person.
+  const tags = def.fields.some((f) => f.key === 'sensitive_tags'); const opened = tags && !assistantScope() && Boolean(openedTags());
+  if (tags && !opened) parts.push('t.sensitive_tags is null');
   if (def.restrictedField && assistantScope()) parts.push(`t."${def.restrictedField}" is not true`);
-  else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
+  else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)}${opened ? ' or t.sensitive_tags is not null' : ''})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
   if (custom) parts.push(`(${custom})`);
   // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
@@ -456,6 +461,8 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
   if (restricted) where.push(restricted);
   const asked = setSql(object, options, sql, ctx, options.system);
+  // An opening is for one member's record: a list over members stays as it is for everybody.
+  if (!options.system && object.fieldMap.has('sensitive_tags') && openedTags() && !(options.filters ?? []).some((f) => f.field === 'member_id' && f.op === 'eq' && options.match !== 'or')) where.push('t.sensitive_tags is null');
   if (asked) where.push(asked);
   const q = options.q?.trim();
   const out = object.base.outOfUse;
@@ -515,7 +522,10 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
   const ref = getObject(refKey); if (!ref || !ids.length) return new Map(); const sql = new Sql(); const agency = sql.p(ctx.agency.id); const list = sql.p(ids); let open = 'true';
   if (!system && !AGENCY_WIDE.has(refKey)) open = !ctx.can(`${refKey}.view`) ? 'false' : [refKey === 'member' ? null : accessSql(ctx, sql, ref), restrictedSql(ctx, ref, sql)].filter(Boolean).join(' and ') || 'true';
   const rows = await query<{ id: string; name: string | null; open: boolean }>(`select t.id, (${open}) is true as open, case when (${open}) is true then ${nameExpr(ref)} end as name from ${tableOf(ref)} t where t.agency_id = ${agency} and t.id = any(${list}::uuid[])`, sql.params);
-  return new Map(rows.map((r) => [r.id, r.open ? r.name ?? 'Untitled' : RESTRICTED]));
+  const names = new Map(rows.map((r) => [r.id, r.open ? r.name ?? 'Untitled' : RESTRICTED]));
+  // A tagged record is not in the answer at all. Its link reads like any other this person may not open.
+  if (ref.fields.some((f) => f.key === 'sensitive_tags')) for (const id of ids) if (!names.has(id)) names.set(id, RESTRICTED);
+  return names;
 }
 
 /** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
@@ -648,7 +658,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (!rows[0]) throw notFound(object.label);
   const [record] = await present(ctx, object, rows, options.system);
   if (options.audit && object.phi) {
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(object.base.restrictedField && rows[0][object.base.restrictedField]), ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
 }
@@ -883,7 +893,8 @@ const listeners: Listener[] = [];
 export const onRecordEvent = (listener: Listener) => { listeners.push(listener); };
 async function emit(event: Parameters<Listener>[0]) {
   for (const listener of listeners) {
-    try { await listener(event); } catch (error) { console.error('Record event listener failed', event.object, error); }
+    // What follows by itself counts every record; what the person sees of it goes through the lists, which stay closed.
+    try { await openTags('follow-up', async () => listener(event)); } catch (error) { console.error('Record event listener failed', event.object, error); }
   }
 }
 
@@ -943,7 +954,25 @@ async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<stri
   return outside;
 }
 
+/** What is added inside a tagged case, conversation or record gets its tags by itself. */
+async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<string[]> {
+  if (!object.fieldMap.has('sensitive_tags')) return [];
+  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
+  const sql = new Sql(); const parts = from.map((f) => `select sensitive_tags as t from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
+  return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
+}
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
+  const tags = await inheritedTags(ctx, await resolveObject(ctx.agency.id, key), input);
+  // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
+  const run = () => (tags.length && options.system ? openTags('inherit', () => write(ctx, key, id, input, options, tags)) : write(ctx, key, id, input, options, tags));
+  // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
+  return !scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run();
+}
+async function isTagged(ctx: Ctx, key: string, id: string): Promise<boolean> {
+  const object = await resolveObject(ctx.agency.id, key); if (!object.fieldMap.has('sensitive_tags') || !isUuid(id)) return false;
+  return (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0;
+}
+async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[]): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole, true);
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
@@ -971,6 +1000,8 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     // Defaults apply on create only. A value sent for a field that only the system sets is dropped first, so that the field still gets its default.
     const next: Record<string, unknown> = { ...input };
     if (!options.system) for (const field of object.fields) if (field.readOnly) delete next[field.key];
+    if (tags.length) next.sensitive_tags = [...new Set([...((existing?.sensitive_tags as string[] | null) ?? []), ...tags])];
+    else delete next.sensitive_tags; // Only the tagging step changes them (modules/security/sensitive-records.ts).
     if (!existing) {
       for (const field of object.fields) {
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
@@ -1149,7 +1180,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
   await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
   const lines = await query<{ changes: Record<string, unknown> | null }>(
-    `select id, at, user_id, user_name, action, summary, changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
+    `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
     [ctx.agency.id, key, id],
   );
   return lines.map((l) => ({ ...l, changes: changesFor(ctx, object, l.changes) }));

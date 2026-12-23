@@ -17,6 +17,7 @@ import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
 import '../modules/security/match-access.js';
+import '../modules/security/sensitive-records.js';
 import '../modules/security/signals.js';
 import { hoursFor } from '../modules/security/sign-in.js';
 import { query, queryAs } from '../db/client.js';

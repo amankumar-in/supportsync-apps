@@ -5,10 +5,20 @@ import { query } from '../db/client.js';
 import { LOCKS } from '../db/locks.js';
 import { protectTables } from '../db/isolation.js';
 import { asOwner } from '../db/scope.js';
+import { TAG_CHILDREN, TAG_RECORDS, TAG_FUNCTIONS, sealingSql, type SealedColumns } from '../db/tags.js';
 import { allObjects } from './registry.js';
 import type { FieldDef, ObjectDef } from './types.js';
 
 export const tableOf = (def: ObjectDef | string) => `o_${typeof def === 'string' ? def : def.key}`;
+
+/** Texts of a tagged record that stay readable in the database, because work counts or joins with them: keys, checksums and IDs, never what somebody wrote. */
+const PLAIN = new Set(['form_key', 'form_name', 'language', 'signature_request_id', 'content_hash', 'words_hash', 'link_token_hash', 'service_code', 'modifiers', 'appointment_id', 'visit_id', 'author_role', 'author_classification',
+  'linked_object', 'linked_id', 'external_address', 'merged_into_id', 'mime', 'extension', 'sha256', 'current_version_id', 'source', 'signature_status', 'trashed_from_folder', 'consent_status', 'series_id', 'network_ref', 'source_system', 'external_id']);
+/** Which columns of a tagged record are sealed: all its texts, lists of words and JSON. Dates, numbers, links and choices are not. */
+export function sealedColumns(def: ObjectDef): SealedColumns {
+  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
+  return { text: of('text', 'textarea', 'richtext', 'email', 'phone', 'url'), json: [...of('json'), 'custom'], lists: of('tags') };
+}
 
 export function sqlType(field: FieldDef): string {
   switch (field.type) {
@@ -86,4 +96,18 @@ async function makeTables(): Promise<void> {
   }
   for (const statement of extraDdl) await alone(statement);
   for (const make of extraSteps) await make();
+  await alone(TAG_FUNCTIONS);
+  for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
+    const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
+    await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);
+  }
+  for (const [table, c] of Object.entries(TAG_CHILDREN)) {
+    await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
+      drop trigger if exists tags_from_parent on ${table}; create trigger tags_from_parent before insert or update of ${c.by} on ${table} for each row execute function tags_from_parent('${c.parent}', '${c.by}');
+      drop trigger if exists tags_to_${table} on ${c.parent}; create trigger tags_to_${table} after update of sensitive_tags, member_id on ${c.parent} for each row when (old.sensitive_tags is distinct from new.sensitive_tags or (new.sensitive_tags is not null and old.member_id is distinct from new.member_id)) execute function tags_to_children('${table}', '${c.by}');`);
+  }
+  for (const [table, c] of Object.entries(TAG_RECORDS)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
+    drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
+  // The audit trail stays readable for everyone who may read it: who, when and which fields, without what stood in them.
+  await alone(`alter table audit_log add column if not exists sealed_changes jsonb; drop trigger if exists zz_seal on audit_log; create trigger zz_seal before insert or update of changes, record_label on audit_log for each row execute function seal_audit();`);
 }

@@ -456,7 +456,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'episode', label: 'Episode', plural: 'Episodes', group: 'care', icon: 'solution', numberPrefix: 'EP', phi: true, stageField: 'stage', dateField: 'enrolled_on',
+  key: 'episode', taggable: true, label: 'Episode', plural: 'Episodes', group: 'care', icon: 'solution', numberPrefix: 'EP', phi: true, stageField: 'stage', dateField: 'enrolled_on',
   description: 'Member enrollment in a program',
   nameTemplate: '{number}',
   fields: [

@@ -50,8 +50,8 @@ export async function medRoutes(app: FastifyInstance) {
 
   // ----- Medication pass -----
   app.get('/api/meds/pass', async (request) => {
-    const ctx = await requireMember(request); const q = z.object({ day: day.optional(), program_id: uuid.optional() }).parse(request.query); const on = q.day ?? agencyToday(ctx); const { settings, members } = await doses.pass(ctx, { day: on, program_id: q.program_id ?? null });
-    return { day: on, today: agencyToday(ctx), members, window: { before: settings.before_minutes, after: settings.after_minutes }, community_care: settings.community_care, can: { give: ctx.can('meds.give'), inject: ctx.can('meds.inject'), manage: ctx.can('meds.manage'), order: med.works(ctx) && ctx.can('med_order.create') }, confirm: (await doses.waitingForMe(ctx)).length };
+    const ctx = await requireMember(request); const q = z.object({ day: day.optional(), program_id: uuid.optional() }).parse(request.query); const on = q.day ?? agencyToday(ctx); const { settings, members, restricted } = await doses.pass(ctx, { day: on, program_id: q.program_id ?? null });
+    return { day: on, today: agencyToday(ctx), members, restricted, window: { before: settings.before_minutes, after: settings.after_minutes }, community_care: settings.community_care, can: { give: ctx.can('meds.give'), inject: ctx.can('meds.inject'), manage: ctx.can('meds.manage'), order: med.works(ctx) && ctx.can('med_order.create') }, confirm: (await doses.waitingForMe(ctx)).length };
   });
   app.get('/api/meds/confirm', async (request) => { const ctx = await requireMember(request); return { items: await doses.waitingForMe(ctx) }; });
   app.post('/api/meds/confirm', async (request) => {

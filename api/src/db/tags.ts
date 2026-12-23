@@ -1,0 +1,118 @@
+// Records with a sensitive tag, kept apart by the database itself (Civil Code 56.101(c), 42 CFR Part 2). Two rules stand on every table that can hold one:
+//  1. A tagged row is shown, changed and accepted only while the work that asks has opened its tags for its member (`Scope.tags` in scope.ts). A request
+//     starts with nothing open, so a list written by hand cannot show one, and cannot count one either.
+//  2. What is written in a tagged row is sealed by the database with a second key before it is stored, whoever writes it. A dump, a backup or a search
+//     index holds no words of it. The words are opened here, as the answer of a question arrives.
+// Left readable on purpose: which member, dates, numbers, yes and no, choices from lists and links. Deadlines, claims and retention count with them.
+// Precedents: Epic break-the-glass with segmented records; column sealing as in SQL Server Always Encrypted.
+import { createDecipheriv, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import pg from 'pg';
+
+/** The database's answer to "is this row open?". Without a setting nothing is open. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
+export const TAG_FUNCTIONS = `create extension if not exists pgcrypto;
+create or replace function ss_tags_open(member uuid, tags text[]) returns boolean language sql stable as $f$
+  select coalesce(cardinality(tags), 0) = 0 or current_setting('app.tags', true) = '*'
+    or exists (select 1 from unnest(string_to_array(current_setting('app.tags', true), ';')) o where split_part(o, ':', 1) = member::text and tags <@ string_to_array(split_part(o, ':', 2), ',')) $f$;
+create or replace function ss_seal(kind text, val text, agency uuid) returns text language plpgsql as $f$
+  declare k bytea; iv bytea; body bytea; at text := current_setting('app.tag_key', true); begin
+    if val is null or val = '' or val ~ '^\\{\\{sealed1:[0-9a-f:-]+\\}\\}$' then return val; end if;
+    if coalesce(at, '') = '' or split_part(at, ':', 1) <> agency::text then raise exception 'The key for tagged records is not at hand, so this record is not saved' using errcode = 'SS001'; end if;
+    k := decode(split_part(at, ':', 2), 'hex'); iv := gen_random_bytes(16); body := iv || encrypt_iv(convert_to(kind || val, 'UTF8'), substring(k from 1 for 32), iv, 'aes');
+    return '{{sealed1:' || agency || ':' || encode(hmac(body, substring(k from 33 for 32), 'sha256') || body, 'hex') || '}}'; end $f$;
+create or replace function ss_seal_json(val jsonb, agency uuid) returns jsonb language plpgsql as $f$ begin
+  if val is null or val in ('null', '[]', '{}', '""') then return val; end if;
+  if jsonb_typeof(val) = 'array' then return case when jsonb_array_length(val) = 1 and jsonb_typeof(val->0) = 'string' and val->>0 ~ '^\\{\\{sealed1:' then val else jsonb_build_array(ss_seal('j', val::text, agency)) end; end if;
+  if jsonb_typeof(val) = 'object' then return case when val ? 'sealed' and val->>'sealed' ~ '^\\{\\{sealed1:' then val else jsonb_build_object('sealed', ss_seal('j', val::text, agency)) end; end if;
+  return case when jsonb_typeof(val) = 'string' and val #>> '{}' ~ '^\\{\\{sealed1:' then val else to_jsonb(ss_seal('j', val::text, agency)) end; end $f$;
+create or replace function ss_seal_list(val text[], agency uuid) returns text[] language sql as $f$
+  select case when coalesce(cardinality(val), 0) = 0 or val[1] ~ '^\\{\\{sealed1:' then val else array[ss_seal('j', to_jsonb(val)::text, agency)] end $f$;
+create or replace function tags_from_parent() returns trigger language plpgsql as $f$ declare found_tags text[]; found_member uuid; hit int; begin
+    execute format('select sensitive_tags, member_id from public.%I where id = ($1).%I', tg_argv[0], tg_argv[1]) into found_tags, found_member using new; get diagnostics hit = row_count;
+    if hit = 0 then raise exception 'The record this belongs to is not open' using errcode = 'SS002'; end if;
+    new.sensitive_tags := found_tags; new.member_of_tags := found_member; return new; end $f$;
+create or replace function tags_to_children() returns trigger language plpgsql as $f$ begin
+    execute format('update public.%I set sensitive_tags = $1, member_of_tags = $2 where %I = $3', tg_argv[0], tg_argv[1]) using new.sensitive_tags, new.member_id, new.id; return null; end $f$;
+create or replace function tags_from_record() returns trigger language plpgsql as $f$ declare kind text := to_jsonb(new)->>tg_argv[0]; begin
+    new.sensitive_tags := null; new.member_of_tags := null;
+    if exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || kind) and attname = 'sensitive_tags') then
+      execute format('select sensitive_tags, member_id from public.%I where id::text = $1', 'o_' || kind) into new.sensitive_tags, new.member_of_tags using to_jsonb(new)->>tg_argv[1]; end if;
+    return new; end $f$;
+create or replace function seal_audit() returns trigger language plpgsql as $f$ declare tags text[]; begin
+    if new.object is null or new.record_id is null or not exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || new.object) and attname = 'sensitive_tags') then return new; end if;
+    execute format('select sensitive_tags from public.%I where id::text = $1', 'o_' || new.object) into tags using new.record_id;
+    if tags is null then return new; end if;
+    new.record_label := 'Restricted record'; new.restricted := true;
+    if new.changes is not null and new.sealed_changes is null then new.sealed_changes := ss_seal_json(new.changes, new.agency_id);
+      new.changes := (select jsonb_object_agg(k, '{"from": "(hidden)", "to": "(hidden)"}'::jsonb) from jsonb_object_keys(new.changes) k); end if;
+    return new; end $f$;`;
+
+const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
+export interface SealedColumns { text: string[]; json: string[]; lists: string[]; /** Emptied: a search index of the words. */ clear?: string[] }
+/** The trigger that seals a tagged row. `mark` is the column that says "restricted": a tagged row always is. */
+export function sealingSql(table: string, columns: SealedColumns, mark: string | null): string {
+  const fn = quote(`seal_${table}`); const set = [
+    ...(mark ? [`new.${quote(mark)} := true;`] : []),
+    ...columns.text.map((c) => `new.${quote(c)} := ss_seal('t', new.${quote(c)}, new.agency_id);`), ...columns.json.map((c) => `new.${quote(c)} := ss_seal_json(new.${quote(c)}, new.agency_id);`), ...columns.lists.map((c) => `new.${quote(c)} := ss_seal_list(new.${quote(c)}, new.agency_id);`), ...(columns.clear ?? []).map((c) => `new.${quote(c)} := null;`)];
+  // The name puts it last among the triggers of the table, so that it seals what the others wrote.
+  return `create or replace function ${fn}() returns trigger language plpgsql as $f$ begin
+    if coalesce(cardinality(new.sensitive_tags), 0) = 0 then new.sensitive_tags := null; return new; end if; ${set.join(' ')} return new; end $f$;
+    drop trigger if exists zz_seal on ${quote(table)}; create trigger zz_seal before insert or update on ${quote(table)} for each row execute function ${fn}();`;
+}
+
+/** Tables whose rows belong to a record that can be tagged, and hold words of it. They take over its tags, and lose them with it. */
+export const TAG_CHILDREN: Record<string, { parent: string; by: string } & SealedColumns> = {
+  msg_message: { parent: 'o_conversation', by: 'thread_id', text: ['subject', 'body', 'body_html'], json: [], lists: [] },
+  doc_text: { parent: 'o_document', by: 'document_id', text: ['content'], json: [], lists: [], clear: ['tsv'] },
+  doc_comment: { parent: 'o_document', by: 'document_id', text: ['body'], json: [], lists: [] },
+  doc_version: { parent: 'o_document', by: 'document_id', text: ['name', 'note'], json: [], lists: [] },
+  case_closing: { parent: 'o_episode', by: 'episode_id', text: ['decision_reason', 'dhcs_detail', 'loop_reason', 'discussion_note', 'no_discussion_reason', 'handoff_note', 'short_notice_reason', 'review_comment', 'plan_response_note', 'no_response_reason'], json: ['task_outcomes', 'referral_outcomes'], lists: [] },
+  case_amendment: { parent: 'o_episode', by: 'episode_id', text: ['text', 'reason'], json: [], lists: [] },
+};
+
+/** The same for tables that name any kind of record in two columns. */
+export const TAG_RECORDS: Record<string, { object: string; id: string } & SealedColumns> = {
+  activity: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: ['meta'], lists: [] },
+  activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
+  doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
+};
+
+// ----- The key -----
+const master = (): string | null => process.env.SENSITIVE_RECORDS_KEY || (process.env.NODE_ENV === 'production' ? null : 'only for development and tests, never for real records');
+/** Without its own key on the server nothing can be tagged; the reason is shown, and nothing is stored half protected. */
+export const tagKeyReady = (): boolean => (master()?.length ?? 0) >= 32;
+const keys = new Map<string, Buffer>();
+function keyOf(agencyId: string): Buffer | null {
+  const have = keys.get(agencyId); if (have) return have; const from = master(); if (!from || from.length < 32) return null;
+  const key = Buffer.from(hkdfSync('sha256', from, agencyId, 'sensitive records', 64)); keys.set(agencyId, key); return key;
+}
+/** What the database gets to seal with: for this agency and this transaction only. */
+export const sealingKey = (agencyId: string): string => { const k = keyOf(agencyId); return k ? `${agencyId}:${k.toString('hex')}` : ''; };
+
+// ----- Opening what a question answered -----
+const TOKEN = /\{\{sealed1:([0-9a-f-]{36}):([0-9a-f]+)\}\}/gi;
+const MARK = /sealed1:/i;
+/** What stands in place of words that cannot be opened, such as a part of them that a question cut off. */
+const CLOSED = 'Restricted';
+function openToken(agency: string, hex: string): string | null {
+  const key = keyOf(agency.toLowerCase()); if (!key || hex.length % 2) return null; const all = Buffer.from(hex, 'hex'); if (all.length < 64) return null;
+  const body = all.subarray(32); if (!timingSafeEqual(createHmac('sha256', key.subarray(32)).update(body).digest(), all.subarray(0, 32))) return null;
+  const d = createDecipheriv('aes-256-cbc', key.subarray(0, 32), body.subarray(0, 16)); return Buffer.concat([d.update(body.subarray(16)), d.final()]).toString('utf8');
+}
+export function unsealText(value: string): string {
+  if (!MARK.test(value)) return value;
+  // JSON that the question turned into text: the wrapping goes with it.
+  const out = value.replace(/(?:\{"sealed": ?|\[)"(\{\{sealed1:[0-9a-f-]{36}:[0-9a-f]+\}\})"[\]}]/gi, (_all, token: string) => `${token}`).replace(TOKEN, (_all, agency: string, hex: string) => openToken(agency, hex)?.slice(1) ?? CLOSED);
+  return MARK.test(out) ? (/^\{\{sealed1:[0-9a-f-]{36}:[0-9a-f]+\}\}/i.test(out) ? unsealText(out) : out.replace(/\{\{sealed1:[0-9a-f:-]*\}{0,2}/gi, CLOSED)) : out;
+}
+function unsealValue(v: unknown): unknown {
+  if (typeof v === 'string') { const one = /^\{\{sealed1:([0-9a-f-]{36}):([0-9a-f]+)\}\}$/i.exec(v); const open = one && openToken(one[1]!, one[2]!); return open?.startsWith('j') ? JSON.parse(open.slice(1)) : unsealText(v); }
+  if (Array.isArray(v)) { const all = v.map(unsealValue); return v.length === 1 && typeof v[0] === 'string' && Array.isArray(all[0]) ? all[0] : all; }
+  if (v && typeof v === 'object') { const keysOf = Object.keys(v); if (keysOf.length === 1 && keysOf[0] === 'sealed') return unsealValue((v as { sealed: unknown }).sealed); return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unsealValue(x)])); }
+  return v;
+}
+/** Every text and JSON value of an answer passes here. A value without a sealed part costs one search in it. */
+export function openAnswers(): void {
+  for (const type of [25, 1043]) pg.types.setTypeParser(type, unsealText);
+  for (const type of [114, 3802]) pg.types.setTypeParser(type, (v) => (MARK.test(v) ? unsealValue(JSON.parse(v)) : JSON.parse(v)) as never);
+  const list = pg.types.getTypeParser(1009 as never) as (v: string) => unknown; pg.types.setTypeParser(1009 as never, ((v: string) => (MARK.test(v) ? unsealValue(list(v)) : list(v))) as never);
+}

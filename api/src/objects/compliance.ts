@@ -65,6 +65,7 @@ list('duty_frequency', 'Frequency', [c('once', 'Once'), c('monthly', 'Monthly'),
 list('duty_area', 'Area', ['Privacy', 'Security', 'Quality', 'Health plan reporting', 'Licensing', 'Billing compliance', 'Staff', 'Safety', 'Other']);
 list('policy_status', 'Policy status', [c('draft', 'Draft'), c('active', 'In effect', 'green'), c('retired', 'Retired', 'default', true)], true);
 
+list('restricted_open_reason', 'Reason for opening restricted records', ['Treatment or care of the member', 'Care coordination', 'The member asked', 'Safety concern', 'Quality or compliance review', 'Other']);
 list('emergency_access_reason', 'Emergency access reason', ['Medical or mental health emergency', 'Safety concern', 'Covering for an absent colleague', 'Member asked for help and the care team is unavailable', 'Other']);
 
 // ----- Who sees what -----

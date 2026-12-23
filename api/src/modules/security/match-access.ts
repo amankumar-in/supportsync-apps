@@ -6,6 +6,7 @@
 // For counsel: whether opening an entry by the person themself counts as made by the agency, and whether this record is part of the member's own copy.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -64,7 +65,7 @@ const KIND: Record<string, string> = { medication: 'Medication list', med_order:
 async function entries(ctx: Ctx, m: Match) {
   const out = [];
   for (const t of m.matches) {
-    const [r] = await query<{ name: string; amount: string | null; directions: string | null; status: string; since: string | null; prescriber: string | null }>(`${ENTRY[t.object]!} where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [t.id, ctx.agency.id, m.member_id]); if (!r) continue;
+    const [r] = await openTags('medication check', () => query<{ name: string; amount: string | null; directions: string | null; status: string; since: string | null; prescriber: string | null }>(`${ENTRY[t.object]!} where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [t.id, ctx.agency.id, m.member_id])); if (!r) continue;
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: t.object, recordId: t.id, summary: 'Opened for one order', restricted: true, ip: ctx.ip, userAgent: ctx.userAgent });
     out.push({ kind: KIND[t.object]!, ...r });
   }
