@@ -1,7 +1,6 @@
-// Check many members in one run: start a batch, watch it work, stop it, try the failures again, save the results.
-import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
+// Check many members in one run: start it, watch it, run the ones without an answer again, hand out follow-up tasks, export the results.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Segmented, Select, Skeleton, Statistic, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Select, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -9,8 +8,11 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow } from '../../lib/types';
-import { DateInput, PicklistInput } from '../../platform/FieldInput';
+import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
+import { Choose, searchBox } from '../../ui/Choose';
+import { Facts, Lead, MoreActions, Nothing, Notice, Status } from '../../ui/Page';
+import { act as actOn } from '../cards/data';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
 import { batchKindLabel, BatchStatusTag, count, errorText, saveCsv, StatusTag } from './shared';
 import type { Batch, BatchItem } from './types';
@@ -32,17 +34,17 @@ function MemberPicker({ value, onChange }: { value: string[]; onChange: (ids: st
   return (
     <div className="elig-picker">
       <div className="elig-picker-bar">
-        <Input className="elig-picker-search" allowClear prefix={<SearchOutlined />} placeholder="Name, Medi-Cal ID, or phone" aria-label="Search members" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="elig-picker-search" allowClear placeholder="Name, Medi-Cal ID, or phone" aria-label="Search members" value={search} onChange={(e) => setSearch(e.target.value)} />
         {statusField?.picklist && <div className="elig-picker-status"><PicklistInput picklist={statusField.picklist} value={status ?? undefined} onChange={(v) => { setStatus((v as string | null) ?? null); setPage(1); }} /></div>}
-        <Tag color={value.length ? 'blue' : undefined} variant="filled">{value.length} selected</Tag>
+        <span>{value.length} chosen</span>
         {value.length > 0 && <Button size="small" type="link" onClick={() => onChange([])}>Clear</Button>}
       </div>
-      {list.error && <Alert type="error" showIcon title={errorText(list.error, 'Could not load members')} />}
+      {list.error && <Nothing title="Members could not be loaded">{errorText(list.error, '')}</Nothing>}
       <DataTable<RecordRow> opens={null}
         size="small" rowKey="id" loading={list.isFetching} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
         rowSelection={{ selectedRowKeys: value, preserveSelectedRowKeys: true, onChange: (keys) => onChange(keys as string[]) }}
         pagination={{ current: page, pageSize: 10, total: list.data?.total ?? 0, showSizeChanger: false, size: 'small', onChange: setPage, showTotal: (total) => count(total, 'member') }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No matching members" /> }}
+        locale={{ emptyText: <Nothing title="No members found" /> }}
         columns={[
           { title: 'Member', render: (_, row) => row._name ?? '' },
           { title: 'Medi-Cal ID', dataIndex: 'cin', render: (v: string | null) => v ?? '' },
@@ -83,40 +85,22 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
   };
 
   return (
-    <Modal title="Batch eligibility check" open={open} onCancel={onClose} width={760} destroyOnHidden okText="Start batch" okButtonProps={{ loading: busy }} onOk={() => form.submit()}>
+    <Drawer title="Check many members" open={open} onClose={onClose} size={kind === 'members' ? 960 : 640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Start checks</Button></div>}>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ kind: initialKind }}>
-        <Form.Item name="kind" label="Members">
-          <Radio.Group className="elig-kind-group">
-            <Radio value="unverified">Unverified coverage</Radio>
-            <Radio value="members">Selected members</Radio>
-            <Radio value="appointments">Upcoming appointments</Radio>
-            <Radio value="monthly">Monthly recheck (all active coverage)</Radio>
-          </Radio.Group>
-        </Form.Item>
-        {kind === 'unverified' && <Form.Item name="days" label="Not checked within (days)" extra={`Agency verification window: ${count(recheckDays, 'day')}`} rules={[{ required: true, message: 'Days is required.' }]}><InputNumber min={1} max={365} precision={0} suffix="days" /></Form.Item>}
-        {kind === 'appointments' && <Form.Item name="days" label="Appointments within (days)" rules={[{ required: true, message: 'Days is required.' }]}><InputNumber min={1} max={60} precision={0} suffix="days" /></Form.Item>}
-        {kind === 'monthly' && <Alert type="info" showIcon className="ss-gap-bottom" title="Monthly recheck" description={options.data?.settings.monthlyRecheck ? 'Starts automatically in the first days of each month. Start it here only when needed.' : 'The automatic monthly run is off. Start it here each month.'} />}
-        {kind === 'members' && <Form.Item label="Members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
-        {(kind === 'unverified' || kind === 'monthly') && (
-          <Form.Item name="payerId" label="Payer">
-            <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="All payers" options={(options.data?.payers ?? []).map((p) => ({ value: p.id, label: p.manual ? `${p.name} (manual check, skipped)` : p.name }))} />
-          </Form.Item>
-        )}
-        <div className="elig-form-row">
-          <Form.Item name="serviceDate" label="Date of service"><DateInput /></Form.Item>
-          <Form.Item name="serviceTypes" label="Service type" className="elig-grow">
-            <Select mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} />
-          </Form.Item>
-        </div>
-        <Form.Item name="title" label="Batch name"><Input maxLength={120} autoComplete="off" placeholder="Before Monday’s visits" /></Form.Item>
-        {options.data?.simulator && <Alert type="warning" showIcon className="ss-gap-bottom" title="Simulated responses (fictional)" />}
-        {problem && <Alert type="error" showIcon title={problem} role="alert" />}
+        <Form.Item required name="kind" label="Members"><Choose options={[{ value: 'unverified', label: 'Not checked recently', note: 'Active coverage with no check in the last days' }, { value: 'members', label: 'Chosen members' }, { value: 'appointments', label: 'With an upcoming appointment' }, { value: 'monthly', label: 'All with active coverage', note: options.data?.settings.monthlyRecheck ? 'Also runs by itself once a month' : undefined }]} /></Form.Item>
+        {kind === 'unverified' && <Form.Item name="days" label="Not checked within" rules={[{ required: true, message: 'Days are required.' }]}><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>}
+        {kind === 'appointments' && <Form.Item name="days" label="Appointments within" rules={[{ required: true, message: 'Days are required.' }]}><InputNumber min={1} max={60} precision={0} suffix="days" className="ss-full" /></Form.Item>}
+        {kind === 'members' && <Form.Item required label="Chosen members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
+        {(kind === 'unverified' || kind === 'monthly') && <Form.Item name="payerId" label="Payer"><Select allowClear showSearch={searchBox(options.data?.payers.length ?? 0)} placeholder="All payers" options={(options.data?.payers ?? []).filter((p) => !p.manual).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+        <div className="elig-two"><Form.Item name="serviceDate" label="Date of service"><DateInput /></Form.Item><Form.Item name="title" label="Name"><Input maxLength={120} autoComplete="off" /></Form.Item></div>
+        <Form.Item name="serviceTypes" label="Service types"><Select mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   );
 }
 
-const STATE_WORDS: Record<BatchItem['state'], string> = { queued: 'Queued', done: 'Completed', failed: 'Failed', skipped: 'Skipped' };
+const STATE_WORDS: Record<BatchItem['state'], string> = { queued: 'Waiting', done: 'Checked', failed: 'No answer', skipped: 'Could not be checked' };
 
 function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null; onClose: () => void; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta();
@@ -124,7 +108,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
   const refresh = useEligibilityRefresh();
   const { data, isLoading, error, refetch } = useBatch(batchId);
   const [show, setShow] = useState<string>('all');
-  const [busy, setBusy] = useState<'cancel' | 'retry' | null>(null);
+  const [busy, setBusy] = useState<'cancel' | 'retry' | 'assign' | null>(null); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [form] = Form.useForm();
   const batch = data?.batch;
   const finished = data?.progress.finished ?? false;
   useEffect(() => { if (finished) refresh(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,59 +132,33 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
     items.map((i) => [i.member_name, STATE_WORDS[i.state], i.result_label ?? '', i.message ?? '', i.changed ? 'Yes' : 'No']),
   );
 
+  const open = items.filter((i) => i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active')); const waiting = batch ? items.filter((i) => i.state === 'queued').length : 0;
+  const assign = async (assignee?: string) => { setBusy('assign'); try { const r = await actOn<{ made: number }>('assign_eligibility_follow_up', { batch_id: batchId, member_ids: picked, assignee_id: assignee ?? null }); message.success(`${count(r.made, 'task')} added`); setPicked([]); setAssigning(false); } catch (e) { message.error(errorText(e, 'The tasks were not added.')); } finally { setBusy(null); } };
   return (
-    <Drawer open={Boolean(batchId)} onClose={onClose} size="large" destroyOnHidden title={batch ? `Batch ${batch.number}` : 'Batch'} className="elig-drawer">
-      {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? (
-        <Alert type="error" showIcon title="Could not load this batch" description={errorText(error, 'Try again.')} action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />
-      ) : (
-        <div className="elig-stack">
-          <div className="elig-batch-head">
-            <div>
-              <Typography.Title level={4} className="ss-page-title">{batch.title || batchKindLabel(batch.kind)}</Typography.Title>
-              <Typography.Text type="secondary">{batchKindLabel(batch.kind)} · Date of service {formatDate(batch.service_date)} · Started {formatDateTime(batch.started_at ?? batch.created_at)}</Typography.Text>
-            </div>
-            <BatchStatusTag status={batch.status} />
-          </div>
-          <div aria-live="polite">
-            <Progress percent={data.progress.percent} status={batch.status === 'cancelled' ? 'exception' : finished ? (batch.failed_count ? 'normal' : 'success') : 'active'} aria-label="Batch progress" />
-            <Typography.Text type="secondary">{data.progress.done} of {data.progress.total} checked{finished && batch.finished_at ? ` · Finished ${formatDateTime(batch.finished_at)}` : ''}</Typography.Text>
-          </div>
-          <div className="elig-batch-stats">
-            <Statistic title="Active" value={batch.active_count ?? 0} />
-            <Statistic title="Inactive" value={batch.inactive_count ?? 0} />
-            <Statistic title="Not found" value={batch.not_found_count ?? 0} />
-            <Statistic title="Failed" value={batch.failed_count ?? 0} />
-            <Statistic title="Skipped" value={batch.skipped_count ?? 0} />
-            <Statistic title="With changes" value={batch.changed_count ?? 0} />
-          </div>
-          {batch.total === 0 && <Alert type="info" showIcon title="No matching members" />}
-          <div className="elig-batch-actions">
-            {!finished && can('eligibility.run') && <Button danger icon={<StopOutlined />} loading={busy === 'cancel'} onClick={() => modal.confirm({ title: 'Stop batch?', content: 'Sent checks will finish. Remaining members won’t be checked.', okText: 'Stop batch', okButtonProps: { danger: true }, cancelText: 'Cancel', onOk: () => act('cancel') })}>Stop</Button>}
-            {finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" icon={<ReloadOutlined />} loading={busy === 'retry'} onClick={() => void act('retry')}>Retry {batch.failed_count} failed</Button>}
-            <Button icon={<DownloadOutlined />} disabled={!items.length} onClick={exportRows}>Export results</Button>
-          </div>
-          <Segmented
-            className="elig-batch-filter" value={show} onChange={(v) => setShow(String(v))}
-            options={[
-              { value: 'all', label: `All (${counts.all})` }, { value: 'problems', label: 'Review' }, { value: 'changed', label: `Changed (${counts.changed})` },
-              { value: 'failed', label: `Failed (${counts.failed})` }, { value: 'skipped', label: `Skipped (${counts.skipped})` }, ...(counts.queued ? [{ value: 'queued', label: `Queued (${counts.queued})` }] : []),
-            ]}
-          />
-          <DataTable<BatchItem> opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }}
-            size="small" rowKey="member_id" dataSource={shown} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No results" /> }}
-            columns={[
-              { title: 'Member', render: (_, item) => (can('member.view') ? <Link to={recordPath('member', item.member_id)}>{item.member_name}</Link> : item.member_name) },
-              { title: 'Result', render: (_, item) => (item.state === 'done' || item.state === 'failed' ? (item.result ? <StatusTag status={item.result} /> : <Tag variant="filled" color="gold">Failed</Tag>) : <Tag variant="filled">{STATE_WORDS[item.state]}</Tag>) },
-              { title: 'Payer response', render: (_, item) => <span className="elig-batch-message">{item.message ?? ''}{item.changed && <Tag color="red" variant="filled">Changed</Tag>}</span> },
-              { title: '', render: (_, item) => (item.check_id ? <Button type="link" size="small" onClick={() => onOpenCheck(item.check_id!)} aria-label={`Open check for ${item.member_name}`}>Open</Button> : null) },
-            ]}
-          />
-        </div>
-      )}
+    <><Drawer open={Boolean(batchId) && !assigning} onClose={onClose} size={960} destroyOnHidden title={batch ? `Run ${batch.number}` : 'Run'}>
+      {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? <Nothing title="This run could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, '')}</Nothing> : <>
+        <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
+          actions={<><MoreActions items={[{ key: 'csv', label: 'Export results', onClick: exportRows }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
+          {[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, formatDateTime(batch.started_at ?? batch.created_at)].join(' · ')}
+          {!finished && <Progress percent={data.progress.percent} showInfo={false} aria-label="Progress" />}
+        </Lead>
+        <Facts items={[['Active', String(batch.active_count ?? 0)], ['Not active', String(batch.inactive_count ?? 0)], ['Not found', String(batch.not_found_count ?? 0)], ['No answer', String(batch.failed_count ?? 0)], ['Could not be checked', String(batch.skipped_count ?? 0)], ['Changed since the last check', String(batch.changed_count ?? 0)]]} />
+        <div className="elig-show"><Choose label="Show" value={show} onChange={(v) => { setShow(String(v)); setPicked([]); }} options={[{ value: 'all', label: `All ${counts.all}` }, { value: 'problems', label: `To follow up ${open.length}` }, { value: 'changed', label: `Changed ${counts.changed}` }]} />{picked.length > 0 && can('task.create') && <Button size="small" onClick={() => setAssigning(true)}>Add {count(picked.length, 'follow-up task')}</Button>}</div>
+        <DataTable<BatchItem> opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }} cards={['Result', 'Answer']} size="middle" rowKey="member_id" dataSource={shown} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No members" /> }}
+          rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}
+          columns={[
+            { title: 'Member', render: (_, item) => (can('member.view') ? <Link to={recordPath('member', item.member_id)}><strong>{item.member_name}</strong></Link> : <strong>{item.member_name}</strong>) },
+            { title: 'Result', render: (_, item) => (item.result ? <StatusTag status={item.result} /> : <Status tone={item.state === 'failed' ? 'warn' : 'none'}>{STATE_WORDS[item.state]}</Status>) },
+            { title: 'Details', render: (_, item) => <>{more(item.message)}{item.changed && <> <Status tone="warn">Changed</Status></>}</> },
+          ]} />
+      </>}
     </Drawer>
+      <Modal title="Add follow-up tasks" open={assigning} onCancel={() => setAssigning(false)} okText="Add tasks" confirmLoading={busy === 'assign'} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { assignee?: string }) => void assign(v.assignee)}><p>{count(picked.length, 'task')} will be added.</p><Form.Item name="assignee" label="Assigned to" extra="Left empty, each task goes to the member’s care manager."><UserInput /></Form.Item></Form></Modal></>
   );
 }
+
+/** What the answer adds to its result: “Active” and the payer are not said again. */
+const more = (message: string | null | undefined) => { const left = String(message ?? '').replace(/^Coverage is (?:not )?active(?: on this date)?(?: with [^,.(]+)?/, '').replace(/^[\s,.(]+/, '').replace(/\)?\.?$/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => formatDate(d)); return left ? left[0]!.toUpperCase() + left.slice(1) : ''; };
 
 export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, onOpenCheck }: { startKind: BatchKind | null; onStartHandled: () => void; batchId: string | null; onOpenBatch: (id: string | null) => void; onOpenCheck: (id: string) => void }) {
   const { can, personName } = useMeta();
@@ -214,35 +172,18 @@ export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, on
   });
   useEffect(() => { if (startKind) { setStarting(startKind); onStartHandled(); } }, [startKind, onStartHandled]);
 
-  if (!can('eligibility_batch.view')) return <Alert type="info" showIcon title="Your role can’t see eligibility batches" description="Ask an administrator for access." />;
   return (
-    <div className="ss-list">
-      <div className="elig-filters">
-        <span className="ss-toolbar-spacer" />
-        <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />
-        {can('eligibility.run') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStarting('unverified')}>Start batch</Button>}
-      </div>
-      {list.error && <Alert type="error" showIcon className="ss-gap-bottom" title="Could not load batches" description={errorText(list.error, 'Try again.')} action={<Button size="small" onClick={() => void list.refetch()}>Retry</Button>} />}
-      <DataTable<Batch> opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }}
-        rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
-        pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No batches">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Start batch</Button>}</Empty> }}
+    <>
+      <div className="elig-show">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Check many members</Button>}</div>
+      {list.error ? <Nothing title="Runs could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<Batch> opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }} cards={['Status', 'Started']}
+        rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No runs" /> }}
         columns={[
-          { title: 'Batch', dataIndex: 'number', fixed: 'left', render: (v: string, row) => <Link to={`/eligibility?tab=batches&batch=${row.id}`} className="ss-row-link" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenBatch(row.id); } }}>{v}</Link> },
-          { title: 'Name', render: (_, row) => row.title || batchKindLabel(row.kind) },
-          { title: 'Status', dataIndex: 'status', render: (v: string) => <BatchStatusTag status={v} /> },
-          { title: 'Progress', render: (_, row) => <Progress className="elig-batch-progress" size="small" percent={row.total ? Math.round(((row.done ?? 0) / row.total) * 100) : row.status === 'queued' || row.status === 'running' ? 0 : 100} format={() => `${row.done ?? 0}/${row.total ?? 0}`} /> },
-          { title: 'Active', dataIndex: 'active_count', align: 'right' },
-          { title: 'Inactive', dataIndex: 'inactive_count', align: 'right' },
-          { title: 'Failed', dataIndex: 'failed_count', align: 'right' },
-          { title: 'Changed', dataIndex: 'changed_count', align: 'right' },
-          { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) },
-          { title: 'Started by', render: (_, row) => (row.requested_by ? personName(row.requested_by) : 'SupportSync (automatic)') },
-          { title: 'Started', render: (_, row) => formatDateTime(row.started_at ?? row.created_at) },
-        ]}
-      />
+          { title: 'Run', render: (_, row) => <><strong>{row.title || batchKindLabel(row.kind)}</strong><div>{row.number}</div></> }, { title: 'Status', dataIndex: 'status', render: (v: string, row) => <><BatchStatusTag status={v} />{['queued', 'running'].includes(v) && <div>{row.done ?? 0} of {row.total ?? 0}</div>}</> },
+          { title: 'Members', dataIndex: 'total', align: 'right' }, { title: 'Active', dataIndex: 'active_count', align: 'right' }, { title: 'No answer', dataIndex: 'failed_count', align: 'right', render: (v: number) => v || null }, { title: 'Changed', dataIndex: 'changed_count', align: 'right', render: (v: number) => v || null },
+          { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) }, { title: 'Started', render: (_, row) => <>{formatDateTime(row.started_at ?? row.created_at)}<div>{(row.criteria as { automatic?: boolean } | null)?.automatic || !row.requested_by ? 'SupportSync (automatic)' : personName(row.requested_by)}</div></> },
+        ]} />}
       <StartBatch open={Boolean(starting)} kind={starting ?? 'unverified'} onClose={() => setStarting(null)} onStarted={(batch) => { refresh(); onOpenBatch(batch.id); }} />
       <BatchDrawer batchId={batchId} onClose={() => onOpenBatch(null)} onOpenCheck={onOpenCheck} />
-    </div>
+    </>
   );
 }
