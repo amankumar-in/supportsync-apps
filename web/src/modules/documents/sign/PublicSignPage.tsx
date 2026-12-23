@@ -83,7 +83,7 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
           {agency?.logo && <img src={agency.logo} alt="" className="ss-sign-logo" />}
-          {agency?.name ? <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.name ? <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
@@ -470,7 +470,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
   return (
     <>
       <div className="ss-sign-doc-head">
-        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
+        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <div><Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text></div>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
         {!words && <div className="ss-sign-zoom">
           <Button aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))}>−</Button>
           <Button aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))}>+</Button>

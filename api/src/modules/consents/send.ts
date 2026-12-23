@@ -135,6 +135,9 @@ function checkRelease(release: ReleaseInput | null | undefined, today: string): 
   if (release.expires_on && release.expires_on > addMonths(today, 12) && !release.longer_asked) throw fieldError('release.expires_on', 'A release ends within one year, unless the member asks for a later date.');
 }
 
+/** The number as a person reads it; the record keeps it as it is. */
+const shownPhone = (value: string | null) => { const d = String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(value ?? ''); };
+
 interface MakeInput { packet: string; position: number; criteria?: Criteria | null; release?: ReleaseInput | null; episodeId?: string | null; revokes?: string | null; fromMemberApp?: boolean }
 export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm, language: FormLanguage, signers: SignerInput[], more: MakeInput): Promise<RequestRow> {
   const words = formTexts(form, language); const frame = FRAME[language]; const t = words.texts; const today = todayOf(ctx);
@@ -156,7 +159,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
       if (problems.length) throw badRequest(problems.join(' '));
     }
     title = `${t.title} (${form.number})`;
-    body = [`${form.number} (${form.edition})`, `${frame.member}: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`, dob ? `${frame.dob}: ${longDay(dob, language)}` : '', isAscmi(form.key) ? `${frame.phone}: ${phone}` : '', '', ...(form.key === 'ascmi_revocation' ? [t.intro!, '', t.effect!] : [frame.mark])].filter((l, i) => l !== '' || i > 3).join('\n');
+    body = [`${form.number} (${form.edition})`, `${frame.member}: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`, dob ? `${frame.dob}: ${longDay(dob, language)}` : '', isAscmi(form.key) ? `${frame.phone}: ${shownPhone(phone)}` : '', '', ...(form.key === 'ascmi_revocation' ? [t.intro!, '', t.effect!] : [frame.mark])].filter((l, i) => l !== '' || i > 3).join('\n');
     closing = form.key === 'ascmi_revocation' ? undefined : frame.closing;
   } else {
     const data = await buildMergeData(ctx, { memberId: member.id, episodeId: more.episodeId ?? null });
