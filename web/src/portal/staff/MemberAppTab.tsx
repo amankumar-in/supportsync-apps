@@ -72,7 +72,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null } | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: boolean; texted?: boolean; notTexted?: string[]; expires: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
   const [code, setCode] = useState<string | null>(null);
   const [codeForm] = Form.useForm();
@@ -151,7 +151,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           </Modal>
         )}
         {link && !link.sheet && (
-          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Scan with the member’s own device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<>{link.kind === 'assisted' && <><QRCode value={link.url} /><TimeLeft until={link.expires} /></>}<Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
+          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Scan with the member’s own device' : link.emailed && link.texted ? 'Invitation emailed and texted' : link.emailed ? 'Invitation emailed' : link.texted ? 'Invitation texted' : 'Invitation link'} description={<>{link.notTexted && link.notTexted.length > 0 && <><Typography.Text type="danger">Not texted. {link.notTexted.join(' ')}</Typography.Text><br /></>}{link.kind === 'assisted' && <><QRCode value={link.url} /><TimeLeft until={link.expires} /></>}<Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
@@ -244,9 +244,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted' | 'sheet'; email?: string; identity_method?: string; send?: boolean }) => {
-          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.identity_method, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
-          if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
+        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted' | 'sheet'; email?: string; identity_method?: string; send?: boolean; text?: boolean }) => {
+          const result = await run(() => api<{ url: string; emailed: boolean; texted?: boolean; not_texted?: string[]; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.identity_method, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
+          if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, texted: (result as { texted?: boolean }).texted, notTexted: (result as { not_texted?: string[] }).not_texted, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={inviteForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>
@@ -259,6 +259,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               <>
                 <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]} extra="Each person needs their own email."><Input type="email" /></Form.Item>
                 <Form.Item name="send" valuePropName="checked"><Checkbox>Email link now. The email says only that an account is ready.</Checkbox></Form.Item>
+                <Form.Item name="text" valuePropName="checked"><Checkbox>Text link now. Needs their agreement to texts on record.</Checkbox></Form.Item>
               </>
             ))}
           </Form.Item>
