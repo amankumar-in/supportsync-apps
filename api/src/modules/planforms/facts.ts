@@ -162,7 +162,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     `select c.*, row_to_json(l) as linked from o_member_contact c left join o_member l on l.id = c.linked_member_id and l.agency_id = c.agency_id and l.deleted_at is null
       where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and (c.is_guardian = true or c.may_sign = true or (c.is_primary_contact = true and c.may_discuss = true))
       order by (c.authority_verified_on is null), c.is_guardian desc nulls last, c.is_primary_contact desc nulls last, c.created_at`, [A, member.id]) : [];
-  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=rel-member_contact-member_id` } : undefined;
+  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=relationships` } : undefined;
   const nobody = member?.is_minor_consent === true ? 'The member agreed to this care alone, so no parent or guardian is named.' : member?.safety_hold === true ? SAFETY_HOLD_WHY : null;
   const over = (c: Row): string | null => {
     const ended = contactProblem({ id: String(c.id), member_id: String(c.member_id), is_guardian: c.is_guardian === true, may_discuss: c.may_discuss === true, may_schedule: c.may_schedule === true, may_receive_messages: c.may_receive_messages === true, may_sign: c.may_sign === true, valid_from: day(c.valid_from), valid_until: day(c.valid_until), revoked_on: day(c.revoked_on), deleted: false }, s.today);

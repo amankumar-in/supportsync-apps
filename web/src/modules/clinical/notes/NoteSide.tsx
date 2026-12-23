@@ -8,12 +8,17 @@ import { useRecords } from '../../../lib/records';
 import { Icon } from '../../../ui/Icon';
 import { Side } from '../../../ui/Page';
 import { usePickLabel } from '../shared';
-import { HEADER_LABELS, type NoteRow, type NoteView, type OverlapWarning } from './data';
+import { HEADER_LABELS, type BillingOutlook, type NoteRow, type NoteView, type OverlapWarning } from './data';
 
 export interface Problem { message: string; go?: () => void }
 const step = (title: ReactNode, detail?: ReactNode, tone?: 'late' | 'warn') => <p className={`pl-step${tone ? ` is-${tone}` : ''}`}>{tone && <Icon name={tone === 'late' ? 'late' : 'warning'} />}<span><b>{title}</b>{detail && <span>{detail}</span>}</span></p>;
 
-export function NoteNext({ view, note, problems, cosigner, warnings, asked }: { view: NoteView; note: NoteRow; problems: Problem[]; cosigner: string | null; warnings: OverlapWarning[]; /** The person tried to sign: the list is what stands in the way. */ asked: boolean }) {
+/** What would hold the charge, said before signing. The note itself can be signed. */
+const HELD: Record<string, [string, string]> = {
+  'No procedure code': ['This billable note has no procedure code', 'Billing chooses one before the charge goes out'], 'No coverage on this date': ['No coverage on this date', 'The charge waits until coverage is on file'],
+  'No contract': ['No contract with the health plan covers this service', 'The charge waits for billing'], 'No rate': ['The contract has no rate for this code', 'The charge waits for billing'], 'No unit rule': ['The contract does not say how units are counted', 'The charge waits for billing'],
+};
+export function NoteNext({ view, note, problems, cosigner, warnings, asked, billing, onBilling }: { billing: BillingOutlook | null; onBilling?: () => void; view: NoteView; note: NoteRow; problems: Problem[]; cosigner: string | null; warnings: OverlapWarning[]; /** The person tried to sign: the list is what stands in the way. */ asked: boolean }) {
   const { personName, meta } = useMeta(); const draft = note.status === 'draft'; const late = view.aging && view.aging.daysOverdue > 0; const due = note.sign_due_at ? formatDateTime(note.sign_due_at) : null;
   const next = draft ? (!view.can.sign ? step(`${personName(note.author_id)} signs this note`, due ? `By ${due}` : undefined) : asked && problems.length ? <>{step(problems.length === 1 ? 'Finish 1 thing, then sign' : `Finish ${problems.length} things, then sign`, undefined, 'warn')}<ul className="pl-todo">{problems.map((p) => <li key={p.message}>{p.go ? <button type="button" className="pl-fix" onClick={p.go}>{p.message}</button> : p.message}</li>)}</ul></>
     : late ? step('Sign this note', `Was due ${due}`, 'late') : step(due ? `Sign by ${due}` : 'Sign the note', cosigner ? `${cosigner} co-signs after you` : undefined))
@@ -23,6 +28,7 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked }: { 
     <>
       {next && <div className="pl-next" tabIndex={-1}><Side title="Next step">{next}
         {draft && warnings.map((w) => <div key={w.noteId}>{step(w.with === 'same_staff' ? 'The time overlaps another note of yours' : 'The time overlaps another note for this member', <Link to={`/notes/${w.noteId}`} target="_blank">{w.number}</Link>, 'warn')}</div>)}
+        {draft && billing?.missing && HELD[billing.missing] && step(HELD[billing.missing]![0], billing.missing === 'No procedure code' && onBilling ? <button type="button" className="pl-fix" onClick={onBilling}>Choose a code</button> : HELD[billing.missing]![1], 'warn')}
         {draft && view.noPlan && step('No active care plan', <Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open care plans</Link>, 'warn')}
         {draft && note.billable && note.author_id === meta.user.id && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && step('Your staff classification is not set', 'The charge waits until an administrator sets it on your staff profile.', 'warn')}
       </Side></div>}
@@ -30,12 +36,12 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked }: { 
   );
 }
 
-export function NoteBilling({ note, onEdit }: { note: NoteRow; onEdit?: () => void }) {
+export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The plan has not confirmed how units are counted. */ unconfirmed?: boolean; note: NoteRow; billing: BillingOutlook | null; onEdit?: () => void }) {
   const { can } = useMeta(); const label = usePickLabel(); const charges = useRecords('service_line', { filters: [{ field: 'note_id', op: 'eq', value: note.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }, can('service_line.view') && note.status !== 'draft' && note.billable === true); const charge = charges.data?.records[0];
-  const code = [note.service_code, note.modifiers].filter(Boolean).join(' '); const units = note.units ? `${note.units} ${note.units === 1 ? 'unit' : 'units'}` : null;
+  const own = [note.service_code, note.modifiers].filter(Boolean).join(' '); const code = own || (billing?.code ? [billing.code, ...billing.modifiers].join(' ') : ''); const count = note.units ?? billing?.units; const units = count ? `${count} ${count === 1 ? 'unit' : 'units'}` : null;
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>
-      {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!code && 'No procedure code', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
+      {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
       {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Billing has it', 'You get a task if a fix is needed') : null}
     </Side>
   );
@@ -46,7 +52,7 @@ export function NoteRest({ view, note, edit, assistant, formatName, onFormat, on
   const about: ReactNode[] = [
     event && step(<Link to={`/o/calendar_event/${event.id}`}>{String(event.title || 'Appointment')}</Link>, formatDateTime(String(event.start_at))), note.group_session_id && step(<Link to={`/notes/groups/${note.group_session_id}`}>Group session</Link>, 'Written for the whole group, with each person’s own part'),
     ai && step(`Drafted with AI${ai.simulated ? ' (simulated)' : ''}`, ai.approved_by ? `Reviewed by ${ai.approved_by}${ai.approved_at ? ` on ${formatDateTime(ai.approved_at)}` : ''}` : 'Not reviewed yet', ai.approved_by ? undefined : 'warn'),
-    (c?.fields?.length ?? 0) > 0 && step(<>Copied from {note.copied_from_note_id ? <Link to={`/notes/${note.copied_from_note_id}`} target="_blank">{c!.from_number}</Link> : c!.from_number}{c?.from_service_date ? `, ${formatDate(c.from_service_date)}` : ''}</>, `Check: ${c!.fields!.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`), edit && assistant.length > 0 && step('Filled in by the assistant', `Check: ${assistant.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`),
+    (c?.fields?.length ?? 0) > 0 && !note.copied_fields?.sections?.length && step(<>Copied from {note.copied_from_note_id ? <Link to={`/notes/${note.copied_from_note_id}`} target="_blank">{c!.from_number}</Link> : c!.from_number}{c?.from_service_date ? `, ${formatDate(c.from_service_date)}` : ''}</>, `Check: ${c!.fields!.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`), edit && assistant.length > 0 && step('Filled in by the assistant', `Check: ${assistant.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`),
   ].filter(Boolean);
   return (
     <>

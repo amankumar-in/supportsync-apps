@@ -3,6 +3,7 @@
 import { Alert, Button, Form, Input, Modal, Radio, Typography } from 'antd';
 import { useState } from 'react';
 import type { OpenQuestion, Unanswered } from '../forms-eval';
+import '../../../styles/assessment.css';
 
 interface Props { shown: boolean; needed: Array<{ field: string; message: string }>; open: OpenQuestion[]; busy: boolean; onGo: (field: string) => void; onClose: () => void; onDone: (list: Unanswered[]) => void }
 const CHOICES = [{ value: 'declined', label: 'Declined' }, { value: 'not_asked', label: 'Not asked' }];
@@ -11,7 +12,7 @@ export function OpenQuestions({ shown, needed, open, busy, onGo, onClose, onDone
   const left = open.filter((q) => !marks[q.field]).length; const asks = open.some((q) => marks[q.field] === 'not_asked'); const noReason = asks && reason.trim().length < 3;
   const done = () => { setTried(true); if (left || noReason) return; onDone(open.map((q) => ({ field: q.field, state: marks[q.field]!, reason: marks[q.field] === 'not_asked' ? reason.trim() : null }))); };
   return (
-    <Modal open={shown} title="Questions without an answer" onCancel={onClose} width={680} okText="Complete form" okButtonProps={{ disabled: needed.length > 0 }} confirmLoading={busy} onOk={done}>
+    <Modal open={shown} wrapClassName="rs-open" title="Questions without an answer" onCancel={onClose} width={680} okText="Complete form" okButtonProps={{ disabled: needed.length > 0 }} confirmLoading={busy} onOk={done}>
       {needed.length > 0 && <>
         <Alert type="warning" showIcon title={`${needed.length} required ${needed.length === 1 ? 'question' : 'questions'}`} />
         <ul className="ai-changes">{needed.map((e) => <li key={e.field + e.message}><Button type="link" size="small" onClick={() => onGo(e.field)}>{e.message}</Button></li>)}</ul>

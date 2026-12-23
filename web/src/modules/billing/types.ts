@@ -67,7 +67,7 @@ export interface Remittance extends RecordRow {
 export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
-export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>> }
+export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }
 export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number } | null };
 export interface ClaimFindings { passed: boolean; version: string | null; checked_at: string | null; errors: ClaimFinding[]; warnings: ClaimFinding[] }
 export interface ClaimSource { object: string; id: string; name: string; version: string | null; lines?: number[]; changed: boolean }

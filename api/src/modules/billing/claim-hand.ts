@@ -38,6 +38,8 @@ export interface ClaimWay { way: Way; /** Why this claim goes another way than t
 /** How this claim goes to the payer. */
 export async function wayOf(ctx: Ctx, claim: Row): Promise<ClaimWay> {
   if (claim.form === 'invoice') return { way: 'invoice', because: null };
+  // A county contract with its own invoice format is paid only from that invoice, whatever the payer's usual way is or somebody chose (BILL-137).
+  if (claim.contract_id && (await find(ctx, 'payer_contract', claim.contract_id as string))?.invoice_format) return { way: 'invoice', because: 'The county contract takes only its own invoice' };
   const usual = await payerWay(ctx, claim.payer_id);
   const other = (way: Way, why: string): ClaimWay => ({ way, because: way === usual ? null : why });
   if (isWay(claim.send_by)) return other(claim.send_by, 'Chosen for this claim');
@@ -112,6 +114,8 @@ defineAction({
       if (!number && !claim.payer_claim_number) throw fieldError('payer_claim_number', 'Payer claim number is required.');
       await update(ctx, 'claim_submission', String(sent.id), { ...answer, status: 'accepted', errors: null });
       const saved = await update(ctx, 'claim', claim.id, { status: 'accepted', ...(number ? { payer_claim_number: number } : {}), last_status: 'Accepted for processing', last_status_at: at }, `The payer accepted the claim on ${usDay(i.on)}`);
+      // The answer ends the follow-up on an earlier rejection and on a claim that had no answer, as an electronic answer does.
+      const { settleFollowUp } = await import('./posting.js'); await settleFollowUp(ctx, saved, null, `Accepted by the payer on ${usDay(i.on)}`, ['rejection', 'no_response']);
       return { claim: saved, work_item: null };
     }
     if ((i.reason ?? '').length < 3) throw fieldError('reason', 'Reason is required.');

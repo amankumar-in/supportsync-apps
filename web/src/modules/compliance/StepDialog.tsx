@@ -1,17 +1,32 @@
 // The dialog of one step: the server says what the step asks for. A few short answers are a dialog; a letter or a long
-// review is a drawer, as everywhere else in the product.
+// review is a side panel, as everywhere else in the product.
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
-import { Alert, App, Button, Drawer, Form, Modal, Select, Space } from 'antd';
+import { Alert, App, Button, Drawer, Form, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { FieldInput } from '../../platform/FieldInput';
+import { ListInput } from '../../platform/ListInput';
+import { Choose, searchBox } from '../../ui/Choose';
+import { FileField, type ProofFile } from '../planforms/ProofFields';
 import type { Ask } from './types';
 
-export interface Dialog { label: string; asks: Ask[]; warning?: string | null; danger?: boolean; run: (values: Record<string, unknown>) => Promise<void> }
+export interface Dialog { label: string; asks: Ask[]; warning?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
+
+/** Answers of a short list whose words fit beside each other stand as buttons; a longer list opens. */
+const asButtons = (options: Array<{ label: string }>) => options.length > 0 && options.length <= 4 && options.reduce((n, o) => n + o.label.length + 4, 0) <= 42;
+function AskInput({ ask, record, ...p }: { ask: Ask; record?: Dialog['record']; id?: string; value?: unknown; onChange?: (v: unknown) => void }) {
+  const { picklist, object } = useMeta();
+  if (ask.listOf) return <ListInput id={p.id} listOf={ask.listOf} value={p.value as string[] | null} onChange={(v) => p.onChange?.(v)} placeholder={`Search ${object(ask.listOf)?.plural.toLowerCase() ?? 'staff'}`} />;
+  if (ask.file) return record ? <FileField object={record.object} record={record.id} value={p.value as ProofFile | undefined} onChange={(f) => p.onChange?.(f)} /> : null;
+  const listed = ask.type === 'picklist' ? (picklist(ask.picklist!)?.options ?? []).filter((o) => o.active !== false && (!ask.choices || ask.choices.includes(o.value))).map((o) => ({ value: o.value, label: o.label })) : null;
+  const options = ask.options ?? listed; if (!options) return <FieldInput {...(p as object)} field={ask} />;
+  if (asButtons(options)) return <Choose id={p.id} label={ask.label} options={options} value={p.value as string | undefined} onChange={p.onChange} />;
+  return <Select id={p.id} className="ss-full" placeholder="Select" allowClear={!ask.required} showSearch={searchBox(options.length)} options={options} value={(p.value as string | undefined) ?? undefined} onChange={(v) => p.onChange?.(v ?? null)} notFoundContent="Nothing to choose" />;
+}
 
 export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () => void; /** “Write with AI” on long answers, for areas where that is right. */ ai?: { place: Place; recordId?: string } }) {
-  const { modal } = App.useApp(); const { picklist } = useMeta();
+  const { modal } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -22,7 +37,8 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
 
   const finish = async (v: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
-    try { await step.run(v); onClose(); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Please try again.'); } finally { setBusy(false); }
+    try { await step.run(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, step.asks.find((a) => a.key === k)?.file ? (x as ProofFile | undefined)?.id ?? null : x]))); onClose(); }
+    catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Try again.'); } finally { setBusy(false); }
   };
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
 
@@ -36,17 +52,15 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
           around={() => Object.fromEntries(shown.filter((x) => x.key !== a.key && x.type === 'textarea' && values[x.key]).map((x) => [x.label, String(values[x.key])]))}>
           <Form.Item name={a.key} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
         </WriteWithAi>) : (
-        <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined}
-          rules={[{ required: a.required, message: `${a.label} is required.` }]}>
-          {a.options || a.choices ? <Select options={a.options ?? (picklist(a.picklist!)?.options ?? []).filter((o) => a.choices!.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /> : <FieldInput field={a} />}
-        </Form.Item>)
+        <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined} dependencies={a.either ? [a.either] : undefined}
+          rules={[{ required: a.required || (Boolean(a.either) && !values[a.either!]), message: a.either ? 'One of these two is required.' : `${a.label} is required.` }]}><AskInput ask={a} record={step.record} /></Form.Item>)
       ))}
     </Form>
   );
   const save = { type: 'primary' as const, danger: step.danger, loading: busy, onClick: () => form.submit() };
   return long ? (
-    <Drawer open title={step.label} size={640} onClose={close} className="ss-form-drawer" footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button {...save}>{step.label}</Button></Space>}>{body}</Drawer>
+    <Drawer open title={step.label} size={640} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button {...save}>{step.label}</Button></div>}>{body}</Drawer>
   ) : (
-    <Modal open title={step.label} onCancel={close} okText={step.label} okButtonProps={{ danger: step.danger, loading: busy }} onOk={() => form.submit()}>{body}</Modal>
+    <Modal open width={480} title={step.label} onCancel={close} cancelText="Cancel" okText={step.label} okButtonProps={{ danger: step.danger, loading: busy }} onOk={() => form.submit()}>{body}</Modal>
   );
 }

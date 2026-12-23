@@ -14,7 +14,7 @@ export function ShareDecisions({ check, compact }: { check: ShareCheck; compact?
   const label = usePickLabel();
   return (
     <div className="clc-decisions" role="status" aria-live="polite">
-      {!compact && (
+      {!compact && check.decisions.length > 1 && (
         <div className={`clc-verdict ${check.allowed ? 'clc-verdict-yes' : 'clc-verdict-no'}`}>
           {check.allowed ? <CheckCircleFilled aria-hidden /> : <CloseCircleFilled aria-hidden />}
           <span>{check.allowed ? 'Disclosure allowed' : check.decisions.some((d) => d.allowed) ? 'Partially allowed' : 'Disclosure not allowed'}</span>
@@ -25,7 +25,7 @@ export function ShareDecisions({ check, compact }: { check: ShareCheck; compact?
           <li key={d.category} className={`clc-decision ${d.allowed ? 'clc-decision-yes' : 'clc-decision-no'}`}>
             <span className="clc-decision-icon" aria-hidden>{d.allowed ? <CheckCircleFilled /> : <CloseCircleFilled />}</span>
             <div className="clc-decision-body">
-              <div className="clc-decision-title"><strong>{label('disclosure_category', d.category)}</strong><span className="clc-decision-answer">{d.allowed ? 'Yes' : 'No'}</span></div>
+              <div className="clc-decision-title"><strong>{label('disclosure_category', d.category)}</strong><span className="clc-decision-answer">{d.allowed ? 'Allowed' : 'Not allowed'}</span></div>
               <div>{d.reason}</div>
               {d.allowed && d.basis !== 'none' && <div className="cl-muted cl-small">Basis: {BASIS_LABEL[d.basis] ?? d.basis}</div>}
               {!d.allowed && d.next && <div className="clc-decision-next">Next step: {NEXT_LABEL[d.next] ?? d.next}</div>}

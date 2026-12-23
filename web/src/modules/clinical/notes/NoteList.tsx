@@ -1,80 +1,76 @@
-// A list of notes: a table on wide screens, cards on a phone. Used by the notes page and the chart's Notes tab.
-import { Grid, Select, type TablePaginationConfig } from 'antd';
+// One list of notes, used by the notes page and the chart's Notes tab: member or date first, one status per row (lateness is
+// part of the status), and on a phone each row is a block. Precedent: the signature list of behavioral health records.
+import { Select, type TablePaginationConfig } from 'antd';
+import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { Blank, PickTag } from '../shared';
-import { agingText, formatMinutes, type NoteAging, type NoteRow, type UnsignedNote } from './data';
-import { NoteTags } from './NoteParts';
 import { DataTable } from '../../../platform/DataTable';
+import { searchBox } from '../../../ui/Choose';
+import { Nothing, Status, type Tone } from '../../../ui/Page';
+import { usePickLabel } from '../shared';
+import { type NoteAging, type NoteRow, type UnsignedNote } from './data';
+import '../../../styles/notes.css';
 
 export interface NoteListRow {
-  id: string; number: string; memberId: string; memberName: string; service_date: string; type: string; status: NoteRow['status']; authorName: string; late_entry?: boolean | null; sensitive?: boolean | null;
-  returned_at?: string | null; encounter_status?: string | null; duration_minutes?: number | null; aging?: NoteAging | null; waitingDays?: number | null; preview?: string | null; extra?: ReactNode;
+  id: string; number: string; memberName: string; service_date: string; type: string; status: NoteRow['status']; authorName: string; late_entry?: boolean | null; sensitive?: boolean | null;
+  returned_at?: string | null; frozen_at?: string | null; encounter_status?: string | null; aging?: NoteAging | null; waitingDays?: number | null; comment?: string | null;
 }
-export const rowFromNote = (n: NoteRow): NoteListRow => ({
-  id: n.id, number: n.number, memberId: n.member_id, memberName: n._labels?.member_id ?? 'Member', service_date: n.service_date, type: n.type, status: n.status, authorName: n._labels?.author_id ?? '', late_entry: n.late_entry, sensitive: n.sensitive,
-  returned_at: n.returned_at, encounter_status: n.encounter_status, duration_minutes: n.duration_minutes, preview: n._masked?.includes('narrative') ? null : n.narrative,
-});
-export const rowFromUnsigned = (n: UnsignedNote): NoteListRow => ({
-  id: n.id, number: n.number, memberId: n.member_id, memberName: `${n.last_name}, ${n.first_name}`, service_date: n.service_date, type: n.type, status: n.status, authorName: n.author_name, late_entry: n.late_entry, returned_at: n.returned_at,
-  aging: n.aging, waitingDays: n.days_waiting_for_cosign, preview: n.status === 'draft' && n.returned_at ? n.return_comment : null,
+export const rowFromNote = (n: NoteRow): NoteListRow => {
+  const overdue = n.status === 'draft' && n.sign_due_at ? dayjs().diff(n.sign_due_at, 'day', true) : null;
+  return {
+    id: n.id, number: n.number, memberName: n._labels?.member_id ?? 'Member', service_date: n.service_date, type: n.type, status: n.status, authorName: n._labels?.author_id ?? '', late_entry: n.late_entry, sensitive: n.sensitive,
+    returned_at: n.returned_at, frozen_at: (n as { frozen_at?: string | null }).frozen_at, encounter_status: n.encounter_status,
+    aging: overdue !== null && overdue > 0 ? { bucket: 'overdue', hoursLeft: -overdue * 24, daysOverdue: Math.floor(overdue) } : null,
+  };
+};
+export const rowFromUnsigned = (n: UnsignedNote & { frozen_at?: string | null; sensitive?: boolean | null; encounter_status?: string | null }): NoteListRow => ({
+  id: n.id, number: n.number, memberName: `${n.last_name}, ${n.first_name}`, service_date: n.service_date, type: n.type, status: n.status, authorName: n.author_name, late_entry: n.late_entry, sensitive: n.sensitive,
+  returned_at: n.returned_at, frozen_at: n.frozen_at, encounter_status: n.encounter_status, aging: n.aging, waitingDays: n.days_waiting_for_cosign, comment: n.status === 'draft' && n.returned_at ? n.return_comment : null,
 });
 
-function Due({ row }: { row: NoteListRow }) {
-  if (row.status === 'pending_cosign' && row.waitingDays !== null && row.waitingDays !== undefined) return <span className={row.waitingDays >= 3 ? 'cln-aging-warn' : undefined}>{row.waitingDays === 0 ? 'Sent today' : `Pending ${row.waitingDays} day${row.waitingDays === 1 ? '' : 's'}`}</span>;
-  const aging = agingText(row.aging);
-  return aging ? <span className={`cln-aging-${aging.tone}`}>{aging.text}</span> : null;
-}
-
-export function NoteList({ rows, loading, showMember = true, showAuthor = true, showDue, pagination, empty, onChange }: {
-  rows: NoteListRow[]; loading?: boolean; showMember?: boolean; showAuthor?: boolean; showDue?: boolean; pagination?: TablePaginationConfig | false; empty?: ReactNode; onChange?: (pagination: TablePaginationConfig) => void;
-}) {
-  const screens = Grid.useBreakpoint();
-  const blank = empty ?? <Blank>No notes</Blank>;
-  if (!screens.md) {
-    return (
-      <div className="cln-cards" aria-busy={loading}>
-        {!rows.length && !loading && blank}
-        {rows.map((row) => (
-          <Link key={row.id} to={`/notes/${row.id}`} className="cln-card-row">
-            <div className="cl-row-between"><strong>{showMember ? row.memberName : formatDate(row.service_date)}</strong><span className="cl-muted cl-small">{row.number}</span></div>
-            <div className="cl-muted">{[showMember ? formatDate(row.service_date) : '', formatMinutes(row.duration_minutes), showAuthor ? row.authorName : ''].filter(Boolean).join(' · ')}</div>
-            <div className="cln-tags"><PickTag list="note_type" value={row.type} /><NoteTags note={row} compact /></div>
-            {showDue && <Due row={row} />}
-            {row.preview && <div className="cln-preview">{row.preview}</div>}
-          </Link>
-        ))}
-        {pagination && pagination.total !== undefined && pagination.total > rows.length && <div className="cl-muted cl-small">Showing {rows.length} of {pagination.total}</div>}
-      </div>
-    );
+/** How the note stands, in one tag: what needs doing first. */
+function standing(row: NoteListRow): [Tone, string] {
+  if (row.status === 'draft') {
+    if (row.frozen_at) return ['bad', 'Frozen'];
+    if (row.returned_at) return ['warn', 'Returned'];
+    if (row.aging?.bucket.startsWith('overdue')) return ['bad', row.aging.daysOverdue >= 1 ? `Overdue ${row.aging.daysOverdue} ${row.aging.daysOverdue === 1 ? 'day' : 'days'}` : 'Overdue'];
+    if (row.aging?.bucket === 'due_soon') return ['warn', 'Due soon'];
+    return ['none', 'Draft'];
   }
+  if (row.status === 'pending_cosign') return ['info', row.waitingDays ? `To co-sign, ${row.waitingDays} ${row.waitingDays === 1 ? 'day' : 'days'}` : 'To co-sign'];
+  if (row.status === 'signed') return ['good', 'Signed'];
+  if (row.status === 'amended') return ['good', 'Amended'];
+  if (row.status === 'entered_in_error') return ['bad', 'Entered in error'];
+  return ['none', row.status === 'superseded' ? 'Superseded' : 'Closed, never signed'];
+}
+
+export function NoteList({ rows, loading, showMember = true, showAuthor = true, pagination, empty, onChange }: {
+  rows: NoteListRow[]; loading?: boolean; showMember?: boolean; showAuthor?: boolean; pagination?: TablePaginationConfig | false; empty?: ReactNode; onChange?: (pagination: TablePaginationConfig) => void;
+}) {
+  const label = usePickLabel();
+  if (!loading && !rows.length) return <>{empty ?? <Nothing title="No notes" />}</>;
+  const more = (row: NoteListRow) => [row.number, row.late_entry ? 'Late entry' : '', row.sensitive ? 'Restricted' : '', row.encounter_status && row.encounter_status !== 'completed' ? label('encounter_status', row.encounter_status) : ''].filter(Boolean).join(' · ');
   return (
-    <div className="cl-table">
-      <DataTable<NoteListRow> opens={{ to: (row) => `/notes/${row.id}` }}
-        rowKey="id" size="middle" loading={loading} dataSource={rows} pagination={pagination ?? false} locale={{ emptyText: blank }} scroll={{ x: 'max-content' }} onChange={(p) => onChange?.(p)}
-        columns={[
-          { title: 'Note', key: 'note', render: (_, row) => <Link to={`/notes/${row.id}`} className="ss-row-link">{showMember ? row.memberName : row.number}</Link> },
-          ...(showMember ? [{ title: 'Number', dataIndex: 'number', key: 'number' }] : []),
-          { title: 'Date of service', key: 'date', render: (_: unknown, row: NoteListRow) => <span className="ss-num">{formatDate(row.service_date)}</span> },
-          { title: 'Type', key: 'type', render: (_: unknown, row: NoteListRow) => <PickTag list="note_type" value={row.type} /> },
-          ...(showAuthor ? [{ title: 'Author', dataIndex: 'authorName', key: 'author' }] : []),
-          { title: 'Status', key: 'status', render: (_: unknown, row: NoteListRow) => <NoteTags note={row} compact /> },
-          ...(showDue ? [{ title: 'Due', key: 'due', render: (_: unknown, row: NoteListRow) => <Due row={row} /> }] : []),
-          ...(rows.some((r) => r.preview) ? [{ title: showDue ? 'Reviewer comment' : 'Narrative', key: 'preview', render: (_: unknown, row: NoteListRow) => <div className="cln-preview cln-preview-cell">{row.preview}</div> }] : []),
-        ]}
-      />
-    </div>
+    <DataTable<NoteListRow> opens={{ to: (row) => `/notes/${row.id}` }} cards={['Status', 'Date of service', 'Type']}
+      rowKey="id" size="middle" loading={loading} dataSource={rows} pagination={pagination ?? false} scroll={{ x: 'max-content' }} onChange={(p) => onChange?.(p)}
+      columns={[
+        { title: showMember ? 'Member' : 'Note', key: 'name', render: (_, row) => <div className="nt-name"><strong>{showMember ? row.memberName : label('note_type', row.type)}</strong><span>{more(row)}</span>{row.comment && <span className="nt-comment">{row.comment}</span>}</div> },
+        { title: 'Date of service', key: 'date', render: (_: unknown, row: NoteListRow) => formatDate(row.service_date) },
+        ...(showMember ? [{ title: 'Type', key: 'type', render: (_: unknown, row: NoteListRow) => label('note_type', row.type) }] : []),
+        ...(showAuthor ? [{ title: 'Author', dataIndex: 'authorName', key: 'author' }] : []),
+        { title: 'Status', key: 'status', render: (_: unknown, row: NoteListRow) => { const [tone, words] = standing(row); return <Status tone={tone}>{words}</Status>; } },
+      ]}
+    />
   );
 }
 
 /** Filter dropdowns for the toolbars above a list. */
 export function PickFilter({ list, value, onChange, placeholder }: { list: string; value: string | null; onChange: (value: string | null) => void; placeholder: string }) {
-  const { picklist } = useMeta();
-  return <Select className="cln-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={placeholder} aria-label={placeholder} value={value ?? undefined} onChange={(v) => onChange(v ?? null)} options={(picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />;
+  const { picklist } = useMeta(); const options = (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  return <Select className="cln-filter" allowClear showSearch={searchBox(options.length)} placeholder={placeholder} aria-label={placeholder} value={value ?? undefined} onChange={(v) => onChange(v ?? null)} options={options} />;
 }
 export function PersonFilter({ value, onChange, placeholder }: { value: string | null; onChange: (value: string | null) => void; placeholder: string }) {
-  const { meta } = useMeta();
-  return <Select className="cln-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={placeholder} aria-label={placeholder} value={value ?? undefined} onChange={(v) => onChange(v ?? null)} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />;
+  const { meta } = useMeta(); const options = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }));
+  return <Select className="cln-filter" allowClear showSearch={searchBox(options.length)} placeholder={placeholder} aria-label={placeholder} value={value ?? undefined} onChange={(v) => onChange(v ?? null)} options={options} />;
 }

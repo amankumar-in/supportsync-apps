@@ -96,8 +96,8 @@ async function permits(ctx: Ctx, memberId: string, contact: ContactRow, category
 }
 
 /** What staff may tell each helper, in plain words, and on what basis (MEMB-049): a working grant, a signed release, or nothing. */
-export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'grant' | 'consent' | 'none' }>> {
-  const out = new Map<string, { words: string; basis: 'grant' | 'consent' | 'none' }>();
+export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>> {
+  const out = new Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>();
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) return out;
   const today = todayIn(ctx.agency.timezone);
@@ -108,6 +108,7 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
     const scopes = effectiveScopes(grant, contact, member, today);
     if (contactProblem(contact, today) === null && !member.safety_hold && !member.is_minor_consent && (await permits(ctx, memberId, contact, 'general_medical'))) out.set(contact.id, { basis: 'consent', words: `May discuss care${contact.may_schedule ? ' and appointments' : ''} (signed release)` });
     else if (scopes.length) out.set(contact.id, { basis: 'grant', words: `May be told about: ${scopes.map((s) => SCOPE_WORDS[s].toLowerCase()).join(', ')} (grant)` });
+    else if (grant && !grant.approved_at && !member.safety_hold) out.set(contact.id, { basis: 'waiting', words: 'Do not share yet. Access is waiting for approval.' });
     else out.set(contact.id, { basis: 'none', words: member.safety_hold ? 'Do not share. A safety hold is on this member.' : 'Do not share. No grant or signed release on file.' });
   }
   return out;
@@ -673,7 +674,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
 
 // ---------- People who can help me ----------
 
-const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Bills and payments', coverage: 'Insurance' };
+const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Bills and payments', coverage: 'Insurance', notes: 'Visit notes and safety plans' };
 
 export async function listHelpers(view: View) {
   if (!view.self) throw neutral();
