@@ -211,16 +211,28 @@ describe.skipIf(!url)('signature requests', () => {
       await after.answerQuestion(ana, r.id, q.id, 'We file your copy.'); await expect(after.answerQuestion(ana, r.id, q.id, 'Again')).rejects.toThrow('already answered');
       expect(((await esign.publicState(token)) as any).questions).toMatchObject([{ answer: 'We file your copy.' }]);
     });
-    it('turns two wrong answers into a task for the sender', async () => {
+    it('asks no question: the summary is read, then they sign, and staff can note that they explained it', async () => {
+      // A template from before the question was taken out still carries one.
       const t = await template({ kind: 'signable', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 });
       const r = await esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] }); await esign.sendRequest(ana, r.id);
       const token = await open(r.id, 'Wren Unsure'); await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 't');
-      await esign.publicExplain(token, 'No', ''); expect(await esign.publicExplain(token, 'No', '')).toMatchObject({ staff_explain_needed: true });
-      expect(await db.query(`select 1 from o_task where source_key like $1`, [`sign_explain:${r.id}:%`])).toHaveLength(1);
+      expect(await esign.publicState(token)).toMatchObject({ step: 'explain', explanation: { summary: 'S', what_it_means: 'M', question: null, options: [] } });
+      expect(await esign.publicExplain(token, '', '')).toEqual({ ok: true });
+      expect(await esign.publicState(token)).toMatchObject({ step: 'sign' });
+      const [signer] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      await esign.staffExplained(ana, r.id, signer.id, 'went over it', 'phone');
+      // A request sent while a question was still asked is signed without answering it, also by someone the old rule had stopped.
+      await db.query(`update o_signature_request set require_explanation = true, explanation = explanation || '{"question":"Q?","options":["Yes","No"],"answer":"Yes"}' where id = $1`, [r.id]);
+      await db.query(`update sig_signer set explained_at = null, staff_explain_needed = true where id = $1`, [signer.id]);
+      expect(await esign.publicState(token)).toMatchObject({ step: 'explain', explanation: { question: null } });
+      await esign.publicDocument(token, '', 't');
+      expect((await esign.publicSign(token, { method: 'tap', values: {} } as any, '', 't')).completed).toBe(true);
+      expect(await db.query(`select 1 from o_task where source_key like $1`, [`sign_explain:${r.id}:%`])).toHaveLength(0);
     });
     it('refuses an incomplete document to sign, and a release in small type', async () => {
       await expect(template({ kind: 'signable' })).rejects.toThrow('Summary');
-      await expect(template({ kind: 'signable', category: 'release', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 })).rejects.toThrow('at least 14');
+      await expect(template({ kind: 'signable', category: 'release', summary: 'S', what_it_means: 'M', font_size: 12 })).rejects.toThrow('at least 14');
+      await expect(template({ kind: 'signable', summary: 'S', what_it_means: 'M', font_size: 12 })).resolves.toBeTruthy();
     });
     it('places a staff member’s saved signature only after their password', async () => {
       const after = await import('../../src/modules/documents/sign-after.js');

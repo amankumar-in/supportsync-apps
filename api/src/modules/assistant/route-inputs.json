@@ -1206,7 +1206,7 @@
 {"method":"GET","path":"/api/public/sign/:token/copy"},
 {"method":"POST","path":"/api/public/sign/:token/decline","body":{"type":"object","properties":{"reason":{"type":"string","maxLength":1000}},"required":["reason"]}},
 {"method":"GET","path":"/api/public/sign/:token/document"},
-{"method":"POST","path":"/api/public/sign/:token/explain","body":{"type":"object","properties":{"answer":{"type":"string","maxLength":300}},"required":["answer"]}},
+{"method":"POST","path":"/api/public/sign/:token/explain","body":{"type":"object","properties":{"answer":{"type":"string","maxLength":300}}}},
 {"method":"POST","path":"/api/public/sign/:token/identity","body":{"type":"object","properties":{"date_of_birth":{"type":"string","maxLength":10},"phone_last4":{"type":"string","maxLength":10},"code":{"type":"string","maxLength":10},"password":{"type":"string","maxLength":200}}}},
 {"method":"POST","path":"/api/public/sign/:token/pass-on","body":{"type":"object","properties":{"name":{"type":"string","maxLength":160},"email":{"type":"string","maxLength":200}},"required":["name","email"]}},
 {"method":"POST","path":"/api/public/sign/:token/question","body":{"type":"object","properties":{"question":{"type":"string","maxLength":1000}},"required":["question"]}},

@@ -11,7 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
+import { Count, Head, MoreActions, Nothing, Page } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
 import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
@@ -51,7 +51,7 @@ export function SigningInboxPage() {
   // Whose it is comes first, then what it is.
   const whose = (r: InboxRow) => r.member_name || (r.signers ?? []).map((s) => s.name).join(', ') || r.title;
   const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{r.title} · {r.number}</small></div> };
-  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}{r.signers?.some((s) => s.staff_explain_needed) && <> <Status tone="warn">Needs explanation</Status></>}</> };
+  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}</> };
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
   const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };

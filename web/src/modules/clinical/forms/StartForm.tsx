@@ -21,7 +21,9 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key));
   const chosen = startable.find((f) => f.id === chosenFormId);
   const submit = async () => {
-    const v = await form.validateFields();
+    // A missing answer is shown under its box; there is nothing more to do.
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     setBusy(true);
     try {
       const view = await cPost<ResponseView>('/responses', { formId: v.formId, memberId: v.memberId ?? memberId, episodeId: v.episodeId, language: v.language, fillSource: v.fillSource });

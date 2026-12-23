@@ -52,5 +52,10 @@ describe('values read the way the product writes them', () => {
     expect(displayValue(field('currency'), 1234.5)).toBe('$1,234.50');
     expect(displayValue(field('phone'), '8055550101')).toBe('(805) 555-0101');
     expect(displayValue(field('yes_no'), 'yes', 'es')).toBe('Sí');
+    const table = { key: 't', type: 'table', label: 'T', columns: [{ key: 'born', type: 'date', label: 'Born' }, { key: 'since', type: 'short_text', label: 'Since' }] } as Parameters<typeof displayValue>[0];
+    expect(displayValue(table, [{ born: '2015-03-04', since: '2015-03-04' }])).toBe('1. Born: Mar 4, 2015, Since: Mar 4, 2015');
+    const grid = { key: 'g', type: 'grid', label: 'G', grid: { cell: 'text', cols: [{ key: 'on', label: 'On' }] }, rows: [{ key: 'r', label: 'Row' }] } as Parameters<typeof displayValue>[0];
+    expect(displayValue(grid, { r: { on: '2015-03-04' } })).toBe('Row: On: Mar 4, 2015');
+    expect(displayValue(field('hidden'), '2015-03-04', 'es')).toBe('4 mar 2015');
   });
 });
