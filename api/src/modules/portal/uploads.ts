@@ -76,7 +76,7 @@ export async function takeForMessage(view: View, id: string): Promise<{ name: st
   try {
     // Named in the member's own words for it: a photo or a file, and the day.
     const word = row.name.match(/\.(png|jpe?g|heic|heif|gif|webp)$/i) ? (view.lang === 'es' ? 'Foto' : 'Photo') : view.lang === 'es' ? 'Archivo' : 'File';
-    const file = await storeUpload(view, fileName(view, 'other', row.name).replace(WHAT.other, word), received, null);
+    const file = await storeUpload(view, fileName(view, 'other', row.name).replace(WHAT.other, word), received);
     return { name: file.name, mime: file.mime, size: file.size, bytes, done: () => forget(row.id) };
   } finally { await discard(received); }
 }
