@@ -92,6 +92,14 @@ describe.skipIf(!url)('member record', () => {
     expect(matches.find((c) => c.id === m.id)?.reasons).toContain('Former name and same date of birth');
   });
 
+  it('does not propose two payers as the same only because they share a payer ID', async () => {
+    const { findDuplicates } = await import('../../src/routes/crm.js');
+    const make = (name: string) => engine.createRecord(admin, 'payer', { name, payer_id: 'ZZ77001', type: 'medi_cal_mcp', status: 'active' });
+    const one = await make('ZZTEST Harbor Health Plan'); const other = await make('Quillmere County Medical Services'); const alike = await make('ZZTEST Harbor Health');
+    const ids = (await findDuplicates(admin, 'payer', one, one.id)).map((c) => c.id);
+    expect(ids).toContain(alike.id); expect(ids).not.toContain(other.id);
+  });
+
   it('keeps another address for a member, and leaves the Social Security number off the form until an admin turns it on', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Places' }));
     const other = await engine.createRecord(admin, 'member_address', { member_id: m.id, contact_name: 'ZZTEST Shelter desk', phone: '8055550100', ok_call: true, confidential: true });

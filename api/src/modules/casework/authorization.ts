@@ -203,7 +203,7 @@ export async function requestPacketReview(ctx: Ctx, memberId: string, reviewerId
   if (draft.packet_review_status === 'pending') throw conflict('The packet is already waiting for its reviewer.');
   const list = await checklist(ctx, memberId, episode, 'reauthorization');
   const missing = list.items.filter((i) => !i.done && !i.optional);
-  if (missing.length) throw badRequest(`The packet is not ready for review: ${missing.map((i) => i.label.toLowerCase()).join('; ')}.`);
+  if (missing.length) throw badRequest(`The packet is not ready for review: ${missing.map((i) => inText(i.label)).join('; ')}.`);
   const { openReview } = await import('../clinical/common.js');
   const member = await getRecord(ctx, 'member', memberId);
   await openReview(ctx, { type: 'reauthorization', object: 'authorization', record_id: String(draft.id), summary: `Renewal packet ${String(draft.number)} for ${String(member._name ?? '')}`.trim(), member_id: memberId, episode_id: String(episode.id), reviewer_id: reviewerId });
@@ -225,6 +225,8 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   return { ok: true };
 }
 
+/** A label inside a sentence: its first letter small, ECM and DHCS as they are. */
+const inText = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
 export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
 
 /** Staff send it themselves, so what was sent has proof: a number, who took the call, or a file. The plan's own form brings its proof with it. */
@@ -247,7 +249,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   // A renewal goes only after a supervisor approved the packet. Changing the packet after approval is a new review.
   if (kind === 'reauthorization' && draft?.packet_review_status !== 'approved') throw badRequest(draft?.packet_review_status === 'pending' ? 'The packet is waiting for its reviewer.' : draft?.packet_review_status === 'returned' ? 'The reviewer returned the packet. Make the changes and send it for review again.' : 'Send the packet to a supervisor for review before it goes to the plan.');
   // A person may send it anyway (the plan may hold different facts), but says why, and that is kept.
-  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => i.label.toLowerCase()).join('; ')}. Complete these, or say why the request is going without them.`);
+  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => inText(i.label)).join('; ')}. Complete these, or say why the request is going without them.`);
   const today = todayOf(ctx);
   const requestedOn = input.requestedOn ?? today;
   if (requestedOn > today) throw badRequest('The date sent cannot be in the future.');
@@ -257,7 +259,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
     status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
     units_requested: input.unitsRequested ?? null, ...(input.startDate ? { start_date: input.startDate } : {}), ...(input.endDate ? { end_date: input.endDate } : {}),
     info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, decision_overdue_flagged_at: null,
-    ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => i.label.toLowerCase()).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
+    ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => inText(i.label)).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
   };
   const saved = draft
     ? await updateRecord(ctx, 'authorization', String(draft.id), values, { system: true, reason: 'Authorization request sent to the plan' })
@@ -274,6 +276,14 @@ async function openRequest(ctx: Ctx, authorizationId: string, statuses: string[]
   return a;
 }
 
+/** The case behind an authorization, and who works on it. */
+async function ownerOf(ctx: Ctx, a: RecordRow): Promise<{ assignee_id: string; member_id: string; episode_id: string | null }> { const [e] = a.episode_id ? await query<{ cm: string | null }>(`select care_manager_id as cm from o_episode where id = $1 and agency_id = $2`, [a.episode_id, ctx.agency.id]) : []; return { assignee_id: e?.cm ?? (a.owner_id as string | null) ?? ctx.user.id, member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null }; }
+/** The decision ends the wait: the streamlined period with it, and the tasks that asked for it (ELIG-237). */
+async function decided(ctx: Ctx, a: RecordRow, on: string): Promise<void> {
+  const { closeTask } = await import('../clinical/common.js'); for (const s of ['late', 'reply']) await closeTask(ctx, `authorization:${String(a.id)}:${s}`);
+  for (const p of await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and type = 'presumptive' and status = 'approved' and start_date <= $4::date and end_date > $4::date`, [ctx.agency.id, a.member_id, a.payer_id, on])) await updateRecord(ctx, 'authorization', p.id, { end_date: on }, { system: true, reason: 'The plan decided' });
+}
+
 /** The plan asked for more before deciding (CenCal's Form F). Its decision clock waits for the reply. */
 export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input: { what: string; askedOn?: string | null; dueOn: string }) {
   await openRequest(ctx, authorizationId, ['submitted', 'pended']);
@@ -282,6 +292,8 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
   if (!input.what.trim()) throw badRequest('Say what the plan asked for.');
   if (askedOn > today) throw badRequest('The date the plan asked cannot be in the future.');
   if (input.dueOn < askedOn) throw badRequest('The reply cannot be due before the plan asked.');
+  const owner = await ownerOf(ctx, await getRecord(ctx, 'authorization', authorizationId, { audit: false })); const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: 'Send the plan what it asked for', description: input.what.trim(), ...owner, due_date: input.dueOn < today ? today : input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'pended', info_requested: input.what.trim(), info_requested_on: askedOn, info_due: input.dueOn, info_replied_on: null, info_reply_reference: null, decision_due: null }, { system: true, reason: 'The plan asked for more information' });
   return { ok: true };
 }
@@ -296,6 +308,7 @@ export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: 
   const calendar = await calendarFor(ctx.agency.id);
   const due = a.expedited === true ? addCalendarDays(repliedOn, 3) : addBusinessDays(repliedOn, 5, calendar);
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'submitted', info_replied_on: repliedOn, info_reply_reference: input.reference?.trim() || null, info_reply_proof_id: input.proofDocumentId ? await proofOf(ctx, String(a.member_id), input.proofDocumentId) : null, decision_due: due, decision_overdue_flagged_at: null }, { system: true, reason: 'Reply sent to the plan' });
+  await (await import('../clinical/common.js')).closeTask(ctx, `authorization:${authorizationId}:reply`);
   return { decisionDue: due };
 }
 
@@ -344,6 +357,7 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
   if (input.decision === 'denied') {
     if (!input.reason?.trim()) throw badRequest('Record the reason the plan gave for the denial.');
     await updateRecord(ctx, 'authorization', authorizationId, { status: 'denied', decision_on: decisionOn, denial_reason: input.reason.trim(), decision_due: null }, { system: true, reason: 'The plan denied the request' });
+    await decided(ctx, a, decisionOn);
     // The plan sends the member its own notice. Care records are kept, and a person decides what happens next.
     const owner = String((a.episode_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [a.episode_id]))[0]?.care_manager_id : null) ?? ctx.user.id);
     await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the ECM authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
@@ -360,20 +374,23 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
     denial_reason: input.decision === 'partial' ? input.reason!.trim() : null, renewal_due: addCalendarDays(input.endDate, -(await leadDays(ctx, String(a.payer_id)))),
     evidence_source: input.evidenceSource, evidence_document_id: input.evidenceDocumentId ?? null,
   }, { system: true, reason: 'Approval recorded from the plan’s notice' });
+  await decided(ctx, a, decisionOn);
   return { ok: true };
 }
 
 /** Tells the case's care manager, once, about each request the plan has not decided by its due date, and each
  *  request for more information that is past its reply date. Run daily. */
 export async function flagLateDecisions(): Promise<number> {
-  const late = await query<{ id: string; agency_id: string; number: string; status: string; owner: string | null }>(
-    `select a.id, a.agency_id, a.number, a.status, coalesce(e.care_manager_id, a.owner_id) as owner from o_authorization a left join o_episode e on e.id = a.episode_id
+  const late = await query<{ id: string; agency_id: string; number: string; status: string; owner: string | null; member_id: string; episode_id: string | null; today: string }>(
+    `select a.id, a.agency_id, a.number, a.status, a.member_id, a.episode_id, to_char(agency_day(a.agency_id, $1::timestamptz), 'YYYY-MM-DD') as today, coalesce(e.care_manager_id, a.owner_id) as owner from o_authorization a left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.decision_overdue_flagged_at is null
         and ((a.status = 'submitted' and a.decision_due < agency_day(a.agency_id, $1::timestamptz)) or (a.status = 'pended' and a.info_replied_on is null and a.info_due < agency_day(a.agency_id, $1::timestamptz)))`, [now()]);
   for (const a of late) {
     if (a.owner) await notify(a.agency_id, a.owner, a.status === 'submitted'
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
       : { event: 'authorization.reply_late', kind: 'warning', title: `A reply to the plan on ${a.number} is overdue`, body: 'The plan asked for more information and the reply date has passed.', link: `/o/authorization/${a.id}` });
+    // Late is the plan's fault and the agency's work: somebody has to ask (ELIG-185).
+    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: `Ask the plan for its decision on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.today, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
     await query(`update o_authorization set decision_overdue_flagged_at = $2 where id = $1`, [a.id, now()]);
   }
   return late.length;
@@ -391,7 +408,9 @@ export async function flagExpiring(): Promise<number> {
        from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') not in ('outreach', 'presumptive') and a.end_date is not null and a.end_date <= (agency_day(a.agency_id, $1::timestamptz) + 180) and a.end_date >= (agency_day(a.agency_id, $1::timestamptz) - 30)
         and (e.id is null or coalesce(e.stage, '') <> 'closed')
-        and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)`, [now()]);
+        and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)
+        -- Somebody decided, with a reason, that no renewal is sought (ELIG-216).
+        and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.type = 'reauthorization' and n.status = 'draft' and n.continue_decision is not null and n.continue_decision <> 'continue')`, [now()]);
   let told = 0;
   for (const a of rows) {
     const raw = a.settings?.casework?.authorizationAlertDays;

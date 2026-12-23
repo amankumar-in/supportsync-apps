@@ -12,7 +12,7 @@ import '../calendar/_parts/settings.css';
 import { Failed, Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, Section, SwitchRow, useTrack } from '../calendar/settings/common';
 import { CalPage } from '../calendar/shared';
 import type { TwoLang } from './api';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface Settings {
   opensMinutesBefore: number; closesHoursAfter: number; joinButtonMinutes: number; lateAfterMinutes: number; rejoinMinutes: number; endWarningMinutes: number;
@@ -84,7 +84,7 @@ function Rules() {
         {approved ? <Alert type="success" showIcon title={`Approved · ${s.consentApprovedBy} · ${dayjs(s.consentApprovedOn).format('MMM D, YYYY')}`} /> : <Alert type="info" showIcon title="Not in use · No approval recorded" />}
         <Row label="Consent wording" help="Changing the wording clears the approval." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={8} maxLength={4000} value={s.consentText[lang]} onSave={(text) => void save({ consentText: { ...s.consentText, [lang]: text } })} /></Row>
         <Row label="Approved by" htmlFor="vs-by"><SaveOnBlurInput id="vs-by" maxLength={200} value={s.consentApprovedBy} onSave={(text) => void save({ consentApprovedBy: text.trim() || null })} /></Row>
-        <Row label="Approved on" htmlFor="vs-on"><DatePicker id="vs-on" value={s.consentApprovedOn ? dayjs(s.consentApprovedOn) : null} format={dateFormats('MMM D, YYYY')} disabledDate={(d) => d.isAfter(agencyDay(), 'day')} onChange={(d) => void save({ consentApprovedOn: d ? d.format('YYYY-MM-DD') : null })} /></Row>
+        <Row label="Approved on" htmlFor="vs-on"><DatePicker id="vs-on" value={s.consentApprovedOn ? dayjs(s.consentApprovedOn) : null} format={DATE_FORMATS} disabledDate={(d) => d.isAfter(agencyDay(), 'day')} onChange={(d) => void save({ consentApprovedOn: d ? d.format('YYYY-MM-DD') : null })} /></Row>
       </Section>
       <Section title="Video service">
         <Typography.Paragraph>{data.media.label} · Encrypted · Up to {data.media.maxParticipants} people</Typography.Paragraph>
