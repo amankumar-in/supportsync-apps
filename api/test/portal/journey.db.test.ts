@@ -2,6 +2,7 @@
 // sign in, see their to-dos, answer one, write to the care team, set how they want to be contacted, and ask for their
 // records. A staff sign-in alone opens nothing here, another agency sees nothing, and a used link is dead.
 // Every person is fictional.
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -420,6 +421,40 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/profile', staff)).statusCode).toBe(403);
   });
 
+  it('keeps a new phone off the record until staff verify it, and shows the member what is being checked', async () => {
+    const before = (await db.query<{ phone: string | null }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone;
+    await call('PUT', '/api/portal/profile', member, { phone: '805-555-0199' });
+    expect((await db.query<{ phone: string | null }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toBe(before);
+    expect((await call('GET', '/api/portal/profile', member)).json()).toMatchObject({ phone: '8055550199', checking: expect.arrayContaining(['phone']) });
+    const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; type: string; member_id: string; reported: string; on_file: string }>;
+    const mine = queue.find((i) => i.type === 'details' && i.member_id === memberId)!;
+    expect(mine.reported).toContain('8055550199');
+    expect((await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' })).statusCode).toBe(200);
+    expect((await db.query<{ phone: string }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toContain('555');
+    expect((await call('GET', '/api/portal/profile', member)).json().checking).toEqual([]);
+  });
+
+  it('shows a number to the member only when it is confirmed, and takes a file in pieces that resume', async () => {
+    const todos = `/api/members/${memberId}/portal/todos`;
+    const refused = await call('POST', todos, staff, { kind: 'confirm', title: 'Check your phone', question: 'Is this your phone?', fact: 'phone' });
+    expect(refused.json().message).toMatch(/not confirmed/);
+    const id = (await call('POST', todos, staff, { kind: 'upload', title: 'Send a photo' })).json().id as string;
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(600_000, 'a'), Buffer.from('\n%%EOF')]);
+    const sha256 = createHash('sha256').update(file).digest('hex');
+    const start = () => call('POST', `/api/portal/todos/${id}/uploads`, member, { name: 'card.pdf', size: file.length, sha256 });
+    const first = (await start()).json() as { upload: string; received: number; piece: number };
+    const put = (at: number) => app.inject({ method: 'PUT', url: `/api/portal/uploads/${first.upload}?at=${at}`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: file.subarray(at, at + first.piece) });
+    expect((await put(0)).json()).toEqual({ received: first.piece });
+    expect((await call('POST', `/api/portal/uploads/${first.upload}/finish`, member, { category: 'id' })).json().message).toMatch(/still missing/);
+    // The connection dropped: starting again says how much is already there, and the same file is not begun twice.
+    const again = (await start()).json() as { upload: string; received: number };
+    expect(again).toMatchObject({ upload: first.upload, received: first.piece });
+    expect((await put(0)).json()).toEqual({ received: first.piece });
+    for (let at = again.received; at < file.length; at += first.piece) await put(at);
+    expect((await call('POST', `/api/portal/uploads/${first.upload}/finish`, member, { category: 'id' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_upload where todo_id = $1`, [id]))[0]!.n).toBe(0);
+  });
+
   it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {
     const portal = await import('../../src/modules/portal/service.js');
     const late = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Your new phone number', question: 'What is your new phone number?', due_on: '2020-01-02' })).json().id as string;
@@ -427,11 +462,96 @@ describe.skipIf(!url)('member app journey', () => {
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Member website to-do is overdue: Your new phone number');
+    expect(tasks[0]!.subject).toBe('Reach the member about the overdue to-do “Your new phone number”');
     expect(tasks[0]!.description).toMatch(/Reason: overdue.*not a decline/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.
     expect((await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [late]))[0]!.status).toBe('open');
+  });
+
+  it('asks staff to act on a to-do, and closes what it asked when the to-do moves on', async () => {
+    const make = async (title: string) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title, question: 'What should we know?' })).json().id as string;
+    const tasks = async (id: string) => (await db.query<{ source_key: string; status: string }>(`select source_key, status from o_task where source_key like $1 or source_key = $2 order by created_at, source_key`, [`todo:${id}:%`, `todo_overdue:${id}`])).map((t) => `${t.source_key.startsWith('todo_overdue') ? 'overdue' : t.source_key.split(':')[2]} ${t.status}`);
+    const act = async (id: string, action: string, reason?: string) => expect((await call('POST', `/api/members/${memberId}/portal/todos/${id}/action`, staff, { action, reason })).statusCode).toBe(200);
+
+    const one = await make('Your ride for Tuesday');
+    await call('POST', `/api/portal/todos/${one}/call-me`, member, {});
+    expect(await tasks(one)).toEqual(['call open']);
+    await act(one, 'reopen');
+    expect(await tasks(one)).toEqual(['call done']);
+    await call('POST', `/api/portal/todos/${one}/respond`, member, { text: 'My sister drives me.' });
+    expect(await tasks(one)).toEqual(['call done', 'check open']);
+    await act(one, 'return', 'Which day?');
+    expect(await tasks(one)).toEqual(['call done', 'check done']);
+    await call('POST', `/api/portal/todos/${one}/respond`, member, { text: 'Tuesday.' });
+    await act(one, 'verify');
+    expect(await tasks(one)).toEqual(['call done', 'check done', 'check done']);
+
+    const two = await make('Your pharmacy');
+    await call('POST', `/api/portal/todos/${two}/call-me`, member, {});
+    await act(two, 'cancel', 'Asked at the visit');
+    expect(await tasks(two)).toEqual(['call done']);
+  });
+
+  it('takes yes, no or a change, keeps no file for a to-do that takes none, and lines up what waits for staff', async () => {
+    const make = async (body: Record<string, unknown>) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, body)).json().id as string;
+    const rsvp = await make({ kind: 'rsvp', title: 'Cooking class on Friday', question: 'Will you come on Friday at 10 AM?' });
+    expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ kind: 'rsvp', status: 'open', sent: null });
+    expect((await call('POST', `/api/portal/todos/${rsvp}/respond`, member, { choice: 'change' })).json().message).toMatch(/what you would like to change/i);
+    expect((await call('POST', `/api/portal/todos/${rsvp}/respond`, member, { choice: 'change', text: 'Can I come at noon?' })).statusCode).toBe(200);
+    // What was sent can still be read by the member.
+    expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ status: 'reported', sent: { choice: 'change', text: 'Can I come at noon?' } });
+    expect((await call('GET', '/api/portal/home', member)).json().sent.map((t: { id: string }) => t.id)).toContain(rsvp);
+    const [task] = await db.query<{ subject: string }>(`select subject from o_task where source_key = $1`, [`todo:${rsvp}:change`]);
+    expect(task!.subject).toBe('Change what the member asked to change: “Cooking class on Friday”');
+
+    const call1 = await make({ kind: 'answer', title: 'Your ride', question: 'Who drives you?' });
+    await call('POST', `/api/portal/todos/${call1}/call-me`, member, {});
+    const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; bucket: string; member_name: string }>;
+    expect(queue.find((i) => i.id === rsvp)).toMatchObject({ bucket: 'change', member_name: 'Mila Zztestportal' });
+    expect(queue.find((i) => i.id === call1)).toMatchObject({ bucket: 'call' });
+    // Another agency sees none of it.
+    expect(((await call('GET', '/api/members/portal-queue', outsider)).json().items as unknown[]).length).toBe(0);
+
+    // A file sent to a to-do that was already answered is not kept.
+    const upload = await make({ kind: 'upload', title: 'A photo of your ID' });
+    const boundary = 'zzboundary';
+    const file = (category: string) => Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="category"\r\n\r\n${category}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="id.pdf"\r\nContent-Type: application/pdf\r\n\r\n`), Buffer.from('%PDF-1.4\n%fictional\n'), Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const sendFile = () => app.inject({ method: 'POST', url: `/api/portal/todos/${upload}/upload`, headers: { ...member, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file('id') });
+    expect((await sendFile()).statusCode).toBe(200);
+    expect((await call('GET', `/api/portal/todos/${upload}`, member)).json().sent).toMatchObject({ file_name: 'id.pdf', category: 'id' });
+    const filed = async () => (await db.query(`select 1 from o_document where member_id = $1 and name = 'id.pdf'`, [memberId])).length;
+    const before = await filed();
+    expect((await sendFile()).statusCode).toBe(409);
+    expect(await filed()).toBe(before);
+  });
+
+  it('tells the member about a new to-do in neutral words, and keeps why when it cannot', async () => {
+    const make = () => call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Secret words that must not leave.' });
+    await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
+    const made = (await make()).json() as { id: string; notice: { sent: boolean; channel: string; reasons: string[] } };
+    const queued = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where kind = 'member_notice' and meta ->> 'key' = $1`, [`todo:${made.id}:new`]);
+    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 item to review/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
+    else { expect(queued).toHaveLength(0); expect(made.notice.reasons.length).toBeGreaterThan(0); }
+    await db.query(`update o_member set ok_text = false, ok_email = false where id = $1`, [memberId]);
+    const refused = (await make()).json() as { id: string; notice: { sent: boolean; reasons: string[] } };
+    expect(refused.notice.sent).toBe(false);
+    expect(refused.notice.reasons.join(' ')).toMatch(/\w/);
+    const overview = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
+    expect(overview.todos.find((t: { id: string }) => t.id === refused.id).notice.sent).toBe(false);
+    expect(overview.todo_notice).toMatchObject({ sent: false });
+  });
+
+  it('tells a helper who may see to-dos, and nobody else about a private one', async () => {
+    const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
+    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'member_choice', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string };
+    const token = invite.path.split('/').pop()!.split('?')[0]!;
+    const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    const make = async (only: boolean) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', only_member: only })).json() as { notice: { helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } };
+    expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
+    expect((await make(true)).notice.helpers).toBeUndefined();
   });
 
   it('shows medications and shared results, and turns a refill request into one task', async () => {

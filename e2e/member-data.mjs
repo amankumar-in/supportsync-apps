@@ -1,0 +1,79 @@
+// Gets one fictional member of the demonstration agency ready for looking at the member website: an account, to-dos of
+// every kind, messages both ways and visits. Everything goes through the API, as staff and as the member would do it.
+// The sign-ins are kept in shots/ (not in the repository) for member-shots.mjs.
+//   node --env-file=../api/.env member-data.mjs            env: BASE (default http://localhost:5183), MEMBER (name part)
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const base = process.env.BASE ?? 'http://localhost:5183';
+mkdirSync('shots', { recursive: true });
+const browser = await chromium.launch();
+
+/** A browser context's own requests keep its cookies, so staff and member stay two different people. */
+async function person() {
+  const context = await browser.newContext({ baseURL: base, extraHTTPHeaders: { origin: base } });
+  const call = async (method, path, data) => {
+    const r = await context.request.fetch(path, { method, ...(data ? { data } : {}) });
+    const body = await r.json().catch(() => null);
+    if (!r.ok()) throw new Error(`${method} ${path} ${r.status()} ${body?.message ?? ''}`);
+    return body;
+  };
+  return { context, call };
+}
+
+const staff = await person();
+await staff.call('POST', '/api/auth/sign-in/email', { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD });
+
+const wanted = process.env.MEMBER ?? 'Alma';
+const list = await staff.call('GET', `/api/o/member/lookup?q=${encodeURIComponent(wanted)}&limit=5`);
+const found = list.options[0];
+if (!found) throw new Error(`No member like ${wanted}. Run the seed scripts first.`);
+const id = found.id ?? found.value;
+const record = await staff.call('GET', `/api/o/member/${id}`);
+const member = record.record ?? record;
+const email = `zz.member.${Date.now()}@example.invalid`;
+const password = `zz-Fictional-${randomBytes(9).toString('base64url')}!`;
+await staff.call('PATCH', `/api/o/member/${id}`, { email, phone: member.phone ?? '8055550142' });
+
+const overview = await staff.call('GET', `/api/members/${id}/portal`);
+if (overview.account?.status === 'active') await staff.call('POST', `/api/members/${id}/portal/revoke`, { reason: 'Fictional walk-through: start again' });
+const invite = await staff.call('POST', `/api/members/${id}/portal/invites`, { kind: 'link', email });
+const token = invite.path.split('/').pop().split('?')[0];
+const them = await person();
+await them.call('POST', `/api/portal/invite/${token}`, { password, date_of_birth: member.date_of_birth, accept_terms: true });
+await them.call('POST', '/api/auth/sign-in/email', { email, password });
+
+const due = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const todo = (body) => staff.call('POST', `/api/members/${id}/portal/todos`, body);
+for (const old of (await staff.call('GET', `/api/members/${id}/portal`)).todos) {
+  if (['open', 'returned', 'call_requested', 'reported'].includes(old.status)) await staff.call('POST', `/api/members/${id}/portal/todos/${old.id}/action`, { action: 'cancel', reason: 'Fictional walk-through: start again' });
+}
+await todo({ kind: 'answer', title: 'Best day for a home visit', question: 'Which day next week works for a home visit?', due_on: due(3) });
+await todo({ kind: 'confirm', title: 'Check your address', question: 'Do you still live at 100 Sample Street, Santa Maria?' });
+await todo({ kind: 'upload', title: 'Send a photo of your new ID', detail: 'A photo of the front is enough.', due_on: due(10) });
+await todo({ kind: 'review', title: 'Read how we keep your information', detail: 'We share what your care needs with your health plan and the people you allow. You can ask us about it at any time.' });
+await todo({ kind: 'rsvp', title: 'Cooking class on Friday', question: 'Will you come to the cooking class on Friday at 10 AM?', due_on: due(2) });
+const back = (await todo({ kind: 'answer', title: 'Your pharmacy', question: 'Which pharmacy do you use?' })).id;
+await them.call('POST', `/api/portal/todos/${back}/respond`, { text: 'The one near my house.' });
+await staff.call('POST', `/api/members/${id}/portal/todos/${back}/action`, { action: 'return', reason: 'Which street is it on?' });
+const sent = (await todo({ kind: 'answer', title: 'A good time to call you', question: 'When is a good time to call you?' })).id;
+await them.call('POST', `/api/portal/todos/${sent}/respond`, { text: 'After 2 PM.' });
+
+await them.call('POST', '/api/portal/messages', { body: 'Hello, I got a letter about my housing papers. What do I do with it?' });
+await staff.call('POST', `/api/members/${id}/portal/messages`, { thread: 'member', body: 'Thank you for telling us. Please send a photo of the letter, and we will call you tomorrow to go through it.' });
+
+const at = (hours, minutes = 0) => new Date(Date.now() + hours * 3_600_000 + minutes * 60_000).toISOString();
+const visit = (event) => staff.call('POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'Visit', member_id: id, ...event }, override_reason: 'Fictional walk-through' });
+await visit({ start_at: at(0, 40), end_at: at(1, 10), location_type: 'site' });
+await visit({ start_at: at(50), end_at: at(51), location_type: 'telehealth' });
+await visit({ start_at: at(24 * 6), end_at: at(24 * 6 + 1), location_type: 'member_home' });
+await visit({ start_at: at(-24 * 9), end_at: at(-24 * 9 + 1), location_type: 'phone' });
+
+await them.context.storageState({ path: 'shots/member-state.json' });
+// One page of each kind of to-do, open, returned and sent, for the pictures.
+const mine = await them.call('GET', '/api/portal/todos');
+const pages = [...new Map([...mine.open, ...mine.waiting].map((t) => [`${t.kind}-${t.status}`, `/my/todo/${t.id}`])).values(), ...mine.sent.slice(0, 1).map((t) => `/my/todo/${t.id}`)];
+writeFileSync('shots/member.json', JSON.stringify({ id, email, password, pages }));
+console.log('ready:', member.first_name, member.last_name);
+await browser.close();

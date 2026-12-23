@@ -1,0 +1,336 @@
+// The member website's first screen and each thing on it. A list of what to do comes first, one row each; a row opens a
+// page with that one thing on it and one button to finish it. Precedents: MyChart "To Do" and the GOV.UK task list and
+// "one thing per page" patterns. A button is never grayed out: pressing it says what is missing.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Input, Progress, Tag } from 'antd';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { formatMoney } from '../lib/format';
+import { ReadAloud } from '../platform/ReadAloud';
+import { Icon, type IconName } from '../ui/Icon';
+import { formatPhone } from '../lib/format';
+import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
+import { clockTime, longDate, usePortal } from './context';
+import { Loading, Trouble, VisitLines } from './pages';
+import { Card } from './parts';
+import { smallerPhoto } from './photo';
+import { say } from './say';
+
+const useHome = (me: Me) => useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home') });
+const useRefresh = () => { const queries = useQueryClient(); return () => { void queries.invalidateQueries({ queryKey: ['portal-home'] }); void queries.invalidateQueries({ queryKey: ['portal-todo'] }); }; };
+
+const KIND_ICON: Record<Todo['kind'], IconName> = { answer: 'note', confirm: 'ok', rsvp: 'calendar', upload: 'upload', review: 'file' };
+
+/** One thing in a list: a picture of what it is, its name, one line about it, and the whole row opens it. */
+function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
+  const inside = (
+    <>
+      <span className="pt-row-icon"><Icon name={icon} size={24} /></span>
+      <span className="pt-row-words"><strong>{title}</strong>{line && <span>{line}</span>}{tag && <span>{tag}</span>}</span>
+      <Icon name="right" size={20} />
+    </>
+  );
+  return <li>{to ? <Link to={to} className="pt-row-link">{inside}</Link> : <button type="button" className="pt-row-link" onClick={onClick} aria-busy={busy}>{inside}</button>}</li>;
+}
+
+export function HomePage({ me }: { me: Me }) {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const refresh = useRefresh();
+  const home = useHome(me);
+  const [busy, setBusy] = useState(false);
+  if (home.isLoading) return <Loading />;
+  if (home.error || !home.data) return <Trouble error={home.error} retry={() => void home.refetch()} />;
+  const d = home.data;
+  const visit = d.nextAppointment;
+  const signVisit = visit?.sign_first ? visit : null;
+  const count = d.todos.length + d.waiting.length + d.toSign.length + d.forms.length + (signVisit ? 1 : 0);
+  const dueLine = (day: string | null) => (day ? t.due(longDate(day, lang)) : undefined);
+  const openVisitConsent = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(signVisit!.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
+  const confirm = (a: Appointment) => { setBusy(true); papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }).then(() => { void message.success(t.confirmed); refresh(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
+  return (
+    <>
+      <h1 className="pt-hello">{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
+      <h2 className="pt-section">{t.todo}</h2>
+      {count === 0 && <p className="pt-done"><Icon name="ok" size={24} /> {t.todoNone}</p>}
+      {count > 0 && (
+        <ul className="pt-rows">
+          {signVisit && <Row onClick={openVisitConsent} busy={busy} icon="video" title={t.videoSign} line={`${longDate(signVisit.start, lang, signVisit.time_zone)}, ${clockTime(signVisit.start, lang, signVisit.time_zone)}`} />}
+          {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={todo.title} line={dueLine(todo.due_on)} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
+          {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.waiting.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon="phone" title={todo.title} line={t.weCall} />)}
+        </ul>
+      )}
+      {d.appointmentsAvailable && (
+        <>
+          <h2 className="pt-section">{t.nextVisit}</h2>
+          <Card>
+            {visit ? <VisitLines a={visit} /> : <p className="pt-quiet">{t.noVisit}</p>}
+            {visit?.response === 'confirmed' && <p className="pt-ok"><Icon name="ok" /> {t.confirmed}</p>}
+            {visit && visit.can_confirm && visit.response !== 'confirmed' && !visit.sign_first && <Button size="large" type="primary" loading={busy} onClick={() => confirm(visit)}>{t.confirm}</Button>}
+            {d.visitsToAnswer > 1 && <p className="pt-quiet">{t.visitsWaiting(d.visitsToAnswer)}</p>}
+            <Link to="/my/appointments" className="pt-link">{t.allVisits}</Link>
+          </Card>
+        </>
+      )}
+      {(me.acting?.scopes.includes('messages') || d.newResults > 0 || d.balance > 0) && (
+        <ul className="pt-rows pt-rows-after">
+          {me.acting?.scopes.includes('messages') && <Row to="/my/messages" icon="chat" title={t.messages} line={d.unread ? <strong>{t.newMessages(d.unread)}</strong> : t.writeMessage} />}
+          {d.newResults > 0 && <Row to="/my/health" icon="vitals" title={t.results} line={<strong>{t.newResults(d.newResults)}</strong>} />}
+          {d.balance > 0 && <Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} />}
+        </ul>
+      )}
+      {d.sent.length > 0 && (
+        <>
+          <h2 className="pt-section">{t.sentTitle}</h2>
+          <ul className="pt-rows">{d.sent.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={todo.status === 'reported' ? 'clock' : 'ok'} title={todo.title} line={todo.status === 'reported' ? t.checking : t.checked} />)}</ul>
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------- One thing on its own page ----------
+
+function Back() {
+  const { t } = usePortal();
+  return <Link to="/my" className="pt-back-link"><Icon name="back" size={20} /> {t.backHome}</Link>;
+}
+
+/** Said after something was sent, and read out by a screen reader (PORT-081). */
+function Done({ words }: { words: string }) {
+  const { t } = usePortal();
+  const navigate = useNavigate();
+  return (
+    <div className="pt-sent" role="status">
+      <span className="pt-sent-mark"><Icon name="ok" size={24} /></span>
+      <h1 className="pt-hello">{words}</h1>
+      <Button type="primary" size="large" block onClick={() => navigate('/my')}>{t.backHome}</Button>
+    </div>
+  );
+}
+
+/** A few answers as large buttons; the one picked is filled in. */
+function Pick<V extends string>({ label, value, options, onChange }: { label: string; value: V | null; options: Array<{ value: V; label: string }>; onChange: (value: V) => void }) {
+  return (
+    <div className="pt-pick" role="radiogroup" aria-label={label}>
+      {options.map((o) => <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}><span className="pt-pick-dot" />{o.label}</button>)}
+    </div>
+  );
+}
+
+const words = (todo: Todo) => [todo.title, todo.detail, todo.question].filter(Boolean).join('. ');
+
+/** A photo or a paper: taken now or chosen, said what it is, then sent with a bar that shows how far it is. */
+function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
+  const { t } = usePortal();
+  const camera = useRef<HTMLInputElement | null>(null);
+  const chooser = useRef<HTMLInputElement | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [category, setCategory] = useState<UploadCategory | null>(null);
+  const [state, setState] = useState<'idle' | 'preparing' | number>('idle');
+  const [problem, setProblem] = useState<string | null>(null);
+  const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  useEffect(() => {
+    if (!file || !file.type.startsWith('image/')) { setPreview(null); return; }
+    const url = URL.createObjectURL(file); setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  const take = async (picked: File | undefined) => { if (!picked) return; setProblem(null); setState('preparing'); setFile(await smallerPhoto(picked)); setState('idle'); };
+  const send = async () => {
+    if (!file) return setProblem(t.pickFirst);
+    if (!category) return setProblem(t.whatIsIt);
+    setProblem(null); setState(0);
+    try { await sendInPieces(todo.id, file, category, setState); onSent(); }
+    catch (e) {
+      // A send that reached us before the connection dropped is already on file: it is not sent twice.
+      if ((e as PortalError).status === 409) return onSent();
+      setProblem((e as PortalError).status === 0 ? t.sendDropped : say(e, t)); setState('idle');
+    }
+  };
+  return (
+    <>
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={chooser} type="file" accept="image/*,.pdf" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ''; }} />
+      {!file && (
+        <>
+          <p className="pt-quiet">{phone ? t.photoWhy : t.fileHelp}</p>
+          {phone && <Button size="large" block icon={<Icon name="camera" />} onClick={() => camera.current?.click()}>{t.takePhoto}</Button>}
+          <Button size="large" block icon={<Icon name="upload" />} onClick={() => chooser.current?.click()}>{t.pickFile}</Button>
+        </>
+      )}
+      {state === 'preparing' && <p className="pt-quiet" role="status">{t.preparing}</p>}
+      {file && (
+        <div className="pt-picked">
+          {preview ? <img src={preview} alt="" /> : <Icon name="file" size={24} />}
+          <span>{file.name}</span>
+          <Button onClick={() => { setFile(null); setState('idle'); }} disabled={typeof state === 'number'}>{t.change}</Button>
+        </div>
+      )}
+      <p className="pt-label">{t.whatIsIt}</p>
+      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
+      {typeof state === 'number' && <div role="status"><Progress percent={state} showInfo={false} /><p className="pt-quiet">{t.sending(state)}</p></div>}
+      {problem && <Alert type="error" showIcon title={problem} />}
+      <Button type="primary" size="large" block loading={typeof state === 'number'} onClick={() => void send()}>{t.sendFile}</Button>
+    </>
+  );
+}
+
+/** What was sent, for a to-do that is with the care team or finished. */
+function SentView({ todo }: { todo: Todo }) {
+  const { t, lang } = usePortal();
+  const sent = todo.sent;
+  const chosen = sent?.choice ? ({ correct: t.correct, needs_change: t.needsChange, read: t.iRead, yes: t.rsvpYes, no: t.rsvpNo, change: t.rsvpChange } as Record<string, string>)[sent.choice] : null;
+  return (
+    <>
+      <p><Tag color={todo.status === 'reported' ? 'gold' : 'green'} variant="filled">{todo.status === 'reported' ? t.checking : t.checked}</Tag></p>
+      {todo.question && <p className="pt-question">{todo.question}</p>}
+      {sent && (
+        <dl className="pt-answers">
+          <dt>{sent.at ? t.sentOn(longDate(sent.at, lang)) : t.youSent}</dt>
+          <dd className="pt-words">{[chosen, sent.text, sent.file_name, sent.category ? t.categories[sent.category] : null].filter(Boolean).join(' · ')}</dd>
+        </dl>
+      )}
+    </>
+  );
+}
+
+function Ask({ todo, onSent }: { todo: Todo; onSent: () => void }) {
+  const { t } = usePortal();
+  const [text, setText] = useState('');
+  const [choice, setChoice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const respond = async (body: { text?: string | null; choice?: string | null }) => {
+    setBusy(true); setProblem(null);
+    try { await papi(`/api/portal/todos/${todo.id}/respond`, { json: body }); onSent(); }
+    catch (e) { setProblem(say(e, t)); setBusy(false); }
+  };
+  const send = () => {
+    if (todo.kind === 'review') return void respond({ choice: 'read' });
+    if (todo.kind === 'answer') return text.trim() ? void respond({ text: text.trim() }) : setProblem(t.writeFirst);
+    if (!choice) return setProblem(t.pickOne);
+    const wantsWords = choice === 'needs_change' || choice === 'change';
+    if (wantsWords && !text.trim()) return setProblem(t.writeFirst);
+    void respond({ choice, text: wantsWords ? text.trim() : null });
+  };
+  const wantsWords = todo.kind === 'answer' || choice === 'needs_change' || choice === 'change';
+  const wordsLabel = todo.kind === 'answer' ? t.answer : choice === 'change' ? t.whatWouldChange : t.whatChange;
+  return (
+    <>
+      {todo.kind === 'confirm' && <Pick label={todo.title} value={choice} onChange={(v) => { setChoice(v); setProblem(null); }} options={[{ value: 'correct', label: t.correct }, { value: 'needs_change', label: t.needsChange }]} />}
+      {todo.kind === 'rsvp' && <Pick label={todo.title} value={choice} onChange={(v) => { setChoice(v); setProblem(null); }} options={[{ value: 'yes', label: t.rsvpYes }, { value: 'no', label: t.rsvpNo }, { value: 'change', label: t.rsvpChange }]} />}
+      {wantsWords && (
+        <label className="pt-field">
+          <span className="pt-label">{wordsLabel}</span>
+          <Input.TextArea value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }} autoSize={{ minRows: 3, maxRows: 10 }} maxLength={4000} />
+        </label>
+      )}
+      {problem && <Alert type="error" showIcon title={problem} />}
+      <Button type="primary" size="large" block loading={busy} onClick={send}>{todo.kind === 'review' ? t.markRead : todo.kind === 'answer' ? t.sendAnswer : t.send}</Button>
+    </>
+  );
+}
+
+export function TodoPage() {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const { id = '' } = useParams();
+  const refresh = useRefresh();
+  const [sent, setSent] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const q = useQuery({ queryKey: ['portal-todo', id, lang], queryFn: () => papi<Todo>(`/api/portal/todos/${encodeURIComponent(id)}`), enabled: !sent });
+  const done = () => { setSent(true); refresh(); };
+  if (sent) return <Done words={t.sentDone} />;
+  if (q.isLoading) return <Loading />;
+  if (q.error || !q.data) return <><Back />{(q.error as PortalError | null)?.status === 404 ? <p>{t.gone}</p> : <Trouble error={q.error} retry={() => void q.refetch()} />}</>;
+  const todo = q.data;
+  const open = todo.status === 'open' || todo.status === 'returned' || todo.status === 'call_requested';
+  const callMe = async () => {
+    setCalling(true);
+    try { await papi(`/api/portal/todos/${todo.id}/call-me`, { json: {} }); void message.success(t.callAsked); refresh(); await q.refetch(); }
+    catch (e) { void message.error(say(e, t)); }
+    finally { setCalling(false); }
+  };
+  return (
+    <>
+      <Back />
+      <h1 className="pt-hello">{todo.title}</h1>
+      {(todo.only_you || todo.not_translated) && <p>{todo.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}{todo.not_translated && <Tag variant="filled">{t.inEnglish}</Tag>}</p>}
+      {!open && <SentView todo={todo} />}
+      {open && (
+        <div className="pt-one">
+          {todo.due_on && <p className="pt-quiet">{t.due(longDate(todo.due_on, lang))}</p>}
+          {todo.status === 'returned' && todo.return_reason && <p className="pt-returned"><strong>{t.sentBack}</strong> {todo.return_reason}</p>}
+          {todo.status === 'call_requested' && <p className="pt-returned">{t.weCallBody}</p>}
+          {todo.detail && <p className="pt-detail">{todo.detail}</p>}
+          {todo.question && <p className="pt-question">{todo.question}</p>}
+          {todo.known && <p className="pt-known">{todo.known.includes('@') ? todo.known : formatPhone(todo.known)}</p>}
+          {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
+          {todo.kind === 'upload' ? <Upload todo={todo} onSent={done} /> : <Ask todo={todo} onSent={done} />}
+          {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Something to sign: read and sign here, or ask to be called (PORT-082). */
+export function SignItemPage({ me }: { me: Me }) {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const { id = '' } = useParams();
+  const home = useHome(me);
+  const [busy, setBusy] = useState<'sign' | 'call' | null>(null);
+  const [called, setCalled] = useState(false);
+  if (called) return <Done words={t.callAsked} />;
+  if (home.isLoading) return <Loading />;
+  if (home.error || !home.data) return <Trouble error={home.error} retry={() => void home.refetch()} />;
+  const item: ToSign | undefined = home.data.toSign.find((s) => s.id === id);
+  if (!item) return <><Back /><p>{t.gone}</p></>;
+  const open = () => { setBusy('sign'); papi<{ path: string }>(`/api/portal/sign/${item.id}/open`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => { void message.error(say(e, t)); setBusy(null); }); };
+  const call = () => { setBusy('call'); papi(`/api/portal/sign/${item.id}/call-me`, { json: {} }).then(() => setCalled(true)).catch((e: unknown) => { void message.error(say(e, t)); setBusy(null); }); };
+  return (
+    <>
+      <Back />
+      <h1 className="pt-hello">{item.title}</h1>
+      <div className="pt-one">
+        {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
+        {item.needs_staff ? <p>{t.needsStaff}</p> : <Button type="primary" size="large" block loading={busy === 'sign'} onClick={open}>{t.signThis}</Button>}
+        <Button size="large" block icon={<Icon name="phone" />} loading={busy === 'call'} onClick={call}>{t.callMe}</Button>
+      </div>
+    </>
+  );
+}
+
+/** A form the care team fills in with the member by phone. */
+export function FormItemPage({ me }: { me: Me }) {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const { id = '' } = useParams();
+  const home = useHome(me);
+  const [busy, setBusy] = useState(false);
+  const [called, setCalled] = useState(false);
+  if (called) return <Done words={t.callAsked} />;
+  if (home.isLoading) return <Loading />;
+  if (home.error || !home.data) return <Trouble error={home.error} retry={() => void home.refetch()} />;
+  const item: FormItem | undefined = home.data.forms.find((f) => f.id === id);
+  if (!item) return <><Back /><p>{t.gone}</p></>;
+  const call = () => { setBusy(true); papi(`/api/portal/forms/${item.id}/call-me`, { json: {} }).then(() => setCalled(true)).catch((e: unknown) => { void message.error(say(e, t)); setBusy(false); }); };
+  return (
+    <>
+      <Back />
+      <h1 className="pt-hello">{item.title}</h1>
+      <div className="pt-one">
+        {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
+        <p>{t.formByPhone}</p>
+        <Button type="primary" size="large" block icon={<Icon name="phone" />} loading={busy} onClick={call}>{t.callMe}</Button>
+      </div>
+    </>
+  );
+}
+

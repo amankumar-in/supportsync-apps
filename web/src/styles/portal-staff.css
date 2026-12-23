@@ -31,3 +31,10 @@
 .pa-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .pa-two .ant-input-number { width: 160px; }
 @media (max-width: 767px) { .pa-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* The to-do as the member will see it, under the form that makes it. */
+.ps-seen { display: grid; gap: var(--ss-4); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ps-reasons { margin: var(--ss-4) 0 0; padding-left: var(--ss-16); }
+.ps-change { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: var(--ss-1) solid var(--ant-color-border-secondary); }
+.ps-why { margin-bottom: var(--ss-12); color: var(--ant-color-warning-text); }
+.ps-why summary { cursor: pointer; }
