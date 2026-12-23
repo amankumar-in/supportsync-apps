@@ -1,5 +1,7 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
+import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 import { remindLateCosigns } from './note-corrections.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -86,14 +88,15 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const horizon = addDays(today, 30);
   const p: unknown[] = [ctx.agency.id];
   const one = userId ? `and e.care_manager_id = $${p.push(userId)}` : '';
+  const month = `$${p.push(monthStart)}::date`; const from = `$${p.push(today)}::date`; const to = `$${p.push(horizon)}::date`;
   const cases = await query<Row>(
-    `with last_contact as (
-        select n.episode_id, max(n.service_date) as last_contact_on from o_note n
-         where n.agency_id = $1 and n.deleted_at is null and coalesce(n.encounter_status, 'completed') = 'completed' and n.episode_id is not null group by n.episode_id)
-     select e.id as episode_id, e.number, e.stage, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
-            e.next_contact_due, lc.last_contact_on, e.benefit_end
-       from o_episode e join o_member m on m.id = e.member_id left join "user" u on u.id = e.care_manager_id left join last_contact lc on lc.episode_id = e.id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage <> 'closed' ${one}`, p);
+    `select e.id as episode_id, e.number, e.stage, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
+            e.next_contact_due, ${lastContactSql('e')} as last_contact_on, ${noContactSql('e', month)} as no_contact,
+            (select array_agg(a.id::text) from o_authorization a where ${authEndingSql('a', from, to)} and ${caseOfAuthSql('a', 'e')}) as authorizations_ending,
+            (select max(a.end_date) from o_authorization a where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and ${caseOfAuthSql('a', 'e')}) as authorization_ends
+       from o_episode e join o_member m on m.id = e.member_id left join "user" u on u.id = e.care_manager_id
+      where e.agency_id = $1 and ${OPEN_CASE} ${one}`, p);
+  const counted = await caseCounts(ctx.agency.id, userId ? [userId] : undefined);
   const perUser = async (sql: string) => new Map((await query<{ user_id: string; count: number }>(sql, [ctx.agency.id, today])).map((r) => [r.user_id, r.count]));
   const [overdueTasks, drafts, overdueNotes, pendingCosign, staleReferrals, transitionsDue] = await Promise.all([
     perUser(`select assignee_id as user_id, count(*)::int as count from o_task where agency_id = $1 and deleted_at is null and status not in ('done','cancelled') and due_date < $2::date and assignee_id is not null group by assignee_id`),
@@ -105,26 +108,28 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   ]);
   const consentRows = await query<{ member_id: string }>(`select distinct member_id from o_consent where agency_id = $1 and deleted_at is null and signed_on is not null and expires_on between $2::date and $3::date and revocation_effective_on is null and superseded_on is null`, [ctx.agency.id, today, horizon]);
   const expiring = new Set(consentRows.map((r) => r.member_id));
+  /** One authorization can belong to two cases of a member; it is counted once for a person. */
+  const endingOf = new Map<string, Set<string>>();
   const managers = new Map<string, Row & { stages: Record<string, number>; cases: Row[] }>();
   for (const row of cases) {
     const key = String(row.care_manager_id ?? 'unassigned');
     const entry = managers.get(key) ?? { care_manager_id: row.care_manager_id ?? null, care_manager_name: row.care_manager_name ?? 'Not assigned', total: 0, stages: {}, assessments_overdue: 0, care_plans_overdue: 0, no_contact_this_month: 0, contact_overdue: 0, no_due_date: 0, consents_expiring: 0, authorizations_ending: 0, cases: [] };
-    entry.total = Number(entry.total) + 1;
+    if (!row.care_manager_id) entry.total = Number(entry.total) + 1;
     entry.stages[String(row.stage)] = (entry.stages[String(row.stage)] ?? 0) + 1;
     if (row.assessment_due && !row.assessment_done && String(row.assessment_due) < today) entry.assessments_overdue = Number(entry.assessments_overdue) + 1;
     if (row.care_plan_due && !row.care_plan_done && String(row.care_plan_due) < today) entry.care_plans_overdue = Number(entry.care_plans_overdue) + 1;
     if (row.stage === 'enrolled' && ((!row.assessment_due && !row.assessment_done) || (!row.care_plan_due && !row.care_plan_done))) entry.no_due_date = Number(entry.no_due_date) + 1;
-    const noContact = row.stage === 'enrolled' && (!row.last_contact_on || String(row.last_contact_on) < monthStart);
+    const noContact = row.no_contact === true;
     if (noContact) entry.no_contact_this_month = Number(entry.no_contact_this_month) + 1;
     if (row.next_contact_due && String(row.next_contact_due) < today) entry.contact_overdue = Number(entry.contact_overdue) + 1;
     if (expiring.has(String(row.member_id))) entry.consents_expiring = Number(entry.consents_expiring) + 1;
-    if (row.benefit_end && String(row.benefit_end) >= today && String(row.benefit_end) <= horizon) entry.authorizations_ending = Number(entry.authorizations_ending) + 1;
-    if (options.detail || userId) entry.cases.push({ ...row, no_contact_this_month: noContact, days_since_contact: row.last_contact_on ? Math.round((Date.parse(today) - Date.parse(String(row.last_contact_on))) / 86_400_000) : null, consent_expiring: expiring.has(String(row.member_id)) });
+    const ending = (row.authorizations_ending as string[] | null) ?? []; const known = endingOf.get(key) ?? new Set<string>(); endingOf.set(key, known); for (const id of ending) known.add(id); entry.authorizations_ending = known.size;
+    if (options.detail || userId) entry.cases.push({ ...row, authorizations_ending: ending.length, no_contact_this_month: noContact, days_since_contact: row.last_contact_on ? Math.round((Date.parse(today) - Date.parse(String(row.last_contact_on))) / 86_400_000) : null, consent_expiring: expiring.has(String(row.member_id)) });
     managers.set(key, entry);
   }
   const summary = [...managers.values()].map((m): Row => {
     const id = String(m.care_manager_id ?? '');
-    return { ...m, overdue_tasks: overdueTasks.get(id) ?? 0, unsigned_notes: drafts.get(id) ?? 0, unsigned_notes_overdue: overdueNotes.get(id) ?? 0, notes_waiting_cosign: pendingCosign.get(id) ?? 0, referrals_follow_up_overdue: staleReferrals.get(id) ?? 0, transitions_follow_up_overdue: transitionsDue.get(id) ?? 0 };
+    return { ...m, ...(id ? { total: counted.get(id)?.led ?? 0, backup: counted.get(id)?.backup ?? 0 } : { backup: 0 }), overdue_tasks: overdueTasks.get(id) ?? 0, unsigned_notes: drafts.get(id) ?? 0, unsigned_notes_overdue: overdueNotes.get(id) ?? 0, notes_waiting_cosign: pendingCosign.get(id) ?? 0, referrals_follow_up_overdue: staleReferrals.get(id) ?? 0, transitions_follow_up_overdue: transitionsDue.get(id) ?? 0 };
   }).sort((a, b) => String(a.care_manager_name).localeCompare(String(b.care_manager_name)));
   return { today, scope: userId ? 'one' : 'all', managers: summary };
 }

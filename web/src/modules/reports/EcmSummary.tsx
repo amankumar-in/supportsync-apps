@@ -28,7 +28,7 @@ export function EcmSummaryPage() {
   const [period, setPeriod] = useState('last_month'); const [range, setRange] = useState<[string, string]>(() => daysOf('last_month')); const [programId, setProgram] = useState<string>(); const [payerId, setPayer] = useState<string>();
   const body = { from: range[0], to: range[1], programId: programId ?? null, payerId: payerId ?? null };
   const q = useQuery({ queryKey: ['reports', 'ecm-summary', body], queryFn: () => api<Summary>('/api/reports/ecm-summary', { json: body }), retry: false, placeholderData: (was) => was }); const d = q.data;
-  const pick = (list: Array<{ id: string; name: string }>) => list.map((x) => ({ value: x.id, label: x.name })); const programs = pick((options.data?.programs ?? []).filter((p) => p.type === 'ecm')); const payers = pick(options.data?.payers ?? []);
+  const pick = (list: Array<{ id: string; name: string }>) => list.map((x) => ({ value: x.id, label: x.name })); const programs = pick((options.data?.programs ?? []).filter((p) => p.ecm)); const payers = pick(options.data?.payers ?? []);
   if (!can('reports.view')) return <Page><Nothing title="Your role does not allow you to open reports" /></Page>;
   const save = (format: string) => void download('/api/reports/ecm-summary/export', { ...body, format }).catch((error: Error) => message.error(error.message));
   return (

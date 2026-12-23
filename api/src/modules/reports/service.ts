@@ -11,6 +11,7 @@ import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
 import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { addDays, namedRange, previousRange, todayIn } from './period.js';
+import { ECM_TYPES } from '../casework/program-rules.js';
 import { reportPicklists } from './sources.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
 import { fullName, getReport, getSettings, type DashboardRow, type ReportRow } from './store.js';
@@ -209,7 +210,7 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   if (input.programId) scope.push({ field: 'program_id', op: 'in', value: [input.programId] });
   if (input.payerId) scope.push({ field: 'payer_id', op: 'in', value: [input.payerId] });
   // An agency runs other programs beside ECM; their cases, contacts and charges are not in this summary.
-  scope.push({ field: 'program_id.type', op: 'in', value: ['ecm'] });
+  scope.push({ field: 'program_id.type', op: 'in', value: [...ECM_TYPES] });
   const viaEpisode = scope.map((s) => ({ ...s, field: `episode_id.${s.field}` }));
   const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
   const run = async (title: string, help: string, partial: Parameters<typeof normalizeDefinition>[0]) => {

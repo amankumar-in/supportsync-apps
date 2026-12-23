@@ -15,7 +15,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 12;
+export const LIBRARY_VERSION = 13;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -38,8 +38,8 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'episode', filters: [f('stage', 'in', ['outreach', 'enrolled']), f('care_plan_done', 'is_empty'), f('care_plan_due', 'is_not_empty')], calcs: [dueCalc('care_plan_due')], rows: [g('calc:due_status')],
     measures: [count('Episodes')], chart: chart('bar'), columns: cols('number', 'member_id', 'care_manager_id', 'care_plan_due', 'enrolled_on'), detailSort: [{ field: 'care_plan_due', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
   }),
-  report('authorizations_expiring', 'Authorizations expiring', 'Care management', 'Approved authorizations that end in the next 90 days.', {
-    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial']), f('end_date', 'relative', 'next_90_days')],
+  report('authorizations_expiring', 'Authorizations expiring', 'Care management', 'Approved authorizations for services that end in the next 90 days, on open cases, without a later one approved.', {
+    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial']), f('end_date', 'relative', 'next_90_days'), f('type', 'ne', 'outreach'), f('case_open', 'eq', true), f('renewed', 'eq', false)],
     calcs: [{ id: 'days_left', label: 'Days left', formula: 'DATEDIFF([end_date], TODAY())', format: 'days' }],
     buckets: [{ id: 'window', label: 'Ends in', source: 'calc:days_left', other: 'Later', ranges: [{ label: '0–30 days', from: 0, to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }] }],
     rows: [g('bucket:window')], measures: [count('Authorizations')], chart: chart('column'), columns: cols('number', 'member_id', 'payer_id', 'end_date', 'calc:days_left', 'units_authorized', 'units_used', 'renewal_due'),

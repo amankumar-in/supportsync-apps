@@ -23,6 +23,8 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
+import { NOT_A_CONTACT } from '../clinical/note-rules.js';
+import { isMemberContact } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
@@ -235,11 +237,12 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
   const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
-  // A contact only with other people (a discharge planner, family) is not a contact with the member.
-  const withMember = note.member_present !== false && note.contact_method !== 'collateral';
-  if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) }, 'Signed note recorded a contact');
+  // A contact only with other people (a discharge planner, family), a missed visit and paperwork are not a contact with the member. A visit that was tried still starts the outreach.
+  const withMember = isMemberContact(note); const tried = note.member_present !== false && note.contact_method !== 'collateral' && !NOT_A_CONTACT.includes(String(note.type ?? ''));
+  const patch = { ...(withMember ? { last_contact_on: last, next_contact_due: due } : {}), ...(tried && String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) };
+  if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, withMember ? 'Signed note recorded a contact' : 'Signed note recorded an attempt');
   // A completed service that is not outreach, after the member agreed, is the first ECM service.
-  const service = withMember && note.type !== 'outreach' && note.billable !== false && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
+  const service = withMember && note.type !== 'outreach' && note.billable !== false;
   if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
 }
 

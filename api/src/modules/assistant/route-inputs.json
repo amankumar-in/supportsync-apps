@@ -842,7 +842,7 @@
 {"method":"PUT","path":"/api/health-exchange/settings","body":{"type":"object","properties":{"owner_id":{"anyOf":[{"type":"string","maxLength":80},{"type":"null"}]},"member_apps":{"type":"boolean"},"share_codes":{"type":"boolean"}},"required":["owner_id","member_apps","share_codes"]}},
 {"method":"GET","path":"/api/health-exchange/setup"},
 {"method":"GET","path":"/api/home/my-work"},
-{"method":"GET","path":"/api/home/supervisor","keys":["query.scope"]},
+{"method":"GET","path":"/api/home/supervisor","keys":["query.program","query.scope"]},
 {"method":"GET","path":"/api/imports/:id/problems"},
 {"method":"GET","path":"/api/imports/template/:object"},
 {"method":"POST","path":"/api/imports/upload/:object"},

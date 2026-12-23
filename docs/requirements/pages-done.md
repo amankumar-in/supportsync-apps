@@ -54,3 +54,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
+| `/` for a supervisor | 2026-12-23 | cases, open referrals, plan forms, workload, deadlines; web and phone, light and dark | Lists behind the counts opened in the browser; a page with forms, claims and deadlines on hold (counted in the test) |

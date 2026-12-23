@@ -81,6 +81,16 @@ describe.skipIf(!url)('required reports', () => {
     const one = await act('get_required_report', { id: p!.id }); expect(one.sent).toMatchObject({ on: '2026-04-20', proof: 'ZZ-100' }); expect(one.copy_id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('counts justice-involved ECM after release as ECM, care before release not, and a member with two cases once', async () => {
+    const after = await make('program', { name: 'ZZTEST After release', type: 'reentry', status: 'active' }); const before = await make('program', { name: 'ZZTEST Before release', type: 'prerelease', status: 'active' }); const plan3 = await make('payer', { name: 'ZZTEST Third Plan' });
+    // J: an ECM case and an after-release case, one service in each. K: after release only, no service. L: before release only.
+    const j = await kase({ enrolled_on: '2026-01-12', payer_id: plan3.id }, [['2026-01-13']]); const again = await make('episode', { member_id: j.m.id, program_id: after.id, payer_id: plan3.id, stage: 'enrolled', enrolled_on: '2026-02-01' });
+    await make('note', { member_id: j.m.id, episode_id: again.id, program_id: after.id, type: 'care_coordination', service_date: '2026-02-02', status: 'signed', contact_method: 'in_person' });
+    await kase({ enrolled_on: '2026-02-10', payer_id: plan3.id, program_id: after.id }); await kase({ enrolled_on: '2026-02-11', payer_id: plan3.id, program_id: before.id }, [['2026-02-12']]);
+    const span = { ...Q1, payerId: plan3.id }; expect(await figures.figuresFor(admin, 'services', span)).toEqual({ members: 2, served: 1, contacts: 2, in_person: 1, closed: 0 }); expect(await figures.figuresFor(admin, 'outreach', span)).toMatchObject({ enrolled: 2 });
+    const s = await service.ecmSummary(admin, span); expect(s.sections.find((x) => x.title === 'Members enrolled')!.result!.rows.find((x) => x.total)!.cells.total!.v).toEqual([2, 3]);
+  });
+
   it('moves a last business day off the agency’s holiday', async () => {
     expect(required.dueOf({ kind: 'last_business_day' }, '2027-05-31')).toBe('2027-05-31');
     const { agencySetup } = await import('../../src/modules/workflow/store.js'); const own = (await agencySetup(admin.agency.id)).calendar; expect(required.dueOf({ kind: 'last_business_day' }, '2027-05-31', own)).toBe('2027-05-28');

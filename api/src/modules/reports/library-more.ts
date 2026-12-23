@@ -1,6 +1,7 @@
 // More ready-made reports, one for each question that a supervisor, a biller, a privacy officer or a manager asks every week or month. Each is an ordinary report: it can be filtered, copied, exported and scheduled.
 // Another area adds its reports at the end of this list.
 import { ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, report, type LibraryReport } from './library-parts.js';
+import { ECM_TYPES } from '../casework/program-rules.js';
 import type { CalcSpec, MeasureSpec, RelatedSpec, ReportFilter } from './types.js';
 
 const NO_DATE = { date: 'none' as const };
@@ -11,11 +12,9 @@ const median = (id: string, field: string, label: string) => measure(id, 'median
 const members = measure('members', 'count_distinct', 'member_id', 'Members');
 const has = (calc: string) => [f(calc, 'is_not_empty')];
 
-/** A contact with a member that a signed note proves. Meetings of staff and paperwork are not contacts. */
-const SIGNED_CONTACT = [f('status', 'in', ['signed', 'amended']), f('type', 'not_in', ['administrative', 'supervision']), f('contact_method', 'is_not_empty')];
-const contacts = (id: string, label: string, period: string): RelatedSpec => ({ id, label, object: 'note', via: 'episode_id', fn: 'count', filters: [...SIGNED_CONTACT, f('service_date', 'relative', period)] });
-/** The day of the last one. The date on the episode also counts somebody reached on the phone without a note, which these reports do not. */
-const LAST_SIGNED: RelatedSpec = { id: 'last_signed', label: 'Last signed contact', object: 'note', via: 'episode_id', fn: 'max', field: 'service_date', filters: SIGNED_CONTACT };
+/** A contact with a member that a signed note proves, and the case it counts for: the definitions of casework/standing.ts, read through the worked-out fields of sources.ts. */
+const SIGNED_CONTACT = [f('member_contact', 'eq', true)];
+const ENROLLED = [f('stage', 'eq', 'enrolled')];
 const ACTIVE_CASE = [f('stage', 'in', ['enrolled', 'closing'])];
 const attempts = (id: string, label: string, more: ReportFilter[] = []): RelatedSpec => ({ id, label, object: 'outreach_attempt', via: 'episode_id', fn: 'min', field: 'attempted_at', filters: [f('method', 'ne', 'mass'), f('not_billable_reason', 'ne', 'no_contact_consent'), ...more] });
 const FINISHED = ['completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
@@ -29,8 +28,8 @@ export const MORE_REPORTS: LibraryReport[] = [
     rows: [g('bucket:aging')], cols: [g('status')], measures: [count('Referrals')], chart: chart('stacked_column'), columns: cols('number', 'person_last_name', 'person_first_name', 'program_id', 'payer_id', 'received_at', 'calc:age', 'status', 'owner_id'),
     detailSort: [{ field: 'received_at', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, careManager: 'owner_id' },
   }),
-  report('referrals_without_update', 'Referrals without a status update', 'Referrals and outreach', 'Referrals whose loop is still open, by whether the plan heard a status in the last 31 days. DHCS asks for an update at least monthly.', {
-    object: 'referral', filters: [RECEIVED, f('status', 'not_in', ['declined', 'duplicate']), f('loop_status', 'ne', 'loop_closed')], calcs: [days('quiet', 'Days since the last status', 'DATEDIFF(TODAY(), COALESCE([loop_status_date], [received_at]))')],
+  report('referrals_without_update', 'Referrals without a status update', 'Referrals and outreach', 'ECM and Community Supports referrals of health plans whose loop is still open, by whether the plan heard a status in the last 31 days. DHCS asks for an update at least monthly.', {
+    object: 'referral', filters: [RECEIVED, f('status', 'not_in', ['declined', 'duplicate']), f('loop_status', 'ne', 'loop_closed'), f('payer_id', 'is_not_empty'), f('program_id.type', 'in', [...ECM_TYPES, 'cs'])], calcs: [days('quiet', 'Days since the last status', 'DATEDIFF(TODAY(), COALESCE([loop_status_date], [received_at]))')],
     rows: [g('payer_id')], measures: [count('Open referrals', undefined, 'open'), count('Status in the last 31 days', [f('calc:quiet', 'lte', 31)], 'fresh'), rate('share', 'Updated in time', 'fresh', 'open'), count('No status for more than 31 days', [f('calc:quiet', 'gt', 31)], 'late')],
     chart: chart('bar', 'late'), columns: cols('number', 'person_last_name', 'person_first_name', 'payer_id', 'received_at', 'loop_status', 'loop_status_date', 'calc:quiet', 'owner_id'), detailSort: [{ field: 'loop_status_date', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
     highlights: [{ target: 'late', op: 'gt', value: 0, color: 'red' }],
@@ -61,17 +60,17 @@ export const MORE_REPORTS: LibraryReport[] = [
   }),
   // ----- Care management -----
   report('service_intensity', 'Contacts per member this month', 'Care management', 'Contacts with each enrolled member this month and last month. DHCS expects an average of three or more contacts a month across members; that is not a rule for one member.', {
-    object: 'episode', filters: ACTIVE_CASE, related: [contacts('this_month', 'Contacts this month', 'this_month'), contacts('last_month', 'Contacts last month', 'last_month'), LAST_SIGNED],
-    buckets: [{ id: 'band', label: 'Contacts this month', source: 'rel:this_month', other: 'None', ranges: [{ label: 'None', from: 0, to: 1 }, { label: '1–2', from: 1, to: 3 }, { label: '3 or more', from: 3 }] }],
-    rows: [g('care_manager_id')], cols: [g('bucket:band')], measures: [count('Members'), measure('average', 'avg', 'rel:this_month', 'Average contacts', { decimals: 1 })], chart: chart('stacked_bar', 'count'),
-    columns: cols('member_id', 'care_manager_id', 'program_id', 'rel:this_month', 'rel:last_month', 'rel:last_signed', 'next_contact_due'), detailSort: [{ field: 'rel:this_month', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
+    object: 'episode', filters: ENROLLED,
+    buckets: [{ id: 'band', label: 'Contacts this month', source: 'contacts_this_month', other: 'None', ranges: [{ label: 'None', from: 0, to: 1 }, { label: '1–2', from: 1, to: 3 }, { label: '3 or more', from: 3 }] }],
+    rows: [g('care_manager_id')], cols: [g('bucket:band')], measures: [count('Members'), measure('average', 'avg', 'contacts_this_month', 'Average contacts', { decimals: 1 })], chart: chart('stacked_bar', 'count'),
+    columns: cols('member_id', 'care_manager_id', 'program_id', 'contacts_this_month', 'contacts_last_month', 'last_signed_contact', 'next_contact_due'), detailSort: [{ field: 'contacts_this_month', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('contacts_by_type_method', 'Contacts by type and method', 'Care management', 'Signed contacts by kind of note, in person, by phone, by video or otherwise.', {
     object: 'note', filters: [...SIGNED_CONTACT, f('service_date', 'relative', 'last_90_days')], rows: [g('type')], cols: [g('contact_method')], measures: [count('Contacts'), members], chart: chart('stacked_bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'author_id' },
   }),
   report('members_without_contact', 'Members without a contact this month', 'Care management', 'Enrolled members with no signed contact this month, by care manager.', {
-    object: 'episode', filters: [...ACTIVE_CASE, f('rel:this_month', 'without')], related: [contacts('this_month', 'Contacts this month', 'this_month'), LAST_SIGNED], rows: [g('care_manager_id')], measures: [count('Members')], chart: chart('bar'),
-    columns: cols('member_id', 'care_manager_id', 'program_id', 'rel:last_signed', 'next_contact_due'), detailSort: [{ field: 'rel:last_signed', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE, highlights: [{ target: 'count', op: 'gt', value: 0, color: 'gold' }],
+    object: 'episode', filters: [...ENROLLED, f('contacts_this_month', 'eq', 0)], rows: [g('care_manager_id')], measures: [count('Members')], chart: chart('bar'),
+    columns: cols('member_id', 'care_manager_id', 'program_id', 'last_signed_contact', 'next_contact_due'), detailSort: [{ field: 'last_signed_contact', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE, highlights: [{ target: 'count', op: 'gt', value: 0, color: 'gold' }],
   }),
   report('contacts_overdue', 'Contacts overdue', 'Care management', 'Members whose next contact is past due by the frequency of their program.', {
     object: 'episode', filters: [f('stage', 'in', OPEN_STAGES), f('next_contact_due', 'relative', 'past')], calcs: [days('late', 'Days late', 'DATEDIFF(TODAY(), [next_contact_due])')], rows: [g('care_manager_id')], measures: [count('Members'), measure('most', 'max', 'calc:late', 'Longest wait', { format: 'days' })], chart: chart('bar', 'count'),
