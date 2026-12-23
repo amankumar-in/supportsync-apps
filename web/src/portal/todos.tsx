@@ -22,7 +22,7 @@ const useRefresh = () => { const queries = useQueryClient(); return () => { void
 const KIND_ICON: Record<Todo['kind'], IconName> = { answer: 'note', confirm: 'ok', rsvp: 'calendar', upload: 'upload', review: 'file' };
 
 /** One thing in a list: a picture of what it is, its name, one line about it, and the whole row opens it. */
-function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
+export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
   const inside = (
     <>
       <span className="pt-row-icon"><Icon name={icon} size={24} /></span>
@@ -57,7 +57,7 @@ export function HomePage({ me }: { me: Me }) {
       {count > 0 && (
         <ul className="pt-rows">
           {signVisit && <Row onClick={openVisitConsent} busy={busy} icon="video" title={t.videoSign} line={`${longDate(signVisit.start, lang, signVisit.time_zone)}, ${clockTime(signVisit.start, lang, signVisit.time_zone)}`} />}
-          {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
           {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={todo.title} line={dueLine(todo.due_on)} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
           {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
           {d.waiting.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon="phone" title={todo.title} line={t.weCall} />)}
@@ -124,7 +124,7 @@ function Pick<V extends string>({ label, value, options, onChange }: { label: st
 const words = (todo: Todo) => [todo.title, todo.detail, todo.question].filter(Boolean).join('. ');
 
 /** A photo or a paper: taken now or chosen, said what it is, then sent with a bar that shows how far it is. */
-function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
+export function Upload({ todoId, onSent }: { /** None for a file sent from Documents, where nobody asked for it. */ todoId: string | null; onSent: () => void }) {
   const { t } = usePortal();
   const camera = useRef<HTMLInputElement | null>(null);
   const chooser = useRef<HTMLInputElement | null>(null);
@@ -144,7 +144,7 @@ function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
     if (!file) return setProblem(t.pickFirst);
     if (!category) return setProblem(t.whatIsIt);
     setProblem(null); setState(0);
-    try { await sendInPieces(todo.id, file, category, setState); onSent(); }
+    try { await sendInPieces(todoId, file, category, setState); onSent(); }
     catch (e) {
       // A send that reached us before the connection dropped is already on file: it is not sent twice.
       if ((e as PortalError).status === 409) return onSent();
@@ -171,8 +171,9 @@ function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
         </div>
       )}
       <p className="pt-label">{t.whatIsIt}</p>
-      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
+      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'directive', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
       {typeof state === 'number' && <div role="status"><Progress percent={state} showInfo={false} /><p className="pt-quiet">{t.sending(state)}</p></div>}
+      {category === 'directive' && <p className="pt-quiet">{t.directiveHelp}</p>}
       {problem && <Alert type="error" showIcon title={problem} />}
       <Button type="primary" size="large" block loading={typeof state === 'number'} onClick={() => void send()}>{t.sendFile}</Button>
     </>
@@ -270,7 +271,7 @@ export function TodoPage() {
           {todo.question && <p className="pt-question">{todo.question}</p>}
           {todo.known && <p className="pt-known">{todo.known.includes('@') ? todo.known : formatPhone(todo.known)}</p>}
           {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
-          {todo.kind === 'upload' ? <Upload todo={todo} onSent={done} /> : <Ask todo={todo} onSent={done} />}
+          {todo.kind === 'upload' ? <Upload todoId={todo.id} onSent={done} /> : <Ask todo={todo} onSent={done} />}
           {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
         </div>
       )}
@@ -293,6 +294,7 @@ export function SignItemPage({ me }: { me: Me }) {
   const item: ToSign | undefined = home.data.toSign.find((s) => s.id === id);
   if (!item) return <><Back /><p>{t.gone}</p></>;
   const open = () => { setBusy('sign'); papi<{ path: string }>(`/api/portal/sign/${item.id}/open`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => { void message.error(say(e, t)); setBusy(null); }); };
+  const online = () => { setBusy('sign'); papi(`/api/portal/sign/${item.id}/online`, { json: {} }).then(async () => { await home.refetch(); void message.success(t.signOnlineDone); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(null)); };
   const call = () => { setBusy('call'); papi(`/api/portal/sign/${item.id}/call-me`, { json: {} }).then(() => setCalled(true)).catch((e: unknown) => { void message.error(say(e, t)); setBusy(null); }); };
   return (
     <>
@@ -300,7 +302,7 @@ export function SignItemPage({ me }: { me: Me }) {
       <h1 className="pt-hello">{item.title}</h1>
       <div className="pt-one">
         {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
-        {item.needs_staff ? <p>{t.needsStaff}</p> : <Button type="primary" size="large" block loading={busy === 'sign'} onClick={open}>{t.signThis}</Button>}
+        {item.paper ? <><p>{t.paperComing}</p><Button size="large" block loading={busy === 'sign'} onClick={online}>{t.signOnline}</Button></> : item.needs_staff ? <p>{t.needsStaff}</p> : <Button type="primary" size="large" block loading={busy === 'sign'} onClick={open}>{t.signThis}</Button>}
         <Button size="large" block icon={<Icon name="phone" />} loading={busy === 'call'} onClick={call}>{t.callMe}</Button>
       </div>
     </>

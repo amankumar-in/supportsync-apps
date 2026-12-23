@@ -48,6 +48,13 @@
 .pt-choices .ant-radio-wrapper { font-size: var(--ss-text-section); }
 .pt-ask-us.ant-btn { justify-self: start; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A card's rows of buttons and its closed lists take the card's width, so that every visit lines up. */
+.pt-card > .pt-actions, .pt-card > .pt-ask, .pt-card > .ant-collapse, .pt-card > .pt-menu { justify-self: stretch; }
+/* The other things a person can do with a visit: one list of plain rows. */
+.pt-menu { display: grid; }
+.pt-menu .ant-btn { justify-content: flex-start; min-height: var(--ss-48); height: auto; white-space: normal; text-align: left; border-bottom: 1px solid var(--ss-line); border-radius: 0; }
+.pt-later .pt-card { border-bottom: 0; padding: 0; }
+.pt-later .pt-card > .pt-when, .pt-later .pt-card > .pt-when + .pt-quiet { display: none; }
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }
@@ -62,6 +69,12 @@
 .pt-thread li.is-me { justify-self: end; text-align: right; }
 .pt-bubble { padding: 10px 12px; border-radius: 12px; background: var(--ss-surface-sunken); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 .pt-thread li.is-me .pt-bubble { background: var(--ant-color-primary); color: white; }
+.pt-compose { display: grid; justify-items: stretch; width: 100%; gap: var(--ss-12); margin-top: var(--ss-16); }
+.pt-compose .ant-input { width: 100%; }
+.pt-compose .pt-actions { justify-content: stretch; }
+.pt-compose .pt-actions .ant-btn { flex: 1 1 var(--ss-48); }
+.pt-compose-ask { margin: 0; font-weight: 600; font-size: var(--ss-text-section); }
+.pt-app .pt-bubble .pt-link.ant-btn { display: flex; color: inherit; text-decoration: underline; }
 .pt-alert { margin-bottom: 12px; }
 .pt-gate { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; background: var(--ss-surface); }
 .pt-gate > .pt-head { justify-self: stretch; }
@@ -170,3 +183,8 @@
 .pt-sent-mark { display: grid; place-items: center; width: var(--ss-48); height: var(--ss-48); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-good); }
 .pt-known { font-size: var(--ss-20); font-weight: 600; overflow-wrap: anywhere; }
 .pt-app button.pt-back-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; }
+.pt-doc-image { display: block; max-width: 100%; }
+.pt-doc-pdf { width: 100%; height: 60vh; border: 1px solid var(--ant-color-border); }
+.pt-notice { white-space: pre-line; }
+/* Printing a document prints the document, not the website around it. */
+@media print { .pt-app header, .pt-bottom, .pt-foot, .pt-back-link, .pt-main .ant-btn, .pt-main .pt-no-print { display: none !important; } }

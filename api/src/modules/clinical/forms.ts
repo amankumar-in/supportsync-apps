@@ -15,6 +15,7 @@ import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
 } from './forms-eval.js';
+import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
 import { picklistOptions } from '../../platform/engine.js';
@@ -389,7 +390,8 @@ export async function getResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
   // Whether staff may still correct it: its form's setting, asked here so that the screen offers only what will be accepted.
   const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
-  return { ...presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
+  const shown = { ...response, answers: await hideLookups(ctx, def, (response.answers ?? {}) as Answers) };
+  return { ...presentResponse(ctx, shown, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
 }
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
@@ -399,7 +401,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
   const current = (response.answers ?? {}) as Answers;
-  const next = keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers));
+  const next = await checkLookups(ctx, def, current, keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers)));
   if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
   const history = ((response.history ?? []) as Snapshot[]).slice(-49);
@@ -409,7 +411,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
   const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
-  return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
+  return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
@@ -741,7 +743,7 @@ export async function recordSudOffer(ctx: Ctx, id: string, state: 'offered' | 'a
 export async function printResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
   const lang = (response.language === 'es' ? 'es' : 'en') as Lang;
-  const evaluation = evaluateForm(def, (response.answers ?? {}) as Answers, { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang });
+  const evaluation = evaluateForm(def, await hideLookups(ctx, def, (response.answers ?? {}) as Answers), { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang });
   const member = facts.member as Record<string, unknown>;
   // Completed forms print the scores stored at completion, never a fresh calculation.
   if (response.status !== 'draft' && response.scores) evaluation.scores = response.scores as FormEvaluation['scores'];
@@ -807,7 +809,7 @@ const memberAnswers = (row: LinkRow): Answers => [...(row.history ?? [])].revers
 function carriedFor(row: FillRow, def: FormDefinition, shown: boolean): Answers {
   if (!shown || !row.carried) return {};
   const fields = new Map(allFields(def).map((f) => [f.key, f]));
-  return Object.fromEntries(Object.entries(row.carried.values).filter(([k]) => { const f = fields.get(k); return f && !f.sensitive && !f.hidden && f.type !== 'file' && !isSignature(f); }));
+  return Object.fromEntries(Object.entries(row.carried.values).filter(([k]) => { const f = fields.get(k); return f && !f.sensitive && !f.hidden && f.type !== 'file' && f.type !== 'lookup' && !isSignature(f); }));
 }
 /**
  * The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent, except
@@ -818,10 +820,12 @@ export function formFor(row: FillRow, def: FormDefinition, known = false) {
   const carried = carriedFor(row, def, known);
   const own = memberAnswers(row);
   const words = Object.fromEntries(Object.keys(carried).flatMap((k) => (row.answers[otherKey(k)] !== undefined ? [[otherKey(k), row.answers[otherKey(k)]]] : [])));
-  const answers = { ...carried, ...words, ...own };
+  const answers = wordsOnly(def, { ...carried, ...words, ...own });
   // Marked until they change it or say it is still right.
   const marked = Object.fromEntries(Object.entries(carried).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)));
-  const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...shown } = def;
+  const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...rest } = def;
+  // Which records a question searches is the agency's own business: a member only types words there.
+  const shown = { ...rest, pages: rest.pages.map((page) => ({ ...page, sections: page.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.type === 'lookup' ? { ...f, lookup: undefined } : f)) })) })) };
   const evaluation = evaluateForm({ ...def, alerts: [], scoring: [] }, answers, { lang });
   return { title: tr(def.title, lang), language: lang, definition: shown, answers, carried: marked, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
 }
@@ -833,7 +837,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
   const before = memberAnswers(row);
-  const clean: Answers = keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!))));
+  const clean: Answers = wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
   // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));

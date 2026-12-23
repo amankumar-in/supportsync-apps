@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Collapse, Descriptions, Dropdown, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Collapse, Descriptions, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -7,16 +7,16 @@ import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { inPipeline } from '../lib/pipeline';
-import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
+import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Side, Stages } from '../ui/Page';
+import { Columns, Facts, Head, MoreActions, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
+import { StagePath } from './StagePath';
 import { RecordForm } from './RecordForm';
 
 interface HistoryEntry { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
@@ -69,52 +69,22 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   );
 }
 
-/** The stage shown as a path across the top; clicking a step moves the record there. */
-function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow; canEdit: boolean }) {
-  const { picklist } = useMeta();
-  const { message, modal } = App.useApp();
-  const save = useSaveRecord(def.key);
-  const field = def.fields.find((f) => f.key === def.stageField);
-  if (!field || field.readOnly) return null;
-  const options = (picklist(field.picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, record.pipeline)) || o.value === record[field.key]);
-  const open = options.filter((o) => !o.closed);
-  const closed = options.filter((o) => o.closed);
-  const isClosed = closed.some((o) => o.value === record[field.key]);
-  const move = (value: string, label: string) => {
-    if (!canEdit || value === record[field.key]) return;
-    modal.confirm({
-      title: `Change ${field.label.toLowerCase()} to “${label}”?`, okText: 'Change',
-      onOk: async () => {
-        try { await save.mutateAsync({ id: record.id, values: { [field.key]: value, _version: record.updated_at } }); message.success(`${field.label} changed to ${label}`); }
-        catch (e) { message.error(e instanceof Error ? e.message : 'Could not change.'); }
-      },
-    });
-  };
-  const steps = isClosed ? [...open, closed.find((o) => o.value === record[field.key])!] : [...open, ...(closed.length ? [{ value: '__closed', label: closed.length === 1 ? closed[0]!.label : 'Closed' }] : [])];
-  const currentIndex = isClosed ? steps.length - 1 : Math.max(0, open.findIndex((o) => o.value === record[field.key]));
-  return (
-    <Stages
-      label={field.label} at={isClosed ? steps.length : currentIndex}
-      items={steps.map((step) => ({
-        key: step.value,
-        label: step.value === '__closed' && closed.length > 1 && canEdit
-          ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(o.value, o.label) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
-          : step.label,
-        onPick: canEdit && step.value !== '__closed' && step.value !== record[field.key] ? () => move(step.value, step.label) : undefined,
-      }))}
-    />
-  );
-}
-
-function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field]) || (record[field.key] !== null && record[field.key] !== undefined);
-  const sections = def.sections
+/** `said`: this page shows filled fields only, without those its head already says. The others come with a button. */
+function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; said?: string[] }) {
+  const { can } = useMeta(); const [all, setAll] = useState(false);
+  // A link the software made to a record this person's role cannot open is left out.
+  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
+  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+  const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
+  const left = said ? whole.map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) })) : whole; const empty = said ? left.reduce((n, s) => n + s.fields.filter((f) => !filled(f)).length, 0) : 0;
+  // Elsewhere a section with nothing in it stands folded, so the page is not a list of dashes.
+  const sections = (said && !all ? left.map((s) => ({ ...s, fields: s.fields.filter(filled) })) : left).filter((s) => s.fields.length);
   return (
-    <Collapse
+    <><Collapse
       ghost className="ss-details"
-      defaultActiveKey={sections.filter((s) => !s.collapsed).map((s) => s.key)}
+      defaultActiveKey={sections.filter((s, i) => !s.collapsed && (i === 0 || s.fields.some(filled))).map((s) => s.key)}
       items={sections.map((section) => ({
         key: section.key,
         label: <Typography.Text strong>{section.label}</Typography.Text>,
@@ -131,17 +101,18 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
           />
         ),
       }))}
-    />
+    />{empty > 0 && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
   );
 }
 
-export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
+export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; side?: ReactNode }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
+  if ((props.object ?? params.object) === 'county_authorization' && params.id) return <Navigate to={`/county-referrals/${params.id}`} replace />;
   if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
   // A document opens in the Documents workspace, on its details.
   if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
@@ -197,6 +168,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
     banner: parts.some((p) => p.banner) ? parts.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>) : undefined,
+    side: parts.some((p) => p.side) ? parts.map((p, i) => <Fragment key={i}>{p.side}</Fragment>) : undefined,
     tabs: parts.flatMap((p) => p.tabs ?? []),
     head: parts.find((p) => p.head)?.head,
   };
@@ -248,10 +220,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
-                ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+                ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
               {!own && extra.actions}
@@ -265,15 +237,16 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         <>
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
+          {extra.side}
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>
-        {def.stageField && <StagePath def={def} record={record} canEdit={canEdit} />}
+        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
         <GroupedTabs
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
+            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly ? own.shown ?? [] : undefined} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
@@ -293,7 +266,7 @@ type TabItem = { key: string; label: ReactNode; children: ReactNode };
  *  name a single tab (?tab=chart-notes) open the group that holds it. */
 function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
   const groups = layoutFor(object);
-  if (!groups) return <Tabs activeKey={tabKey ?? 'details'} onChange={(key) => onChange(key, null)} items={items} />;
+  if (!groups) return <Tabs activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items} />;
   const byKey = new Map(items.map((i) => [i.key, i]));
   const filled = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
   const holding = (key: string | null) => filled.find((g) => g.key === key) ?? filled.find((g) => g.items.some((i) => i.key === key));
@@ -304,7 +277,8 @@ function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: stri
       activeKey={group.key}
       onChange={(key) => onChange(key === filled[0]!.key ? null : key, null)}
       items={filled.map((g) => ({
-        key: g.key, label: g.label,
+        // A group that is one tab keeps that tab's own label, with its count.
+        key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
         children: g.items.length === 1 ? g.items[0]!.children : (
           <Tabs size="small" type="card" className="ss-subtabs" activeKey={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} destroyOnHidden />
         ),

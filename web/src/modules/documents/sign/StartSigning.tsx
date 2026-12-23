@@ -31,8 +31,9 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const [picked, setPicked] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
 
-  useEffect(() => { if (open) { setMember(memberId ?? null); setTemplate(null); setTitle(''); setPicked(null); setProblem(null); setMore([]); } }, [open, memberId]);
+  useEffect(() => { if (open) { setMember(memberId ?? null); setTemplate(null); setTitle(''); setPicked(null); setProblem(null); setMore([]); setTried(false); } }, [open, memberId]);
 
   const templates = useQuery({
     queryKey: ['sign-templates'], enabled: open && !documentId && can('document_template.view'),
@@ -47,7 +48,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
 
   const start = async () => {
-    if (!documentId && !template) { setProblem('Template is required.'); return; }
+    if (!documentId && !template) { setTried(true); return; }
     setBusy(true); setProblem(null);
     try {
       const signers = options.filter((s) => chosen.includes(keyOf(s)) && !s.blocked).map((s, index) => ({ kind: s.kind, name: s.name, email: s.email ?? null, phone: s.phone ?? null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship ?? null, language: s.language === 'es' ? 'es' : 'en', position: index + 1 }));
@@ -65,7 +66,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
         <Notice of={[problem && { tone: 'bad', title: problem }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign.' }]} />
         <Form layout="vertical">
           {!documentId && (
-            <Form.Item label="Template" required>
+            <Form.Item label="Template" required {...(tried && !template ? { validateStatus: 'error' as const, help: 'Template is required.' } : {})}>
               <Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
                 notFoundContent={templates.isLoading ? <Spin size="small" /> : 'No templates'}
                 options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} />

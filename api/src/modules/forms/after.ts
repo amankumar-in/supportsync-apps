@@ -6,7 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { ifRefused, logFailure } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang } from '../clinical/forms-eval.js';
+import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang, isEmpty } from '../clinical/forms-eval.js';
 import { createTask, openReview, sysUpdate, todayOf } from '../clinical/common.js';
 import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -32,6 +32,8 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
     title: String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
     text: { title: String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
   }).catch((e) => ifRefused(null)(e));
+  // The page to be signed holds every answer. One marked restricted makes the file restricted, and the signed copy takes that from it.
+  if (made && allFields(def).some((f) => f.sensitive && !isEmpty(evaluation.values[f.key]))) await query(`update o_document set sensitive = true where id = $1 and agency_id = $2`, [made.document_id, ctx.agency.id]);
   // A signature that cannot be asked for is work for a person, never a form that quietly counts as signed.
   if (!made) await createTask(ctx, { subject: `Get the signature for ${response.number}`, assignee_id: String(response.created_by), member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
   return sysUpdate(ctx, 'form_response', response.id, { signature_status: 'waiting', signature_request_id: made?.id ?? null });

@@ -1,14 +1,15 @@
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
-import { CheckCircleFilled, DownloadOutlined, FileTextOutlined, PaperClipOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import type { Strings } from './strings';
+import { CalendarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useChoices } from './booking';
 import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { say } from './say';
-import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Doc, type Helper, type Me, type Message, type Prefs } from './api';
+import { papi, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Prefs } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { LANGUAGE_NAMES } from './strings';
 import { formatPhone } from '../lib/format';
@@ -30,11 +31,19 @@ export function VisitConsent({ a, back }: { a: Appointment; back: string }) {
 /** How the visit happens, in words. */
 const howText = (how: string | null, t: ReturnType<typeof usePortal>['t']) => (how === 'telehealth' || how === 'video' ? t.howVideo : how === 'phone' ? t.howPhone : how === 'member_home' ? t.howHome : how === 'community' ? t.howCommunity : how === 'site' ? t.howSite : null);
 
+/** "Today" or "Tomorrow", by the calendar day where the visit is. */
+function nearDay(a: Appointment, t: Strings): string | null {
+  const day = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: a.time_zone });
+  const now = new Date();
+  if (day(new Date(a.start)) === day(now)) return t.today;
+  return day(new Date(a.start)) === day(new Date(now.getTime() + 86_400_000)) ? t.tomorrow : null;
+}
+
 export function VisitLines({ a }: { a: Appointment }) {
   const { t, lang } = usePortal();
   return (
     <>
-      <p className="pt-when">{longDate(a.start, lang, a.time_zone)}, {clockTime(a.start, lang, a.time_zone)}</p>
+      <p className="pt-when">{[nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone)].filter(Boolean).join(', ')}</p>
       <p className="pt-quiet">{[a.kind_name, a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · ')}</p>
     </>
   );
@@ -42,54 +51,39 @@ export function VisitLines({ a }: { a: Appointment }) {
 
 // ---------- Messages ----------
 
-export function MessagesPage({ me }: { me: Me }) {
-  const { t, lang } = usePortal();
-  const { message } = App.useApp();
-  const queries = useQueryClient();
-  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; can_write: boolean; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement | null>(null);
-  const unread = q.data?.messages.some((m) => m.unread);
-  useEffect(() => { if (unread) void papi('/api/portal/messages/read', { json: {} }).then(() => queries.invalidateQueries({ queryKey: ['portal-home'] })).catch(() => undefined); }, [unread, queries]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [q.data?.messages.length]);
-  if (q.isLoading) return <Loading />;
-  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
-  const send = async () => { setBusy(true); try { await papi('/api/portal/messages', { json: { body: text.trim() } }); setText(''); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
-  return (
-    <>
-      <h1 className="pt-hello">{t.messages}</h1>
-      <p className="pt-emergency">{t.emergency} <a href="tel:911">911</a>. {t.crisis} <a href="tel:988">988</a>. {t.notWatched}</p>
-      <Card>
-        {q.data.messages.length === 0 ? <p className="pt-quiet">{t.noMessages}</p> : (
-          <ol className="pt-thread" aria-live="polite">
-            {q.data.messages.map((m) => (
-              <li key={m.id} className={m.from_team ? 'is-team' : 'is-me'}>
-                <div className="pt-bubble">{m.body}{m.files.map((f) => <Button key={f.id} type="link" icon={<PaperClipOutlined />} onClick={() => void portalDownload(`/api/portal/messages/files/${f.id}`).catch((e: unknown) => void message.error(say(e, t)))}>{f.name}</Button>)}</div>
-                <span className="pt-meta">{m.from_team ? [m.name, m.role].filter(Boolean).join(', ') || t.team : t.you} · {longDate(m.at, lang)}, {clockTime(m.at, lang)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-        <div ref={end} />
-        {q.data.can_write ? <>
-        <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder={t.writeMessage} aria-label={t.writeMessage} />
-        <Button type="primary" size="large" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t.send}</Button>
-        </> : <p className="pt-quiet">{t.messagesEnded}</p>}
-        {q.data.response_time_text && <p className="pt-quiet">{q.data.response_time_text}</p>}
-      </Card>
-    </>
-  );
-}
-
 // ---------- Appointments ----------
 
-function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
+/** The phone's own map app. The address is handed over in the link; nothing asks where the person is (PORT-137). */
+const mapsLink = (address: string) => `${/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'https://maps.apple.com/?q=' : 'https://www.google.com/maps/search/?api=1&query='}${encodeURIComponent(address)}`;
+
+/** A calendar file made on this device. It holds the time and the name the member typed: nothing about the agency or the service (PORT-136). */
+function saveToCalendar(a: Appointment, title: string) {
+  const stamp = (at: string) => new Date(at).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const text = title.replace(/[\r\n]+/g, ' ').replace(/([\\,;])/g, '\\$1');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calendar//EN', 'BEGIN:VEVENT', `UID:${stamp(a.start)}-${Math.random().toString(36).slice(2)}`, `DTSTAMP:${stamp(a.start)}`, `DTSTART:${stamp(a.start)}`, `DTEND:${stamp(a.end)}`, `SUMMARY:${text}`, 'END:VEVENT', 'END:VCALENDAR'];
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar' }));
+  link.download = 'appointment.ics';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+
+function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [calendarName, setCalendarName] = useState<string | null>(null);
+  // What a person does most stays on the card; changing, cancelling and the rest open below it.
+  const [more, setMore] = useState(false);
+  // Getting ready is done on the pages that already hold each thing: nothing is kept twice.
+  const self = Boolean(me.acting?.self); const sees = (scope: string) => Boolean(me.acting?.scopes.includes(scope));
+  const ready = ([
+    [self, '/my/profile', t.readyDetails], [sees('coverage'), '/my/insurance', t.readyCard], [sees('health'), '/my/health', t.readyMeds],
+    [sees('todos'), '/my', t.readyPapers], [sees('billing') && Boolean(me.billing), '/my/bills', t.readyBill],
+  ] as Array<[boolean, string, string]>).filter(([show]) => show).map(([, to, label]) => [to, label] as const);
   // The seat is taken here, signed in, and handed to the visit page on this device, so the member is not asked who they are again.
   const joinVisit = async (askStaff = false) => {
     setBusy(true);
@@ -110,17 +104,34 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
       {a.sign_first && <><p>{t.signFirst}</p><VisitConsent a={a} back="/my/appointments" /></>}
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
-      {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {ready.length > 0 && a.prepare && <Collapse className="pt-past" items={[{ key: 'ready', label: t.getReady, children: <>{ready.map(([to, label]) => <div key={to} className="pt-actions"><Link to={to}><Button size="large" block>{label}</Button></Link></div>)}</> }]} />}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
-      {a.can_check_in && !a.arrived && <Button type="primary" size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
+      {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
         <div className="pt-actions">
-          {a.can_confirm && a.response !== 'confirmed' && <Button type={a.sign_first || a.video_here ? 'default' : 'primary'} size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
-          {a.can_ask && <Button size="large" onClick={() => setAsking('change')}>{t.askChange}</Button>}
-          {a.can_ask && <Button size="large" onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
-          {a.can_ask && <Button size="large" icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
+          {a.can_confirm && a.response !== 'confirmed' && <Button type={!main || a.sign_first || a.video_here || (a.can_check_in && !a.arrived) ? 'default' : 'primary'} size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
+          {a.where && a.how !== 'member_home' && <Button size="large" href={mapsLink(a.where)} target="_blank" rel="noreferrer" icon={<EnvironmentOutlined />}>{t.directions}</Button>}
+          <Button size="large" type="text" aria-expanded={more} icon={more ? <UpOutlined /> : <DownOutlined />} onClick={() => { setMore(!more); setAsking(null); setCalendarName(null); }}>{more ? t.fewerOptions : t.moreOptions}</Button>
         </div>
       )}
+      {!a.past && more && (
+        <div className="pt-menu">
+          {a.can_ask && <Button size="large" type="text" block icon={<EditOutlined />} onClick={() => setAsking('change')}>{t.askChange}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<CloseCircleOutlined />} onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
+          {!a.waiting_for_approval && <Button size="large" type="text" block icon={<CalendarOutlined />} aria-expanded={calendarName !== null} onClick={() => setCalendarName(calendarName === null ? t.calendarWord : null)}>{t.addCalendar}</Button>}
+          {a.earlier === 'can' && <Button size="large" type="text" block icon={<ClockCircleOutlined />} loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: true } }), t.earlierAdded)}>{t.earlierAsk}</Button>}
+        </div>
+      )}
+      {calendarName !== null && (
+        <div className="pt-ask">
+          <label className="pt-label" htmlFor={`cal-${a.id}`}>{t.calendarName}</label>
+          <Input id={`cal-${a.id}`} size="large" value={calendarName} maxLength={80} onChange={(e) => setCalendarName(e.target.value)} />
+          <div className="pt-actions"><Button type="primary" size="large" onClick={() => { saveToCalendar(a, calendarName.trim() || t.calendarWord); setCalendarName(null); }}>{t.calendarSave}</Button></div>
+        </div>
+      )}
+      {a.earlier === 'waiting' && <p className="pt-quiet">{t.earlierOn} <Button type="link" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: false } }), t.earlierRemoved)}>{t.earlierOff}</Button></p>}
       {asking && (
         <div className="pt-ask">
           <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} placeholder={t.noteOptional} aria-label={t.noteOptional} />
@@ -131,9 +142,30 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
   );
 }
 
-export function AppointmentsPage() {
-  const { t } = usePortal();
-  const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[] }>('/api/portal/appointments') });
+/** A time that opened for someone on the waitlist: one tap takes it (PORT-141). */
+function OfferCard({ offer, onDone }: { offer: { id: string; start: string; time_zone: string }; onDone: () => void }) {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const [busy, setBusy] = useState(false);
+  const take = () => {
+    setBusy(true);
+    papi<{ taken: boolean }>(`/api/portal/appointments/offers/${offer.id}/accept`, { json: {} })
+      .then((r) => { if (r.taken) void message.success(t.timeTaken); else void message.warning(t.timeGone); onDone(); })
+      .catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false));
+  };
+  return (
+    <Card>
+      <p><strong>{t.offerOpened}</strong></p>
+      <p className="pt-when">{longDate(offer.start, lang, offer.time_zone)}, {clockTime(offer.start, lang, offer.time_zone)}</p>
+      <Button type="primary" size="large" block loading={busy} onClick={take}>{t.takeTime}</Button>
+    </Card>
+  );
+}
+
+export function AppointmentsPage({ me }: { me: Me }) {
+  const { t, lang } = usePortal();
+  const [all, setAll] = useState(false);
+  const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
   const choices = useChoices();
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
@@ -144,9 +176,17 @@ export function AppointmentsPage() {
       {/* One way to get a visit: choose an open time. Asking the care team is for when no time fits, or when booking is off. */}
       {books && <div className="pt-actions"><Link to="/my/appointments/book"><Button size="large" block>{t.bookVisit}</Button></Link></div>}
       {q.data.available && <AskForVisit after={books} />}
+      {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
       <h2 className="pt-section">{t.upcoming}</h2>
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.map((a) => <VisitCard key={a.id} a={a} onDone={() => void q.refetch()} />)}
-      {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>)}</>}
+      {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
+      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} me={me} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
+      {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
+        key: a.id,
+        label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
+        children: <VisitCard a={a} me={me} main={false} onDone={() => void q.refetch()} />,
+      }))} />}
+      {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
+      {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
     </>
   );
 }
@@ -183,36 +223,12 @@ function AskForVisit({ after }: { after: boolean }) {
 
 // ---------- Documents ----------
 
-export function DocumentsPage({ self }: { self: boolean }) {
-  const { t, lang } = usePortal();
-  const { message } = App.useApp();
-  const q = useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
-  if (q.isLoading) return <Loading />;
-  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
-  return (
-    <>
-      <h1 className="pt-hello">{t.documents}</h1>
-      {self && <Link to="/my/consents" className="pt-link">{t.consentsLink}</Link>}
-      {!q.data.available ? <Card><p className="pt-quiet">{t.docsOff}</p></Card> : q.data.documents.length === 0 ? <Card><p className="pt-quiet">{t.docsNone}</p></Card> : (
-        <Card>
-          <ul className="pt-list">
-            {q.data.documents.map((d) => (
-              <li key={d.id}>
-                <span className="pt-list-main"><FileTextOutlined /> <strong>{d.name}</strong>{d.is_new && <Tag color="blue" variant="filled">{t.docNew}</Tag>}{d.signed && <Tag color="green" variant="filled">{t.docSigned}</Tag>}{d.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}<span className="pt-meta">{longDate(d.date, lang)}</span></span>
-                <Button icon={<DownloadOutlined />} onClick={() => void portalDownload(`/api/portal/documents/${d.id}/download`).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.download}</Button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </>
-  );
-}
 
 // ---------- Care plan and care team ----------
 
 export function CarePlanPage() {
   const { t, lang } = usePortal();
+  const { message } = App.useApp();
   const plan = useQuery({ queryKey: ['portal-care-plan'], queryFn: () => papi<CarePlan>('/api/portal/care-plan') });
   const team = useQuery({ queryKey: ['portal-care-team'], queryFn: () => papi<CareTeam>('/api/portal/care-team') });
   if (plan.isLoading || team.isLoading) return <Loading />;
@@ -235,7 +251,7 @@ export function CarePlanPage() {
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
               {typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
-              {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span></li>)}</ul>}
+              {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
           ))}
         </>
@@ -320,6 +336,7 @@ export function SettingsPage({ me }: { me: Me }) {
         </Card>
       )}
       {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
+      <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
       {self && <GrievanceCard />}
       <Card>

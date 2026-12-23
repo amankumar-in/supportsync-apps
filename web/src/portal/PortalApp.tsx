@@ -21,7 +21,9 @@ import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
-import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, MessagesPage, SettingsPage } from './pages';
+import { DocumentPage, DocumentsPage, PrivacyPage, ReleasePage, SendFilePage } from './documents';
+import { MessagesPage } from './messages';
+import { AppointmentsPage, BillsPage, CarePlanPage, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
 import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
@@ -108,7 +110,7 @@ function SignedIn() {
     return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
   }
   const data = me.data!;
-  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.message ?? t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
   return (
     <Shell me={data}>
       <Routes>
@@ -117,9 +119,13 @@ function SignedIn() {
         <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
         <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
-        <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments" element={<AppointmentsPage me={data} />} />
         <Route path="appointments/book" element={<BookPage />} />
         <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
+        <Route path="documents/send" element={<SendFilePage />} />
+        {data.acting?.self && <Route path="documents/release" element={<ReleasePage />} />}
+        <Route path="documents/:id" element={<DocumentPage />} />
+        <Route path="privacy" element={<PrivacyPage me={data} />} />
         {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
         {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}
         <Route path="care-plan" element={<CarePlanPage />} />

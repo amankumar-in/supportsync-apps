@@ -1,0 +1,53 @@
+// County referrals as a work queue: what waits to be verified, what is in use and what is finished, each with its one next step. Precedent: the referral queues of Salesforce
+// Health Cloud and CaseWorthy (state tabs, next step and due date in the row).
+import { useQuery } from '@tanstack/react-query';
+import { Button, Input, Select, Skeleton, Tabs } from 'antd';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { formatDate } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { DataTable } from '../../platform/DataTable';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { act } from '../cards/data';
+import { CountyReports } from './dialogs';
+import { NewReferral } from './NewReferral';
+import type { Queue, Row, Tab } from './types';
+
+export function QueuePage() {
+  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const { can } = useMeta(); const tab = (['verify', 'active', 'closed'] as const).find((t) => t === params.get('tab')) ?? 'active'; const page = Number(params.get('page') ?? 1);
+  const [text, setText] = useState(params.get('q') ?? ''); const q = params.get('q') ?? ''; const service = params.get('service'); const mine = params.get('mine') === '1'; const [adding, setAdding] = useState(false); const [reports, setReports] = useState(false); const phone = useSize() === 'phone';
+  const put = (next: Record<string, string | null>) => setParams((p) => { const n = new URLSearchParams(p); n.delete('page'); for (const [k, v] of Object.entries(next)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
+  useEffect(() => { const t = setTimeout(() => { if (text.trim() !== q) put({ q: text.trim() || null }); }, 300); return () => clearTimeout(t); });
+  const list = useQuery({ queryKey: ['county', 'queue', tab, q, service, mine, page], queryFn: () => act<Queue>('list_county_referrals', { tab, q: q || undefined, service, mine, page }), placeholderData: (p) => p }); const d = list.data; const filtered = Boolean(q || service || mine);
+  const label = (t: Tab, name: string) => ({ key: t, label: d ? `${name} (${d.counts[t]})` : name });
+  return (
+    <Page>
+      <Head title="County referrals" tab="County referrals" actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New referral</Button>}</>} />
+      <Tabs activeKey={tab} onChange={(t) => put({ tab: t })} items={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]} />
+      <div className="cy-filters">
+        <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
+        <Select allowClear aria-label="Service" placeholder="Service" value={service ?? undefined} onChange={(v) => put({ service: v ?? null })} options={d?.services ?? []} />
+        <Choose label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => put({ mine: v === 'mine' ? '1' : null })} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />
+      </div>
+      {list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : list.error || !d ? <Nothing title="County referrals could not be loaded." action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : (
+        <DataTable<Row> rowKey="id" dataSource={d.rows} opens={{ to: (r) => `/county-referrals/${r.id}` }} cards={['service', 'step']} pagination={d.total > 50 ? { current: page, pageSize: 50, total: d.total, showSizeChanger: false, onChange: (n) => setParams((p) => { const x = new URLSearchParams(p); x.set('page', String(n)); return x; }) } : false}
+          locale={{ emptyText: <Nothing title={filtered ? 'No county referrals match' : tab === 'verify' ? 'No referrals to verify' : tab === 'active' ? 'No active county referrals' : 'No closed county referrals'} action={filtered ? <Button onClick={() => { setText(''); put({ q: null, service: null, mine: null }); }}>Clear filters</Button> : undefined} /> }}
+          columns={[
+            { title: 'Participant', key: 'member', render: (_, r) => <><b>{r.member ?? 'No member yet'}</b><small className="cy-sub">{r.referral_number}{r.version > 1 ? `, version ${r.version}` : ''}</small></> },
+            { title: 'Service', key: 'service', render: (_, r) => <>{r.service}<small className="cy-sub">{r.county}</small></> },
+            ...(tab === 'closed' ? [] : [{ title: 'Next step', key: 'step', render: (_: unknown, r: Row) => (r.step ? <>{r.step.title}{r.step.due && <small className="cy-sub">{r.step.late ? <Status tone="bad">Due {formatDate(r.step.due)}</Status> : `Due ${formatDate(r.step.due)}`}</small>}</> : <span className="cy-quiet">Nothing to do</span>) }]),
+            ...(phone ? [] : [
+              { title: 'Units used', key: 'units', align: 'right' as const, render: (_: unknown, r: Row) => `${r.used} of ${r.units}` },
+              { title: 'Received', key: 'received', render: (_: unknown, r: Row) => formatDate(r.received) }, { title: 'Ends', key: 'end', render: (_: unknown, r: Row) => formatDate(r.end_date) },
+            ]),
+            ...(tab === 'closed' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Row) => <Status tone="none">{r.status === 'closed' ? 'Closed' : 'Earlier version'}</Status> }] : []),
+          ]} />
+      )}
+      {adding && <NewReferral services={d?.services ?? []} onClose={() => setAdding(false)} onSaved={(id) => navigate(`/county-referrals/${id}`)} />}
+      {reports && <CountyReports onClose={() => setReports(false)} />}
+    </Page>
+  );
+}

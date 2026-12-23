@@ -229,7 +229,8 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     const typed = p.questions.filter((q) => q.consent_type);
     // Who may get what goes onto the release itself, whether or not the form asks a question for it.
     const covers = p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {};
-    if (!typed.length) { const saved = await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...covers });
+    if (!typed.length) {
+      const saved = await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...covers });
       if (p.consent_type === 'text_messaging') await agreementFromConsent(ctx, { memberId: request.member_id, consentId: saved.id, topics: p.questions.filter((q) => answers.get(q.key) === q.yes).map((q) => q.key), signedOn, by: p.from_member_app ? null : p.requested_by });
     }
     // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.

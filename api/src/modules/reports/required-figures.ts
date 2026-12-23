@@ -1,8 +1,11 @@
 // The figures of required reports, counted from signed and saved records. Each figure opens the list it counts, so a number is never a mystery.
 // The definitions below are the app's until the receiver confirms its own; the report says so.
 import { query } from '../../db/client.js';
+import { addDays, dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { DV } from '../programs/services-list.js';
+import { ABSENT } from '../scheduling/visit-rules.js';
 import { count } from '../../lib/words.js';
 
 export type FigureSet = Record<string, number>; export interface Span { from: string; to: string; payerId: string | null }
@@ -14,7 +17,7 @@ const CASES = `from o_episode e join o_program g on g.id = e.program_id and g.ty
 const OPENED = `least(coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)), e.enrolled_on)`;
 /** Assigned for outreach: the case was open before enrollment on some day of the period. */
 const ASSIGNED = `${OPENED} <= $3::date and (e.enrolled_on is null or e.enrolled_on >= $2::date) and (e.closed_on is null or e.closed_on >= $2::date)`;
-const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
+const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
 const REACHED = ` and a.outcome in ('reached', 'reached_helper', 'booked', 'declined')`;
 
 export const FIGURES: Record<string, Set_> = {
@@ -47,6 +50,7 @@ export const FIGURES: Record<string, Set_> = {
   },
 };
 /** Sessions of county referrals. Attendance is read from the roster; units and invoice lines from what staff decided for each session. */
+const MISSED = ABSENT.map((x) => `'${x}'`).join(', ');
 const COUNTY = `from o_county_authorization c join o_member m on m.id = c.member_id and m.deleted_at is null where c.agency_id = $1 and c.deleted_at is null and c.status in ('active', 'closed') and ($4::uuid is null or c.payer_id = $4)`;
 const ROLL = (more: string) => `from o_calendar_event t cross join lateral jsonb_array_elements(coalesce(t.roster, '[]'::jsonb)) x join o_member m on m.id::text = x->>'member_id' and m.deleted_at is null where t.agency_id = $1 and t.deleted_at is null and t.is_group is true and t.rrule is null and x->>'status' = 'enrolled' and agency_day(t.agency_id, t.start_at) between $2::date and $3::date and exists (select 1 from o_county_authorization c where c.agency_id = $1 and c.member_id = m.id and c.deleted_at is null and c.status in ('active', 'closed') and (t.program_id is null or t.program_id = c.program_id) and ($4::uuid is null or c.payer_id = $4)) ${more}`;
 const SPENT = (more: string) => `from county_session s join o_county_authorization c on c.id = s.county_authorization_id join o_member m on m.id = s.member_id and m.deleted_at is null where s.agency_id = $1 and s.on_date between $2::date and $3::date and ($4::uuid is null or c.payer_id = $4) ${more}`;
@@ -59,14 +63,14 @@ Object.assign(FIGURES, {
       participants: `select distinct on (c.member_id) c.member_id::text as id, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and c.start_date <= $3::date and (c.closed_on is null or c.closed_on >= $2::date)`,
       new: `select c.id::text, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and coalesce(c.version, 1) = 1 and agency_day(c.agency_id, c.received_at) between $2::date and $3::date`,
       reached: `select distinct on (c.member_id) c.member_id::text as id, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and agency_day(c.agency_id, c.reached_at) between $2::date and $3::date`,
-      attended: `${ROLLED} ${ROLL(`and x->>'attendance' is not null and x->>'attendance' not in ('absent', 'excused')`)}`, missed: `${ROLLED} ${ROLL(`and x->>'attendance' in ('absent', 'excused')`)}`,
+      attended: `${ROLLED} ${ROLL(`and x->>'attendance' is not null and x->>'attendance' not in (${MISSED})`)}`, missed: `${ROLLED} ${ROLL(`and x->>'attendance' in (${MISSED})`)}`,
       closed: `select c.id::text, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and c.closed_on between $2::date and $3::date`,
     } as Record<string, string>)[k]!,
   },
   county_attendance: {
     label: 'County attendance exhibit', path: (r) => `/o/member/${r.member_id}?group=case`,
     rows: [{ key: 'attended', label: 'Attended' }, { key: 'signed', label: 'With a signature or identity check' }, { key: 'unsigned', label: 'Without a signature or identity check' }, { key: 'missed', label: 'Missed' }, { key: 'makeups', label: 'Make-ups attended' }],
-    sql: (k) => { const came = `and x->>'attendance' is not null and x->>'attendance' not in ('absent', 'excused')`; return `${ROLLED} ${ROLL(({ attended: came, signed: `${came} and x->>'evidence' is not null`, unsigned: `${came} and x->>'evidence' is null`, missed: `and x->>'attendance' in ('absent', 'excused')`, makeups: `${came} and x->'makeup_for' is not null` } as Record<string, string>)[k]!)}`; },
+    sql: (k) => { const came = `and x->>'attendance' is not null and x->>'attendance' not in (${MISSED})`; return `${ROLLED} ${ROLL(({ attended: came, signed: `${came} and x->>'evidence' is not null`, unsigned: `${came} and x->>'evidence' is null`, missed: `and x->>'attendance' in (${MISSED})`, makeups: `${came} and x->'makeup_for' is not null` } as Record<string, string>)[k]!)}`; },
   },
   county_invoice: {
     label: 'County invoice evidence', path: (r) => `/o/member/${r.member_id}?group=case`,
@@ -93,8 +97,15 @@ export async function gapsFor(ctx: Ctx, set: string, s: Span): Promise<Gap[]> {
   const [none] = s.payerId ? await query<{ n: number }>(`select count(*)::int as n from o_episode e join o_program g on g.id = e.program_id and g.type = 'ecm' where e.agency_id = $1 and e.deleted_at is null and e.payer_id is null and ${ASSIGNED.replace(/\$4::uuid/g, 'null')}`, [ctx.agency.id, s.from, s.to]) : [];
   if (none?.n) out.push({ key: 'payer', text: `${count(none.n, 'case')} ${none.n === 1 ? 'has' : 'have'} no health plan, so the figures leave ${none.n === 1 ? 'it' : 'them'} out`, who: null, path: '/o/episode', step: 'open' }); return out;
 }
+/** Dates of a repeating class that were held and that nobody marked: they are not stored on their own yet. One for each enrolled participant of a county referral. */
+async function unmarkedDates(ctx: Ctx, s: Span): Promise<number> {
+  const { expandRows, loadRows } = await import('../scheduling/events.js'); const from = new Date(`${addDays(s.from, -1)}T00:00:00Z`); const to = new Date(Math.min(now().getTime(), new Date(`${addDays(s.to, 2)}T00:00:00Z`).getTime())); if (to <= from) return 0;
+  const { instances } = await expandRows(ctx.agency.id, await loadRows(ctx.agency.id, from, to, { where: 't.is_group is true and t.rrule is not null' }), from, to, ctx.agency.timezone); const held = instances.filter((x) => { const on = dayIn(ctx.agency.timezone, x.start); return on >= s.from && on <= s.to && x.start <= now(); }); if (!held.length) return 0;
+  const referred = await query<{ member_id: string; program_id: string }>(`select distinct member_id::text, program_id::text from o_county_authorization where agency_id = $1 and deleted_at is null and status in ('active', 'closed') and member_id is not null and ($2::uuid is null or payer_id = $2)`, [ctx.agency.id, s.payerId ?? null]);
+  return held.reduce((n, x) => n + (x.row.roster ?? []).filter((e) => e.status === 'enrolled' && referred.some((r) => r.member_id === e.member_id && (!x.row.program_id || x.row.program_id === r.program_id))).length, 0);
+}
 /** What is unfinished in a county's month: sessions without attendance or without a decision on units. */
 async function countyGaps(ctx: Ctx, s: Span): Promise<Gap[]> {
-  const out: Gap[] = []; const [roll] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is null`)}) y`, args(ctx, s)); if (roll?.n) out.push({ key: 'attendance', text: `${count(roll.n, 'participant')} without attendance`, who: null, path: '/calendar', step: 'open' });
-  const [units] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is not null and not exists (select 1 from county_session k where k.event_id = t.id and k.member_id = m.id)`)}) y`, args(ctx, s)); if (units?.n) out.push({ key: 'units', text: `${count(units.n, 'session')} without a decision on units`, who: null, path: '/county-referrals', step: 'open' }); return out;
+  const out: Gap[] = []; const [roll] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is null`)}) y`, args(ctx, s)); const waiting = (roll?.n ?? 0) + (await unmarkedDates(ctx, s)); if (waiting) out.push({ key: 'attendance', text: `${count(waiting, 'participant')} without attendance`, who: null, path: '/calendar', step: 'open' });
+  const [units] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is not null and not exists (select 1 from county_session k where k.event_id = t.id and k.member_id = m.id and k.units is not null)`)}) y`, args(ctx, s)); if (units?.n) out.push({ key: 'units', text: `${count(units.n, 'session')} without a decision on units`, who: null, path: '/county-referrals', step: 'open' }); return out;
 }

@@ -1,4 +1,6 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import '../modules/visits/actions.js';
+import * as rec from '../modules/visits/recordings.js';
 import * as care from '../modules/visits/care.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -10,8 +12,11 @@ import { VISIT_DEFAULTS, VISIT_SETTING_NOTES, visitSettings } from '../modules/v
 import { mediaProvider } from '../modules/visits/media.js';
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '../env.js';
-import { HttpError } from '../lib/errors.js';
+import { badRequest, HttpError } from '../lib/errors.js';
 import { attach, startHub } from '../modules/visits/hub.js';
+import { processorProblem } from '../modules/platform-console/processors.js';
+import * as share from '../modules/visits/share.js';
+import * as more from '../modules/visits/scribe-more.js';
 import * as visits from '../modules/visits/service.js';
 
 const id = z.object({ id: z.string().uuid() });
@@ -33,25 +38,41 @@ export async function visitRoutes(app: FastifyInstance) {
   app.get('/api/visits/queue', async (request) => visits.queue(await requireMember(request)));
   app.post('/api/visits/for-event', async (request) => visits.openForEvent(await requireMember(request), z.object({ event: z.string().min(36).max(60) }).parse(request.body).event));
   app.get('/api/visits/history', async (request) => {
-    const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), q: z.string().max(80).optional() }).parse(request.query);
-    return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, q: q.q });
+    const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), finish: z.literal('1').optional(), q: z.string().max(80).optional() }).parse(request.query);
+    return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, toFinish: q.finish === '1', q: q.q });
   });
   app.post<{ Params: { id: string } }>('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, z.object({ user_id: z.string().min(1).max(80) }).parse(request.body).user_id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, ...((b: { user_id: string; purpose: 'care' | 'observe' }) => [b.user_id, b.purpose] as const)(z.object({ user_id: z.string().min(1).max(80), purpose: z.enum(['care', 'observe']).default('care') }).parse(request.body))));
   // The sound recording arrives as the raw file the browser made.
-  app.addContentTypeParser(/^audio\/(webm|ogg|mp4)/, { parseAs: 'buffer', bodyLimit: 19 * 1024 * 1024 }, (_request, body, done) => done(null, body));
-  app.get<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request) => care.recordings(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request, reply) => {
-    const q = z.object({ seconds: z.coerce.number().int().min(0).max(6 * 3600).optional(), started: z.string().max(40).optional() }).parse(request.query);
+  app.addContentTypeParser(/^(audio|video)\//, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+  app.get<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request) => rec.recordings(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/recordings', { bodyLimit: 19 * 1024 * 1024 }, async (request, reply) => {
+    const q = z.object({ seconds: z.coerce.number().int().min(0).max(6 * 3600).optional(), capture: z.uuid().optional() }).parse(request.query);
     reply.code(201);
-    return care.saveRecording(await requireMember(request), id.parse(request.params).id, { audio: request.body as Buffer, mime: String(request.headers['content-type'] ?? ''), seconds: q.seconds ?? null, startedAt: q.started ?? null });
+    return rec.saveRecording(await requireMember(request), id.parse(request.params).id, { audio: request.body as Buffer, mime: String(request.headers['content-type'] ?? ''), seconds: q.seconds ?? null, captureId: q.capture ?? null });
   });
-  const rec = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
-  app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = rec.parse(request.params); const r = await care.recordingAudio(await requireMember(request), p.id, p.rid); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
-  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/transcribe', async (request) => { const p = rec.parse(request.params); return care.transcribe(await requireMember(request), p.id, p.rid); });
-  app.get<{ Params: { id: string } }>('/api/visits/:id/live-transcript', async (request) => care.liveTranscript(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/to-note', async (request) => care.liveTranscriptToNote(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/delete', async (request) => care.deleteLiveTranscript(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  const both = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
+  app.post('/api/visits/dictations', { bodyLimit: 60 * 1024 * 1024 }, async (request, reply) => {
+    const q = z.object({ name: z.string().trim().max(160).default('Dictation'), member: z.uuid().optional(), visit: z.uuid().optional(), template: z.uuid().optional(), seconds: z.coerce.number().int().min(0).max(4 * 3600).optional() }).parse(request.query); if (!Buffer.isBuffer(request.body)) throw badRequest('The file did not arrive. Try again.'); reply.code(201);
+    return more.addDictation(await requireMember(request), { name: q.name, mime: String(request.headers['content-type'] ?? ''), audio: request.body, seconds: q.seconds ?? null, memberId: q.member ?? null, visitId: q.visit ?? null, template: q.template });
+  });
+  app.get<{ Params: { id: string } }>('/api/visits/dictations/:id/audio', async (request, reply) => { const r = await more.dictationSound(await requireMember(request), id.parse(request.params).id); return reply.header('content-type', r.mime).header('cache-control', 'no-store').send(r.bytes); });
+  app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = both.parse(request.params); const down = (request.query as { download?: string }).download === '1'; const r = await rec.recordingAudio(await requireMember(request), p.id, p.rid, down); if (down) reply.header('content-disposition', `attachment; filename="session-recording.${r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'}"`); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
+  // Files in the chat, for the people in the visit: the seat's own ticket opens them, so a member needs no account.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 26 * 1024 * 1024 }, (_request, body, done) => done(null, body));
+  const raw = { bodyLimit: 26 * 1024 * 1024 }; const fileName = z.object({ name: z.string().trim().min(1, 'File name is required.').max(200) }); const ticketOf = (request: { headers: Record<string, unknown> }) => z.string().min(20).max(80).parse(request.headers['x-visit-ticket']);
+  const fileOf = (request: { body: unknown }): Buffer => { if (!Buffer.isBuffer(request.body)) throw badRequest('The file did not arrive. Try again.'); return request.body; };
+  const safeName = (n: string) => `attachment; filename*=UTF-8''${encodeURIComponent(n)}`;
+  app.post('/api/visits/seat/files', raw, async (request) => { limit(request, 'visit-file', 20, 60_000); const { from, visitId, ...file } = await share.shareFile(ticketOf(request), { name: fileName.parse(request.query).name, data: fileOf(request) }); (await import('../modules/visits/hub.js')).tellFile(visitId, from.id, file); return file; });
+  app.get<{ Params: { id: string } }>('/api/visits/seat/files/:id', async (request, reply) => { limit(request, 'visit-file-read', 60, 60_000); const f = await share.openShared(ticketOf(request), id.parse(request.params).id); return reply.header('content-type', f.mime).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').header('content-disposition', safeName(f.name)).send(f.data); });
+  app.get<{ Params: { id: string } }>('/api/visits/media/:id', async (request, reply) => { const m = await share.waitingMedia(id.parse(request.params).id); if (!m) return reply.code(404).send(); return reply.header('content-type', m.mime).header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff').send(m.bytes); });
+  app.post('/api/visits/settings/media', raw, async (request) => share.addWaitingMedia(await requireMember(request), { name: fileName.parse(request.query).name, data: fileOf(request) }));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/snapshot', raw, async (request) => share.saveSnapshot(await requireMember(request), id.parse(request.params).id, { ...z.object({ grant: z.uuid(), note: z.string().max(300).optional() }).parse(request.query), image: fileOf(request) }));
+  app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/transcript', async (request, reply) => { const p = both.parse(request.params); const f = await rec.exportTranscript(await requireMember(request), p.id, p.rid, z.object({ format: z.enum(['txt', 'docx', 'pdf']) }).parse(request.query).format); return reply.header('content-type', f.mime).header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${f.name}"`).send(f.data); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/transcribe', async (request) => { const p = both.parse(request.params); return rec.transcribe(await requireMember(request), p.id, p.rid); });
+  app.get<{ Params: { id: string } }>('/api/visits/:id/live-transcript', async (request) => rec.liveTranscript(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/to-note', async (request) => rec.liveTranscriptToNote(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/delete', async (request) => rec.deleteLiveTranscript(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().max(300) }).parse(request.body).reason));
   // The agency's own speech service collects its work here (see modules/visits/speech.ts). It proves itself with the shared secret.
   const speechWorker = (request: { headers: Record<string, unknown> }) => {
     const token = env.SPEECH_TOKEN; const given = String(request.headers.authorization ?? '');
@@ -65,7 +86,7 @@ export async function visitRoutes(app: FastifyInstance) {
     const job = await nextJob(String(request.query.kinds ?? '').split(',').filter((k) => k === 'live' || k === 'final'), (request.body ?? {}) as Record<string, unknown>, 8_000,
       () => request.raw.destroyed || request.raw.socket.destroyed, (stop) => { request.raw.socket.once('close', stop); });
     if (!job) return reply.code(204).send();
-    return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).type('application/octet-stream').send(job.audio);
+    return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).header('x-job-prompt', encodeURIComponent(job.prompt)).type('application/octet-stream').send(job.audio);
   });
   app.post<{ Params: { id: string } }>('/api/speech/worker/result/:id', async (request) => {
     speechWorker(request);
@@ -73,11 +94,11 @@ export async function visitRoutes(app: FastifyInstance) {
     return { ok: finishJob(String(request.params.id), (request.body ?? {}) as Record<string, unknown>) };
   });
   app.get('/api/visits/speech-health', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.customize'); return (await import('../modules/visits/speech.js')).speechHealth(); });
-  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/to-note', async (request) => { const p = rec.parse(request.params); return care.transcriptToNote(await requireMember(request), p.id, p.rid); });
-  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/delete', async (request) => { const p = rec.parse(request.params); return care.deleteRecording(await requireMember(request), p.id, p.rid, z.object({ reason: z.string().max(300) }).parse(request.body).reason); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/to-note', async (request) => { const p = both.parse(request.params); return rec.transcriptToNote(await requireMember(request), p.id, p.rid); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/delete', async (request) => { const p = both.parse(request.params); return rec.deleteRecording(await requireMember(request), p.id, p.rid, ...((b) => [b.reason, b.part] as const)(z.object({ reason: z.string().max(300), part: z.enum(['all', 'audio', 'transcript']).default('all') }).parse(request.body))); });
   app.post<{ Params: { id: string } }>('/api/visits/:id/note', async (request) => care.startVisitNote(await requireMember(request), id.parse(request.params).id));
   app.get<{ Params: { id: string } }>('/api/visits/:id', async (request) => visits.visitView(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent']));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent'], z.object({ ask_consent: z.boolean().optional() }).parse(request.body ?? {}).ask_consent === true));
   app.post<{ Params: { id: string } }>('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
   app.post<{ Params: { id: string } }>('/api/visits/:id/passcode', async (request) => visits.setPasscode(await requireMember(request), id.parse(request.params).id, z.object({ code: z.string().max(12).nullable() }).parse(request.body).code));
   app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => visits.guestLink(await requireMember(request), id.parse(request.params).id, z.object({ role: z.string().min(1).max(60) }).parse(request.body).role));
@@ -98,7 +119,7 @@ export async function visitRoutes(app: FastifyInstance) {
   app.get('/api/visits/settings', async (request) => {
     const ctx = await requireMember(request); const provider = mediaProvider();
     return { settings: visitSettings(ctx.agency), defaults: VISIT_DEFAULTS, notes: VISIT_SETTING_NOTES, canEdit: ctx.can('setup.customize'),
-      media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, carriesMedia: provider.carriesMedia, ...(() => { const c = provider.clientConfig('settings', Date.now()); return { addressDiscovery: c.iceServers.some((s) => s.urls.some((u) => u.startsWith('stun:'))), relay: c.relayConfigured }; })(), agreementOnRecord: Boolean(process.env.VISIT_MEDIA_BAA_REFERENCE?.trim()) } };
+      media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, carriesMedia: provider.carriesMedia, ...(() => { const c = provider.clientConfig('settings', Date.now()); return { addressDiscovery: c.iceServers.some((s) => s.urls.some((u) => u.startsWith('stun:'))), relay: c.relayConfigured }; })(), held: await processorProblem(ctx.agency, 'media', provider.key) } };
   });
   app.patch('/api/visits/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -108,11 +129,20 @@ export async function visitRoutes(app: FastifyInstance) {
       opensMinutesBefore: z.number().int().min(0).max(240), closesHoursAfter: z.number().int().min(0).max(168), joinButtonMinutes: z.number().int().min(0).max(240), lateAfterMinutes: z.number().int().min(1).max(120),
       rejoinMinutes: z.number().int().min(1).max(120), endWarningMinutes: z.number().int().min(0).max(60), waitingMessage: two, closingMessage: two, identifiers: z.array(z.string().min(1).max(200)).max(20),
       identifiersRequired: z.number().int().min(0).max(20), quickReplies: z.array(z.string().min(1).max(200)).max(20),
-      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), recording: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
+      identifiersByProgram: z.record(z.uuid(), z.number().int().min(0).max(20)), waiting: z.array(z.object({ for: z.enum(['agency', 'program', 'staff']), id: z.string().max(80).nullable(), en: z.string().max(1000), es: z.string().max(1000), mediaId: z.uuid().nullable(), alt: z.string().max(200) })).max(200),
+      personalRooms: z.boolean(), saveChat: z.boolean(), showNext: z.boolean(), visitName: z.object({ en: z.string().trim().min(1, 'Name in English is required.').max(60), es: z.string().trim().min(1, 'Name in Spanish is required.').max(60) }),
+      interpreter: z.object({ name: z.string().trim().min(1, 'Name of the service is required.').max(120), phone: z.string().max(40).nullable(), email: z.email('Enter an email address.').nullable(), instructions: z.string().max(500).nullable() }).nullable(),
+      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), files: z.boolean().optional(), snapshots: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
       consentText: two, consentApprovedBy: z.string().max(200).nullable(), consentApprovedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     }).partial().strict().parse(request.body);
+    for (const w of body.waiting ?? []) {
+      if ((w.for !== 'agency') !== Boolean(w.id)) throw badRequest('Select the program or the staff member this is for.');
+      if (w.mediaId && !w.alt.trim()) throw badRequest('Describe the picture or video for people who cannot see it.');
+      if (w.mediaId && !(await query(`select 1 from visit_media where id = $1 and agency_id = $2`, [w.mediaId, ctx.agency.id])).length) throw badRequest('That picture or video is no longer there. Add it again.');
+    }
     const current = ((ctx.agency.settings.visits ?? {}) as Record<string, unknown>);
-    const next = { ...current, ...body };
+    // Recording has rules of its own (save_recording_rules), so this route never changes it.
+    const next: Record<string, unknown> = { ...current, ...body, ...(body.features ? { features: { ...body.features, recording: visitSettings(ctx.agency).features.recording } } : {}) };
     // Consent wording is shown to members only with a named approval and its date. Changing the wording clears an earlier approval unless a new one comes with it.
     if (body.consentText && JSON.stringify(body.consentText) !== JSON.stringify(current.consentText ?? VISIT_DEFAULTS.consentText) && body.consentApprovedBy === undefined) { next.consentApprovedBy = null; next.consentApprovedOn = null; }
     await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);

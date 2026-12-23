@@ -17,11 +17,15 @@ const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edi
 
 /** Work the law keeps for licensed people. No role has it by being senior: an agency gives it to the staff who hold the license. */
 const LICENSED: string[] = ['meds.inject', 'orders.sign', 'rx.prescribe'];
+/** Taking a session recording or its words out of the app is off for every role until an agency decides otherwise. */
+const OFF_BY_DEFAULT: string[] = ['recordings.download', 'recordings.share', 'transcripts.export'];
+/** Never held by a trainee, whatever is ticked for the role. */
+export const NEVER_TRAINEE = OFF_BY_DEFAULT;
 
 export const roleTemplates: RoleTemplate[] = [
   { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customization. Sees everything.', recordAccess: 'all',
     groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
-    special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p)) },
+    special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p) && !OFF_BY_DEFAULT.includes(p)) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
     groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
     special: ['plan_form.attest', 'plan_form.finalize', 'forms.build', 'forms.publish', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage', 'rx.manage'] },
@@ -72,6 +76,7 @@ export function permissionsFor(template: RoleTemplate): string[] {
   return [...out];
 }
 
+const NEW_CRM = ['crm_request', 'crm_gift'];
 /** Access added to standard roles after agencies were created. Each grant is applied once to every agency's
  *  standard role of that key (custom roles and anything an agency removed later are left alone). */
 export const roleGrants: Array<{ version: number; role: string; permissions: string[]; why: string }> = [
@@ -82,5 +87,6 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
   { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
   ...STAFF_ROLES.map((role) => ({ version: 4, role, permissions: OWN_TIME, why: 'Every staff member sees their own time cards, staff time and expenses.' })),
-  ...['clinician', 'agency_admin'].map((role) => ({ version: 5, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
+  ...roleTemplates.map((t) => ({ version: 5, role: t.key, permissions: NEW_CRM.flatMap((o) => actionsFor[t.groups.crm ?? 'none'].map((a) => `${o}.${a}`)), why: 'Requests, gifts, products, quotes, lists and sequences came to the CRM. Each role has them as it has the rest of the CRM.' })).filter((g) => g.permissions.length),
+  ...['clinician', 'agency_admin'].map((role) => ({ version: 6, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
 ];

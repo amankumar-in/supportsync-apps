@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -339,6 +340,8 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       const n = (id: string) => counts.find((c) => c.staff_id === id)?.n ?? 0;
       staffId = [...free].sort((a, b) => n(a) / weight(a) - n(b) / weight(b))[0]!;
     }
+    // Used up first. When the booking fails, this is taken back with it.
+    if (link && !(await q(`update calendar_booking_link set used_at = $2 where token = $1 and used_at is null returning token`, [link.token, now()])).length) throw conflict('This link was already used.');
     const ctx = systemCtx(agency, 'Online booking', ip, staffId);
     let leadId: string | null = null;
     if (!link?.member_id && visitorHandler?.fits(agency)) {
@@ -356,7 +359,6 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
       ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
-    if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
     return { eventId: event.id, staffId, leadId };
   });
 
@@ -582,7 +584,9 @@ export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, c
   for (const entry of entries) {
     const token = randomBytes(18).toString('base64url');
     const pseudo = { id: null, start_at: start, end_at: end, all_day: false, confirm_token: null, location_type: slot.location_type ?? null, address: null } as unknown as EventRow;
-    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: `${publicBaseUrl()}/offer/${token}`, notAfter: start });
+    // A member who has an account signs in before the time is shown (PORT-141).
+    const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, entry.member_id]);
+    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start });
     if (!sent.queued) { results.push({ waitlist_entry_id: entry.id, offered: false, reason: sent.reason }); continue; }
     await query(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, calendar_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [ctx.agency.id, token, entry.id, entry.member_id, slotKey, start, end, slot.staff_id, slot.appointment_type_id ?? null, slot.calendar_id ?? null, JSON.stringify({ site_id: slot.site_id ?? null, location_type: slot.location_type ?? null }), ctx.user.id, now()]);

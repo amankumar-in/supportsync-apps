@@ -57,7 +57,7 @@ const emptyEntries = (): Entries => ({ text: {}, checks: {}, attested: {} });
 const entriesOf = (record: RecordRow): Entries => ({ ...emptyEntries(), ...((record.entries ?? {}) as Partial<Entries>) });
 const keyOf = (c: Pick<Control, 'name' | 'on'>) => (c.on ? `${c.name}|${c.on}` : c.name);
 const cleanLabel = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
-const SOURCE: Record<string, string> = { member: 'the member record', representative: 'family and helpers', referral: 'the referral', referrer: 'the referral', authorization: 'the authorization', ecm_org: 'agency setup and the care team', payer: 'the payer' };
+const SOURCE: Record<string, string> = { member: 'the member record', representative: 'family and helpers', caregiver: 'family and helpers', referral: 'the referral', referrer: 'the referral', authorization: 'the authorization', ecm_org: 'agency setup and the care team', payer: 'the payer' };
 
 function need(ctx: Ctx, level: 'view' | 'edit'): void {
   if (!ctx.can(`plan_form.${level}`)) throw forbidden(level === 'view' ? 'Your role cannot open plan forms.' : 'Your role cannot work on plan forms.');
@@ -116,13 +116,18 @@ const unanswered = (pages: PageProgress[]) => pages.reduce((n, p) => n + p.quest
 
 const PERMISSION: Record<string, string> = { HOUSING: 'Housing information', MENTAL_HEALTH: 'Mental health information', SUD_PART2: 'Substance use disorder treatment information', HIV: 'HIV test results', GENETIC: 'Genetic test results', IDD: 'Intellectual and developmental disability information', contact: 'Contact by text or phone call', contactHow: 'Text, phone call, or both' };
 
+/** The fact a control asks for. A box that asks for a caregiver may name one; every other box for a representative needs legal authority. */
+export const factPath = (c: Control): string => { const path = (c.source ?? '').split('=')[0]!; return path.startsWith('representative.') && /caregiver|cuidador/i.test(c.label) ? path.replace('representative.', 'caregiver.') : path; };
+/** The boxes of a form that name someone beside the member. */
+const namesHelper = (form: FormDef) => form.controls.filter((c) => c.source?.startsWith('representative.'));
+
 /** What each control holds for this case: record facts where verified, what staff entered elsewhere. */
 export function compute(form: FormDef, subject: Subject, entries: Entries): { values: Values; controls: ControlState[]; todo: Todo[] } {
   const values: Values = { text: {}, checks: {} };
   const controls: ControlState[] = [];
   const todo: Todo[] = [];
   const byGroup = groups(form);
-  const pathOf = (c: Control) => (c.source ?? '').split('=')[0]!;
+  const pathOf = factPath;
   const fromRecord = (c: Control) => c.fill === 'record' && Boolean(c.source) && subject.facts[pathOf(c)] !== undefined;
   // A group of choices is prefilled only when every choice in it comes from a record.
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
@@ -268,13 +273,21 @@ export async function start(ctx: Ctx, input: { formId: string; memberId?: string
   return { id: String(record.id), created: true };
 }
 
-/** A form that asks for a parent, guardian or caregiver nobody may be named as yet: one task on the member says who must supply it, and closes by itself (MEMB-065). */
-async function askForHelper(ctx: Ctx, subject: Subject, form: FormDef): Promise<void> {
-  if (!subject.member || !form.controls.some((c) => c.source?.startsWith('representative.'))) return; const key = `plan_form_helper:${String(subject.member.id)}`;
-  // Nothing to supply where a parent may not be named at all.
+/** A form that asks for a parent, guardian or caregiver nobody may be named as yet: one task on the member says whose authority is missing, and closes by itself (MEMB-065). */
+async function askForHelper(ctx: Ctx, subject: Subject, form: FormDef, start = true): Promise<void> {
+  const box = namesHelper(form).find((c) => c.source === 'representative.name'); if (!subject.member || !box) return; const key = `plan_form_helper:${String(subject.member.id)}`; const gap = subject.facts[factPath(box)];
+  // Nothing to supply where nobody may be named at all, or somebody is.
   if (!subject.helper || subject.member.is_minor_consent === true || subject.member.safety_hold === true) { await closeTask(ctx, key); return; }
-  await createTask(ctx, { subject: subject.helper.name ? `Set up approved access for ${subject.helper.name}` : 'Add the member’s parent or guardian with approved access', description: `${form.title} asks for a parent, guardian or caregiver. ${subject.helper.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
+  // A caregiver may stand in this form's boxes; another form may still need the authority, so its task stays.
+  if (!start || !gap || gap.ok || !gap.why) return;
+  await createTask(ctx, { subject: subject.helper.name ? `Check the authority of ${subject.helper.name} to act for the member` : 'Add the member’s parent or guardian and check their authority', description: `${form.title} asks for a parent, guardian or caregiver. ${gap.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
     assignee_id: String(subject.episode?.care_manager_id ?? subject.member.care_manager_id ?? ctx.user.id), member_id: String(subject.member.id), episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: key });
+}
+/** Who the form names beside the member, or why nobody, to be read before it goes out. */
+function namedOn(form: FormDef, controls: ControlState[]): { name: string | null; why: string | null } | null {
+  const box = namesHelper(form).find((c) => c.source === 'representative.name'); const at = box && controls.find((c) => c.name === box.name); if (!at) return null;
+  const more = namesHelper(form).filter((c) => c.source !== 'representative.name').flatMap((c) => { const x = controls.find((k) => k.name === c.name); return x?.text ? [x.text] : []; });
+  return at.text ? { name: [at.text, ...more].join(', '), why: null } : at.why ? { name: null, why: at.why } : null;
 }
 
 /** Adds a blank a person downloaded from the publisher. Anyone who works on these forms may add it: the fingerprint
@@ -359,7 +372,7 @@ export async function view(ctx: Ctx, id: string) {
     rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
     map: { version: Number(record.form_map_version ?? 1), hash: String(record.blank_sha256 ?? form.sha256) }, exception: record.route_exception ?? null, editionReason: record.edition_reason ?? null,
     answer: record.answer ? { value: record.answer, on: record.answered_on, reference: record.answer_reference, note: record.answer_note } : null, answerBy: record.answer_by ?? null, answerLate: record.status === 'acknowledged' && !record.answer && Boolean(record.answer_by) && String(record.answer_by instanceof Date ? record.answer_by.toISOString() : record.answer_by).slice(0, 10) < today,
-    controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
+    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
@@ -409,7 +422,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   // An approval covers what the reviewer read. Changing the form afterwards means it is reviewed again.
   const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
-  if (!subject.helper) await askForHelper(ctx, subject, form);
+  await askForHelper(ctx, subject, form, false);
   await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict'), ruleFindings(form, compute(form, subject, next).values, subject.today)));
   if (needsReview(form)) await blankTasks(ctx, record, form.title, blankRequired(compute(form, subject, next)), form.pages, false);
   return view(ctx, id);
@@ -749,6 +762,9 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   if (record.status === 'superseded' || record.status === 'cancelled') throw conflict('This version was replaced. Send the current version.');
   if (record.status === 'rejected') throw conflict('The plan rejected this version. A rejected copy is never sent again. Make a correction.');
   if (record.sent_at) throw conflict(`This version was already recorded as sent on ${agencyDay(ctx, record.sent_at)}. To send it again after a change, make a correction.`);
+  // A safety hold, or an authority that ended, after the form was finalized: the copy on file names someone who may not be named any more.
+  const named = namedOn(form, frozen(form, record).controls); const box = namesHelper(form).find((c) => c.source === 'representative.name'); const nowNamed = box && subject.facts[factPath(box)];
+  if (named?.name && nowNamed && !nowNamed.ok) throw conflict(`This form names ${named.name}. ${nowNamed.why ?? 'This person may not be named any more.'} Make a correction and send the new version.`);
   let at = input.sentAt ? new Date(input.sentAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
   if (record.finalized_at) {

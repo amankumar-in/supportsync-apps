@@ -181,5 +181,10 @@
 .ss-sign-files, .ss-sign-asked { list-style: none; margin: 0 0 var(--ss-8); padding: 0; display: grid; gap: var(--ss-8); }
 .ss-sign-files li { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ss-sign-files small, .ss-sign-asked span { display: block; color: var(--ant-color-text-secondary); }
-.ss-sign-wrong { color: var(--ant-color-error); }
+.ss-sign-wrong { display: block; color: var(--ant-color-error); }
+/* A place that was sent empty. On the paper itself only the outline and a wash, so the words stay readable. */
+.ss-sign .ss-sign-field-missing .ss-sign-field-box { stroke: var(--ant-color-error); stroke-width: 2; fill: var(--ant-color-error); fill-opacity: 0.16; }
+.ss-sign-words-field.is-missing button, .ss-sign-check.ant-checkbox-wrapper.is-missing, .ss-sign-modal .is-missing canvas, .ss-sign .is-missing canvas { border-color: var(--ant-color-error); }
+.sg-pad.is-missing canvas { border-color: var(--ant-color-error); }
+.ss-sign-words fieldset.is-missing, .ss-sign-options.is-missing, .ss-sign-block .is-missing .pg-choose { outline: 1px solid var(--ant-color-error); border-radius: var(--ant-border-radius-lg); }
 .ss-sign-words-label { display: block; font-weight: 600; }

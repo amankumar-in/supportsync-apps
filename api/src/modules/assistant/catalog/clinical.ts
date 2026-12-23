@@ -113,6 +113,7 @@ skip('the person signs on the screen', 'POST /api/clinical/responses/:id/sign', 
 skip('makes a signing link', 'POST /api/clinical/responses/:id/member-link');
 
 // Forms: packets, assigned forms, time points, responses and the library. Changes are named actions (modules/forms/routes.ts).
+skip('the assistant has its own way to find records', 'GET /api/forms/lookup/:object');
 route('GET /api/forms/packets', 'list_form_packets', 'List form packets', 'read', 'Lists packets of forms and consents with what each holds.');
 route('GET /api/forms/assignments', 'list_assigned_forms', 'List assigned forms', 'read', 'Lists forms asked of members and whether each is done. Give memberId for one member.', { fields: { memberId: 'id of the member' } });
 route('GET /api/forms/:id/grid', 'get_form_time_points', 'Get a form’s time points', 'read', 'For a form that repeats at set months: which points are done, due or missed. id: the form.', { fields: { memberId: 'id of one member', programId: 'id of one program' } });

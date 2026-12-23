@@ -151,7 +151,7 @@ export const STARTER_FORMS: StarterForm[] = [
       '## What is shared', 'Only the kinds of information listed on this form. It does not cover psychotherapy notes or substance use counseling notes. Those need a form of their own.',
       '## What it is used for', 'Only the purpose written on this form. Whoever receives it may not use it for anything else, unless I agree or the law allows it.',
       '## This is my choice', 'I do not have to sign. If I do not sign, {{agency.name}} does not share this information. My care, my health plan and my benefits do not depend on it.',
-      '## I can take it back', 'I can take back this permission at any time, in writing: on paper to {{agency.name}}, or in the member website under Consents. Questions: {{agency.phone | phone}}. Taking it back does not undo what was shared before {{agency.name}} received my request.',
+      '## I can take it back', 'I can take back this permission at any time, in writing: on paper to {{agency.name}}, or in the member website under Consents.{{#if agency.phone}} Questions: {{agency.phone | phone}}.{{/if}} Taking it back does not undo what was shared before {{agency.name}} received my request.',
       '## After it is shared', 'Whoever receives my information might share it again, and federal privacy law might then no longer protect it.',
       'Records of substance use treatment have extra federal protection (42 CFR Part 2). This form does not allow anyone to use them in a civil, criminal, administrative or legislative case against me.',
       '## My copy', 'I have the right to a copy of this form. {{agency.name}} gives me one when I sign, and I can ask for more copies, on paper or as a file.',
@@ -164,7 +164,7 @@ export const STARTER_FORMS: StarterForm[] = [
         '## Qué se comparte', 'Solo los tipos de información que aparecen en este formulario. No incluye notas de psicoterapia ni notas de consejería por consumo de sustancias. Para esas notas se necesita otro formulario.',
         '## Para qué se usa', 'Solo para el propósito escrito en este formulario. Quien la reciba no puede usarla para otra cosa, a menos que yo lo acepte o la ley lo permita.',
         '## Es mi decisión', 'No tengo que firmar. Si no firmo, {{agency.name}} no comparte esta información. Mi atención, mi plan de salud y mis beneficios no dependen de esto.',
-        '## Puedo retirarlo', 'Puedo retirar este permiso en cualquier momento, por escrito: en papel a {{agency.name}}, o en el sitio web para miembros, en Consentimientos. Preguntas: {{agency.phone | phone}}. Retirarlo no cambia lo que se compartió antes de que {{agency.name}} recibiera mi solicitud.',
+        '## Puedo retirarlo', 'Puedo retirar este permiso en cualquier momento, por escrito: en papel a {{agency.name}}, o en el sitio web para miembros, en Consentimientos.{{#if agency.phone}} Preguntas: {{agency.phone | phone}}.{{/if}} Retirarlo no cambia lo que se compartió antes de que {{agency.name}} recibiera mi solicitud.',
         '## Después de compartirla', 'Quien reciba mi información podría compartirla otra vez, y es posible que la ley federal de privacidad ya no la proteja.',
         'Los registros de tratamiento por consumo de sustancias tienen protección federal adicional (42 CFR Parte 2). Este formulario no permite que nadie los use en un caso civil, penal, administrativo o legislativo en mi contra.',
         '## Mi copia', 'Tengo derecho a una copia de este formulario. {{agency.name}} me da una cuando firmo, y puedo pedir más copias, en papel o como archivo.',
@@ -179,7 +179,7 @@ export const STARTER_FORMS: StarterForm[] = [
     body: [
       'I agree to get text messages from {{agency.name}} at the phone number I gave, about what I choose below. Some texts are sent automatically.', '',
       '- Agreeing is not a condition of getting services.', '- How many texts I get depends on my care.', '- My phone company may charge for messages and data.',
-      '- Texts are not private. Other people who use the phone may see them. We do not write health details in a text.', '- I can stop at any time: reply STOP, change it on the member website, or tell {{agency.name}}. For help, reply HELP or call {{agency.phone | phone}}.',
+      '- Texts are not private. Other people who use the phone may see them. We do not write health details in a text.', '- I can stop at any time: reply STOP, change it on the member website, or tell {{agency.name}}. For help, reply HELP{{#if agency.phone}} or call {{agency.phone | phone}}{{/if}}.',
       '- I will tell {{agency.name}} if my phone number changes.',
     ].join('\n'),
     questions: [
@@ -195,7 +195,7 @@ export const STARTER_FORMS: StarterForm[] = [
       body: [
         'Acepto recibir mensajes de texto de {{agency.name}} en el número de teléfono que di, sobre lo que elijo abajo. Algunos mensajes se envían de forma automática.', '',
         '- Aceptar no es una condición para recibir servicios.', '- La cantidad de mensajes que recibo depende de mi atención.', '- Mi compañía telefónica puede cobrarme por mensajes y datos.',
-        '- Los mensajes de texto no son privados. Otras personas que usan el teléfono pueden verlos. No escribimos detalles de salud en un mensaje de texto.', '- Puedo dejar de recibirlos en cualquier momento: responder STOP, cambiarlo en el sitio web para miembros o avisar a {{agency.name}}. Para obtener ayuda, responder HELP o llamar al {{agency.phone | phone}}.',
+        '- Los mensajes de texto no son privados. Otras personas que usan el teléfono pueden verlos. No escribimos detalles de salud en un mensaje de texto.', '- Puedo dejar de recibirlos en cualquier momento: responder STOP, cambiarlo en el sitio web para miembros o avisar a {{agency.name}}. Para obtener ayuda, responder HELP{{#if agency.phone}} o llamar al {{agency.phone | phone}}{{/if}}.',
         '- Avisaré a {{agency.name}} si cambia mi número de teléfono.',
       ].join('\n'),
       question_appointments: '¿Podemos enviarle mensajes de texto sobre sus citas?', answer_appointments_0: 'Sí', answer_appointments_1: 'No',

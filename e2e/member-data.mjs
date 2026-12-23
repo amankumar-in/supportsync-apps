@@ -2,7 +2,7 @@
 // every kind, messages both ways and visits. Everything goes through the API, as staff and as the member would do it.
 // The sign-ins are kept in shots/ (not in the repository) for member-shots.mjs.
 //   node --env-file=../api/.env member-data.mjs            env: BASE (default http://localhost:5183), MEMBER (name part)
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -62,10 +62,20 @@ await them.call('POST', `/api/portal/todos/${sent}/respond`, { text: 'After 2 PM
 
 await them.call('POST', '/api/portal/messages', { body: 'Hello, I got a letter about my housing papers. What do I do with it?' });
 await staff.call('POST', `/api/members/${id}/portal/messages`, { thread: 'member', body: 'Thank you for telling us. Please send a photo of the letter, and we will call you tomorrow to go through it.' });
+// Topics on, and a second conversation with a photo.
+const { settings } = await staff.call('POST', '/api/actions/get_portal_settings', {}).catch(() => ({ settings: null }));
+if (settings) await staff.call('POST', '/api/actions/save_portal_settings', { ...settings, message_topics: true });
+const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWYSlwAAAABJRU5ErkJggg==', 'base64');
+const start = await them.call('POST', '/api/portal/messages/uploads', { name: 'letter.png', size: photo.length, sha256: createHash('sha256').update(photo).digest('hex') });
+await them.context.request.put(`/api/portal/uploads/${start.upload}?at=0`, { data: photo, headers: { 'content-type': 'application/octet-stream' } });
+await them.call('POST', '/api/portal/messages', { body: 'Here is the letter.', topic: 'Documents', uploads: [start.upload] });
 
 const at = (hours, minutes = 0) => new Date(Date.now() + hours * 3_600_000 + minutes * 60_000).toISOString();
 const visit = (event) => staff.call('POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'Visit', member_id: id, ...event }, override_reason: 'Fictional walk-through' });
 await visit({ start_at: at(0, 40), end_at: at(1, 10), location_type: 'site' });
+// One with a kind and an address, so that directions, the calendar file and "a sooner time" show.
+const kind = (await staff.call('POST', '/api/o/appointment_type', { name: `ZZTEST check-in ${Date.now()}`, duration_minutes: 30 })).id;
+await visit({ appointment_type_id: kind, start_at: at(24 * 12), end_at: at(24 * 12 + 1), location_type: 'site', address: '100 Example Street, Santa Maria, CA 93454' });
 await visit({ start_at: at(50), end_at: at(51), location_type: 'telehealth' });
 await visit({ start_at: at(24 * 6), end_at: at(24 * 6 + 1), location_type: 'member_home' });
 await visit({ start_at: at(-24 * 9), end_at: at(-24 * 9 + 1), location_type: 'phone' });

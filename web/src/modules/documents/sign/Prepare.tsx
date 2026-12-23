@@ -41,6 +41,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const [editing, setEditing] = useState<Recipient | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
+  const [anchorTried, setAnchorTried] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -165,7 +166,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
 
   const menu: NonNullable<MenuProps['items']> = [
     ...(recipients.length ? [{ key: 'preview', label: 'Preview as', children: recipients.filter((r) => r.role !== 'copy').map((r) => ({ key: r.local, label: r.name, onClick: () => { setPreview(r.local); setPicked([]); } })) }] : []),
-    { key: 'anchor', label: 'Place by words in the text', onClick: () => setAnchor('') },
+    { key: 'anchor', label: 'Place by words in the text', onClick: () => { setAnchorTried(false); setAnchor(''); } },
     { key: 'boxes', label: 'Use the PDF’s own boxes', onClick: () => void help(null) },
     ...(request.template_id && can('document_template.edit') ? [{ key: 'template', label: 'Save field layout to template', onClick: () => void toTemplate() }] : []),
     { type: 'divider' as const },
@@ -213,7 +214,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     </Side>
   ) : current && !locked.has(current.signer) ? (
     <Side title={`${FIELD_LABEL[current.type]} field`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
-      <FieldPanel box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
+      <FieldPanel refused={Boolean(problem)} box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
         onCopy={() => put([{ ...current, local: localId(), name: '', choice: null, y: clamp(current.y + current.h + 0.01, 0, 1 - current.h) }])}
         onEveryPage={() => put(pages.filter((p) => p.number !== current.page && !boxes.some((x) => x.signer === current.signer && x.type === current.type && x.page === p.number)).map((p) => ({ ...current, local: localId(), page: p.number, name: '' })))} />
     </Side>
@@ -288,9 +289,9 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>
       {editing && <RecipientDrawer value={editing} detail={detail} identity={identityWords} onClose={() => setEditing(null)} onSave={(next) => { setRecipients((l) => (l.some((x) => x.local === next.local) ? l.map((x) => (x.local === next.local ? next : x)) : [...l, next])); if (next.role === 'copy' || next.role === 'viewer') setBoxes((l) => l.filter((b) => b.signer !== next.local)); setEditing(null); touch(); }} />}
-      <Modal open={anchor !== null} title="Place by words in the text" okText="Add fields" okButtonProps={{ disabled: (anchor ?? '').trim().length < 2 }} onCancel={() => setAnchor(null)} onOk={() => { void help(anchor!.trim()); setAnchor(null); }}>
+      <Modal open={anchor !== null} title="Place by words in the text" okText="Add fields" onCancel={() => setAnchor(null)} onOk={() => { if ((anchor ?? '').trim().length < 2) { setAnchorTried(true); return; } void help(anchor!.trim()); setAnchor(null); }}>
         <p>A {FIELD_LABEL[tool ?? 'signature'].toLowerCase()} field is added after each place these words appear.</p>
-        <Input autoFocus aria-label="Words in the document" placeholder="Signature:" value={anchor ?? ''} maxLength={80} onChange={(e) => setAnchor(e.target.value)} />
+        <Form layout="vertical" component={false}><Form.Item label="Words in the document" required {...(anchorTried && (anchor ?? '').trim().length < 2 ? { validateStatus: 'error' as const, help: 'Enter at least two characters.' } : {})}><Input autoFocus aria-label="Words in the document" placeholder="Signature:" value={anchor ?? ''} maxLength={80} onChange={(e) => setAnchor(e.target.value)} /></Form.Item></Form>
       </Modal>
       <Modal open={Boolean(links)} title="Who was sent what" closable={false} mask={{ closable: false }} footer={<Button type="primary" onClick={() => { setLinks(null); onChanged(); }}>Done</Button>}>
         <LinkList links={(links ?? []).map((l) => ({ ...l, name: l.name ?? recipients.find((r) => r.key === l.signer_id)?.name }))} />

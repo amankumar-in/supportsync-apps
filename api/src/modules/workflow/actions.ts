@@ -8,8 +8,11 @@ import { query } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
+import { agencyToday } from '../../lib/agency-date.js';
+import { isAway, type OutOfOffice } from '../messaging/rules.js';
 import type { BusinessCalendar } from './calendar.js';
 import { evaluate, leastLoaded, nextInRotation, readPath, render, renderValues, type EvalOptions, type Scope } from './conditions.js';
 import { addDuration } from './deadlines.js';
@@ -44,7 +47,30 @@ export function poolMembers(people: Person[], pool: Pool): Person[] {
   return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
 }
 
-const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}`;
+const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;
+
+/** The people of a pool who can take a new record now: not on approved time off, not out of office, and below the limit of open records. */
+async function readyPool(ctx: Ctx, object: string, pool: Pool): Promise<{ people: Person[]; note?: string }> {
+  const agencyId = ctx.agency.id; let people = poolMembers(await agencyPeople(agencyId), pool);
+  if (pool.queueId) {
+    const [queue] = await query<{ member_ids: string[] | null }>(`select member_ids from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, pool.queueId]);
+    people = people.filter((p) => (queue?.member_ids ?? []).includes(p.user_id));
+  }
+  if (!people.length) return { people, note: 'Nobody is in the group this rule assigns to.' };
+  const ids = people.map((p) => p.user_id);
+  const off = new Set((await query<{ user_id: string }>(`select user_id from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2 and user_id = any($3::text[])`, [agencyId, agencyToday(ctx), ids])).map((r) => r.user_id));
+  for (const r of await query<{ user_id: string; out_of_office: OutOfOffice | null }>(`select user_id, out_of_office from msg_user_setting where agency_id = $1 and user_id = any($2::text[])`, [agencyId, ids])) if (isAway(r.out_of_office, now())) off.add(r.user_id);
+  people = people.filter((p) => !off.has(p.user_id));
+  if (!people.length) return { people, note: 'Everyone in this group is off today.' };
+  const def = getObject(object);
+  if (pool.openLimit && def) {
+    const stage = def.fields.find((f) => f.key === def.stageField); const closed = stage?.picklist ? (await picklistOptions(agencyId, stage.picklist)).filter((o) => o.closed).map((o) => o.value) : [];
+    const load = await query<{ owner_id: string; n: number }>(`select owner_id, count(*)::int as n from ${tableOf(def)} where agency_id = $1 and deleted_at is null and owner_id = any($2::text[]) ${stage ? `and not (coalesce("${stage.key}", '') = any($3::text[]))` : 'and $3::text[] is not null'} group by 1`, [agencyId, ids, closed]);
+    people = people.filter((p) => (load.find((l) => l.owner_id === p.user_id)?.n ?? 0) < pool.openLimit!);
+    if (!people.length) return { people, note: `Everyone in this group has ${pool.openLimit} or more open records.` };
+  }
+  return { people };
+}
 
 export async function pickFrom(agencyId: string, candidates: string[], how: 'round_robin' | 'least_loaded' | 'first', rotationKey: string, dryRun?: boolean): Promise<string | null> {
   if (!candidates.length) return null;
@@ -60,7 +86,7 @@ export async function pickFrom(agencyId: string, candidates: string[], how: 'rou
 
 export interface Assignment { userId: string | null; note?: string }
 
-export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<ActionEnv, 'ctx' | 'record' | 'scope' | 'dryRun' | 'triggeringUserId' | 'resolveResponsibility'>, rotationKey = 'default'): Promise<Assignment> {
+export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<ActionEnv, 'ctx' | 'object' | 'record' | 'scope' | 'dryRun' | 'triggeringUserId' | 'resolveResponsibility'>, rotationKey = 'default'): Promise<Assignment> {
   const agencyId = env.ctx.agency.id;
   if (!rule) return { userId: stringOrNull(env.record.owner_id) };
   switch (rule.type) {
@@ -78,12 +104,13 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
     }
     case 'round_robin':
     case 'least_loaded': {
-      const members = poolMembers(await agencyPeople(agencyId), rule.pool).map((p) => p.user_id);
-      if (!members.length) return { userId: null, note: 'Nobody is in the group this rule assigns to.' };
+      const ready = await readyPool(env.ctx, env.object, rule.pool); const members = ready.people.map((p) => p.user_id);
+      if (!members.length) return { userId: null, note: ready.note };
       return { userId: await pickFrom(agencyId, members, rule.type, `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun) };
     }
     case 'match': {
-      const people = poolMembers(await agencyPeople(agencyId), rule.pool);
+      const { people, note } = await readyPool(env.ctx, env.object, rule.pool);
+      if (!people.length && !rule.fallback) return { userId: null, note };
       const wanted = norm(readPath(env.scope, rule.recordField));
       const matches = wanted ? people.filter((p) => matchValues(p, rule.on).includes(wanted)) : [];
       if (matches.length) return { userId: await pickFrom(agencyId, matches.map((p) => p.user_id), rule.then ?? 'round_robin', `${rotationKey}:${rule.on}:${wanted}:${poolKey(rule.pool)}`, env.dryRun) };
@@ -138,6 +165,9 @@ export function signPayload(secret: string, body: string, at: Date): string {
   return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 }
 
+/** The rule that decided who works on a record is named on it, where the record type keeps that. */
+const ruleNamed = (object: string, env: ActionEnv): Record<string, unknown> => (env.source.kind === 'automation' && getObject(object)?.fields.some((f) => f.key === 'assigned_by') ? { assigned_by: (env.source.label.match(/“(.+)”/)?.[1] ?? env.source.label).slice(0, 200) } : {});
+
 async function runOne(action: Action, index: number, actionEnv: ActionEnv): Promise<ActionResult> {
   const { ctx, object, record, scope, options, dryRun } = actionEnv;
   const agencyId = ctx.agency.id;
@@ -190,10 +220,21 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'Nobody could be chosen.' };
       const field = action.field ?? 'owner_id';
       if (dryRun) return done(`Would assign to the chosen person.`, { [field]: who.userId, note: who.note });
-      await updateRecord(ctx, object, String(record.id), { [field]: who.userId }, { system: true, reason: actionEnv.source.label });
+      const saved = { [field]: who.userId, ...ruleNamed(object, actionEnv) };
+      await updateRecord(ctx, object, String(record.id), saved, { system: true, reason: actionEnv.source.label });
       // Later actions in the same run ("create a task for the owner") see the new owner.
       record[field] = who.userId;
       return done('Assigned.', { [field]: who.userId, note: who.note });
+    }
+    case 'assign_queue': {
+      const [queue] = await query<{ name: string }>(`select name from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null and coalesce(active, true)`, [agencyId, action.queueId]);
+      if (!queue) return { ...base, status: 'failed', detail: 'This queue no longer exists or is off.', error: 'queue_missing' };
+      if (!getObject(object)?.fields.some((f) => f.key === 'queue_id')) return { ...base, status: 'failed', detail: 'This record type has no queues.', error: 'no_queue_field' };
+      if (dryRun) return done(`Would put it in ${queue.name}.`);
+      const values = { queue_id: action.queueId, owner_id: null, ...ruleNamed(object, actionEnv) };
+      await updateRecord(ctx, object, String(record.id), values, { system: true, reason: actionEnv.source.label });
+      Object.assign(record, values);
+      return done(`Put in ${queue.name}.`, { queue_id: action.queueId });
     }
     case 'notify': {
       const who = await resolveAssignee(action.to, actionEnv, rotationKey);

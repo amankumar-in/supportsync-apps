@@ -147,6 +147,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
 .ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
 th.ls-wide, td.ls-wide { min-width: 14rem; }
+th.ls-own, td.ls-own { min-width: 9rem; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
 .ss-quiet { color: var(--ant-color-text-tertiary); }
@@ -179,18 +180,6 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
 .ss-import-match-field { width: 220px; }
 
 /* Board */
-.ss-board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 12px; align-items: flex-start; min-height: 320px; }
-.ss-board-column { flex: 0 0 290px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); padding: 8px; border: 1px solid transparent; }
-.ss-board-column-over { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
-.ss-board-column-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px 8px; }
-.ss-board-total { margin-inline-start: auto; }
-.ss-board-cards { display: grid; gap: 8px; min-height: 60px; }
-.ss-board-card { touch-action: none; cursor: grab; }
-.ss-board-card-dragging { opacity: 0.5; }
-.ss-board-card-title { display: block; margin-bottom: 4px; }
-.ss-board-card-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
-.ss-board-card-label { color: var(--ant-color-text-tertiary); flex: none; }
-.ss-board-empty { color: var(--ant-color-text-quaternary); text-align: center; padding: 16px 0; font-size: 13px; }
 
 /* Record page */
 .ss-details.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
@@ -208,6 +197,18 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
 .at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
+.at-start { display: flex; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.at-start .at-open { flex: 1; margin: 0; }
+.at-find { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.at-planned { margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.at-planned h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-small); font-weight: 600; color: var(--ant-color-text-secondary); }
+.at-planned ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
+.at-planned li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--ss-12); }
+.at-planned li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
+.at-by.is-late { color: var(--ss-bad); font-weight: 600; }
+.at-by a { color: var(--ant-color-link); }
+.at-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: var(--ss-4) 0; }
+.at-edit { justify-content: flex-end; margin: var(--ss-8) 0; }
 .at-open:hover { border-color: var(--ant-color-primary); }
 .at-do { display: flex; gap: var(--ss-8); }
 .at-list { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
@@ -437,8 +438,11 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-pagination .ant-pagination-options .ant-select { min-width: 120px; border-color: transparent; font-size: var(--ss-text-small); }
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
+/* An empty part of a record page is one quiet line with its button, not a page of its own. */
+:is(.ss-list-embedded, .crm-tab) > .pg-nothing { padding: var(--ss-8) 0; }
+:is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
-.ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { display: inline-block; margin-inline-start: 6px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
+.ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: 4px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
 .ant-table-wrapper th.ant-table-column-has-sorters:hover .ant-table-column-title::after { content: '↕'; }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }

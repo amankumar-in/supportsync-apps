@@ -14,7 +14,7 @@ describe.skipIf(!url)('member app journey', () => {
   let memberId = ''; let start = ''; let member: Record<string, string> = {};
   const slug = `zztest-portal-${Date.now()}`;
   const memberEmail = `mila@${slug}.test`;
-  const call = (method: 'GET' | 'POST' | 'PUT', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -379,6 +379,28 @@ describe.skipIf(!url)('member app journey', () => {
     await call('PUT', '/api/portal/prefs', member, { safe_number: null, unsafe_to_text: false });
   });
 
+  it('puts the member on the list for a sooner time, and books the one they take', async () => {
+    const [who] = await db.query<{ agency_id: string; user_id: string }>(`select o.agency_id, m.user_id from o_member o join membership m on m.agency_id = o.agency_id where o.id = $1 limit 1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(who!.agency_id);
+    const type = (await engine.createRecord(ctx, 'appointment_type', { name: 'ZZTEST check-up', duration_minutes: 30 }, { system: true })).id;
+    const day = 86_400_000; const at = (days: number, minutes = 0) => new Date(Date.now() + days * day + minutes * 60_000).toISOString();
+    const made = await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'Visit', member_id: memberId, staff_id: who!.user_id, appointment_type_id: type, start_at: at(20), end_at: at(20, 30), location_type: 'site' }, override_reason: 'Test' });
+    const id = made.json().event.id as string;
+    const mine = async () => (await call('GET', '/api/portal/appointments', member)).json() as { upcoming: Array<{ id: string; earlier: string | null }>; offers: Array<{ id: string }> };
+    expect((await mine()).upcoming.find((a) => a.id === id)!.earlier).toBe('can');
+    for (const on of [true, true]) expect((await call('POST', `/api/portal/appointments/${id}/earlier`, member, { on })).statusCode).toBe(200);
+    const waiting = await db.query<{ id: string; status: string }>(`select id, status from o_waitlist_entry where member_id = $1 and appointment_type_id = $2 and deleted_at is null`, [memberId, type]);
+    expect(waiting).toMatchObject([{ status: 'waiting' }]);
+    expect((await mine()).upcoming.find((a) => a.id === id)!.earlier).toBe('waiting');
+    // Staff offer a time (the text itself is the scheduling module's own test); the member takes it from the website.
+    const [offer] = await db.query<{ id: string }>(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'{}',$8,now()) returning id`,
+      [who!.agency_id, `zz-${Date.now()}`, waiting[0]!.id, memberId, `zz-${Date.now()}`, at(3), at(3, 30), who!.user_id, type]);
+    expect((await mine()).offers.map((o) => o.id)).toEqual([offer!.id]);
+    expect((await call('POST', `/api/portal/appointments/offers/${offer!.id}/accept`, member, {})).json()).toEqual({ taken: true });
+    expect((await mine()).offers).toEqual([]);
+    expect((await db.query<{ status: string }>(`select status from o_waitlist_entry where id = $1`, [waiting[0]!.id]))[0]!.status).toBe('booked');
+  });
+
   it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {
     const at = Date.now();
     const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
@@ -395,9 +417,19 @@ describe.skipIf(!url)('member app journey', () => {
     const [row] = await db.query<{ status: string; checked_in_at: Date | null }>(`select status, checked_in_at from o_calendar_event where id = $1`, [soon]);
     expect(row!.status).toBe('checked_in'); expect(row!.checked_in_at).toBeTruthy();
     // Staff are told someone arrived, with no name in the notification.
-    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'A member has arrived for an appointment' order by created_at desc limit 1`);
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
+    const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
+    expect(await ready()).toBe(false);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect(await ready()).toBe(true);
+    // Soonest first, and staff are named by what they are to the member, never by a job title or role.
+    const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.map((a) => a.start)).toEqual(listed.map((a) => a.start).sort());
+    for (const a of listed) expect([null, 'care manager', 'backup care manager', 'care team']).toContain(a.with_role);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
@@ -584,7 +616,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(overview.todo_notice).toMatchObject({ sent: false });
   });
 
-  it('sends a standard to-do in Spanish, keeps an Episode to-do from helpers, and shows staff the file before they accept it', async () => {
+  it('sends a standard to-do in Spanish, files an Episode to-do, and shows staff the file before they accept it', async () => {
     const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
     expect(await es(await make({ kind: 'answer', title: 'Your pharmacy', question: 'Which pharmacy do you use?' }))).toMatchObject({ title: 'Su farmacia', question: '¿Qué farmacia usa?', not_translated: false });
@@ -592,19 +624,159 @@ describe.skipIf(!url)('member app journey', () => {
     const record = async (object: string, values: Record<string, unknown>) => { const r = await call('POST', `/api/o/${object}`, staff, values); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const episode = await record('episode', { member_id: memberId, program_id: await record('program', { name: 'ZZTEST Care', type: 'ecm' }), stage: 'outreach' });
     const hidden = await make({ kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', episode_id: episode });
-    expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(true);
+    // A to-do about an Episode follows the helper's access by Episode (below), not a blanket rule.
+    expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(false);
+  });
+
+  it('lets staff share a document and the member send one nobody asked for', async () => {
+    // A file sent from Documents has no to-do until it has all arrived, then waits for staff like any other.
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('ZZTEST directive\n%%EOF')]);
+    const before = (await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n;
+    const begun = await call('POST', '/api/portal/documents/uploads', member, { name: 'wishes.pdf', size: file.length, sha256: createHash('sha256').update(file).digest('hex') });
+    expect(begun.statusCode, begun.body).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n).toBe(before);
+    const upload = (begun.json() as { upload: string }).upload;
+    await app.inject({ method: 'PUT', url: `/api/portal/uploads/${upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: file });
+    expect((await call('POST', `/api/portal/uploads/${upload}/finish`, member, { category: 'directive' })).statusCode).toBe(200);
+    const items = ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ title: string; response: { file?: { document_id?: string } } }> }).items;
+    const sent = items.find((i) => i.title === 'File sent: advance directive')!;
+    expect(sent).toBeTruthy();
+    const document = sent.response.file!.document_id!;
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where member_id = $1 and subject = 'Review and file the advance directive the member sent'`, [memberId]))[0]!.n).toBe(1);
+    // Staff share it back; the member sees it, can open it on the page, and it goes again when staff stop.
+    const listed = async () => ((await call('GET', '/api/portal/documents', member)).json() as { documents: Array<{ id: string; is_new: boolean }> }).documents.find((d) => d.id === document);
+    expect(await listed()).toBeUndefined();
+    const shared = await call('PUT', `/api/members/${memberId}/portal/documents/${document}`, staff, {});
+    expect(shared.statusCode, shared.body).toBe(200);
+    expect(await listed()).toMatchObject({ is_new: true });
+    const seen = await call('GET', `/api/portal/documents/${document}/download?view=1`, member);
+    expect(seen.headers['content-disposition']).toMatch(/^inline/);
+    expect(seen.headers['cache-control']).toBe('no-store');
+    expect(await listed()).toMatchObject({ is_new: false });
+    expect((await call('DELETE', `/api/members/${memberId}/portal/documents/${document}`, staff)).statusCode).toBe(200);
+    expect(await listed()).toBeUndefined();
+  });
+
+  it('makes a records request from a third party, fills the release with what the member named, and puts the signed release on it', async () => {
+    const [{ day }] = await db.query<{ day: string }>(`select (current_date + 90)::text as day`) as [{ day: string }];
+    const ask = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical', 'mental_health'], until_on: day };
+    expect((await call('POST', '/api/portal/releases', member, { ...ask, categories: [] })).json().message).toMatch(/Choose what may be sent/);
+    expect((await call('POST', '/api/portal/releases', member, { ...ask, categories: ['minor_consent_service'] })).statusCode).toBe(400);
+    const asked = await call('POST', '/api/portal/releases', member, ask);
+    expect(asked.statusCode, asked.body).toBe(200);
+    const [request] = await db.query<{ id: string; requester: string; requester_name: string; due_on: string | null; consent_id: string | null }>(`select id, requester, requester_name, due_on::text as due_on, consent_id from o_records_request where member_id = $1 order by created_at desc limit 1`, [memberId]);
+    expect(request).toMatchObject({ requester: 'third_party', requester_name: 'ZZTEST Clinic', consent_id: null });
+    expect(request!.due_on).toBeTruthy();
+    // Shown once: with the releases, not again with the member's own requests for records.
+    expect(((await call('GET', '/api/portal/records-requests', member)).json() as { requests: Array<{ id: string }> }).requests.map((r) => r.id)).not.toContain(request!.id);
+    const item = async () => ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ id: string; type: string; on_file: string; to: string }> }).items.find((i) => i.type === 'release')!;
+    expect(await item()).toMatchObject({ id: request!.id, on_file: 'No release form sent', to: `/compliance/records/${request!.id}` });
+
+    const form = (await act('save_consent_form', { name: 'ZZTEST release', consent_type: 'release_of_information', body: 'I agree to share what is listed.', summary: 'You agree to share your records.', what_it_means: 'Signing lets us send them.', check_question: 'May you say no?', check_options: ['Yes', 'No'], check_answer: 'Yes', questions: [{ key: 'ok', text: 'Do you agree?', answers: ['Yes', 'No'], yes: 0, consent_type: 'release_of_information' }] })).json() as { form: { key: string } };
+    const done = await act('approve_consent_wording', { form_key: form.form.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-02-01' }); expect(done.statusCode, done.body).toBe(200);
+    const sent = await call('POST', `/api/members/${memberId}/portal/releases/${request!.id}/form`, staff);
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(await item()).toMatchObject({ on_file: 'Release form sent, not signed' });
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'form_sent' }] });
+    // Asked for paper, then changed their mind: the choice is taken back from the website.
+    const [line] = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).filter((w) => /ZZTEST release/.test(w.title));
+    await db.query(`update sig_signer set wants_paper_at = now() where id = $1`, [line!.id]);
+    expect((await call('POST', `/api/portal/sign/${line!.id}/online`, member, {})).statusCode).toBe(200);
+    expect((await db.query<{ wants_paper_at: Date | null }>(`select wants_paper_at from sig_signer where id = $1`, [line!.id]))[0]!.wants_paper_at).toBeNull();
+    const token = await openMine(/ZZTEST release/);
+    expect((await (await signWith(token, ['Yes'])).sign()).statusCode).toBeLessThan(300);
+    await expect.poll(async () => (await db.query<{ consent_id: string | null }>(`select consent_id from o_records_request where id = $1`, [request!.id]))[0]!.consent_id).not.toBeNull();
+    expect((await db.query<{ recipient_name: string; categories: string[] }>(`select c.recipient_name, c.categories from o_consent c join o_records_request r on r.consent_id = c.id where r.id = $1`, [request!.id]))[0]).toMatchObject({ recipient_name: 'ZZTEST Clinic', categories: ['general_medical', 'mental_health'] });
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'signed' }] });
+  });
+
+  it('takes a message with a topic and a photo to the Inbox, once however often the phone sends it, and says who is away', async () => {
+    expect((await act('save_portal_settings', { message_topics: true, hidden: [], refills: true, response_time_text: '', response_time_text_es: '', quick_exit_url: 'https://www.weather.gov/', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1' })).statusCode).toBe(200);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWYSlwAAAABJRU5ErkJggg==', 'base64');
+    const start = (await call('POST', '/api/portal/messages/uploads', member, { name: 'image.png', size: png.length, sha256: createHash('sha256').update(png).digest('hex') })).json() as { upload: string };
+    const put = await app.inject({ method: 'PUT', url: `/api/portal/uploads/${start.upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: png });
+    expect(put.statusCode, put.body).toBe(200);
+    const body = { body: 'Is this the right paper?', topic: 'Documents', uploads: [start.upload], key: 'zz-once' };
+    const first = await call('POST', '/api/portal/messages', member, body);
+    expect(first.statusCode, first.body).toBe(200);
+    expect((await call('POST', '/api/portal/messages', member, body)).json().id).toBe(first.json().id);
+    const [sent] = await db.query<{ thread_id: string; category: string; attachments: Array<{ id: string; name: string }> }>(`select m.thread_id, t.category, m.attachments from msg_message m join o_conversation t on t.id = m.thread_id where m.id = $1`, [first.json().id]);
+    expect(sent).toMatchObject({ category: 'Documents' });
+    expect(sent!.attachments).toHaveLength(1);
+    // The member opens it again, and staff open the same file from the Inbox.
+    expect((await call('GET', `/api/portal/messages/files/${sent!.attachments[0]!.id}`, member)).statusCode).toBe(200);
+    expect((await call('GET', `/api/messaging/files/${sent!.attachments[0]!.id}`, staff)).statusCode).toBe(200);
+    // A second message about something else starts its own conversation; a reply stays where it is written.
+    const other = (await call('POST', '/api/portal/messages', member, { body: 'Can we move my visit?', topic: 'Appointment' })).json() as { id: string };
+    const reply = (await call('POST', '/api/portal/messages', member, { body: 'Here is one more thing.', thread_id: sent!.thread_id })).json() as { id: string };
+    const threadOf = async (id: string) => (await db.query<{ thread_id: string }>(`select thread_id from msg_message where id = $1`, [id]))[0]!.thread_id;
+    expect(await threadOf(other.id)).not.toBe(sent!.thread_id);
+    expect(await threadOf(reply.id)).toBe(sent!.thread_id);
+    // Put away, it leaves the member's list only; a new message brings it back.
+    expect((await call('POST', `/api/portal/messages/threads/${sent!.thread_id}`, member, { hidden: true, saved: true })).statusCode).toBe(200);
+    const list = async () => (await call('GET', '/api/portal/messages', member)).json() as { threads: Array<{ id: string; hidden: boolean; saved: boolean; topic: string | null }>; topics: string[] };
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: true, saved: true, topic: 'Documents' });
+    await call('POST', '/api/portal/messages', member, { body: 'One more.', thread_id: sent!.thread_id });
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: false, saved: true });
+    // The person who answers is away: the member is told until when.
+    const [who] = await db.query<{ id: string; agency_id: string }>(`select u.id, t.agency_id from o_conversation t join membership m on m.agency_id = t.agency_id join "user" u on u.id = m.user_id where t.id = $1 limit 1`, [sent!.thread_id]);
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [sent!.thread_id, who!.id]);
+    await db.query(`insert into msg_user_setting (agency_id, user_id, out_of_office, notify, push_subscriptions, updated_at) values ($1, $2, $3, '{}', '[]', now()) on conflict (agency_id, user_id) do update set out_of_office = excluded.out_of_office`, [who!.agency_id, who!.id, JSON.stringify({ from: '2000-01-01', until: '2099-12-31' })]);
+    expect(((await list()).threads.find((t) => t.id === sent!.thread_id) as { away?: { name: string; until: string } }).away).toMatchObject({ until: '2099-12-31' });
+    await db.query(`update msg_user_setting set out_of_office = '{}' where user_id = $1`, [who!.id]);
+    expect((await call('POST', '/api/portal/messages', member, { body: 'x', thread_id: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+    expect((await call('POST', '/api/portal/messages', member, { body: '   ' })).statusCode).toBe(400);
   });
 
   it('tells a helper who may see to-dos, and nobody else about a private one', async () => {
+    // A grant needs a second person to approve it.
+    const [org] = await db.query<{ agency_id: string; role_id: string }>(`select o.agency_id, r.id as role_id from o_member o join role r on r.agency_id = o.agency_id and r.key = 'agency_admin' where o.id = $1`, [memberId]);
+    await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId: org!.agency_id, roleId: org!.role_id, name: 'Sasha Second', email: `sasha@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
-    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'member_choice', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
+    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
     const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string };
     const token = invite.path.split('/').pop()!.split('?')[0]!;
     const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
     expect(accepted.statusCode, accepted.body).toBe(200);
+    // Nothing shows until a second person approves, and the helper is told that plainly.
+    const session = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `nora@${slug}.test`, password: 'amber-Window-tree-2!' } });
+    const nora = { cookie: [session.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
+    expect((await call('GET', '/api/portal/me', nora)).json()).toMatchObject({ nothing: true, waiting: true });
+    // The second person's approval itself is tested in test/members/helper-access.db.test.ts.
+    await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
+    expect((await call('GET', '/api/portal/me', nora)).json()).toMatchObject({ nothing: false });
     const make = async (only: boolean) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', only_member: only })).json() as { notice: { helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } };
     expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
     expect((await make(true)).notice.helpers).toBeUndefined();
+
+    // By Episode: an ordinary one is included, a sensitive one never unless it is named and permitted.
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
+    const program = await engine.createRecord(ctx, 'program', { name: 'ZZTEST ECM helpers', type: 'ecm' }, { system: true });
+    const episode = async (more: Record<string, unknown>) => (await engine.createRecord(ctx, 'episode', { member_id: memberId, program_id: program.id, ...more }, { system: true })).id;
+    const open = await episode({}); const private_ = await episode({ sensitive: true });
+    const about = async (title: string, episode_id: string) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title, detail: 'Something to read.', episode_id })).json() as { notice: { helpers?: unknown[] } };
+    expect((await about('Read the open one', open)).notice.helpers).toHaveLength(1);
+    expect((await about('Read the private one', private_)).notice.helpers).toBeUndefined();
+    const listed = JSON.stringify((await call('GET', '/api/portal/home', nora)).json());
+    expect(listed).toContain('Read the open one'); expect(listed).not.toContain('Read the private one');
+    expect(JSON.stringify((await call('GET', '/api/portal/home', member)).json())).toContain('Read the private one');
+    // Limited to another Episode: the open one goes too.
+    await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
+    expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
+  });
+
+  it('never lets a helper ask for the member’s records to be sent', async () => {
+    const [before] = await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1`, [memberId]);
+    const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Hal', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `hal@${slug}.test` })).json().id as string;
+    await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['documents', 'todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' });
+    await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string };
+    const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    const hal = { cookie: [accepted.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
+    expect((await call('GET', '/api/portal/releases', hal)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', '/api/portal/releases', hal, { recipient: 'x', contact: 'x', what: 'x', purpose: 'x', categories: ['general_medical'], until_on: '2027-03-01' })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1`, [memberId]))[0]!.n).toBe(before!.n);
   });
 
   it('shows medications and shared results, and turns a refill request into one task', async () => {
@@ -626,7 +798,49 @@ describe.skipIf(!url)('member app journey', () => {
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where member_id = $1 and source_key = $2`, [memberId, `med_refill:${med.id}:answer`]);
     expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
     expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
+    // Conditions show only where the agency releases them, and never a social need code.
+    expect(seen.conditions).toEqual([]);
+    await make('diagnosis', { kind: 'problem', description: 'ZZTEST asthma', status: 'active' }); await make('diagnosis', { kind: 'social_need', description: 'ZZTEST housing need', status: 'active' });
+    expect((await call('GET', '/api/portal/health', member)).json().conditions.map((c: { name: string }) => c.name)).toEqual(['ZZTEST asthma']);
+    // A correction to the record needs what is wrong, and goes on the same register as other records requests.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST: my address in the note is wrong.' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]))[0]!.n).toBe(1);
+    // A step the member says is done is told to staff once; the plan itself is not changed.
+    const [episode] = await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null limit 1`, [memberId]);
+    const plan = await make('care_plan', { status: 'draft', episode_id: episode?.id ?? (await make('episode', { program_id: (await db.query<{ id: string }>(`select id from o_program where agency_id = $1 limit 1`, [a!.agency_id]))[0]!.id })).id });
+    const goal = await make('care_plan_goal', { care_plan_id: plan.id, goal: 'ZZTEST sleep better', domain: 'mental_health' });
+    const step = await make('care_plan_intervention', { care_plan_id: plan.id, goal_id: goal.id, description: 'ZZTEST walk after dinner', responsible_type: 'member' });
+    await db.query(`update o_care_plan set status = 'active', summary_shared_at = now() where id = $1`, [plan.id]);
+    for (let n = 0; n < 2; n += 1) expect((await call('POST', `/api/portal/care-plan/steps/${step.id}/done`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
+    expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
+  });
+
+  it('shows signed notes, and holds one back only on a clinician’s ground', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const note = await engine.createRecord(await systemCtx(a!.agency_id), 'note', { member_id: memberId, type: 'care_coordination', service_date: '2026-12-01', narrative: 'ZZTEST we talked about sleep.' }, { system: true });
+    const list = async () => (await call('GET', '/api/portal/notes', member)).json() as { notes: Array<{ id: string }>; held: Array<{ id: string }> };
+    // A draft is not a record yet.
+    expect((await list()).notes).toEqual([]);
+    await db.query(`update o_note set status = 'signed', signed_at = now() where id = $1`, [note.id]);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
+    const file = await call('GET', `/api/portal/notes/${note.id}/file`, member);
+    expect(file.statusCode).toBe(200); expect(file.headers['content-type']).toBe('application/pdf');
+    const hold = (reason: string, more: Record<string, unknown> = {}) => call('POST', '/api/actions/hold_note_from_member', staff, { note_id: note.id, reason, detail: 'ZZTEST: the member asked not to be shown this yet.', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...more });
+    expect((await hold('because')).statusCode).toBe(400);
+    expect((await hold('danger', { review_on: '2020-01-01' })).statusCode).toBe(400);
+    const { run } = { run: await hold('danger') };
+    // A final step asks the person to confirm it where the route says so.
+    expect([200, 202]).toContain(run.statusCode);
+    expect(await list()).toMatchObject({ notes: [], held: [{ id: note.id }] });
+    expect((await call('GET', `/api/portal/notes/${note.id}/file`, member)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', `/api/portal/notes/${note.id}/review`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `note_hold_review:${note.id}`])).toHaveLength(1);
+    expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
   });
 
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {

@@ -1,6 +1,7 @@
 // Routes and actions of forms beyond the builder and a single response: packets, assignments, time points, responses, the library, PDFs, and
 // filling in through a private link or the member website.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { lookupRoutes } from './lookup.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -117,6 +118,7 @@ function limit(request: FastifyRequest, max: number) {
 }
 
 export async function formsRoutes(app: FastifyInstance) {
+  lookupRoutes(app);
   app.get('/api/forms/settings', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return settingsNow(ctx.agency.id); });
   app.get('/api/forms/packets', async (r) => {
     const ctx = await requireMember(r); assertCan(ctx, 'form_packet.view');
