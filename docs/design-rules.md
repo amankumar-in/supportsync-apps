@@ -1,0 +1,107 @@
+# Design rules
+
+How every screen is laid out and worded. The owner approved the look on 2026-12-23. The parts are in `web/src/ui`, their list and the colors are in
+`docs/engineering.md` ("Design standard"). When a rule here does not fit a screen, change the rule here in the same commit. Do not make a private exception.
+
+**A page is finished** when its layout and words follow this file, and so does everything that opens on it: dialogs, side panels, menus, drop-downs, popovers,
+confirmations, the empty page, the long page, the page that could not load. On web (1440) and phone (390), light and dark. New colors on an old layout are not a redesign.
+
+## 1. Pick the layout first
+| Layout | For | Good example |
+| --- | --- | --- |
+| List | Many records of one kind, or a work queue | `platform/ObjectListPage.tsx`, `clinical/supervision/ReviewQueue.tsx` |
+| Record | One thing with facts, history and actions: `Page`, `Head`, `Columns` | `members/CaseOverview.tsx`, `intake/ReferralPage.tsx` |
+| Document | Something that is written, read and signed | `clinical/careplan/PlanView.tsx` |
+| Canvas | Calendar, inbox, board: `Page fill` | `messaging/InboxPage.tsx` |
+| Form in a side panel | Creating or changing a record | `platform/RecordForm.tsx` |
+
+Never cards inside cards, a grid of cards where a table belongs, a row of number tiles over a list that shows the same counts in its tabs, or a dashboard on a record.
+
+## 2. The frame
+1. The way back (`Head back`) is in the top bar. The title never moves.
+2. Title, then one status, then one line of facts about it. On every screen about a member: name, date of birth, allergies (`MemberFacts`).
+3. Actions at the right edge: `…` first, then at most one other button, then the **one solid button: the real next step** for this person now. Nothing to do means no solid button.
+4. No sentence that explains what the page is for. Help does that.
+
+## 3. What leads the page
+The reader needs three answers in this order: how does it stand, what do I do now, where is the rest.
+1. **State and next step**: `Lead` on a record, "Next step" at the top of the right column on a document, nothing on a list (the rows are the answer).
+2. **The work**: the table, the document, the goals.
+3. **The rest**, folded (`Fold`) with a summary that can be read without opening.
+
+A fact stands once on a page. If it is in the head, it is not in a card below. If it is in a tab, it is not in the right column.
+
+## 4. One situation, one notice, one next step
+- What is in the way is said **once**, in `Notice`, under the head, with the one button that solves it. Several situations are lines in the same box. Never two boxes.
+- The words are what it means for the work ("The payer could not find this member. Check the ID and date of birth."), never the system's answer ("AAA 75").
+- Codes, trace numbers, times taken and raw answers go in the notice's `details`, which are folded.
+- A notice may appear only when somebody must do or know something **now**: an error, a missing thing that blocks the work, late work, someone else writing here.
+- Not a notice: what the status already says, what went well (a short message at the edge of the screen says that), advice, how a feature works, "not connected" on a page that works without the connection.
+- What is missing on a form stands at the field. A list of what is missing stands once, at the next step, and each line leads to its place.
+- An area that is not set up says so once, where it is set up or where the person first needs it, with the way to set it up.
+
+## 5. Page of its own, side panel or dialog
+| Use | When |
+| --- | --- |
+| In place | One value: a status, a date, a person, a name. Press it, choose, done. Saved at once. |
+| Dialog (480 wide, 640 with a list) | One question, one to four fields, or a choice that ends an action. |
+| Side panel (640, 960 with a table) | Creating or changing a record while the page behind it still matters. |
+| Page | It has steps, is written over more than one sitting, is signed, or somebody sends its link. |
+- Never a dialog on a dialog or a panel on a panel. A confirmation may stand on a panel.
+- Its title says what will happen, in the words of the button that opened it: "Record signature" opens "Record signature".
+- After sign-in and on arrival at a page nothing opens by itself.
+- Escape and a press outside close it. With words typed in it, it asks first.
+- Leave everything the page already knows filled in. Do not ask again.
+
+## 6. Buttons in dialogs and panels
+- At the right end: Cancel, then the solid button, last. On a phone they share the width in the same order. A third one ("Save as draft") stands at the left.
+- The solid button names the action: "Save goal", "Send for approval". Not "OK", "Yes" or "Submit" alone. The message afterwards uses the same word: "Goal saved".
+- "Cancel" leaves without a change. "Close" is for something that was only read.
+- While it works the button shows it and cannot be pressed twice. When it fails, the panel stays open, the words stay, and the reason stands at the field or over the buttons.
+- Red only for what destroys something.
+
+## 7. When to confirm
+- Only for what **cannot be taken back**, reaches somebody outside, bills, signs, or removes work: say what will happen and to how many. "Delete draft? The draft and its 3 goals are removed."
+- Everything else happens at once. Where it is easy to do by mistake, the message offers Undo.
+- Ask for a reason only when the record's history needs one, in the same dialog.
+- Never "Are you sure?".
+
+## 8. Choices
+- Up to four answers to one question: buttons (`ui/Choose`). Up to seven: a plain list. **A search box only from eight on**, or when the list is searched on the server (`searchBox(count)`).
+- One possible answer is filled in. The usual answer is first or chosen already. A question that a person must decide (yes or no about care, consent, eligibility) starts without an answer.
+- Actions on a row or page are a menu behind `…`, most used first, the destructive one last under a line.
+- An on and off switch works at once. In a form with a Save button use a tick box or Yes and No.
+- An empty list of choices says why and leads to where one is added.
+
+## 9. Lists and tables
+- Always `platform/DataTable`. First column the name in bold; the row opens it. One status per row. Money and numbers to the right, with one total line.
+- Tabs split by state with the count. Filters stand in one row; more than three go behind Filter.
+- On a phone each row is a block: name, then "Label value" pairs. `cards` names the columns that come first, `KEEP` the ones that never go away. No table scrolls sideways.
+- Empty: "No claims" and, when the person may add one, the button. No picture.
+
+## 10. Phone (up to 600) and tablet
+- One main button; everything else under `…`. Nothing to press is lower than 44 pixels in a page, 32 inside a row.
+- Dialogs come from the bottom edge, side panels fill the screen. Choices next to each other must fit 358 pixels or become a list; they are never squeezed or stacked half-width.
+- The right column goes under the main one. Only the next step stays above.
+- Never hidden, at any size: allergies, risk alerts, errors, deadlines, "Leave quickly" on the member website.
+- Nothing works only by hovering.
+
+## 11. Words
+`docs/ui-text-brief.md` has the terms. In short: sentence case, no long dash, "Label" without a colon, one date form (Dec 22, 2026), names instead of codes, no "please", no "successfully". A button is a verb.
+Headings name the thing ("Payments"), not the feature ("Payment management").
+
+## 12. Loading, failure, no access
+- Loading: gray lines in the shape of the page (`Skeleton`), never a spinner on an empty page.
+- Could not load: one `Nothing` in the place of the content with "Try again". Never an empty list, because empty means there is none.
+- No access: say it, and who can give it. Do not show a button that is refused afterwards; leave it out, or turn it off with the reason when others on the team can do it.
+
+## 13. What we decided against
+Floating action buttons. A right column on a list. Sticky footers with buttons (the head has them). Tabs inside tabs. Accordions with everything closed. Icons without words, except in the top bar, the text toolbar and `…`.
+Green banners. Colored side stripes. Capitals for labels. Popups on arrival. Boxes that repeat the status. "View" and "Open" buttons in rows. Tooltips that carry something a person needs.
+
+## Checking a page
+```bash
+STATE=<signed-in state> node --env-file=api/.env e2e/open-all.mjs <out folder> /path/one /path/two
+```
+It opens everything that opens on a page, saves nothing, takes the pictures and lists what is cut, runs off the screen, is too small to press, has a needless search box, two solid buttons or a stored value in its
+text. Look at the pictures yourself: it cannot see whether a page says the same thing twice. `docs/requirements/pages-done.md` lists the pages that are finished by this file, with what was opened on each.
