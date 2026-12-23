@@ -200,7 +200,7 @@ defineObject({
     datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
-    json('override', 'Score override', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
+    json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],

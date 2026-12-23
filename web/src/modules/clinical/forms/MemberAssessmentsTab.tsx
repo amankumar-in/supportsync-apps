@@ -17,6 +17,8 @@ import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
 import { TransitionCard } from '../screening/TransitionCard';
 import { ReassessmentCard } from '../screening/ReassessmentCard';
+import { NeedsCard } from '../screening/NeedsCard';
+import { RiskCard } from '../screening/RiskCard';
 import { DataTable, useRowOpens } from '../../../platform/DataTable';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
@@ -56,6 +58,8 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           ))}
         </div>
       )}
+      <NeedsCard memberId={memberId} />
+      <RiskCard memberId={memberId} />
       <ReassessmentCard memberId={memberId} />
       <TransitionCard memberId={memberId} />
       <Space wrap className="cl-toolbar">

@@ -23,6 +23,7 @@ import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard
 import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
+import { needsFrom, recommendedLevel } from './needs.js';
 import { transitionTool } from './transition-tool-form.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, { definition: transitionTool, category: 'other' }];
@@ -373,6 +374,7 @@ async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEva
     ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, urgent: flagged(evaluation.stop.severity ?? 'none') }] : []),
   ];
   const tasks: RecordRow[] = [];
+  if (!practice) await needsFrom(ctx, response, evaluation.alerts);
   const role = settingsOf(ctx).flagTaskRoles[String(response.form_key)];
   const named = role ? await inRole(ctx, role, episodeId) : null;
   for (const item of items) {
@@ -452,7 +454,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
     ...resultFields(def, evaluation), status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
-    writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),
+    writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}), level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome),
   });
   const tasks = await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
   return { ...presentResponse(ctx, saved, def, evaluation), tasks, needsSignature: Boolean(def.settings?.requireSignature) };

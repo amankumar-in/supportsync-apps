@@ -3,7 +3,7 @@
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import { isSystemWrite } from './clinical.js';
-import { area, bool, date, num, phone, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, json, num, phone, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** Records only their own workflow writes: the generic record routes refuse them. */
@@ -82,4 +82,34 @@ defineObject({
   sections: [{ key: 'main', label: 'Offer', columns: 2, fields: ['member_id', 'episode_id', 'trigger', 'detail', 'status', 'decided_by', 'decided_on', 'dismiss_reason'] }],
   listColumns: ['member_id', 'trigger', 'detail', 'status'],
   hooks: workflowOnly('A reassessment offer is answered on the member’s assessments.'),
+});
+
+definePicklist('social_need_domain', 'Need domain', [c('food', 'Food'), c('housing', 'Housing'), c('transportation', 'Transportation'), c('utilities', 'Utilities'), c('safety', 'Safety'), c('finance', 'Finance'), c('employment', 'Employment'), c('education', 'Education')], true);
+definePicklist('identified_need_status', 'Status', [c('identified', 'Identified', 'gold'), c('accepted', 'Accepted', 'blue'), c('dismissed', 'Dismissed', 'default', true)], true);
+
+defineObject({
+  key: 'identified_need', label: 'Identified need', plural: 'Identified needs', group: 'clinical', icon: 'bulb', hidden: true, phi: true, stageField: 'status', restrictedField: 'sensitive',
+  description: 'A social need found by a screen, for a person to accept, change or dismiss',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('domain', 'Need domain', 'social_need_domain', { required: true, readOnly: true }),
+    area('detail', 'Details', { readOnly: true }), pick('status', 'Status', 'identified_need_status', { default: 'identified', readOnly: true }), area('dismiss_reason', 'Reason', { readOnly: true }),
+    ref('response_id', 'Screen', 'form_response', { readOnly: true }), text('found_by', 'Found by', { readOnly: true }), date('found_on', 'Found date', { readOnly: true }),
+    user('decided_by', 'Decided by', { readOnly: true }), date('decided_on', 'Decision date', { readOnly: true }),
+    text('code', 'Confirmed ICD-10 code', { readOnly: true }), user('code_confirmed_by', 'Code confirmed by', { readOnly: true }), ref('diagnosis_id', 'Problem list entry', 'diagnosis', { readOnly: true }), bool('sensitive', 'Restricted', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Need', columns: 2, fields: ['member_id', 'episode_id', 'domain', 'detail', 'status', 'dismiss_reason', 'response_id', 'found_by', 'found_on', 'decided_by', 'decided_on', 'code', 'code_confirmed_by', 'diagnosis_id'] }],
+  listColumns: ['member_id', 'domain', 'status', 'found_by', 'found_on', 'code'],
+  hooks: workflowOnly('A need is accepted, changed or dismissed on the member’s assessments.'),
+});
+
+defineObject({
+  key: 'risk_level', label: 'Risk level', plural: 'Risk levels', group: 'clinical', icon: 'alert', hidden: true, phi: true, dateField: 'computed_on',
+  description: 'A computed risk level with the inputs and formula it came from. It changes nothing by itself.',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('level', 'Level', { readOnly: true }), num('total', 'Points', { readOnly: true }),
+    json('inputs', 'Inputs', { readOnly: true }), text('formula', 'Formula', { readOnly: true }), date('computed_on', 'Date computed', { readOnly: true }), user('computed_by', 'Computed by', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Risk level', columns: 2, fields: ['member_id', 'level', 'total', 'formula', 'computed_on', 'computed_by'] }],
+  listColumns: ['member_id', 'level', 'total', 'computed_on'],
+  hooks: workflowOnly('A risk level is computed by the product from its formula.'),
 });

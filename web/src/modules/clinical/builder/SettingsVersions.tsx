@@ -59,6 +59,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
             <Checkbox.Group disabled={disabled} value={settings.whoMayFill ?? ['staff']} onChange={(v) => setSettings({ whoMayFill: (v.length ? v : ['staff']) as Array<'staff' | 'member'> })} options={[{ value: 'staff', label: 'Staff' }, { value: 'member', label: 'Member (via link)' }]} />
           </Row>
           <Checkbox disabled={disabled} checked={Boolean(settings.requireSignature)} onChange={(e) => setSettings({ requireSignature: e.target.checked || undefined })}>Require staff signature</Checkbox>
+          <Checkbox disabled={disabled} checked={Boolean(settings.levelOfCare)} onChange={(e) => setSettings({ levelOfCare: e.target.checked || undefined })}>Level-of-care tool</Checkbox>
         </div>
       </Card>
       <Card size="small" className="cl-card" title="Availability" extra={canManage && recordDirty ? <Button type="primary" size="small" loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>

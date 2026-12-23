@@ -241,6 +241,7 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
             </Card>
           )}
           {r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer') && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
+          {Boolean((r as { level_of_care?: LevelOfCare | null }).level_of_care) && r.status !== 'draft' && <LevelCard responseId={r.id} held={(r as unknown as { level_of_care: LevelOfCare }).level_of_care} levels={(def.scoring?.[0]?.bands ?? []).map((b) => tr(b.label, lang))} onDone={() => { void act('level', () => cGet<ResponseView>(`/responses/${r.id}`), 'Level of care recorded'); }} />}
           <Trend memberId={r.member_id} formKey={r.form_key} current={r.id} />
           {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} memberId={r.member_id} override={r.override} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
           <Card size="small" title="Form details">
@@ -378,6 +379,30 @@ function SudOffer({ responseId, offer, onDone }: { responseId: string; offer: Su
         <Button size="small" onClick={() => void set('accepted')}>Accepted</Button>
         <Button size="small" onClick={() => void set('declined')}>Declined</Button>
       </Space>}
+    </Card>
+  );
+}
+
+type LevelOfCare = { recommended: string; chosen?: string; reason?: string | null; by_name?: string; at?: string };
+/** The level the tool recommends and the level a clinician chose, both kept. */
+function LevelCard({ responseId, held, levels, onDone }: { responseId: string; held: LevelOfCare; levels: string[]; onDone: () => void }) {
+  const { can } = useMeta();
+  const { message } = App.useApp();
+  const [open, setOpen] = useState(false);
+  const [level, setLevel] = useState<string>();
+  const [reason, setReason] = useState('');
+  const differs = Boolean(level) && level !== held.recommended;
+  return (
+    <Card size="small" title="Level of care">
+      <Descriptions size="small" column={1} items={[{ key: 'r', label: 'Recommended', children: held.recommended }, { key: 'c', label: 'Clinician’s level', children: held.chosen ? `${held.chosen} · ${held.by_name ?? ''} · ${formatDate(held.at)}` : 'Not recorded' }, ...(held.reason ? [{ key: 'why', label: 'Reason', children: held.reason }] : [])]} />
+      {can('notes.sign') && <Button size="small" onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
+      <Modal open={open} title="Record level of care" okText="Record level of care" okButtonProps={{ disabled: !level || (differs && !reason.trim()) }} onCancel={() => setOpen(false)} destroyOnHidden
+        onOk={async () => { try { await runAction('record_level_of_care', { response_id: responseId, level, reason: differs ? reason : undefined }); setOpen(false); onDone(); } catch (e) { void message.error(errorText(e)); } }}>
+        <Space orientation="vertical" className="ss-full">
+          <Select className="ss-full" aria-label="Level of care" value={level} onChange={setLevel} options={levels.map((l) => ({ value: l, label: l }))} />
+          {differs && <Input.TextArea placeholder="Reason" aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} />}
+        </Space>
+      </Modal>
     </Card>
   );
 }

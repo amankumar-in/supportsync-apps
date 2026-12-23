@@ -81,6 +81,46 @@ describe.skipIf(!url)('screening and assessment', () => {
     expect((await complianceList(admin, 400)).find((x) => x.id === r.response.id)).toMatchObject({ kind: 'reassessment', source: 'ZZTEST program policy' });
   });
 
+  it('turns a positive social screen into needs to accept or dismiss, codes only on confirmation, and counts risk by the agency’s formula', async () => {
+    const needs = await import('../../src/modules/clinical/needs.js');
+    const member = await person(); const episode = await enrol(member.id);
+    const r = await forms.startResponse(cm, { formKey: 'ahc_hrsn', memberId: member.id, episodeId: episode.id });
+    await forms.completeResponse(cm, r.response.id, { q1: 'steady', q2: ['none'], q3: 'often', q4: 'never', q5: 'yes', q6: 'no', q7: 1, q8: 1, q9: 1, q10: 1 });
+    const list = () => db.query<{ id: string; domain: string; status: string; diagnosis_id: string | null }>(`select id, domain, status, diagnosis_id from o_identified_need where agency_id = $1 and member_id = $2 order by domain`, [admin.agency.id, member.id]);
+    expect((await list()).map((x) => [x.domain, x.status])).toEqual([['food', 'identified'], ['transportation', 'identified']]);
+    expect(await db.query(`select 1 from o_diagnosis where agency_id = $1 and member_id = $2`, [admin.agency.id, member.id])).toHaveLength(0);
+    const [food, transport] = await list();
+    expect((await needs.needCodes(cm)).food!.map((c) => c.code)).toContain('Z59.41');
+    await act(cm, 'dismiss_identified_need', { need_id: transport!.id, reason: 'Has a ride from family' });
+    await expect(act(clinician, 'confirm_need_code', { need_id: food!.id, code: 'F32.9' })).rejects.toThrow();
+    await act(clinician, 'confirm_need_code', { need_id: food!.id, code: 'Z59.41' });
+    expect(await db.query(`select code, kind from o_diagnosis where agency_id = $1 and member_id = $2`, [admin.agency.id, member.id])).toEqual([{ code: 'Z59.41', kind: 'social_need' }]);
+
+    expect(await needs.riskNow(admin, member.id)).toBeNull();
+    const riskFormula = { inputs: [{ label: 'Food need', kind: 'flag' as const, match: 'need_food', points: 2 }, { label: 'Emergency visits', kind: 'ed_visits' as const, points: 3 }], levels: [{ label: 'Low', min: 0 }, { label: 'High', min: 4 }] };
+    const withFormula = { ...admin, agency: { ...admin.agency, settings: { clinical: { riskFormula } } } };
+    expect(await needs.recordRisk(withFormula, member.id)).toMatchObject({ level: 'Low', total: 2 });
+    await engine.createRecord(admin, 'transition_event', { member_id: member.id, type: 'ed_visit', source: 'member', admit_date: '2026-12-10' });
+    expect((await needs.riskView(withFormula, member.id))).toMatchObject({ current: { level: 'High', total: 5 } });
+    expect((await needs.riskView(withFormula, member.id)).history).toHaveLength(2);
+    expect((await engine.getRecord(admin, 'episode', episode.id)).stage).toBe('enrolled');
+  });
+
+  it('keeps the recommended level of care beside the clinician’s different one, with the reason', async () => {
+    const definition = { schema: 1 as const, key: 'zz_level', title: 'ZZTEST level tool', languages: ['en' as const], settings: { whoMayFill: ['staff' as const], levelOfCare: true }, license: { status: 'agency_owned' as const },
+      pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'q1', type: 'yes_no' as const, label: 'ZZTEST question', required: true }] }] }],
+      scoring: [{ key: 'total', label: 'Points', method: 'sum' as const, items: ['q1'], max: 1, bands: [{ min: 0, max: 0, label: 'ZZTEST level one' }, { min: 1, max: 1, label: 'ZZTEST level two' }] }] };
+    const made = await forms.createForm(admin, { key: 'zz_level', name: 'ZZTEST level tool', category: 'instrument', definition });
+    await forms.publishForm(admin, made.form.id);
+    const member = await person(); await enrol(member.id);
+    const r = await forms.startResponse(cm, { formKey: 'zz_level', memberId: member.id });
+    const done = await forms.completeResponse(cm, r.response.id, { q1: 'yes' });
+    expect(done.response.level_of_care).toEqual({ recommended: 'ZZTEST level two' });
+    await expect(act(clinician, 'record_level_of_care', { response_id: r.response.id, level: 'ZZTEST level one' })).rejects.toThrow('Reason is required');
+    await act(clinician, 'record_level_of_care', { response_id: r.response.id, level: 'ZZTEST level one', reason: 'Recent gains seen at the visit' });
+    expect((await forms.getResponse(clinician, r.response.id)).response.level_of_care).toMatchObject({ recommended: 'ZZTEST level two', chosen: 'ZZTEST level one', reason: 'Recent gains seen at the visit' });
+  });
+
   it('starts the transition tool only from a clinician’s decision, keeps its fields, and holds a task until the member is connected', async () => {
     const member = await person({ cin: '91234567A', city: 'Santa Zztest' }); const episode = await enrol(member.id);
     await expect(forms.startResponse(cm, { formKey: 'dhcs_8765_b', memberId: member.id })).rejects.toThrow('Record the clinician’s decision');

@@ -163,6 +163,8 @@ export interface FormDefinition {
     practiceModeSetting?: string;
     /** Completing this form is not an assessment (printed on the result). */
     resultNote?: LText;
+    /** A level-of-care tool: the named range of its first score is the recommended level, which a clinician may replace with a reason. */
+    levelOfCare?: boolean;
   };
   source?: { name: string; edition?: string; url?: string; note?: string };
   license?: FormLicense;
