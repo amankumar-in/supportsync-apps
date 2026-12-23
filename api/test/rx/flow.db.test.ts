@@ -35,6 +35,7 @@ describe.skipIf(!url)('prescribing', () => {
     admin = await person('Admin', 'agency_admin'); boss = await person('Boss', 'supervisor'); doctor = await person('Doctor', 'prescriber'); other = await person('Other', 'prescriber'); nurse = await person('Nurse', 'nurse'); worker = await person('Worker', 'care_manager');
     clock.setClockOffset(new Date('2026-10-05T16:00:00Z').getTime() - Date.now());
     const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true }).then((r) => r.id);
+    const license = await make('staff_credential', { subject: 'staff', user_id: doctor.user.id, type: 'professional_license', name: 'ZZTEST physician license', license_type: 'physician', license_standing: 'licensed', expiry_date: '2028-01-31' }); await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license]);
     member = await make('member', { first_name: 'Zztest', last_name: 'Adult', date_of_birth: '1980-01-01', street: '1 Example Street', city: 'Exampleville', care_manager_id: worker.user.id });
     second = await make('member', { first_name: 'Zztest', last_name: 'Second', date_of_birth: '1990-01-01', care_manager_id: worker.user.id });
     site = await make('site', { name: 'ZZTEST North office', state: 'CA' });
@@ -68,6 +69,12 @@ describe.skipIf(!url)('prescribing', () => {
     expect(await listLines(member)).toMatchObject([{ name: 'Zztestolol', dose: '10 mg, 1 tablet', frequency: 'once a day', prescriber: 'Zztest Doctor', pharmacy: 'ZZTEST Pharmacy', erx_reference: signed.number, status: 'active' }]);
     expect((await print.prescriptionPdf(admin, signed)).subarray(0, 4).toString()).toBe('%PDF');
     expect(await rx.recordDelivery(nurse, r.id, { method: 'print', to: 'the member' })).toMatchObject({ status: 'printed' });
+  });
+
+  it('is signed only by somebody whose license may prescribe', async () => {
+    const r = await rx.prepareRx(nurse, base({ name: 'Zztestazole', prescriber_id: other.user.id })); await expect(approve(other, r.id)).rejects.toThrow(/license that may prescribe. No professional license/);
+    const id = (await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: other.user.id, type: 'professional_license', name: 'ZZTEST counselor license', license_type: 'lpcc', license_standing: 'licensed', expiry_date: '2028-01-31' }, { system: true })).id; await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [id]);
+    await expect(approve(other, r.id)).rejects.toThrow(/Licensed Professional Clinical Counselor is not a license type that counts here/); await db.query(`update o_staff_credential set license_type = 'np' where id = $1`, [id]); expect(await approve(other, r.id)).toMatchObject({ status: 'signed' });
   });
 
   it('returns a prescription to the preparer with a reason', async () => {
@@ -150,7 +157,8 @@ describe.skipIf(!url)('prescribing', () => {
     await expect(approve(doctor, controlled.id, { code: '123456' })).rejects.toThrow(/No DEA registration/);
     await engine.createRecord(admin, 'staff_credential', { user_id: doctor.user.id, type: 'dea', name: 'DEA', identifier: 'ZZ0000001', site_id: site, expiry_date: '2027-01-01' }, { system: true });
     await engine.createRecord(admin, 'staff_credential', { user_id: doctor.user.id, type: 'professional_license', name: 'License', identifier: 'ZZLIC', state: 'CA', expiry_date: '2027-01-01' }, { system: true });
-    await expect(approve(doctor, controlled.id, { code: '123456' })).rejects.toThrow(/License has not been verified/);
+    await expect(approve(doctor, controlled.id, { code: '123456' })).rejects.toThrow(/DEA has not been verified/);
+    await db.query(`update o_staff_credential set verification_status = 'verified' where agency_id = $1 and user_id = $2 and type = 'dea'`, [admin.agency.id, doctor.user.id]);
     await db.query(`update o_staff_credential set verification_status = 'verified' where agency_id = $1 and user_id = $2 and type = 'professional_license'`, [admin.agency.id, doctor.user.id]);
     await expect(approve(doctor, controlled.id, { code: '123456' }, signing(false))).rejects.toMatchObject({ code: 'identity_needed' });
     await expect(approve(doctor, controlled.id)).rejects.toThrow(/Authenticator code/);

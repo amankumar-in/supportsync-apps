@@ -11,6 +11,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
 import { mayDo } from '../meds/settings.js';
 import { logRx } from './log.js';
+import { licenseOf } from '../workforce/license.js';
 import { credentialsFor, type Credential } from './rules.js';
 
 export const SETUP = 'rx_prescriber';
@@ -57,6 +58,15 @@ export async function revokeAccess(ctx: Ctx, id: string, reason: string): Promis
   const saved = await sysUpdate(ctx, SETUP, id, { status: 'revoked', revoked_by: ctx.user.id, revoked_at: now().toISOString(), revoke_reason: reason.trim() });
   await logRx(ctx, { kind: 'access_revoked', detail: `From ${await nameOf(String(r.user_id))}: ${reason.trim()}`, prescriber_id: String(r.user_id), controlled: true });
   return saved;
+}
+
+/** Who may write a prescription in California among the license types on file: physicians, and nurse practitioners and physician assistants through the drug orders
+ *  their own sections allow (Business and Professions Code 4040(a)(2) with 2836.1 and 3502.1; Health and Safety Code 11150). Dentists, optometrists, midwives and the
+ *  others the law names have no license type here, and a pharmacist prescribes only what 4052.1, 4052.2 and 4052.6 list, so none of them is accepted. */
+export const PRESCRIBER_LICENSES = ['physician', 'np', 'psych_np', 'pa', 'psych_pa'];
+/** Why this person cannot sign any prescription here, or nothing. */
+export async function prescriberProblem(ctx: Ctx, userId: string): Promise<string | null> {
+  const { problem } = await licenseOf(ctx, userId, { types: PRESCRIBER_LICENSES }); return problem ? `A prescription needs a license that may prescribe. ${problem}` : null;
 }
 
 export const credentialRows = (agencyId: string, userId: string) => query<Credential & Record<string, unknown>>(

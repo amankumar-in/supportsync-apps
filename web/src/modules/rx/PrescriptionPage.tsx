@@ -47,7 +47,7 @@ export function PrescriptionPage() {
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={main.run}>{main.label}</Button>}</>} />
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
-        d.blocked && { tone: 'bad', title: 'This controlled substance cannot be signed yet.', why: d.blocked },
+        d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
         ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text} · ${w.severity}` : w.text, why: r.override_reason ? `Reason for continuing: ${String(r.override_reason)}` : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'signed' && { tone: 'warn', title: 'Not yet with the pharmacy.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },

@@ -69,8 +69,10 @@ export function credentialsFor(rows: Credential[], site: { id: string; name: str
   const deas = rows.filter((r) => r.type === 'dea' && r.site_id === site.id);
   const licenses = rows.filter((r) => r.type === 'professional_license' && (!r.site_id || r.site_id === site.id) && (r.state ?? state) === state);
   const why = (list: Credential[], what: string) => (!list.length ? `No ${what} is on file for ${site.name}.` : list.some((r) => !r.identifier?.trim()) ? `The ${what} for ${site.name} has no number.` : list.some((r) => !r.expiry_date) ? `The ${what} for ${site.name} has no expiration date.` : `The ${what} for ${site.name} has expired.`);
-  const dea = deas.find(good); if (!dea) return { problem: why(deas, 'DEA registration') };
-  const invalid = (r: Credential) => licenseProblem({ name: r.name || 'The state license', issued_on: r.issue_date ?? null, expires_on: r.expiry_date, verified: r.verification_status === 'verified' }, today);
+  const invalid = (r: Credential, what = 'The state license') => licenseProblem({ name: r.name || what, issued_on: r.issue_date ?? null, expires_on: r.expiry_date, verified: r.verification_status === 'verified' }, today);
+  // The registration counts like the license: on file with its number, checked by somebody, and in force on the day.
+  const registered = deas.filter(good); if (!registered.length) return { problem: why(deas, 'DEA registration') };
+  const dea = registered.find((r) => !invalid(r, 'The DEA registration')); if (!dea) return { problem: invalid(registered[0]!, 'The DEA registration')! };
   const numbered = licenses.filter(good); if (!numbered.length) return { problem: why(licenses, 'state license') };
   const license = numbered.find((r) => !invalid(r)); if (!license) return { problem: invalid(numbered[0]!)! };
   return { dea, license };
