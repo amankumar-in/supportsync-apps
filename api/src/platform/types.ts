@@ -208,6 +208,10 @@ export interface PicklistOption {
   reverse?: string;
   /** For pipelines: records only move to a later stage. */
   forward_only?: boolean;
+  /** First and last day on which the value can be chosen, for records of those days. `dated` is worked out: only the dates keep it out today. */
+  start_date?: string | null;
+  end_date?: string | null;
+  dated?: boolean;
 }
 
 export interface Filter {

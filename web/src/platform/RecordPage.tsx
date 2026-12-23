@@ -129,7 +129,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   // A record known only by its number is headed by the member it is about; the program and the number stand under the name.
   const labels = record._labels as Record<string, string | null> | undefined; const person = object !== 'member' && number && record._name === number ? labels?.member_id : null;
-  const sub = searchParams.get('sub'); const layout = layoutFor(object);
+  const layout = layoutFor(object);
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
     title: `Delete this ${def.label.toLowerCase()}?`, content: 'An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true },
