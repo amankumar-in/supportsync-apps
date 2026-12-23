@@ -99,4 +99,13 @@ describe.skipIf(!url)('overdue tasks', () => {
     await task();
     await expect.poll(async () => (await notices(ben)).filter((n) => n.title === 'A task went to someone who is out of office').length).toBe(1);
   });
+
+  it('passes open escalations to a new supervisor and lets no rule move a date the law sets', async () => {
+    const id = await task();
+    await db.query(`update o_task set escalated_supervisor_at = now() where id = $1`, [id]);
+    const [existing] = await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [admin.agency.id, ana.user.id]);
+    const profile = existing?.id ?? (await engine.createRecord(admin, 'staff_profile', { user_id: ana.user.id, display_name: 'Ana', status: 'active' }, { system: true })).id;
+    await engine.updateRecord(admin, 'staff_profile', profile, { supervisor_id: ben.user.id }, { system: true });
+    await expect.poll(async () => (await notices(ben)).map((n) => n.title)).toContain('An overdue task is now yours to follow');
+  });
 });

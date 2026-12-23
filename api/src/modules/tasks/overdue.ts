@@ -7,7 +7,7 @@ import { assertCan } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { getRecord, updateRecord } from '../../platform/engine.js';
+import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { agencyToday, addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
@@ -40,7 +40,7 @@ export async function backupOf(agencyId: string, task: Record<string, unknown>):
 
 /** Only a supervisor of the person doing the task, or someone who runs the agency's staff, extends it. */
 export async function mayExtend(ctx: Ctx, task: Record<string, unknown>): Promise<boolean> {
-  if (supervises(ctx)) return true;
+  if (ctx.can('task.extend')) return true;
   return Boolean(task.assignee_id) && (await supervisorsOn(ctx.agency.id, String(task.assignee_id), agencyToday(ctx))).some((a) => a.supervisor_id === ctx.user.id);
 }
 
@@ -126,3 +126,18 @@ export async function escalateTasks(agencyId: string, settings: Record<string, u
   }
   return told;
 }
+
+/** When someone's supervisor changes, what waits for the old supervisor about that person moves to the new one (TASK-194). */
+onRecordEvent(async (event) => {
+  if (event.object !== 'staff_profile' || !('supervisor_id' in (event.changes ?? {}))) return;
+  const person = String(event.record.user_id ?? '');
+  const next = typeof event.record.supervisor_id === 'string' ? event.record.supervisor_id : null;
+  const before = typeof event.previous?.supervisor_id === 'string' ? event.previous.supervisor_id : null;
+  if (!person || !next || next === before) return;
+  const agencyId = event.ctx.agency.id;
+  const late = await query<{ id: string; number: string }>(`select id, number from o_task where agency_id = $1 and assignee_id = $2 and escalated_supervisor_at is not null and deleted_at is null and status not in ('done','cancelled')`, [agencyId, person]);
+  for (const task of late) await notify(agencyId, next, { event: 'task.escalated', kind: 'task', title: 'An overdue task is now yours to follow', body: `${task.number}. You are now this person’s supervisor.`, link: `/tasks?task=${task.id}` });
+  if (before) await query(
+    `update approval_request set steps = (select jsonb_agg(case when s->>'status' = 'pending' and s->'approverIds' ? $3 then jsonb_set(s, '{approverIds}', (s->'approverIds') - $3 || to_jsonb($4::text)) else s end order by n) from jsonb_array_elements(steps) with ordinality as x(s, n))
+      where agency_id = $1 and submitted_by = $2 and status = 'pending' and steps::text like '%' || $3 || '%'`, [agencyId, person, before, next]);
+});

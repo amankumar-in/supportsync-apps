@@ -83,10 +83,15 @@ export async function flagOutside(ctx: Ctx, line: Record<string, unknown>, why: 
   const id = String(line.id); const [had] = await query<{ id: string; state: string; why: string }>(`select id, state, why from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, id]);
   if (had && had.state === 'open') { if (had.why !== why) await sysUpdate(ctx, FLAG, had.id, { why }); return; }
   if (had?.state === 'cleared') return;
+  const [episode] = line.episode_id ? await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]) : [];
+  // The work stays as it is and the charge is held: a person gets the authorization or decides (TASK-202).
+  await createTask(ctx, { subject: 'Get an authorization for a service given without one', member_id: String(line.member_id), ...(line.episode_id ? { episode_id: String(line.episode_id) } : {}), ...(episode?.care_manager_id ? { assignee_id: episode.care_manager_id } : {}), source: 'authorization', source_key: `authflag:${id}:open` })
+    .catch(logFailure('Task for a service without an authorization'));
   await sysCreate(ctx, FLAG, { service_line_id: id, note_id: line.note_id ?? null, member_id: line.member_id, payer_id: line.payer_id, episode_id: line.episode_id ?? null, service_date: day(line.service_date), state: 'open', why, found_on: agencyToday(ctx) });
 }
 /** The charge no longer needs an authorization, or was voided: nothing is left to settle. */
 export async function dropFlag(ctx: Ctx, lineId: string, reason: string): Promise<void> {
+  await closeTask(ctx, `authflag:${lineId}:open`).catch(logFailure('Closing the task of a service without an authorization'));
   for (const f of await query<{ id: string }>(`select id from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'open'`, [ctx.agency.id, lineId])) await sysUpdate(ctx, FLAG, f.id, { state: 'cleared', cleared_on: agencyToday(ctx), cleared_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, reason }, reason);
 }
 /** Whether a service flagged earlier still waits for a person to link it. A later approval alone does not clear it. */

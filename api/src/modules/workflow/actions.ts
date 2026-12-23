@@ -40,6 +40,20 @@ export interface ActionEnv {
 export interface ActionResult { index: number; type: string; status: 'done' | 'skipped' | 'failed' | 'waiting' | 'would_do'; detail: string; error?: string; data?: Record<string, unknown> }
 export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt: Date; nextIndex: number }; failed: boolean }
 
+// ---------- What no rule may do ----------
+
+/** A rule never signs, verifies, releases a claim or anything to a plan, or moves a date that law or a plan sets (TASK-092). A person does those. */
+async function lockedForRules(agencyId: string, object: string, id: string, values: Record<string, unknown>): Promise<string | null> {
+  const keys = Object.keys(values);
+  if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'A rule cannot sign, attest or mark something as verified. A person does that.';
+  if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'A rule cannot release or send a claim. A person does that.';
+  if (object === 'task' && keys.includes('due_date')) {
+    const [step] = await query<{ label: string | null; confirmed: boolean | null }>(`select deadline->>'label' as label, (deadline->>'confirmed')::boolean as confirmed from wf_step where agency_id = $1 and task_id = $2`, [agencyId, id]);
+    if (step?.confirmed && (step.label === 'LAW' || step.label === 'PLAN')) return 'A rule cannot change a date that law or a health plan sets.';
+  }
+  return null;
+}
+
 // ---------- Assignment ----------
 
 const norm = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
@@ -229,6 +243,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         for (const [key, value] of Object.entries(action.values)) if (typeof value === 'string' && /^\{\{.*\}\}$/.test(value) && (values[key] === null || values[key] === '')) delete values[key];
         if (!Object.keys(values).length) return { ...base, status: 'skipped', detail: 'There was nothing to fill in.' };
       }
+      const locked = await lockedForRules(agencyId, targetObject, targetId, values);
+      if (locked) return { ...base, status: 'failed', detail: locked, error: 'locked_field' };
       const said = await settingWords(agencyId, targetObject, values);
       if (dryRun) return done(`Would set ${said}.`, { values });
       await updateRecord(ctx, targetObject, targetId, values, { system: true, reason: actionEnv.source.label });
