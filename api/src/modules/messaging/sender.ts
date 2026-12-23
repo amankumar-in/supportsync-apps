@@ -17,7 +17,6 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
-import { logFailure } from '../../lib/errors.js';
 import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
 
 interface OutboxRow {

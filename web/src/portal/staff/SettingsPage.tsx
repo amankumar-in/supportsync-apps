@@ -8,14 +8,14 @@ import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; todo_templates_only: boolean }
+interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean }
 interface Answer { settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, todo_templates_only: rest.todo_templates_only === true, hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, two_people: rest.two_people === true, todo_templates_only: rest.todo_templates_only === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
@@ -36,6 +36,15 @@ export function MemberAppSettingsPage() {
           <Form.Item name="min_member_age" label={unsure('Youngest age for a member’s own account')} rules={need('Youngest age')}><InputNumber min={12} max={18} precision={0} suffix="years" /></Form.Item><Form.Item name="terms_version" label="Terms version" rules={need('Terms version')}><Input maxLength={40} /></Form.Item>
           <Form.Item name="quick_exit_url" label="Quick exit opens" rules={[...need('Quick exit address'), { pattern: /^https:\/\//, message: 'Enter an address that starts with https://.' }]}><Input /></Form.Item>
         </div></Card>
+        <Card title="Family and helper access" className="pa-card">
+          <Form.Item name="two_people" valuePropName="checked" extra="The person who checks the proof cannot approve the access."><Checkbox>A second person approves each helper’s access</Checkbox></Form.Item>
+          <div className="pa-two">
+            <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
+          </div>
+          <div className="pa-two">
+            {([['parent_guardian_of_minor', 'Proof accepted from a parent or guardian'], ['conservator', 'Proof accepted from a conservator'], ['court_order', 'Proof accepted for a court order'], ['member_choice', 'Proof accepted when the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Proof policy not set" /></Form.Item>)}
+          </div>
+        </Card>
         <Button type="primary" htmlType="submit" loading={busy}>Save</Button>
       </Form>
     </div>

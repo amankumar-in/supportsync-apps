@@ -16,7 +16,7 @@ export async function readsMessages(agencyId: string, person: { object: 'member'
   const [member] = await query<MemberFacts>(`select id, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, contact.member_id]);
   if (!member) return false;
   const grants = await query<GrantFacts>(
-    `select g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at from portal_grant g join portal_account a on a.id = g.account_id and a.status = 'active'
+    `select g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at, g.approved_at from portal_grant g join portal_account a on a.id = g.account_id and a.status = 'active'
       where g.agency_id = $1 and g.contact_id = $2 and g.revoked_at is null`, [agencyId, person.id]);
   const today = dayIn(agency.timezone, now());
   return grants.some((g) => effectiveScopes(g, contact, member, today).includes('messages'));

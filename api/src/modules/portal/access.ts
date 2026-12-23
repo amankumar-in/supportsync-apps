@@ -13,7 +13,8 @@ export type Scope = (typeof SCOPES)[number];
 export const isScope = (value: unknown): value is Scope => typeof value === 'string' && (SCOPES as readonly string[]).includes(value);
 
 /** Why a helper holds a grant. Decides what happens at the member's 18th birthday and what a helper may never be given. */
-export const GRANT_BASES = ['parent_guardian_of_minor', 'conservator_or_court', 'member_choice'] as const;
+// 'conservator_or_court' is how grants recorded before the two were told apart are kept; it is not offered for a new one.
+export const GRANT_BASES = ['parent_guardian_of_minor', 'conservator', 'court_order', 'member_choice', 'conservator_or_court'] as const;
 export type GrantBasis = (typeof GRANT_BASES)[number];
 
 /** The part of a member record the rules need. */
@@ -51,6 +52,12 @@ export interface GrantFacts {
   starts_on: string | null;
   expires_on: string | null;
   revoked_at: string | null;
+  /** Empty until the person who approves it has: a grant gives nothing before that (MEMB-058). Left out: approved. */
+  approved_at?: string | Date | null;
+  /** The Episodes the helper was limited to. Empty: every Episode that is not sensitive. */
+  episodes?: string[];
+  /** Of the named sensitive Episodes, those the member's permission on file covers today. Worked out when the grant is read. */
+  sensitive_ok?: string[];
 }
 
 export type Viewer =
@@ -63,9 +70,12 @@ export interface Item {
   minorConsent?: boolean;
   /** Marked sensitive by staff (sensitive document, sensitive service). Never shown to a helper in this release. */
   sensitive?: boolean;
+  /** The Episode the item belongs to, when it belongs to one, and whether that Episode is sensitive (modules/members/episode-privacy.ts). */
+  episodeId?: string | null;
+  episodeSensitive?: boolean;
 }
 
-export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'sensitive' | 'not_shown';
+export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'outside_episode' | 'not_approved' | 'sensitive' | 'not_shown';
 export type Decision = { allow: true; reason: 'own_record' | 'grant' } | { allow: false; reason: DenyReason };
 
 const day = (value: string | Date | null | undefined): string | null => {
@@ -117,6 +127,7 @@ export function grantProblem(grant: GrantFacts | null, member: MemberFacts, toda
   if (!grant) return 'no_grant';
   if (grant.member_id !== member.id) return 'not_this_member';
   if (grant.revoked_at) return 'grant_revoked';
+  if (grant.approved_at === null) return 'not_approved';
   const from = day(grant.starts_on);
   if (from && from > today) return 'grant_not_started';
   const until = day(grant.expires_on);
@@ -153,6 +164,12 @@ export function decide(viewer: Viewer, member: MemberFacts, item: Item, today: s
   const contactIssue = contactProblem(viewer.contact, today);
   if (contactIssue) return { allow: false, reason: contactIssue };
   if (item.sensitive) return { allow: false, reason: 'sensitive' };
+  if (item.episodeId) {
+    const named = viewer.grant.episodes ?? [];
+    if (named.length && !named.includes(item.episodeId)) return { allow: false, reason: 'outside_episode' };
+    // A sensitive Episode is never included unless it is named and the member's permission for it is on file.
+    if (item.episodeSensitive && !(viewer.grant.sensitive_ok ?? []).includes(item.episodeId)) return { allow: false, reason: 'sensitive' };
+  }
   const ceiling = scopeCeiling(viewer.contact);
   if (!viewer.grant.scopes.includes(item.scope) || !ceiling.includes(item.scope)) return { allow: false, reason: 'outside_scope' };
   return { allow: true, reason: 'grant' };

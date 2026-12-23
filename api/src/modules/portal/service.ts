@@ -17,7 +17,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
-  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
+  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
 import { readUpload } from './wired.js';
@@ -27,10 +27,23 @@ import { addressOf, addressState, loadPerson } from '../messaging/people.js';
 import { itemWords, langOf } from '../messaging/rules.js';
 import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
+import { canDisclose } from '../clinical/consents.js';
+import type { DisclosureCategory } from '../clinical/rules.js';
+import { createTask } from '../clinical/common.js';
+import { approveAsked, askForApproval, mayApprove, withdrawApproval } from '../members/grant-approval.js';
+import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { systemCtxFor } from '../workflow/store.js';
+import { fieldError } from '../../platform/actions.js';
 
 // ---------- Settings (every value is a setting, none is a confirmed rule) ----------
 
 export interface PortalSettings {
+  /** The person who checks a helper's proof and the person who approves the grant are different (research proposal, not confirmed). */
+  two_people: boolean;
+  /** The documents the agency accepts as proof, per basis. None is shipped as fact. */
+  proof_policy: Partial<Record<GrantBasis, string>>;
+  /** Days before a grant ends that staff get a task. Research default 30, not confirmed. */
+  grant_reminder_days: number;
   /** Hours a link invitation stays usable. Research default 72, not confirmed. */
   invite_hours: number;
   /** Minutes an assisted set-up started on a staff device stays usable. Not confirmed. */
@@ -51,7 +64,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------
@@ -64,6 +77,48 @@ export const EXPIRED_LINK = 'This link has expired. Please call us.';
 const expiredLink = () => new HttpError(410, 'link_expired', EXPIRED_LINK);
 
 export const todayIn = dayIn;
+const formatDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+const fullName = (c: { first_name: string; last_name: string }) => `${c.first_name} ${c.last_name}`.trim();
+
+/** Has the member signed permission for this helper to receive this kind of information? A release naming the helper, in force today. */
+async function permits(ctx: Ctx, memberId: string, contact: ContactRow, category: DisclosureCategory): Promise<boolean> {
+  const answer = await canDisclose(ctx, { memberId, category, recipientName: fullName(contact), purpose: 'patient_request' });
+  return answer.allowed && answer.basis === 'release_of_information';
+}
+
+/** What staff may tell each helper, in plain words, and on what basis (MEMB-049): a working grant, a signed release, or nothing. */
+export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'grant' | 'consent' | 'none' }>> {
+  const out = new Map<string, { words: string; basis: 'grant' | 'consent' | 'none' }>();
+  const member = await loadMember(ctx.agency.id, memberId);
+  if (!member) return out;
+  const today = todayIn(ctx.agency.timezone);
+  const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+  const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.member_id = $2 and g.revoked_at is null`, [ctx.agency.id, memberId]);
+  for (const contact of contacts) {
+    const grant = grants.find((g) => g.contact_id === contact.id) ?? null;
+    const scopes = effectiveScopes(grant, contact, member, today);
+    if (contactProblem(contact, today) === null && !member.safety_hold && !member.is_minor_consent && (await permits(ctx, memberId, contact, 'general_medical'))) out.set(contact.id, { basis: 'consent', words: `May discuss care${contact.may_schedule ? ' and appointments' : ''} (signed release)` });
+    else if (scopes.length) out.set(contact.id, { basis: 'grant', words: `May be told about: ${scopes.map((s) => SCOPE_WORDS[s].toLowerCase()).join(', ')} (grant)` });
+    else out.set(contact.id, { basis: 'none', words: member.safety_hold ? 'Do not share. A safety hold is on this member.' : 'Do not share. No grant or signed release on file.' });
+  }
+  return out;
+}
+
+/** Of the sensitive Episodes a grant names, those the member's permission on file covers today. A withdrawn permission ends the access. */
+async function sensitiveAllowed(agency: AgencyRow, grant: GrantRow, contact: ContactRow): Promise<string[]> {
+  if (grant.basis !== 'member_choice' || !grant.episodes?.length) return [];
+  const sensitive = await sensitiveEpisodes(agency.id, grant.member_id);
+  const ctx = portalCtx(agency, 'Member website');
+  const out: string[] = [];
+  for (const id of grant.episodes) {
+    const info = sensitive.get(id);
+    if (!info || info.never) continue;
+    const answers = await Promise.all(info.categories.map((c) => permits(ctx, grant.member_id, contact, c)));
+    if (answers.every(Boolean)) out.push(id);
+  }
+  return out;
+}
 const hashToken = (token: string) => createHash('sha256').update(`portal:${token}`).digest('hex');
 const clip = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 
@@ -86,8 +141,9 @@ const CONTACT_COLUMNS = `id, member_id, first_name, last_name, relationship, ema
   coalesce(may_receive_messages, false) as may_receive_messages, coalesce(may_sign, false) as may_sign, authority_basis, valid_from::text as valid_from, valid_until::text as valid_until, revoked_on::text as revoked_on, (deleted_at is not null) as deleted`;
 export interface ContactRow extends ContactFacts { first_name: string; last_name: string; relationship: string | null; email: string | null; authority_basis: string | null }
 
-const GRANT_COLUMNS = `g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at, g.revoked_by_name, g.revoked_reason, g.created_by_name, g.created_at`;
-export interface GrantRow extends GrantFacts { revoked_by_name: string | null; revoked_reason: string | null; created_by_name: string; created_at: Date }
+const GRANT_COLUMNS = `g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at, g.revoked_by_name, g.revoked_reason, g.created_by_name, g.created_at,
+  g.episodes, g.proof, g.checked_by, g.checked_by_name, g.approved_at, g.approved_by_name`;
+export interface GrantRow extends GrantFacts { revoked_by_name: string | null; revoked_reason: string | null; created_by_name: string; created_at: Date; episodes: string[]; proof: string | null; checked_by: string | null; checked_by_name: string | null; approved_at: Date | null; approved_by_name: string | null }
 
 export interface AccountRow {
   id: string; agency_id: string; user_id: string; kind: 'member' | 'helper'; member_id: string | null; contact_name: string | null; status: string; lang: string;
@@ -167,6 +223,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
     if (!contact || !member || member.id === own?.id) continue;
     const scopes = effectiveScopes(grant, contact, member, today);
     if (!scopes.length) continue;
+    grant.sensitive_ok = await sensitiveAllowed(agency, grant, contact);
     usable.set(member.id, { grant, contact, member, scopes });
     people.push({ member_id: member.id, name: displayName(member), self: false, scopes: shownOf(agency, scopes), grant_id: grant.id });
   }
@@ -704,6 +761,9 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
   if (!member) throw notFound('Member');
   const today = todayIn(ctx.agency.timezone);
   const settings = portalSettings(ctx.agency);
+  const sensitive = await sensitiveEpisodes(ctx.agency.id, memberId);
+  const told = await mayBeTold(ctx, memberId);
+  const approvable = await mayApprove(ctx);
   const [account] = await query<AccountRow & { email: string }>(`select pa.*, u.email from portal_account pa join "user" u on u.id = pa.user_id where pa.agency_id = $1 and pa.member_id = $2 order by (pa.status = 'active') desc, pa.created_at desc limit 1`, [ctx.agency.id, memberId]);
   const invites = await query<InviteRow>(`select id, kind, contact_id, email, expires_at, attempts, identity_method, used_at, revoked_at, created_by_name, created_at from portal_invite where agency_id = $1 and member_id = $2 order by created_at desc limit 10`, [ctx.agency.id, memberId]);
   const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null order by first_name`, [ctx.agency.id, memberId]);
@@ -728,14 +788,16 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
       const mine = grants.filter((g) => g.contact_id === c.id);
       const current = mine.find((g) => !g.revoked_at) ?? null;
       return {
+        may_be_told: told.get(c.id) ?? null,
         contact: { id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), relationship: c.relationship, email: c.email, is_guardian: c.is_guardian, valid_until: c.valid_until, revoked_on: c.revoked_on },
         ceiling: scopeCeiling(c),
-        grant: current ? { id: current.id, scopes: current.scopes, basis: current.basis, starts_on: current.starts_on, expires_on: current.expires_on, created_by_name: current.created_by_name, has_account: Boolean(current.account_id), account_status: current.account_status, last_seen_at: current.account_last_seen, working_scopes: effectiveScopes(current, c, member, today), account_id: current.account_id } : null,
+        grant: current ? { id: current.id, episodes: current.episodes, proof: current.proof, checked_by_name: current.checked_by_name, approved_at: current.approved_at, approved_by_name: current.approved_by_name, can_approve: !current.approved_at && approvable.has(c.id), expired: Boolean(current.expires_on && current.expires_on < today), scopes: current.scopes, basis: current.basis, starts_on: current.starts_on, expires_on: current.expires_on, created_by_name: current.created_by_name, has_account: Boolean(current.account_id), account_status: current.account_status, last_seen_at: current.account_last_seen, working_scopes: effectiveScopes(current, c, member, today), account_id: current.account_id } : null,
         past: mine.filter((g) => g.revoked_at).map((g) => ({ id: g.id, revoked_at: g.revoked_at, revoked_by_name: g.revoked_by_name, revoked_reason: g.revoked_reason })),
       };
     }),
     todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
-    episodes: await query<{ id: string; label: string }>(`select e.id, concat_ws(' · ', e.number, p.name) as label from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' order by e.created_at desc`, [ctx.agency.id, memberId]),
+        episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
+      .map((e) => ({ ...e, label: [e.number, e.program].filter(Boolean).join(' · '), open: e.stage !== 'closed', sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
     change: await pendingChange(ctx.agency.id, memberId),
     todo_notice: await noticePreview(ctx, memberId, member.written_language),
@@ -768,8 +830,14 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   return { ok: true };
 }
 
-export interface GrantInput { contact_id?: string; scopes?: string[]; basis?: string; starts_on?: string | null; expires_on?: string | null }
+export interface GrantInput { contact_id?: string; scopes?: string[]; basis?: string; starts_on?: string | null; expires_on?: string | null; episodes?: string[]; proof?: string | null }
 const dateOrNull = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+/** The day the member turns 18, kept like ageOn: a 29 February birthday falls on 28 February in years without one. */
+const eighteenth = (dob: string) => {
+  const year = Number(dob.slice(0, 4)) + 18; const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return `${year}-${dob.slice(5, 10) === '02-29' && !leap ? '02-28' : dob.slice(5, 10)}`;
+};
+const BASIS_WORDS: Record<GrantBasis, string> = { parent_guardian_of_minor: 'Parent or guardian of a minor', conservator: 'Conservator', court_order: 'Court order', member_choice: 'Chosen by the member', conservator_or_court: 'Conservator or court order' };
 
 export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | null, input: GrantInput) {
   const member = await loadMember(ctx.agency.id, memberId);
@@ -781,47 +849,98 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
     if (!existing || existing.revoked_at) throw notFound('Grant');
   }
   const contactId = existing?.contact_id ?? input.contact_id;
-  const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, contactId ?? null, memberId]);
-  if (!contact) throw badRequest('Choose a person from the member’s family and helpers.');
+  const [contact] = await query<ContactRow & { linked_member_id: string | null }>(`select ${CONTACT_COLUMNS}, linked_member_id from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, contactId ?? null, memberId]);
+  if (!contact) throw fieldError('contact_id', 'Choose a person from the member’s family and helpers.');
+  if (contact.linked_member_id === memberId) throw fieldError('contact_id', 'This helper record is the member’s own. A person is not their own helper.');
   const scopes = [...new Set((input.scopes ?? existing?.scopes ?? []).filter(isScope))];
-  if (!scopes.length) throw badRequest('Choose at least one thing this helper may see.');
+  if (!scopes.length) throw fieldError('scopes', 'Choose at least one thing this helper may see.');
   const ceiling = scopeCeiling(contact);
   const over = scopes.filter((s) => !ceiling.includes(s));
-  if (over.length) throw badRequest(`The family or helper record does not allow: ${over.map((s) => SCOPE_WORDS[s]).join(', ')}. Change what they may do on that record first.`);
+  if (over.length) throw fieldError('scopes', `The family or helper record does not allow: ${over.map((s) => SCOPE_WORDS[s]).join(', ')}. Change what they may do on that record first.`);
   const basis = (input.basis ?? existing?.basis) as GrantBasis;
-  if (!GRANT_BASES.includes(basis)) throw badRequest('Choose why this person may help.');
-  // Never invented: these refusals come straight from the requirement rows (PORT-006, PORT-069).
+  if (!GRANT_BASES.includes(basis) || (basis === 'conservator_or_court' && existing?.basis !== basis)) throw fieldError('basis', 'Choose why this person may help.');
+  // Never invented: these refusals come straight from the requirement rows (PORT-006, PORT-069, MEMB-054, 056).
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
-  if (basis === 'parent_guardian_of_minor' && !memberMayHaveAccount(member.date_of_birth, today, 0)) throw badRequest('Add the member’s date of birth first.');
-  if (basis === 'parent_guardian_of_minor' && memberMayHaveAccount(member.date_of_birth, today, 18)) throw badRequest('This member is 18 or older. A parent’s or guardian’s grant ends at 18; choose another reason or ask the member.');
-  const expires = input.expires_on === undefined ? existing?.expires_on ?? null : dateOrNull(input.expires_on);
-  if (!expires) throw badRequest('Choose the date this grant ends.');
-  if (expires < today) throw badRequest('The end date is in the past.');
-  if (contact.valid_until && expires > contact.valid_until) throw badRequest(`This helper’s authority on record ends on ${contact.valid_until}. The grant cannot end later than that.`);
+  const age = ageOn(member.date_of_birth, today);
+  if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
+  if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older. A parent’s or guardian’s grant ends at 18. For an adult choose Conservator, Court order or Chosen by the member.');
+  if (basis === 'member_choice') {
+    if (age! < 18) throw fieldError('basis', 'A member under 18 cannot choose a helper. Choose the parent’s or guardian’s basis, or a court order.');
+    if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw fieldError('basis', `Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`);
+  }
+  let expires = input.expires_on === undefined ? existing?.expires_on ?? null : dateOrNull(input.expires_on);
+  if (!expires) throw fieldError('expires_on', 'Choose the date this grant ends.');
+  if (expires <= today) throw fieldError('expires_on', 'Choose a date after today.');
+  let note: string | null = null;
+  if (basis === 'parent_guardian_of_minor' && expires > eighteenth(member.date_of_birth!)) {
+    expires = eighteenth(member.date_of_birth!);
+    note = `The end date was shortened to the member’s 18th birthday, ${formatDay(expires)}.`;
+  }
+  if (contact.valid_until && expires > contact.valid_until) throw fieldError('expires_on', `This helper’s authority on record ends on ${formatDay(contact.valid_until)}. The grant cannot end later than that.`);
+  const settings = portalSettings(ctx.agency);
+  const proof = clip(input.proof ?? existing?.proof ?? '', 1000) || (basis === 'member_choice' ? 'The member’s signed release of information' : '');
+  if (!proof) throw fieldError('proof', `Describe the proof of authority you checked. ${settings.proof_policy[basis] ?? 'The agency has not recorded which documents it accepts (proof policy not set).'}`);
+
+  // The Episodes named (none: every Episode that is not sensitive). A sensitive one is named only by an adult who chose the helper and permitted it.
+  const episodes = [...new Set(input.episodes ?? existing?.episodes ?? [])];
+  if (episodes.length) {
+    const own = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and id = any($3::uuid[])`, [ctx.agency.id, memberId, episodes]);
+    if (own.length !== episodes.length) throw fieldError('episodes', 'Choose Episodes of this member.');
+    const sensitive = await sensitiveEpisodes(ctx.agency.id, memberId);
+    for (const id of episodes) {
+      const info = sensitive.get(id);
+      if (!info) continue;
+      if (info.never) throw fieldError('episodes', 'An Episode the member consented to alone as a minor is never shared.');
+      if (basis !== 'member_choice') throw fieldError('episodes', 'A sensitive Episode can be named only when an adult member chose the helper.');
+      for (const category of info.categories) if (!(await permits(ctx, memberId, contact, category))) throw fieldError('episodes', `The member’s signed permission naming ${fullName(contact)} does not cover everything in a sensitive Episode. Add it under Consents first.`);
+    }
+  }
   const starts = input.starts_on === undefined ? existing?.starts_on ?? today : dateOrNull(input.starts_on) ?? today;
+
+  // A change that lets the helper see more, or longer, is approved again. Taking something away is not.
+  const widens = !existing || existing.basis !== basis || proof !== existing.proof || scopes.some((s) => !existing!.scopes.includes(s)) || expires > String(existing.expires_on) || starts < String(existing.starts_on)
+    || (existing.episodes.length > 0 && (!episodes.length || episodes.some((e) => !existing!.episodes.includes(e)))) || episodes.some((e) => !existing!.episodes.includes(e));
+  const approval = !widens ? null : settings.two_people ? { at: null, by: null, name: null } : { at: now(), by: ctx.user.id, name: ctx.user.name };
   const at = now();
   let id = existing?.id ?? null;
   if (existing) {
-    await query(`update portal_grant set scopes = $3, basis = $4, starts_on = $5, expires_on = $6, updated_at = $7 where agency_id = $1 and id = $2`, [ctx.agency.id, existing.id, scopes, basis, starts, expires, at]);
+    await query(`update portal_grant set scopes = $3, basis = $4, starts_on = $5, expires_on = $6, episodes = $7, proof = $8, updated_at = $9 where agency_id = $1 and id = $2`, [ctx.agency.id, existing.id, scopes, basis, starts, expires, episodes, proof, at]);
+    if (approval) await query(`update portal_grant set checked_by = $3, checked_by_name = $4, approved_at = $5, approved_by = $6, approved_by_name = $7 where agency_id = $1 and id = $2`, [ctx.agency.id, existing.id, ctx.user.id, ctx.user.name, approval.at, approval.by, approval.name]);
   } else {
     const [open] = await query(`select 1 from portal_grant where agency_id = $1 and contact_id = $2 and revoked_at is null`, [ctx.agency.id, contact.id]);
     if (open) throw conflict('This helper already has a grant. Change it or end it first.');
     const [account] = await query<{ account_id: string }>(`select account_id from portal_grant where agency_id = $1 and contact_id = $2 and account_id is not null order by created_at desc limit 1`, [ctx.agency.id, contact.id]);
-    const [row] = await query<{ id: string }>(`insert into portal_grant (agency_id, member_id, contact_id, account_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning id`,
-      [ctx.agency.id, memberId, contact.id, account?.account_id ?? null, scopes, basis, starts, expires, ctx.user.id, ctx.user.name, at]);
+    const [row] = await query<{ id: string }>(`insert into portal_grant (agency_id, member_id, contact_id, account_id, scopes, basis, starts_on, expires_on, episodes, proof, checked_by, checked_by_name, approved_at, approved_by, approved_by_name, created_by, created_by_name, created_at, updated_at)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$11,$12,$16,$16) returning id`,
+      [ctx.agency.id, memberId, contact.id, account?.account_id ?? null, scopes, basis, starts, expires, episodes, proof, ctx.user.id, ctx.user.name, approval!.at, approval!.by, approval!.name, at]);
     id = row!.id;
   }
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member website`, ip: ctx.ip, userAgent: ctx.userAgent });
-  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: existing ? 'grant_changed' : 'grant_created', detail: { grant: id, scopes, basis, expires_on: expires } });
-  return { ok: true, id };
+  const waiting = Boolean(approval && !approval.at);
+  if (waiting) await askForApproval(ctx, contact.id, `${BASIS_WORDS[basis]}. Proof: ${proof}. May see: ${scopes.map((s) => SCOPE_WORDS[s]).join(', ')}. Ends ${formatDay(expires)}.`.slice(0, 2000));
+  else if (approval) await withdrawApproval(ctx, contact.id);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member website`, reason: `${BASIS_WORDS[basis]}. Proof: ${proof}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: existing ? 'grant_changed' : 'grant_created', detail: { grant: id, scopes, basis, expires_on: expires, episodes } });
+  return { ok: true, id, note, waiting };
+}
+
+/** The second person's approval (MEMB-051, 058). The person who checked the proof does not approve it. */
+export async function approveGrant(ctx: Ctx, memberId: string, grantId: string) {
+  const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3 and g.revoked_at is null`, [ctx.agency.id, grantId, memberId]);
+  if (!grant) throw notFound('Grant');
+  if (grant.approved_at) throw conflict('This grant is already approved.');
+  if (grant.checked_by === ctx.user.id) throw forbidden('You checked the proof. Another person approves it.');
+  await approveAsked(ctx, grant.contact_id);
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'grant_approved', detail: { grant: grantId } });
+  return { ok: true };
 }
 
 export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
   if (!reason.trim()) throw badRequest('Write why this grant is ending.');
-  const rows = await query<{ member_id: string }>(`update portal_grant set revoked_at = $3, revoked_by = $4, revoked_by_name = $5, revoked_reason = $6, updated_at = $3 where agency_id = $1 and id = $2 and revoked_at is null returning member_id`, [ctx.agency.id, grantId, now(), ctx.user.id, ctx.user.name, clip(reason, 500)]);
+  const rows = await query<{ member_id: string; contact_id: string }>(`update portal_grant set revoked_at = $3, revoked_by = $4, revoked_by_name = $5, revoked_reason = $6, updated_at = $3 where agency_id = $1 and id = $2 and revoked_at is null returning member_id, contact_id`, [ctx.agency.id, grantId, now(), ctx.user.id, ctx.user.name, clip(reason, 500)]);
   if (!rows.length) throw notFound('Grant');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: rows[0]!.member_id, summary: 'Ended a helper’s grant in the member website', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId: rows[0]!.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'grant_revoked', detail: { grant: grantId } });
+  await withdrawApproval(ctx, rows[0]!.contact_id);
   return { ok: true };
 }
 
@@ -1027,6 +1146,20 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2`, [ctx.agency.id, grant.contact_id]);
   // The preview stands in for the helper's account, whether or not they have set one up yet.
   const accountId = grant.account_id ?? 'preview';
-  const asGrant = { ...grant, account_id: accountId };
+  const asGrant = { ...grant, account_id: accountId, sensitive_ok: contact ? await sensitiveAllowed(ctx.agency, grant, contact) : [] };
   return { ...base, viewer: { kind: 'helper', accountId, grant: asGrant, contact: contact ?? null }, self: false, scopes: contact ? shownOf(ctx.agency, effectiveScopes(asGrant, contact, member, today)) : [], actorName: contact ? `${contact.first_name} ${contact.last_name}`.trim() : 'Helper' };
+}
+
+/** One follow-up task for each grant that ends soon, with no health detail (MEMB-062). Run with the other daily upkeep. */
+export async function remindEndingGrants(agencyId?: string): Promise<void> {
+  const agencies = await query<AgencyRow>(`select * from agency where status = 'active' ${agencyId ? 'and id = $1' : ''}`, agencyId ? [agencyId] : []);
+  for (const agency of agencies) {
+    const today = todayIn(agency.timezone);
+    const ending = await query<{ id: string; member_id: string; lead: string | null; expires_on: string }>(
+      `select g.id, g.member_id, m.care_manager_id as lead, g.expires_on::text as expires_on from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
+        where g.agency_id = $1 and g.revoked_at is null and g.approved_at is not null and g.expires_on between $2::date and $2::date + $3::int
+          and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'grant_expiry:' || g.id)`,
+      [agency.id, today, portalSettings(agency).grant_reminder_days]);
+    for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
+  }
 }
