@@ -111,6 +111,11 @@ async function makeTables(): Promise<void> {
   }
   for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
     drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
+  // When a tagged record goes to another member (two files of one person joined, or apart again), the words kept about it go along.
+  const about: string[] = []; for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) about.push(table, c.object, c.id);
+  if (about.length) for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
+    const table = tableOf(def); await alone(`drop trigger if exists tags_to_records on ${table}; create trigger tags_to_records after update of member_id on ${table} for each row when (new.sensitive_tags is not null and old.member_id is distinct from new.member_id) execute function tags_to_records('${def.key}', ${about.map((a) => `'${a}'`).join(', ')});`);
+  }
   // The audit trail stays readable for everyone who may read it: who, when and which fields, without what stood in them.
   await alone(`alter table audit_log add column if not exists sealed_changes jsonb; drop trigger if exists zz_seal on audit_log; create trigger zz_seal before insert or update of changes, record_label on audit_log for each row execute function seal_audit();`);
 }

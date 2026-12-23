@@ -8,7 +8,7 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 
-/** The database's answer to "is this row open?". Without a setting nothing is open. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
+/** The database's answer to "is this row open?". Without a setting nothing is open. A row written about a record looks at that record's real tags (`ss_tags_of`), also when it is closed to the writer: its words are then refused, or sealed in the audit trail, never kept in plain text. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
 export const TAG_FUNCTIONS = `create extension if not exists pgcrypto;
 create or replace function ss_tags_open(member uuid, tags text[]) returns boolean language sql stable parallel safe as $f$
   select coalesce(cardinality(tags), 0) = 0 or current_setting('app.tags', true) = '*'
@@ -32,17 +32,22 @@ create or replace function tags_from_parent() returns trigger language plpgsql a
     new.sensitive_tags := found_tags; new.member_of_tags := found_member; return new; end $f$;
 create or replace function tags_to_children() returns trigger language plpgsql as $f$ begin
     execute format('update public.%I set sensitive_tags = $1, member_of_tags = $2 where %I = $3', tg_argv[0], tg_argv[1]) using new.sensitive_tags, new.member_id, new.id; return null; end $f$;
-create or replace function tags_from_record() returns trigger language plpgsql as $f$ declare kind text := to_jsonb(new)->>tg_argv[0]; begin
-    new.sensitive_tags := null; new.member_of_tags := null;
-    if exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || kind) and attname = 'sensitive_tags') then
-      execute format('select sensitive_tags, member_id from public.%I where id::text = $1', 'o_' || kind) into new.sensitive_tags, new.member_of_tags using to_jsonb(new)->>tg_argv[1]; end if;
-    return new; end $f$;
+create or replace function ss_tags_of(kind text, record text, out tags text[], out member uuid) language plpgsql as $f$ declare was text := coalesce(current_setting('app.tags', true), ''); begin
+    if not exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || kind) and attname = 'sensitive_tags') then return; end if;
+    perform set_config('app.tags', '*', true); execute format('select sensitive_tags, member_id from public.%I where id::text = $1', 'o_' || kind) into tags, member using record; perform set_config('app.tags', was, true); end $f$;
+create or replace function tags_from_record() returns trigger language plpgsql as $f$ declare found record; begin
+    select * into found from ss_tags_of(to_jsonb(new)->>tg_argv[0], to_jsonb(new)->>tg_argv[1]); new.sensitive_tags := found.tags; new.member_of_tags := found.member; return new; end $f$;
+create or replace function tags_to_records() returns trigger language plpgsql as $f$ declare was text := coalesce(current_setting('app.tags', true), ''); i int; begin
+    perform set_config('app.tags', '*', true);
+    for i in 1 .. tg_nargs - 1 by 3 loop execute format('update public.%I set member_of_tags = $1 where agency_id = $2 and %I = $3 and %I::text = $4', tg_argv[i], tg_argv[i + 1], tg_argv[i + 2]) using new.member_id, new.agency_id, tg_argv[0], new.id::text; end loop;
+    perform set_config('app.tags', was, true); return null; end $f$;
 create or replace function seal_audit() returns trigger language plpgsql as $f$ declare tags text[]; begin
-    if new.object is null or new.record_id is null or not exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || new.object) and attname = 'sensitive_tags') then return new; end if;
-    execute format('select sensitive_tags from public.%I where id::text = $1', 'o_' || new.object) into tags using new.record_id;
+    if new.object is null or new.record_id is null then return new; end if; select t.tags into tags from ss_tags_of(new.object, new.record_id) t;
     if tags is null then return new; end if;
     new.record_label := 'Restricted record'; new.restricted := true;
-    if new.changes is not null and new.sealed_changes is null then new.sealed_changes := ss_seal_json(new.changes, new.agency_id);
+    if new.changes is not null and new.sealed_changes is null then
+      -- Work that opened no tag has no key: the line stays, without the words.
+      if coalesce(current_setting('app.tag_key', true), '') <> '' then new.sealed_changes := ss_seal_json(new.changes, new.agency_id); end if;
       new.changes := (select jsonb_object_agg(k, '{"from": "(hidden)", "to": "(hidden)"}'::jsonb) from jsonb_object_keys(new.changes) k); end if;
     return new; end $f$;`;
 
