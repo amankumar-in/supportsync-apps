@@ -23,9 +23,10 @@ async function putFile(file: File, object: string, id: string): Promise<string> 
   uploaded.set(file, r.document.id); return r.document.id;
 }
 
-export function NoteEditor({ object, id, start, draft, hint, okText, problem, onSave, onCancel }: {
+export function NoteEditor({ object, id, start, draft, hint, okText, problem, word = 'Note', quiet, attach, onSave, onCancel }: {
   object: string; id: string; start?: string | null; /** Keeps what is typed until it is saved. An entry that is edited has no draft. */ draft?: boolean; hint?: string; okText: string;
-  problem?: { text: string; hold: boolean } | null; onSave: (note: Note, hold?: boolean) => Promise<void>; onCancel: () => void;
+  /** What is being written, as the box names it. */ word?: string; /** Does not take the cursor when it appears. */ quiet?: boolean; /** Offers files also where nothing is kept as a draft. */ attach?: boolean;
+  problem?: { text: string; hold: boolean } | null; onSave: (note: Note, hold?: boolean) => Promise<void>; onCancel?: () => void;
 }) {
   const { meta, can } = useMeta(); const client = useQueryClient(); const [html, setHtml] = useState(start ?? ''); const [files, setFiles] = useState<File[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [kept, setKept] = useState<'saving' | 'saved' | null>(null); const last = useRef(start ?? ''); const wait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -46,7 +47,7 @@ export function NoteEditor({ object, id, start, draft, hint, okText, problem, on
   // Leaving the page within that moment still keeps the last words.
   useEffect(() => () => { clearTimeout(wait.current); if (!done.current) void sendRef.current(latest.current); }, []);
   const save = async (hold?: boolean) => {
-    const text = htmlToText(html); if (!text && !files.length) { setError('Note is required.'); return; }
+    const text = htmlToText(html); if (!text && !files.length) { setError(`${word} is required.`); return; }
     setBusy(true); setError(null); clearTimeout(wait.current);
     try {
       const ids = []; for (const f of files) ids.push(await putFile(f, object, id));
@@ -54,16 +55,16 @@ export function NoteEditor({ object, id, start, draft, hint, okText, problem, on
       if (ids.length) void client.invalidateQueries({ queryKey: documentsKey });
     } catch (e) { if (e instanceof Error) setError(e.message); } finally { setBusy(false); }
   };
-  const cancel = () => { clearTimeout(wait.current); done.current = true; if (draft) void sendRef.current(''); onCancel(); };
+  const cancel = () => { clearTimeout(wait.current); done.current = true; if (draft) void sendRef.current(''); onCancel?.(); };
   return (
     <div className="at-note">
       <Notice of={[problem ? { tone: 'bad', title: problem.text, action: problem.hold && <Button size="small" onClick={() => void save(true)}>Ask privacy officer</Button> } : error ? { tone: 'bad', title: error } : null]} />
-      <RichTextEditor short focus value={html} onChange={change} suggest={suggest} placeholder="Note, @ to mention" ariaLabel="Note" minRows={3} onSubmit={() => void save()} />
+      <RichTextEditor short focus={!quiet} value={html} onChange={change} suggest={suggest} placeholder={`${word}, @ to mention`} ariaLabel={word} minRows={3} onSubmit={() => void save()} />
       {files.length > 0 && <ul className="at-files">{files.map((f) => <li key={`${f.name}${f.size}`}><Icon name="file" size={16} /><span>{f.name}</span><Button type="text" size="small" aria-label={`Remove ${f.name}`} icon={<Icon name="close" />} onClick={() => setFiles(files.filter((x) => x !== f))} /></li>)}</ul>}
       {(hint || kept) && <div className="at-by" aria-live="polite">{[hint, kept === 'saving' ? 'Saving draft' : kept === 'saved' ? 'Draft saved' : null].filter(Boolean).join('. ')}</div>}
       <div className="ss-activity-composer-foot">
-        {draft && can('document.create') ? <Upload multiple showUploadList={false} beforeUpload={(f) => { setFiles((was) => [...was, f]); return false; }}><Button type="text" icon={<Icon name="attach" />}>Attach</Button></Upload> : <span />}
-        <span className="at-do"><Button onClick={cancel}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{okText}</Button></span>
+        {(draft || attach) && can('document.create') ? <Upload multiple showUploadList={false} beforeUpload={(f) => { setFiles((was) => [...was, f]); return false; }}><Button type="text" icon={<Icon name="attach" />}>Attach</Button></Upload> : <span />}
+        <span className="at-do">{onCancel && <Button onClick={cancel}>Cancel</Button>}<Button type="primary" loading={busy} onClick={() => void save()}>{okText}</Button></span>
       </div>
     </div>
   );

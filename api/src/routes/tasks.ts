@@ -6,7 +6,7 @@ import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { forbidden, notFound } from '../lib/errors.js';
 import '../modules/tasks/actions.js';
 import { myDay } from '../modules/tasks/my-day.js';
-import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
+import { addComment, orderSubtasks, REACTIONS, reactToComment, subtaskCounts, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
 import { offOn } from '../modules/tasks/away.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, supervises, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
@@ -23,9 +23,9 @@ export async function taskRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/tasks/:id/comments', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Task');
-    const body = z.object({ body: z.string().max(5000) }).parse(request.body);
+    const body = z.object({ body: z.string().max(5000).default(''), rich: z.string().max(200_000).nullish(), files: z.array(z.uuid()).max(20).optional(), mentions: z.array(z.string().max(64)).max(20).optional() }).parse(request.body);
     reply.code(201);
-    return addComment(ctx, request.params.id, body.body);
+    return addComment(ctx, request.params.id, body.body, body);
   });
 
   app.post<{ Params: { id: string } }>('/api/tasks/:id/restore', async (request) => {
@@ -86,6 +86,23 @@ export async function taskRoutes(app: FastifyInstance) {
     return takeTasks(ctx, z.object({ ids: z.array(z.uuid()).min(1).max(200) }).parse(request.body).ids);
   });
 
+  app.post<{ Params: { id: string } }>('/api/tasks/comments/:id/react', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Comment');
+    return reactToComment(ctx, request.params.id, z.object({ emoji: z.enum(REACTIONS) }).parse(request.body).emoji);
+  });
+  app.get('/api/tasks/subtask-counts', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.view');
+    return { counts: await subtaskCounts(ctx) };
+  });
+  app.put<{ Params: { id: string } }>('/api/tasks/:id/subtask-order', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Task');
+    await orderSubtasks(ctx, request.params.id, z.object({ ids: z.array(z.uuid()).max(200) }).parse(request.body).ids);
+    return { ok: true };
+  });
+
   // ----- To Do setup (benchmark EHR To Do Configuration) -----
   app.get('/api/tasks/setup', async (request) => {
     const ctx = await requireMember(request);
@@ -98,6 +115,8 @@ export async function taskRoutes(app: FastifyInstance) {
     const body = z.object({
       statuses: z.array(z.object({ key: z.string().max(40), label: z.string().min(1).max(60), category: z.enum(['open', 'in_progress', 'waiting', 'done', 'cancelled']), active: z.boolean() })).max(60),
       memberRequired: z.array(z.string().max(60)).max(100),
+      evidenceTypes: z.array(z.string().max(60)).max(100).optional(),
+      deleteOthers: z.boolean().optional(),
       dailyCapacity: z.number().int().min(1).max(50).optional(),
       dueDays: z.object({ urgent: z.number().int().min(0).max(60), high: z.number().int().min(0).max(60), normal: z.number().int().min(0).max(60), low: z.number().int().min(0).max(60) }).optional(),
     }).parse(request.body);

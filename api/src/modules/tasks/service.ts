@@ -8,8 +8,9 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { noteMarks, readNote } from '../../platform/notes.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
@@ -131,7 +132,7 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   const copy: Record<string, unknown> = {
     subject: t.subject, type: t.type, priority: t.priority, status: 'open', due_date: due, due_time: t.due_time, remind_at: remind, assignee_id: t.assignee_id, backup_assignee_id: t.backup_assignee_id,
     team_queue: t.team_queue, queue_id: t.queue_id, parent_task_id: t.parent_task_id, start_date: start, repeat_of: String(t.id), member_id: t.member_id, episode_id: t.episode_id, referral_id: t.referral_id, lead_id: t.lead_id, organization_id: t.organization_id, contact_id: t.contact_id, opportunity_id: t.opportunity_id,
-    description: t.description, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
+    description: t.description, description_rich: t.description_rich, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
   };
   await createRecord(ctx, 'task', copy, { system: true, reason: `Repeats: next after ${String(t.number ?? t.id)}` });
 }
@@ -242,18 +243,20 @@ export async function deletedTasks(ctx: Ctx) {
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */
-export async function addComment(ctx: Ctx, taskId: string, body: string): Promise<{ id: string; not_told: string[] }> {
+export async function addComment(ctx: Ctx, taskId: string, body: string, more: { rich?: string | null; files?: string[]; mentions?: string[] } = {}): Promise<{ id: string; not_told: string[] }> {
   const task = await getRecord(ctx, 'task', taskId);
   if (!ctx.can('task.view')) throw forbidden();
-  const text = body.trim();
+  const note = more.rich ? readNote(more.rich) : null;
+  const text = (note?.text ?? body).trim() || (more.files?.length ? 'Attached files.' : '');
   if (!text) throw badRequest('Write a comment first.');
   if (text.length > 5000) throw badRequest('Keep a comment under 5,000 characters.');
   const members = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((m) => m.user_id));
-  const mentions = [...new Set([...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!))].filter((id) => members.has(id));
+  const mentions = [...new Set([...[...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!), ...(more.mentions ?? [])])].filter((id) => members.has(id));
+  const marks = await noteMarks(ctx, 'task', taskId, text, note?.html ?? null, { files: more.files });
   const at = now();
   const [row] = await query<{ id: string }>(
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'task',$2,'comment',null,$3,$4,false,$5,$6,$5,$5) returning id`,
-    [ctx.agency.id, task.id, text, JSON.stringify({ mentions }), at, ctx.user.id],
+    [ctx.agency.id, task.id, text, JSON.stringify({ ...marks, mentions }), at, ctx.user.id],
   );
   const plain = text.replace(/@\[([^\]]+)\]\([^)]+\)/g, '@$1');
   // Someone mentioned who cannot open what the task is about is told nothing, and the writer hears who.
@@ -270,3 +273,39 @@ export async function runTaskJobsForAll(): Promise<void> {
   try { await runTaskJobs(); } catch (error) { console.error('Task jobs failed', error); }
 }
 export { systemCtx };
+
+/** The reactions a comment can carry (TASK-100). */
+export const REACTIONS = ['👍', '❤️', '🎉', '👀', '✅'] as const;
+
+export async function reactToComment(ctx: Ctx, commentId: string, emoji: (typeof REACTIONS)[number]): Promise<{ on: boolean }> {
+  const [comment] = await query<{ record_id: string; meta: { reactions?: Record<string, string[]> } | null }>(`select record_id, meta from activity where id = $1 and agency_id = $2 and object = 'task' and type = 'comment' and deleted_at is null`, [commentId, ctx.agency.id]);
+  if (!comment) throw notFound('Comment');
+  await getRecord(ctx, 'task', comment.record_id);
+  const all = comment.meta?.reactions ?? {};
+  const had = all[emoji] ?? [];
+  const on = !had.includes(ctx.user.id);
+  const next = { ...all, [emoji]: on ? [...had, ctx.user.id] : had.filter((id) => id !== ctx.user.id) };
+  if (!next[emoji]!.length) delete next[emoji];
+  await query(`update activity set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('reactions', $3::jsonb) where id = $1 and agency_id = $2`, [commentId, ctx.agency.id, JSON.stringify(next)]);
+  return { on };
+}
+
+/** How many subtasks each of these tasks has, and how many are done, as the person may see them (TASK-030). */
+export async function subtaskCounts(ctx: Ctx): Promise<Record<string, [number, number]>> {
+  const rows = await query<{ parent_task_id: string; id: string; status: string }>(`select parent_task_id, id, status from o_task where agency_id = $1 and parent_task_id is not null and deleted_at is null and status <> 'cancelled' and parent_task_id in (select parent_task_id from o_task where agency_id = $1 and parent_task_id is not null and deleted_at is null and status in ('open','in_progress','waiting') union select id from o_task where agency_id = $1 and status in ('open','in_progress','waiting') and deleted_at is null)`, [ctx.agency.id]);
+  const seen = await visibleIds(ctx, 'task', rows.map((r) => r.id));
+  const out: Record<string, [number, number]> = {};
+  for (const r of rows) {
+    if (!seen.has(r.id)) continue;
+    const n = (out[r.parent_task_id] ??= [0, 0]);
+    n[1] += 1; if (r.status === 'done') n[0] += 1;
+  }
+  return out;
+}
+
+/** Puts the subtasks of one task in the order given. */
+export async function orderSubtasks(ctx: Ctx, taskId: string, ids: string[]): Promise<void> {
+  await getRecord(ctx, 'task', taskId);
+  if (!ctx.can('task.edit')) throw forbidden();
+  for (const [i, id] of ids.entries()) await query(`update o_task set position = $4 where id = $1 and agency_id = $2 and parent_task_id = $3`, [id, ctx.agency.id, taskId, i + 1]);
+}

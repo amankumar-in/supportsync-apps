@@ -40,6 +40,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
     if (!t) return;
     form.setFieldsValue({ subject: t.subject, type: t.type ?? undefined, priority: t.priority ?? 'normal', description: t.description ?? '', due: t.due_in_days !== null && t.due_in_days !== undefined ? dayjs(today).add(Number(t.due_in_days), 'day') : undefined, ...(t.queue_id ? { queue_id: t.queue_id, assignee_id: undefined } : {}) });
     form.setFieldValue('_checklist', Array.isArray(t.checklist) ? t.checklist : null);
+    form.setFieldValue('_subtasks', String((t as unknown as { subtask_list?: string }).subtask_list ?? '').split('\n').map((x) => x.trim()).filter(Boolean));
   };
   const submit = async () => {
     const v = await form.validateFields();
@@ -51,6 +52,10 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null,
         description: v.description || null, checklist: form.getFieldValue('_checklist') ?? null,
       } });
+      // The template's subtasks go to the same person and member.
+      for (const subject of (form.getFieldValue('_subtasks') as string[] | undefined) ?? []) {
+        await api('/api/o/task', { json: { subject, status: 'open', parent_task_id: created.id, assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null } });
+      }
       void message.success(v.queue_id && !v.assignee_id ? 'Added to queue' : !v.assignee_id || v.assignee_id === meta.user.id ? 'Task added' : `Assigned to ${people.find((p) => p.value === v.assignee_id)?.label ?? 'user'}`);
       form.resetFields(); onCreated(created.id); onClose();
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add task.'); } finally { setBusy(false); }

@@ -51,6 +51,11 @@ export function useWaiting(): Set<string> {
   return new Set(ids);
 }
 
+/** For a task with subtasks: how many are done, of how many. */
+function useSubtasks(): Record<string, [number, number]> {
+  return useQuery({ queryKey: ['tasks', 'subtask-counts'], queryFn: () => api<{ counts: Record<string, [number, number]> }>('/api/tasks/subtask-counts'), staleTime: 30_000 }).data?.counts ?? {};
+}
+
 export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
@@ -60,6 +65,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const { option, personName } = useMeta();
   const done = task.status === 'done';
   const waiting = useWaiting().has(task.id);
+  const subs = useSubtasks()[task.id];
   const overdue = !done && task.due_date && task.due_date < today;
   const labels = (task._labels ?? {}) as Record<string, string | null>;
   const from = sourceLabel(task.source);
@@ -86,6 +92,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
+          {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
         </span>
       </button>

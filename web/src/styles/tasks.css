@@ -261,6 +261,10 @@
 .tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }
+.tk-basis { flex-basis: 100%; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.tk-reactions { display: flex; flex-wrap: wrap; gap: var(--ss-4); margin-top: var(--ss-4); }
+.tk-reactions .is-mine.ant-btn { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.tk-comment-files { margin: var(--ss-4) 0 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
 .tk-waiting { color: var(--ant-color-warning-text); }
 
 .tk-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ant-margin); }

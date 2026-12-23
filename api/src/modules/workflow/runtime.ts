@@ -1,6 +1,7 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { count } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -1361,6 +1362,11 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
           if (row.owner_id && (await notify(row.agency_id, row.owner_id, { title: `Overdue: ${row.title}${about}`, body: to.userId && to.userId !== row.owner_id ? 'Your supervisor has been told.' : null, link, kind: 'escalation' }))) told.push(row.owner_id);
           await run.log('step_escalated', row.step_key, { due: row.due_date, daysLate, told });
+          // The task keeps its own record of each escalation: when, and who was told (TASK-103, TASK-184).
+          if (row.task_id) {
+            const names = told.length ? (await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [told])).map((u) => u.name) : [];
+            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: nobody to tell' });
+          }
         });
         result.escalations += 1;
       }
