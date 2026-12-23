@@ -199,6 +199,8 @@ defineObject({
         if (account) {
           if (!next.contact_checked) throw fieldError('contact_checked', 'This member uses the member website. Say how you checked who asked for this change.');
           await ctx.query(`insert into portal_event (agency_id, member_id, actor_kind, actor_name, action, detail, at) values ($1,$2,'staff',$3,'contact_changed_checked',$4,$5)`, [ctx.agencyId, existing.id, ctx.userName, JSON.stringify({ identity_method: next.contact_checked }), now()]);
+          // The old phone or email is told too (PORT-038). A change the member sent in is warned where staff verify it, which can also leave it untold for safety.
+          if (next.contact_checked !== 'member_sent_it') await (await import('../modules/portal/changes.js')).warnOldContact(ctx.agencyId, existing.id);
         }
       }
       if (next.contact_checked !== undefined) next.contact_checked = null;

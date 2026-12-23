@@ -1212,7 +1212,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
   try {
     if (!(await toldBySending(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
     else {
-      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}` });
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}`, page: { item: `/todo/${todoId}`, section: '' } });
       notice = { sent: answer.sent, channel: answer.sent ? answer.channel : null, reasons: answer.sent ? (answer.waits ? [answer.waits] : []) : answer.reasons, at: now().toISOString() };
     }
   } catch (error) {
@@ -1225,7 +1225,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
   for (const contact of member && todo ? await helpersFor(ctx.agency, member, todo) : []) {
     const name = `${contact.first_name} ${contact.last_name}`.trim();
     try {
-      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { helperId: contact.id }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}:${contact.id}` });
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { helperId: contact.id }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}:${contact.id}`, page: { item: `/todo/${todoId}`, section: '' } });
       helpers.push({ name, sent: answer.sent, reasons: answer.sent ? [] : answer.reasons });
     } catch (error) { logFailure('Member website: the helper’s to-do notice was not sent')(error); helpers.push({ name, sent: false, reasons: ['The notice could not be sent.'] }); }
   }
