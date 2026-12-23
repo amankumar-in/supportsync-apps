@@ -283,7 +283,7 @@ export async function installIntoMany(operator: Operator, packId: string, input:
   const results: InstallResult[] = [];
   for (const agencyId of [...new Set(input.agencyIds)]) {
     try { results.push(await installIntoAgency(operator, packId, { version: input.version, agencyId, sections: input.sections, token: input.tokens?.[agencyId] ?? null, confirm: true })); } catch (error) {
-      const [agency] = await query<{ name: string }>(`select name from agency where id = $1`, [agencyId]).catch(() => []);
+      const [agency] = await query<{ name: string }>(`select name from agency where id = $1`, [agencyId]);
       results.push({ agencyId, agencyName: agency?.name ?? 'Unknown agency', ok: false, message: error instanceof Error ? error.message : 'The install failed.' });
     }
   }

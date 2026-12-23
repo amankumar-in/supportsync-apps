@@ -686,7 +686,7 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
     const [other] = await query(`select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
-    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]).catch(() => undefined);
+    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member app access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
@@ -794,7 +794,7 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
     await query(`update portal_todo set status = 'returned', return_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else if (action === 'cancel') {
     if (['verified', 'done', 'cancelled'].includes(todo.status)) throw badRequest('This to-do is already closed.');
-    if (!why) throw badRequest('Write why this to-do is cancelled.');
+    if (!why) throw badRequest('Write why this to-do is canceled.');
     await query(`update portal_todo set status = 'cancelled', cancel_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else {
     if (todo.status !== 'call_requested') throw badRequest('Only a to-do waiting for a call can be reopened.');

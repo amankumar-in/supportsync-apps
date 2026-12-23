@@ -402,7 +402,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email']), reference: z.string().max(250).nullable().optional() }).parse(body)));
   step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
-  step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being cancelled.').max(500) }).parse(body).reason));
+  step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being canceled.').max(500) }).parse(body).reason));
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.edit');

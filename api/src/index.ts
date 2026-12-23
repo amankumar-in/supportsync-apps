@@ -20,6 +20,8 @@ await import('./modules/clinical/plan-start.js').then((m) => m.ensurePlanLibrary
 await import('./modules/messaging/member-app.js').then((m) => m.moveOldAppMessages()).catch((error: unknown) => app.log.error(error, 'Older member app messages could not be moved to the Inbox'));
 await import('./platform/signatures.js').then((m) => m.repairSignatureNames()).catch((error: unknown) => app.log.error(error, 'Names of signatures could not be repaired'));
 await import('./modules/billing/old-tasks.js').then((m) => m.repairOldBillingTasks()).catch((error: unknown) => app.log.error(error, 'Old billing tasks could not be repaired'));
+await import('./modules/billing/remittance-dates.js').then((m) => m.repairRemittanceDates()).catch((error: unknown) => app.log.error(error, 'Remittance dates could not be repaired'));
+await import('./modules/casework/program-repair.js').then((m) => m.repairProgramRequirements()).catch((error: unknown) => app.log.error(error, 'Requirements of other programs could not be corrected'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));

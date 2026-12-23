@@ -239,7 +239,7 @@ export interface DashboardInput { name: string; description?: string | null; def
 export async function createDashboard(ctx: Ctx, input: DashboardInput & { libraryKey?: string | null; ownerId?: string | null }): Promise<DashboardRow> {
   const sharing = checkSharing(input.visibility, input.sharedRoles);
   const defaults = checkSharing('shared', input.defaultRoles).roles;
-  if (defaults.length && input.ownerId !== null && !ctx.can('setup.customize')) throw forbidden('Only people who can customise the product may set a role’s home dashboard.');
+  if (defaults.length && input.ownerId !== null && !ctx.can('setup.customize')) throw forbidden('Only people who can customize the product may set a role’s home dashboard.');
   const rows = await query<DashboardRow>(
     `insert into dashboard (agency_id, name, description, definition, visibility, shared_roles, default_roles, library_key, owner_id, created_by, created_at, updated_by, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10,$11) returning *`,
     [ctx.agency.id, input.name.trim(), input.description?.trim() || null, JSON.stringify(input.definition), sharing.visibility, sharing.roles, defaults, input.libraryKey ?? null, input.ownerId === undefined ? ctx.user.id : input.ownerId, ctx.user.id, now()],
@@ -253,7 +253,7 @@ export async function updateDashboard(ctx: Ctx, id: string, patch: Partial<Dashb
   const sharing = checkSharing(patch.visibility ?? existing.visibility, patch.sharedRoles ?? existing.shared_roles);
   let defaults = existing.default_roles;
   if (patch.defaultRoles !== undefined && JSON.stringify(patch.defaultRoles) !== JSON.stringify(existing.default_roles)) {
-    if (!ctx.can('setup.customize')) throw forbidden('Only people who can customise the product may set a role’s home dashboard.');
+    if (!ctx.can('setup.customize')) throw forbidden('Only people who can customize the product may set a role’s home dashboard.');
     defaults = checkSharing('shared', patch.defaultRoles).roles;
     if (defaults.length && sharing.visibility !== 'shared') throw badRequest('Share the dashboard before making it a role’s home dashboard.');
   }

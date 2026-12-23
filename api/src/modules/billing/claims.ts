@@ -754,7 +754,7 @@ export async function rebillMany(ctx: Ctx, input: RebillRow[], reason: string): 
       } else if (row.type === 'void') {
         const result = await voidClaim(ctx, claim.id, reason);
         made = result.voidClaim ?? result.claim;
-        message = result.voidClaim ? `Void ${String(result.voidClaim.number)} made for ${number}; it still has to be sent.` : `${number} was cancelled before it was sent.`;
+        message = result.voidClaim ? `Void ${String(result.voidClaim.number)} made for ${number}; it still has to be sent.` : `${number} was canceled before it was sent.`;
       } else {
         made = await createSecondaryClaim(ctx, claim.id);
         if (!made) throw badRequest('There is no next payer on file for this member on these dates.');
@@ -1030,7 +1030,7 @@ export async function correctionForm(ctx: Ctx, claimId: string) {
       'Billed on the original': `$${n(original.total_charge).toFixed(2)}`,
       'Paid on the original': `$${n(original.total_paid).toFixed(2)}`,
     },
-    'What to correct': claim.frequency === '8' ? [{ Where: 'Claim', What: 'Whole claim', Was: 'Billed', Now: 'Cancelled' }] : changes.map((c) => ({ Where: c.line === null ? 'Claim' : `Line ${c.line}`, What: c.label, Was: c.before ?? '—', Now: c.after ?? '—' })),
+    'What to correct': claim.frequency === '8' ? [{ Where: 'Claim', What: 'Whole claim', Was: 'Billed', Now: 'Canceled' }] : changes.map((c) => ({ Where: c.line === null ? 'Claim' : `Line ${c.line}`, What: c.label, Was: c.before ?? '—', Now: c.after ?? '—' })),
     'Corrected lines': claim.frequency === '8' ? [] : doc.lines.map((l) => ({ Line: l.lineNumber, 'Date of service': us(l.serviceDate), Code: [l.code, ...l.modifiers].join(' '), Units: l.units, Charge: `$${l.charge.toFixed(2)}`, 'Place of service': l.placeOfService ?? doc.placeOfService })),
     Reason: { 'Reason for the correction': String(claim.notes ?? '').replace(/^Replaces [^:]+: /, '') || null, 'Signed by': null, Date: null },
   };

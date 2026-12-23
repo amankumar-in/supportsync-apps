@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { agencyPicklists, createRecord, updateRecord } from '../../platform/engine.js';
 import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
@@ -216,7 +216,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
       if (!definition) continue;
       const result = await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, suppress, details: false });
       sections.push({ title: title ?? 'Widget', description, filters: [], notes: result.notApplied.length ? [`Not limited by: ${result.notApplied.join(', ')}`] : [], result, def: definition });
-    } catch { /* a widget the person may not open is left out */ }
+    } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }
   if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');
   const meta = await metaFor(ctx, board.name, board.description, null, null, null);

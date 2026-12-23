@@ -254,7 +254,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.hiddenFields?.some((k) => baseRequired.has(k))) throw badRequest('Required fields cannot be hidden.');
     await query(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, base.key, JSON.stringify(body), now()]);
     invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customised ${base.plural}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customized ${base.plural}`, ip: ctx.ip });
     return { ok: true };
   });
 
@@ -397,9 +397,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const people = await query<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>(
       `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
-         from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]).catch(() => []);
+         from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
-    const failing = new Set((await query<{ email: string }>(`select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)]).catch(() => [])).map((r) => r.email));
+    const failing = new Set((await query<{ email: string }>(`select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
     for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
     return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
@@ -430,7 +430,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const rows = await query(
       `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
-        where true ${where} order by e.at desc limit 200`, params).catch(() => []);
+        where true ${where} order by e.at desc limit 200`, params);
     return { events: rows };
   });
   app.get('/api/me/access-hours', async (request) => {

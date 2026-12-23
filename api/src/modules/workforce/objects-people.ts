@@ -57,9 +57,9 @@ list('wf_completion_status', 'Completion status', [c('verified', 'Verified', 'gr
 list('wf_supervisee_type', 'Supervisee type', ['MFT trainee', 'Registered associate (AMFT, ASW, APCC)', 'Social work intern', 'Other student', 'Peer or CHW in training', 'Not a trainee']);
 list('wf_hours_category', 'Hours category', [c('direct_client', 'Direct client contact'), c('non_clinical', 'Non-clinical work'), c('individual_supervision', 'Individual or triadic supervision'), c('group_supervision', 'Group supervision'), c('training', 'Training and workshops'), c('other', 'Other')]);
 list('wf_hours_status', 'Hours status', [c('draft', 'Draft', 'default'), c('submitted', 'Submitted', 'blue'), c('approved', 'Approved', 'green', true), c('returned', 'Returned', 'orange')], true);
-list('wf_time_off_status', 'Request status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('declined', 'Denied', 'red', true), c('cancelled', 'Cancelled', 'default', true)], true);
+list('wf_time_off_status', 'Request status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('declined', 'Denied', 'red', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('wf_checklist_kind', 'Checklist kind', [c('onboarding', 'Onboarding'), c('offboarding', 'Offboarding')], true);
-list('wf_checklist_status', 'Checklist status', [c('in_progress', 'In progress', 'blue'), c('completed', 'Completed', 'green', true), c('cancelled', 'Cancelled', 'default', true)], true);
+list('wf_checklist_status', 'Checklist status', [c('in_progress', 'In progress', 'blue'), c('completed', 'Completed', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('wf_checkin_type', 'Entry type', ['Check-in', 'Performance review', 'Goal setting', 'Recognition', 'Coaching', 'Corrective action']);
 list('wf_target_metric', 'Metric', [c('notes_signed', 'Notes signed'), c('outreach_attempts', 'Outreach attempts'), c('appointments_completed', 'Appointments completed'), c('caseload', 'Members on caseload'), c('documented_hours', 'Documented hours')], true);
 list('wf_target_period', 'Period', [c('week', 'Week'), c('month', 'Month')], true);

@@ -70,7 +70,7 @@ export function readCsv(text: string, tz: string): FileRow[] {
 
 function readFile(text: string, type: 'ics' | 'csv', tz: string): FileRow[] {
   if (type === 'csv') return readCsv(text, tz);
-  try { return parseIcs(text, tz).map((item, i) => ({ line: i + 1, item, title: item.title, problem: item.status === 'CANCELLED' ? 'Cancelled in the file.' : null })); }
+  try { return parseIcs(text, tz).map((item, i) => ({ line: i + 1, item, title: item.title, problem: item.status === 'CANCELLED' ? 'Canceled in the file.' : null })); }
   catch (error) { throw badRequest((error as Error).message); }
 }
 const file = {

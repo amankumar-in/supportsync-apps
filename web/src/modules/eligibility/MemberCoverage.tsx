@@ -106,7 +106,7 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
       <Alert
         key="none" type="warning" showIcon className="ss-gap-bottom"
         title={all.length ? 'No coverage in force today' : 'No coverage on file'}
-        description="Add coverage on the Coverage tab."
+        action={<Link to={`/o/member/${member.id}?tab=eligibility`}><Button size="small">Add coverage</Button></Link>}
       />,
     );
   }

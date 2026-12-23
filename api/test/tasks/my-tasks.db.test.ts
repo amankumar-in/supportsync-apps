@@ -105,7 +105,7 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
 
   it('cancelling needs a reason; a task created in a queue waits there unassigned; overdue work sits in Today', async () => {
     const t = await engine.createRecord(ana, 'task', { subject: 'Zztest to cancel', assignee_id: ana.user.id });
-    await expect(engine.updateRecord(ana, 'task', t.id, { status: 'cancelled' })).rejects.toThrow(/why the task is cancelled/);
+    await expect(engine.updateRecord(ana, 'task', t.id, { status: 'cancelled' })).rejects.toThrow(/why the task is canceled/);
     expect(await engine.updateRecord(ana, 'task', t.id, { status: 'cancelled', cancel_reason: 'Done at the clinic' })).toMatchObject({ status: 'cancelled', cancel_reason: 'Done at the clinic' });
     const queue = await engine.createRecord(admin, 'task_queue', { name: 'Zztest second queue', member_ids: [ana.user.id] }, { system: true });
     const queued = await engine.createRecord(ana, 'task', { subject: 'Zztest for the team', assignee_id: ana.user.id, queue_id: queue.id });

@@ -19,7 +19,7 @@ const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edi
 const LICENSED: string[] = ['meds.inject', 'orders.sign'];
 
 export const roleTemplates: RoleTemplate[] = [
-  { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customisation. Sees everything.', recordAccess: 'all',
+  { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customization. Sees everything.', recordAccess: 'all',
     groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
     special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p)) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',

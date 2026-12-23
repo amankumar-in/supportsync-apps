@@ -6,6 +6,7 @@ import { todayAt } from '../../lib/agency-date.js';
 import { badRequest } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
 import { SYSTEM_USER_ID } from '../workflow/store.js';
+import { asksCoverage, rulesFor } from './program-rules.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -23,7 +24,7 @@ export async function isFosterCase(query: Q, agencyId: string, programId: unknow
   return Boolean(programId) && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'foster'`, [programId, agencyId])).length > 0;
 }
 
-export type GapKey = 'member' | 'placement' | 'agreement' | 'consent' | 'coverage' | 'service';
+export type GapKey = 'member' | 'placement' | 'agreement' | 'consent' | 'coverage' | 'service' | 'authorization';
 /** What still stands between an episode and Enrolled. Empty when it may be enrolled. */
 export const enrollmentGaps = async (query: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<string[]> => (await enrollmentNeeds(query, agencyId, episode, on)).map((g) => g.words);
 /** The same, each with a key, so that a screen can offer the step that settles it. */
@@ -36,25 +37,35 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
     const placed = await query(`select 1 from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'placed' limit 1`, [agencyId, memberId]);
     return placed.length ? [] : [{ key: 'placement', words: 'no placement has started' }];
   }
-  if (episode.engagement_status !== 'accepted') gap('agreement', 'the member has not agreed to ECM yet (engagement status Accepted)');
+  const rules = await rulesFor(query, agencyId, episode.program_id);
+  if (rules.agreement && episode.engagement_status !== 'accepted') gap('agreement', `the member’s agreement to take part in ${rules.name} is not recorded`);
   // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
   // optional for ECM, but the choice must be on file before services start.
-  const consent = await query<{ status: string }>(
-    `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]);
-  if (!consent.length) gap('consent', 'no ASCMI consent or recorded refusal is on file');
+  if (rules.ascmi) {
+    const consent = await query<{ status: string }>(
+      `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]);
+    if (!consent.length) gap('consent', 'no ASCMI consent or recorded refusal is on file');
+  }
   // Eligibility: the latest answer that speaks for the enrollment date. Medi-Cal coverage runs by the month, so a check
   // made afterwards for that same month counts (a check run the evening after the visit, for example); otherwise the
   // answer must be from the 30 days before. Days are the agency's own, so a check at 5 PM Pacific is today's check.
-  const checks = await query<{ active: boolean | null; run_at: string }>(
-    `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by run_at desc limit 1`,
-    [agencyId, memberId, on]);
-  const latest = checks[0];
-  if (!latest) gap('coverage', 'coverage has not been checked');
-  else if (latest.active !== true) gap('coverage', `the latest eligibility check (${latest.run_at}) says coverage is not active`);
-  else if (new Date(`${on}T12:00:00Z`).getTime() - new Date(`${latest.run_at}T12:00:00Z`).getTime() > 30 * 86_400_000) gap('coverage', `coverage was last checked on ${latest.run_at}, more than 30 days before`);
+  if (await asksCoverage(query, agencyId, rules, episode.payer_id)) {
+    const checks = await query<{ active: boolean | null; run_at: string }>(
+      `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by run_at desc limit 1`,
+      [agencyId, memberId, on]);
+    const latest = checks[0];
+    if (!latest) gap('coverage', 'coverage has not been checked');
+    else if (latest.active !== true) gap('coverage', `the latest eligibility check (${latest.run_at}) says coverage is not active`);
+    else if (new Date(`${on}T12:00:00Z`).getTime() - new Date(`${latest.run_at}T12:00:00Z`).getTime() > 30 * 86_400_000) gap('coverage', `coverage was last checked on ${latest.run_at}, more than 30 days before`);
+  }
   // DHCS starts the benefit at the first billable service, never at outreach or on the day someone moves the stage.
-  if (!episode.benefit_start) gap('service', 'no ECM service is signed yet (the first one sets the enrollment date; if it was recorded in another system, enter the benefit start date)');
-  // No authorization is asked for here. The flow enrolls on the first billable service (p4 d_enroll) and requests the
+  if (rules.firstService && !episode.benefit_start) gap('service', 'no ECM service is signed yet (the first one sets the enrollment date; if it was recorded in another system, enter the benefit start date)');
+  // A Community Supports service starts with the plan's approval, which gives its dates and units.
+  if (rules.authorization) {
+    const approved = await query(`select 1 from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('approved', 'partial') and coalesce(type, '') <> 'outreach' and (episode_id = $3 or (episode_id is null and program_id = $4)) and (end_date is null or end_date >= $5::date) limit 1`, [agencyId, memberId, episode.id ?? null, episode.program_id ?? null, on]);
+    if (!approved.length) gap('authorization', `no approved ${rules.name} authorization is on file`);
+  }
+  // For ECM no authorization is asked for here. The flow enrolls on the first billable service (p4 d_enroll) and requests the
   // services authorization afterwards (p5); the plan's own form allows services for up to 30 days after engagement
   // before it. Charges for dates no authorization covers wait in billing, which is where that rule is kept.
   return found;

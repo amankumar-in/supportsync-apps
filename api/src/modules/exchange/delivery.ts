@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
-import { conflict } from '../../lib/errors.js';
+import { conflict, ifMissing } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
@@ -34,7 +34,7 @@ export async function followUpSentFiles(ctx: Ctx): Promise<number> {
 
 /** After a return file or tracker was sent: one task for each care manager and one for billing, with how many contacts do not match the charges. */
 export async function differenceTasks(ctx: Ctx, fileId: string): Promise<number> {
-  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true }); const r = await reconcile(ctx, fileId).catch(() => null); if (!r?.canCompare || !r.totals.differences) return 0;
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true }); const r = await reconcile(ctx, fileId).catch(ifMissing(null)); if (!r?.canCompare || !r.totals.differences) return 0;
   const lead = new Map((await query<{ id: string; who: string | null }>(`select id, care_manager_id as who from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, r.members.map((m) => m.memberId)])).map((m) => [m.id, m.who]));
   const mine = new Map<string, number>(); let billing = 0; // An unsigned note is the care manager's to finish; the rest is billing's.
   for (const m of r.members) for (const d of m.differences) { const who = lead.get(m.memberId); if (['not_signed', 'billed_not_reported', 'billed_member_not_in_file'].includes(d.code) && who) mine.set(who, (mine.get(who) ?? 0) + 1); else billing += 1; }

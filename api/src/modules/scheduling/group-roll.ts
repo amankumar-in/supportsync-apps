@@ -25,7 +25,7 @@ interface Mark { member_id: string; attendance: string; evidence?: (typeof EVIDE
 async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; started_at?: string; marks: Mark[]; version?: string }) {
   const { row, undo } = await groupSession(ctx, i.event_id);
   if (row.start_at > now()) throw conflict('Roll call opens when the session starts.');
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This session was cancelled.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This session was canceled.');
   const allowed = (await picklistOptions(ctx.agency.id, 'group_attendance')).filter((o) => o.active !== false).map((o) => o.value);
   const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
   for (const [n, mark] of i.marks.entries()) {

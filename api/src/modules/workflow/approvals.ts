@@ -223,7 +223,7 @@ export async function assertNotLocked(hook: HookContext, object: string, next: R
   if (!existing || hook.userId === SYSTEM_USER_ID) return;
   let processes: ProcessRow[];
   // Before the approval tables exist there is nothing that could be locked.
-  try { processes = await processesFor(hook.agencyId, object); } catch { return; }
+  processes = await processesFor(hook.agencyId, object);
   if (!processes.length) return;
   const changed = Object.keys(next).filter((key) => next[key] !== undefined && !sameValue(next[key], existing[key] ?? (existing.custom as Record<string, unknown> | undefined)?.[key]));
   if (!changed.length) return;
@@ -264,7 +264,7 @@ function wrap(object: string): void {
  */
 export async function installApprovalLocks(): Promise<void> {
   for (const def of allObjects()) if (def.hooks?.beforeSave) wrap(def.key);
-  const rows = await query<{ object: string }>(`select distinct object from approval_process`).catch(() => []);
+  const rows = await query<{ object: string }>(`select distinct object from approval_process`);
   for (const row of rows) wrap(row.object);
 }
 

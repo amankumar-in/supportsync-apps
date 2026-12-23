@@ -83,6 +83,6 @@ export async function import834(ctx: Ctx, payerId: string, text: string, fileNam
     if (m.maintenance === '024') ended++;
   }
   await query(`insert into edi_transfer (agency_id, payer_id, transaction, direction, route, file_name, sha256, ok, message, at) values ($1,$2,'834','in','import',$3,$4,true,$5,now())`,
-    [ctx.agency.id, payerId, fileName, sha, `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person`]).catch(() => undefined);
+    [ctx.agency.id, payerId, fileName, sha, `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person`]);
   return { summary: `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person.`, created, updated, ended, review };
 }

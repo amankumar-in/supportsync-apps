@@ -2,6 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { ifMissing } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -9,6 +10,7 @@ import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork } from './next-step.js';
+import { asksCoverage, rulesFor } from './program-rules.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -16,7 +18,9 @@ const STAGES = [
   { key: 'referral', label: 'Referral' }, { key: 'outreach', label: 'Outreach' }, { key: 'enrolled', label: 'Enrolled' }, { key: 'closing', label: 'Closing' }, { key: 'closed', label: 'Closed' },
 ];
 
-const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => { try { return await fn(); } catch { return fallback; } };
+/** A missing item stands on a line of its own here, so it starts like a sentence. */
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().catch(ifMissing(fallback)); /* what the role may not see is left out; a fault is said, not shown as nothing */
 
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
@@ -31,12 +35,12 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   let next: { stage: string; needs: string[] } | null = null;
   if (episode && (stage === 'referral' || stage === 'outreach')) {
     const needs = [
-      ...(!episode.care_manager_id ? ['a Lead Care Manager'] : []),
+      ...(!episode.care_manager_id ? ['no lead care manager is assigned'] : []),
       ...(await enrollmentGaps(query, ctx.agency.id, episode, today)),
     ];
-    next = { stage: 'enrolled', needs };
-  } else if (episode && stage === 'enrolled') {
-    const needs = [...(work!.assessment.state !== 'done' ? [`the assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(work!.plan.state !== 'done' ? [`the care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
+    next = { stage: 'enrolled', needs: needs.map(sentence) };
+  } else if (episode && stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode.program_id)).planClocks) {
+    const needs = [...(work!.assessment.state !== 'done' ? [`Assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(work!.plan.state !== 'done' ? [`Care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
     next = needs.length ? { stage: 'assessed and planned', needs } : null;
   }
 
@@ -68,7 +72,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
   const holds: Array<{ kind: string; reason: string; link: string | null }> = [];
   if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
-  if (!coverage) holds.push({ kind: 'Coverage', reason: 'Coverage has not been checked.', link: `/eligibility?member=${memberId}` });
+  // Only a case that an insurer pays for waits for a coverage answer.
+  if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) holds.push({ kind: 'Coverage', reason: 'Coverage has not been checked.', link: `/eligibility?member=${memberId}` });
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   if ((charges[0]?.n ?? 0) > 0 && ctx.can('service_line.view')) holds.push({ kind: 'Billing', reason: `${charges[0]!.n} charge${charges[0]!.n === 1 ? ' is' : 's are'} on hold.`, link: `/billing/charges?show=held&member=${memberId}` });
   if (member.safety_hold === true) holds.push({ kind: 'Safety', reason: 'Contact is restricted for this member.', link: null });

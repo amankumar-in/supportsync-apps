@@ -52,6 +52,20 @@ describe.skipIf(!url)('the next step of a case', () => {
     await note({ service_date: '2026-12-11' }); const d = await lead(); expect(d.episode!.last_contact_on).toBe('2026-12-11'); expect(d.lead).toBeNull();
   });
 
+  it('follows the program of the case: each kind asks only for what its own rules ask', async () => {
+    const of = async (type: string, extra: Record<string, unknown> = {}) => { const p = await engine.createRecord(ctx, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); await fresh('outreach', { program_id: p.id, ...extra }); };
+    const covered = () => engine.createRecord(ctx, 'eligibility_check', { member_id: member.id, payer_id: payer.id, service_date: new Date().toISOString().slice(0, 10), active: true, run_at: new Date().toISOString() }, SYS);
+    // Community Supports: coverage, agreement, then the plan's authorization. Never the sharing form or a first ECM service.
+    await of('cs'); expect((await lead()).lead).toMatchObject({ key: 'coverage' }); await covered(); expect((await lead()).lead).toMatchObject({ key: 'agreement', title: 'Record whether the member agrees to Community Supports' });
+    await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'authorization', title: 'Get the plan’s authorization' });
+    await engine.createRecord(ctx, 'authorization', { member_id: member.id, episode_id: episode.id, payer_id: payer.id, status: 'approved', type: 'initial' }, SYS); expect((await lead()).lead).toMatchObject({ key: 'enroll' });
+    await db.query(`update o_episode set stage = 'enrolled' where id = $1`, [episode.id]); const on = await lead(); expect(on.lead).toBeNull(); expect(on.next).toBeNull();
+    await of('ccm'); await covered(); await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'enroll' });
+    // A program the member or a grant pays for never asks about coverage; one an insurer pays does.
+    const cash = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Self-pay', type: 'self_pay' }, SYS); await of('bh', { payer_id: cash.id }); expect((await lead()).lead).toMatchObject({ key: 'enroll' }); await of('bh', { payer_id: payer.id }); expect((await lead()).lead).toMatchObject({ key: 'coverage' });
+    await of('grant'); const g = await lead(); expect(g.lead).toMatchObject({ key: 'enroll' }); expect(g.holds).toEqual([]); await of('foster'); expect((await lead()).lead).toMatchObject({ key: 'placement' });
+  });
+
   it('finishes a closing, and says nothing about a closed case', async () => {
     await fresh('closing'); expect((await lead()).lead).toMatchObject({ key: 'closing', link: `/closing/${episode.id}` });
     await fresh('closed'); expect((await lead()).lead).toBeNull();

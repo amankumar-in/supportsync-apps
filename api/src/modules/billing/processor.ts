@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { ctxForUser } from '../reports/store.js';
 import { publicBaseUrl } from '../scheduling/access.js';
@@ -238,7 +238,7 @@ export async function removeMethod(ctx: Ctx, id: string, reason: string): Promis
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to change cards on file.');
   if (!reason.trim()) throw badRequest('Say why (for example: the member asked).');
   const plans = await rows(ctx, 'payment_plan', `t.method_id = $2 and t.status in ('active', 'paused')`, [id]);
-  for (const p of plans) await update(ctx, 'payment_plan', p.id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: 'The card on file was removed.' }, 'Plan cancelled: card removed');
+  for (const p of plans) await update(ctx, 'payment_plan', p.id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: 'The card on file was removed.' }, 'Plan canceled: card removed');
   // The token is cleared so nothing can charge it again; the label and the consent stay as the record.
   return update(ctx, 'payment_method', id, { status: 'inactive', token: null, removed_at: now().toISOString(), removed_reason: reason.trim().slice(0, 300) }, `Card removed: ${reason.trim()}`);
 }
@@ -271,7 +271,7 @@ export async function endPlan(ctx: Ctx, id: string, reason: string): Promise<Rec
   const plan = await get(ctx, 'payment_plan', id);
   if (!['active', 'paused'].includes(String(plan.status))) throw badRequest('This plan has already ended.');
   if (!reason.trim()) throw badRequest('Say why (for example: the member asked to stop).');
-  return update(ctx, 'payment_plan', id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: reason.trim().slice(0, 300) }, `Plan cancelled: ${reason.trim()}`);
+  return update(ctx, 'payment_plan', id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: reason.trim().slice(0, 300) }, `Plan canceled: ${reason.trim()}`);
 }
 
 /** Starts a paused plan again from today (after the member fixed their card, for example). */
@@ -289,7 +289,7 @@ export async function runDuePlans(ctx: Ctx): Promise<{ taken: number; failed: nu
   const out = { taken: 0, failed: 0, completed: 0 };
   for (const plan of due) {
     const memberId = String(plan.member_id);
-    const account = await memberAccount(ctx, memberId).catch(() => null);
+    const account = await memberAccount(ctx, memberId).catch(ifMissing(null));
     const left = round2(n(plan.total) - n(plan.paid));
     const amount = round2(Math.min(n(plan.installment), left, Math.max(0, account?.balance ?? 0)));
     if (amount <= 0.005) { await update(ctx, 'payment_plan', plan.id, { status: 'completed', next_due: null, retry_on: null, end_reason: left <= 0.005 ? 'Paid in full.' : 'Nothing is owed any more.' }, 'Plan completed'); out.completed += 1; continue; }

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
 import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
@@ -166,7 +166,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const versions = await query<{ document_id: string; version: number }>(`select document_id, version from doc_version where agency_id = $1 and sha256 = $2`, [ctx.agency.id, sha256]);
     const matches = [];
     for (const version of versions) {
-      const doc = await getDocument(ctx, version.document_id, { deleted: true }).catch(() => null);
+      const doc = await getDocument(ctx, version.document_id, { deleted: true }).catch(ifMissing(null));
       if (doc) matches.push({ id: doc.id, name: doc.name, number: doc.number, version: version.version, current: doc.version === version.version, kind: doc.kind, locked: Boolean(doc.locked) });
     }
     return { sha256, matches };

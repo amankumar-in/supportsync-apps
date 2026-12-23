@@ -149,11 +149,8 @@ export async function fundingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertFunding(ctx);
     if (!ctx.can('reports.view')) return { available: false, reports: [] };
-    try {
-      const store = await import('../../reports/store.js');
-      const reports = (await store.listReports(ctx)) as unknown as Array<{ id: string; name: string }>;
-      return { available: true, reports: reports.map((r) => ({ id: r.id, name: r.name })) };
-    } catch { return { available: false, reports: [] }; }
+    const reports = (await (await import('../../reports/store.js')).listReports(ctx)) as unknown as Array<{ id: string; name: string }>;
+    return { available: true, reports: reports.map((r) => ({ id: r.id, name: r.name })) };
   });
   app.post<{ Params: { id: string } }>('/api/funding/measures/:id/report', async (request) => {
     const ctx = await requireMember(request);
@@ -162,8 +159,7 @@ export async function fundingRoutes(app: FastifyInstance) {
     let name: string | null = null;
     if (body.report_id) {
       if (!ctx.can('reports.view')) throw forbidden();
-      const store = await import('../../reports/store.js').catch(() => null);
-      if (!store) throw badRequest('Reports are not available.');
+      const store = await import('../../reports/store.js');
       name = String(((await store.getReport(ctx, body.report_id)) as unknown as { name: string }).name);
     }
     return updateRecord(ctx, 'grant_measure', idParam.parse(request.params).id, { report_id: body.report_id, report_name: name, value_source: body.report_id ? 'report' : 'typed' });

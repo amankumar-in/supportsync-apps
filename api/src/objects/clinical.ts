@@ -42,8 +42,8 @@ list('form_response_status', 'Response status', [c('draft', 'In progress', 'defa
 list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Member'), c('staff_assisted', 'Staff with the member')], true);
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
-list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Cancelled', 'default', true)], true);
-list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Cancelled', 'default'), c('failed', 'Failed', 'red')], true);
+list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
+list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
 list('note_restriction_reason', 'Restriction reason', [c('part2', 'Substance use treatment record (42 CFR Part 2)'), c('minor_consent', 'Service a minor consented to'), c('safety', 'Safety'), c('other', 'Other')]);
 list('group_attendance_status', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'default'), c('no_show', 'No-show', 'orange'), c('excused', 'Excused', 'default')], true);
 list('group_session_status', 'Session status', [c('draft', 'Draft', 'default'), c('notes_created', 'Notes created', 'green')], true);
@@ -56,7 +56,7 @@ list('care_domain', 'Care domain', [
   c('medications', 'Medications'), c('cognitive', 'Memory and thinking'), c('safety', 'Safety'), c('caregiver', 'Caregiver'), c('education_employment', 'Education and work'), c('other', 'Other'),
 ]);
 list('goal_status', 'Goal status', [c('not_started', 'Not started', 'default'), c('in_progress', 'In progress', 'blue'), c('on_hold', 'On hold', 'gold'), c('met', 'Met', 'green', true), c('partly_met', 'Partly met', 'cyan'), c('not_met', 'Not met', 'orange'), c('discontinued', 'Discontinued', 'default', true)]);
-list('intervention_status', 'Action status', [c('planned', 'Planned', 'default'), c('in_progress', 'In progress', 'blue'), c('done', 'Done', 'green', true), c('cancelled', 'Cancelled', 'default', true)]);
+list('intervention_status', 'Action status', [c('planned', 'Planned', 'default'), c('in_progress', 'In progress', 'blue'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)]);
 list('responsible_type', 'Responsible party', [c('member', 'Member'), c('staff', 'Staff'), c('family', 'Family or helper'), c('outside_provider', 'Outside provider')], true);
 list('participation_method', 'Participation method', [c('in_person', 'In person'), c('phone', 'Phone'), c('video', 'Video'), c('not_present', 'Did not take part')]);
 list('care_team_kind', 'Care team member type', [c('internal', 'Our staff'), c('outside', 'Outside provider or supporter')], true);
@@ -93,7 +93,7 @@ list('care_path', 'Care path', [c('review', 'Needs review', 'gold'), c('high', '
 list('yes_no_unknown', 'Answer', [c('yes', 'Yes'), c('no', 'No'), c('unknown', 'Not known')], true);
 list('contact_purpose', 'Purpose', [c('member', 'Contact with the member'), c('visit', 'Provider visit')], true);
 list('transition_contact_outcome', 'Outcome', [c('member', 'Spoke with the member', 'green'), c('representative', 'Spoke with the parent, guardian or representative', 'green'), c('someone_else', 'Spoke with someone else'), c('voicemail', 'Left a voicemail'), c('message', 'Sent a message'), c('no_answer', 'No answer'), c('declined', 'Member declined', 'orange'),
-  c('completed', 'Visit completed', 'green'), c('booked', 'Visit booked', 'blue'), c('missed', 'Visit missed', 'red'), c('cancelled', 'Visit cancelled')], true);
+  c('completed', 'Visit completed', 'green'), c('booked', 'Visit booked', 'blue'), c('missed', 'Visit missed', 'red'), c('cancelled', 'Visit canceled')], true);
 list('transition_contact_method', 'Contact method', [c('in_person', 'In person'), c('phone', 'Phone'), c('video', 'Video'), c('text', 'Text or email'), c('mail', 'Mail')], true);
 list('visit_provider_role', 'Provider', [c('physician', 'Physician who can prescribe'), c('advanced_practice', 'Nurse practitioner, physician assistant or midwife'), c('other', 'Other provider')], true);
 list('pregnancy_outcome', 'Outcome', [c('birth', 'Live birth'), c('loss', 'Pregnancy loss'), c('ended', 'Pregnancy ended'), c('not_shared', 'Member prefers not to say')], true);

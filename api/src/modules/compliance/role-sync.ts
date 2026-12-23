@@ -18,6 +18,8 @@ export function permissionsToGrant(roleKey: string, current: string[], fresh: st
 }
 
 export async function grantModulePermissions(): Promise<void> {
+  // The standard description was once in British spelling; an agency's own wording is left alone.
+  await query(`update role set description = replace(description, 'customisation', 'customization') where description = 'Manages users, roles, settings, payers and customisation. Sees everything.'`);
   const agencies = await query<{ id: string; settings: { knownSpecialPermissions?: string[] } | null }>(`select id, settings from agency`);
   for (const agency of agencies) {
     const known = agency.settings?.knownSpecialPermissions ?? [];

@@ -6,7 +6,7 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
@@ -104,7 +104,7 @@ async function moreLabels(ctx: Ctx, row: EventRow): Promise<Record<string, strin
   const custom = (await resolveObject(ctx.agency.id, 'calendar_event')).fields.filter((f) => f.custom && f.type === 'lookup' && f.ref);
   const wanted = [...[['payer_id', 'payer'], ['payer_2_id', 'payer'], ['payer_3_id', 'payer'], ['referring_provider_id', 'contact']].map(([key, ref]) => ({ key: key!, ref: ref!, id: row[key!] })), ...custom.map((f) => ({ key: f.key, ref: f.ref!, id: row.custom?.[f.key] }))];
   const out: Record<string, string | null> = {};
-  for (const w of wanted) if (typeof w.id === 'string') { const found = await getRecord(ctx, w.ref, w.id, { system: true, audit: false }).catch(() => null); out[w.key] = found ? String(found._name ?? found.name ?? '') || null : null; }
+  for (const w of wanted) if (typeof w.id === 'string') { const found = await getRecord(ctx, w.ref, w.id, { system: true, audit: false }).catch(ifMissing(null)); out[w.key] = found ? String(found._name ?? found.name ?? '') || null : null; }
   return out;
 }
 

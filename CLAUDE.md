@@ -90,6 +90,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
 - A failed question to the database is never read as "nothing found" where something depends on the answer (sending, billing, collecting files, consent): no `.catch(() => [])` there.
+  Use `ifMissing` (gone or closed to this person), `ifRefused` (the rules say no) or `logFailure` (a side step) from `lib/errors.ts`; a test refuses the rest.
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
@@ -187,6 +188,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
+- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`.
+- **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.

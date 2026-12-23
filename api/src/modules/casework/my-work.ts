@@ -50,7 +50,7 @@ export async function myWork(ctx: Ctx) {
          from portal_todo p join o_member m on m.id = p.member_id
         where p.agency_id = $1 and p.responded_at is not null and p.verified_at is null and p.status not in ('cancelled','returned')
           and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)
-        order by p.responded_at limit 50`, [A, me]).catch(() => []),
+        order by p.responded_at limit 50`, [A, me]),
     query<Record<string, unknown>>(
       `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(e.last_contact_on, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language
          from o_episode e join o_member m on m.id = e.member_id

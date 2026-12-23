@@ -24,6 +24,13 @@ describe.skipIf(!url)('fixed copies of finished records', () => {
     await db.query(`update o_note set status = 'amended', amendments = $2 where id = $1`, [n.id, JSON.stringify([{ id: 'a1', kind: 'addendum', text: 'More.', reason: 'Forgot', by_name: 'Ana Ortiz', at: '2026-11-05T20:00:00Z' }])]); await copies.fileRecordCopies(agencyId); const two = await docsOf('note', String(n.id)); expect(two).toHaveLength(2); expect(two[0].superseded_by_id).toBe(two[1].id); expect(two[0].sha256).not.toBe(two[1].sha256);
   });
 
+  it('takes the file an interrupted try left behind instead of making a second one', async () => {
+    const n = await make('note', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: '2026-11-05', status: 'draft', author_id: ana.user.id, narrative: 'ZZTEST interrupted.' }); await db.query(`update o_note set status = 'signed', signed_at = now(), signed_by = $2 where id = $1`, [n.id, ana.user.id]); await copies.fileRecordCopies(agencyId); expect(await docsOf('note', String(n.id))).toHaveLength(1);
+    // The server stopped after the file was saved and before it was noted.
+    await db.query(`update record_copy set document_id = null, created_at = now() - interval '10 minutes', first_at = now() - interval '10 minutes' where record_id = $1`, [String(n.id)]); await copies.fileRecordCopies(agencyId); await copies.fileRecordCopies(agencyId); expect(await docsOf('note', String(n.id))).toHaveLength(1);
+    expect(await db.query(`select 1 from record_copy where record_id = $1 and document_id is not null`, [String(n.id)])).toHaveLength(1);
+  });
+
   it('files an approved care plan, a signed form, a sent referral and an approved report, each with names', async () => {
     const plan = await make('care_plan', { member_id: member.id, episode_id: episode.id, status: 'draft' }); const g = await make('care_plan_goal', { care_plan_id: plan.id, member_id: member.id, goal: 'MARKERGOAL find a home', domain: 'housing', objectives: [{ text: 'Papers ready', target_date: '2027-01-05' }] }); await make('care_plan_intervention', { care_plan_id: plan.id, goal_id: g.id, member_id: member.id, description: 'Call the landlord', responsible_type: 'staff', responsible_user_id: ana.user.id });
     await engine.updateRecord(ctx, 'care_plan', String(plan.id), { status: 'active', approved_at: '2026-11-06T20:00:00Z', approved_by: ana.user.id, [Symbol.for('supportsync.system_write')]: true } as any, { system: true }); const form = await make('form_definition', { key: `zz_c_${Date.now()}`, name: 'ZZTEST Form' });

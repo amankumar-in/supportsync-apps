@@ -5,7 +5,7 @@
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
@@ -189,7 +189,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
   for (const k of ['id', 'number']) if (!type.fields.some((x) => x.key === k)) delete data[k];
   if (!id && r.decision?.do === 'update' && r.decision.id) id = r.decision.id;
   if (id) {
-    const current = await recordOf(ctx, type, id).catch(() => null); if (!current) { issues.push({ field: null, column: null, message: `You cannot change this ${type.label.toLowerCase()}.`, level: 'error' }); return fail(); }
+    const current = await recordOf(ctx, type, id).catch(ifMissing(null)); if (!current) { issues.push({ field: null, column: null, message: `You cannot change this ${type.label.toLowerCase()}.`, level: 'error' }); return fail(); }
     // The export writes linked records by name. A name that is already there is no change and needs no lookup.
     const labels = (current._labels ?? {}) as Record<string, string>;
     for (let i = issues.length - 1; i >= 0; i--) { const x = issues[i]!; const m = b.mapping.find((y) => y.field === x.field); if (x.field && m && labels[x.field] && labels[x.field]!.toLowerCase() === cellOf(m, cell).toLowerCase()) issues.splice(i, 1); }

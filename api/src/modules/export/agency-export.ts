@@ -126,7 +126,7 @@ defineAction({
 });
 defineAction({
   name: 'cancel_data_export', title: 'Cancel or delete a data export', effect: 'change', permission: [], description: 'Stops an export that is waiting or running, or deletes the files of a finished one now.', input: z.object({ export_id: z.uuid('Data export is required.').describe('The export.') }),
-  run: async (ctx, i) => { if (!reviewer(ctx)) throw forbidden(); const r = await exportOf(ctx, i.export_id); if (!['waiting', 'queued', 'running', 'ready'].includes(r.state)) throw conflict('This export has already ended.'); await query(`update data_export set state = $2 where id = $1`, [r.id, r.state === 'ready' ? 'expired' : 'cancelled']); if (r.state === 'ready') await dropFiles(r); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); await note(ctx, r.id, r.state === 'ready' ? 'Deleted the files of a data export' : 'Cancelled a data export'); return { ok: true }; },
+  run: async (ctx, i) => { if (!reviewer(ctx)) throw forbidden(); const r = await exportOf(ctx, i.export_id); if (!['waiting', 'queued', 'running', 'ready'].includes(r.state)) throw conflict('This export has already ended.'); await query(`update data_export set state = $2 where id = $1`, [r.id, r.state === 'ready' ? 'expired' : 'cancelled']); if (r.state === 'ready') await dropFiles(r); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); await note(ctx, r.id, r.state === 'ready' ? 'Deleted the files of a data export' : 'Canceled a data export'); return { ok: true }; },
 });
 /** A file of a finished export: for the person who asked, or the one who approved. */
 export async function exportFile(ctx: Ctx, id: string, name: string): Promise<{ file: ExportFile; data: Buffer }> {

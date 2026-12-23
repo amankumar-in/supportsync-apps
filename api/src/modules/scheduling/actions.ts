@@ -776,12 +776,12 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
   }
   await reopenRecallsFor(ctx, row.id);
   if (row.is_group) await releaseMakeups(ctx.agency.id, row.id, (row.roster ?? []).filter((e) => e.makeup_for && !e.attendance).map((e) => e.member_id));
-  await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} cancelled "${row.title}"`);
+  await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} canceled "${row.title}"`);
   const extra: Record<string, unknown> = {};
   if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a late cancellation');
   if (row.late_cancel) Object.assign(extra, await afterMissedVisit(ctx, row, 'late_cancel'));
   if (row.kind === 'appointment' && !row.rrule && row.start_at > at) extra.waitlist_suggestions = await waitlistMatches(ctx, { start: row.start_at, end: row.end_at, staff_id: row.staff_id, appointment_type_id: row.appointment_type_id, site_id: row.site_id });
-  return finish(ctx, undo, `Cancelled "${row.title}"`, [row.id, ...related], extra);
+  return finish(ctx, undo, `Canceled "${row.title}"`, [row.id, ...related], extra);
 }
 
 // ---------- Reschedule (keeps the old appointment as history) ----------

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, requireMember } from '../lib/context.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, ifMissing } from '../lib/errors.js';
 import { registerDdl } from '../platform/ddl.js';
 
 registerDdl(`create table if not exists client_error (
@@ -55,7 +55,7 @@ export async function clientErrorRoutes(app: FastifyInstance) {
   app.post('/api/client-errors', async (request, reply) => {
     limit(request, 20, 60_000);
     const input = body.parse(request.body);
-    const ctx = await requireMember(request).catch(() => null);
+    const ctx = await requireMember(request).catch(ifMissing(null));
     await saveClientError(input, { agencyId: ctx?.agency.id ?? null, userId: ctx?.user.id ?? null }, String(request.headers['user-agent'] ?? '') || null);
     request.log.warn({ clientError: { kind: input.kind, message: input.message, path: pathOnly(input.path), release: input.release } }, 'browser error');
     return reply.code(204).send();

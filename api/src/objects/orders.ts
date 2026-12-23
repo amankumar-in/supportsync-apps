@@ -13,7 +13,7 @@ import type { ObjectHooks } from '../platform/types.js';
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // ----- Lists -----
-list('med_order_status', 'Medication order status', [c('unsigned', 'Waiting for signature', 'gold'), c('unchecked', 'Waiting for second check', 'gold'), c('active', 'Active', 'green'), c('held', 'On hold', 'orange'), c('completed', 'Completed', 'default', true), c('stopped', 'Stopped', 'default', true), c('replaced', 'Replaced', 'default', true), c('cancelled', 'Cancelled', 'default', true)], true);
+list('med_order_status', 'Medication order status', [c('unsigned', 'Waiting for signature', 'gold'), c('unchecked', 'Waiting for second check', 'gold'), c('active', 'Active', 'green'), c('held', 'On hold', 'orange'), c('completed', 'Completed', 'default', true), c('stopped', 'Stopped', 'default', true), c('replaced', 'Replaced', 'default', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('med_schedule', 'Schedule', [c('scheduled', 'Scheduled'), c('prn', 'As needed'), c('once', 'One time')], true);
 list('med_repeat', 'Repeats', [c('daily', 'Every day'), c('weekdays', 'On chosen days of the week'), c('interval', 'Every number of days'), c('monthly', 'On a day of the month')], true);
 list('med_method', 'How it is taken', [c('assisted', 'Member takes it, staff assist'), c('staff', 'Staff give it'), c('family', 'Caregiver gives it at home')], true);
@@ -33,7 +33,7 @@ list('witness_status', 'Witness', [c('waiting', 'Waiting for witness', 'gold'), 
 list('med_count_status', 'Count status', [c('waiting', 'Waiting for second person', 'gold'), c('matched', 'Matched', 'green', true), c('difference', 'Difference found', 'red'), c('resolved', 'Difference resolved', 'default', true), c('rejected', 'Not confirmed', 'default', true)], true);
 
 list('order_type', 'Order type', [c('lab', 'Lab'), c('imaging', 'Imaging'), c('equipment', 'Medical equipment or supplies'), c('point_of_care', 'Point-of-care test'), c('service', 'Service or procedure')], true);
-list('order_status', 'Order status', [c('unsigned', 'Waiting for signature', 'gold'), c('ordered', 'Ordered', 'blue'), c('collected', 'Collected', 'geekblue'), c('in_process', 'In process', 'geekblue'), c('partial', 'Partial result', 'purple'), c('final', 'Final result', 'green'), c('corrected', 'Corrected result', 'orange'), c('completed', 'Completed', 'default', true), c('cancelled', 'Cancelled', 'default', true)], true);
+list('order_status', 'Order status', [c('unsigned', 'Waiting for signature', 'gold'), c('ordered', 'Ordered', 'blue'), c('collected', 'Collected', 'geekblue'), c('in_process', 'In process', 'geekblue'), c('partial', 'Partial result', 'purple'), c('final', 'Final result', 'green'), c('corrected', 'Corrected result', 'orange'), c('completed', 'Completed', 'default', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('order_priority', 'Priority', [c('routine', 'Routine'), c('urgent', 'Urgent', 'orange'), c('stat', 'STAT', 'red')], true);
 list('order_repeat', 'Repeats', [c('week', 'Weeks'), c('month', 'Months')], true);
 list('result_status', 'Result status', [c('preliminary', 'Preliminary', 'gold'), c('final', 'Final', 'green'), c('corrected', 'Corrected', 'orange')], true);

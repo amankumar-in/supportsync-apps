@@ -185,7 +185,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
     try {
       await publicAppointmentAction(row.confirm_token, 'cancel', { reason: note ?? undefined }, view.ip);
       await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'appointment_cancelled', detail: { event: row.id } });
-      return { ok: true, done: true, message: 'Your appointment is cancelled.' };
+      return { ok: true, done: true, message: 'Your appointment is canceled.' };
     } catch (error) { if (!(error instanceof HttpError)) throw error; }
   }
   const subject = ask === 'cancel' ? 'Member app: asked to cancel an appointment' : ask === 'change' ? 'Member app: asked to change an appointment' : 'Member app: asked for a call about an appointment';

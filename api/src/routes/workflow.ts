@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { agencyObjects, agencyPicklists, getRecord } from '../platform/engine.js';
 import { getObject } from '../platform/registry.js';
@@ -110,7 +110,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const definition = await getDefinition(ctx.agency.id, request.params.id);
     const versions = await listVersions(definition.id);
     const published = definition.published_version ? await getVersion(definition.id, definition.published_version) : null;
-    const draft = await getVersion(definition.id, 'draft').catch(() => null);
+    const draft = await getVersion(definition.id, 'draft').catch(ifMissing(null));
     return {
       definition, versions,
       published: published ? { version: published.version, publishedAt: published.published_at, body: published.body } : null,

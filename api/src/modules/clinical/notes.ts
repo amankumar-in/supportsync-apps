@@ -7,7 +7,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -73,7 +73,7 @@ async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boole
 
 export async function getNote(ctx: Ctx, id: string) {
   const note = await loadNote(ctx, id, true);
-  const template = await templateOf(ctx, note).catch(() => null);
+  const template = await templateOf(ctx, note).catch(ifMissing(null));
   const links = (note.goal_links ?? []) as GoalLink[];
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
@@ -396,7 +396,7 @@ export async function createGroupNotes(ctx: Ctx, sessionId: string) {
       ...(attendee.goal_links ? { goal_links: attendee.goal_links } : {}),
     };
     if (attendee.note_id) {
-      const existing = await getRecord(ctx, 'note', attendee.note_id, { system: true }).catch(() => null);
+      const existing = await getRecord(ctx, 'note', attendee.note_id, { system: true }).catch(ifMissing(null));
       if (existing && existing.status === 'draft') updated.push((await saveDraft(ctx, existing.id, { shared_section: values.shared_section, ...(template ? { content: { ...((existing.content ?? {}) as Answers), ...sharedContent } } : {}) })).note);
       if (existing) continue;
     }

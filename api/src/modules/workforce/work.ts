@@ -34,7 +34,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
         where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 100`, [agency, userId, at]) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select v.id, v.status, v.modality, v.outcome, v.started_at, v.ended_at, e.title, e.start_at, v.member_id, concat_ws(', ', m.last_name, m.first_name) as member from video_visit v join o_calendar_event e on e.id = v.event_id left join o_member m on m.id = v.member_id
-        where v.agency_id = $1 and e.staff_id = $2 order by coalesce(v.started_at, e.start_at) desc limit 10`, [agency, userId]).catch(() => []) : [],
+        where v.agency_id = $1 and e.staff_id = $2 order by coalesce(v.started_at, e.start_at) desc limit 10`, [agency, userId]) : [],
     has('note', 'note.view') ? query<Record<string, unknown>>(
       `select n.id, n.number, n.type, n.status, n.service_date, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_note n left join o_member m on m.id = n.member_id
         where n.agency_id = $1 and n.deleted_at is null and n.author_id = $2 and coalesce(n.sensitive, false) = false order by n.service_date desc, n.created_at desc limit 10`, [agency, userId]) : [],
@@ -63,7 +63,7 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseloads(ctx.agency.id)]);
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
   const today = agencyToday(ctx);
-  const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]).catch(() => []);
+  const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]);
   const people = [];
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);

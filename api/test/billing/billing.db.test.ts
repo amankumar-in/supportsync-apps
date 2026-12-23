@@ -525,7 +525,9 @@ describe.skipIf(!url)('billing with a database', () => {
 
     expect(await read('service_line', under.lineId)).toMatchObject({ status: 'paid', paid: 60, adjusted: 15, balance: 0, result: 'underpaid' });
     const [underItem] = await sql(`select * from o_work_item where claim_id = $1`, [under.claimId]);
-    expect(underItem).toMatchObject({ type: 'underpayment', amount: 15, payer_reason_codes: 'CO-45', root_cause: 'payer_error', received_on: '2026-12-18', deadline: '2027-06-16' });
+    expect(underItem).toMatchObject({ type: 'underpayment', amount: 15, payer_reason_codes: 'CO-45', root_cause: 'payer_error', notice_on: '2026-12-17', deadline: '2027-06-15' });
+    // Made on the 17th, paid on the 18th, loaded today: last days count from the remittance date, and the day received is the day it came in.
+    expect(String((underItem as any).received_on).slice(0, 10)).toBe((await import('../../src/lib/agency-date.js')).agencyToday(ctx));
 
     expect(await read('service_line', denied.lineId)).toMatchObject({ status: 'denied', paid: 0, adjusted: 0, balance: 75, result: 'denied' });
     expect(await read('claim', denied.claimId)).toMatchObject({ status: 'adjudicated', balance: 75, payer_claim_number: 'PCN-D' });
@@ -913,7 +915,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(play.reason_code).toBe('197');
     const s = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-DN1', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-D1*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*197*75~', `REF*6R*${s.lineNumber}~`]));
-    const [found] = await sql(`select id, to_char(received_on, 'YYYY-MM-DD') as received, to_char(deadline, 'YYYY-MM-DD') as deadline, deadline_basis, suggestion, root_cause from o_work_item where claim_id = $1`, [s.claimId]);
+    const [found] = await sql(`select id, to_char(notice_on, 'YYYY-MM-DD') as received, to_char(deadline, 'YYYY-MM-DD') as deadline, deadline_basis, suggestion, root_cause from o_work_item where claim_id = $1`, [s.claimId]);
     expect(found).toMatchObject({ root_cause: 'authorization', deadline: cal.addCalendarDays(found!.received, 30) });
     expect(found!.suggestion).toContain('ZZTEST: check the authorization number');
     expect(found!.deadline_basis).toContain('Send a corrected claim');

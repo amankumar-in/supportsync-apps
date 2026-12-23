@@ -125,7 +125,7 @@ export async function cancelInvitation(ctx: Ctx, where: { userId?: string; invit
   if (!invitation) throw notFound('Invitation');
   await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, invitation.email, now()]);
   await query(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where m.agency_id = $1 and u.id = m.user_id and u.email = $2 and m.status = 'invited'`, [ctx.agency.id, invitation.email, now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordLabel: invitation.name, summary: `Cancelled the invitation for ${invitation.name}`, ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordLabel: invitation.name, summary: `Canceled the invitation for ${invitation.name}`, ip: ctx.ip });
 }
 
 /** The sign-in email can be corrected only until the person joins; after that it is theirs. */

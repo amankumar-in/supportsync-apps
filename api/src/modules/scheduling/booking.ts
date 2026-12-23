@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { ensurePersonalCalendar, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
@@ -495,10 +495,10 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'link' }, { system: true });
     await notifyUsers(agency.id, [row.staff_id], { title: `Appointment confirmed by the ${who}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else if (action === 'cancel') {
-    if (!view.can_cancel) throw conflict('This appointment can no longer be cancelled online. Please call us.');
+    if (!view.can_cancel) throw conflict('This appointment can no longer be canceled online. Please call us.');
     const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
-    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Cancelled by the ${who} through their link` });
-    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Canceled by the ${who} through their link` });
+    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment canceled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else {
     if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');
     const start = new Date(String(input.start));
@@ -642,7 +642,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
     const others = await query<OfferRow>(`update calendar_slot_offer set status = 'filled', answered_at = $3 where agency_id = $1 and slot_key = $2 and status = 'offered' returning *`, [agency.id, offer.slot_key, now()]);
     const row = (await loadEventRow(agency.id, outcome))!;
     for (const other of others) {
-      await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(() => undefined);
+      await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(logFailure('Returning a member to the waitlist'));
       await messageMember(agency, row, other.member_id, 'slot_filled', { start: other.start_at, notAfter: other.start_at });
     }
     await notifyUsers(agency.id, [offer.staff_id], { kind: 'booking', title: 'A waitlist member took the open time', body: formatWhen(offer.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });

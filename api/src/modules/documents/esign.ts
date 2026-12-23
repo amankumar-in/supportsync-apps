@@ -11,7 +11,7 @@ import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -90,7 +90,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
-  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Cancelled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
+  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Canceled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
   agreement_on_file: 'Agreement to electronic records already on file', paper_requested: 'Asked for a paper copy', call_requested: 'Asked for a call about the document', paper_recorded: 'Paper signature recorded by staff',
 };
 export const eventLabel = (kind: string) => EVENT_LABEL[kind] ?? kind;
@@ -117,7 +117,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
   const out: Array<Record<string, unknown>> = [];
   let safetyHold = false;
   if (memberId && ctx.can('member.view')) {
-    const member = await getRecord(ctx, 'member', memberId).catch(() => null);
+    const member = await getRecord(ctx, 'member', memberId).catch(ifMissing(null));
     if (member) {
       safetyHold = Boolean(member.safety_hold);
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', note: 'The member' });
@@ -317,7 +317,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
   const [signers, fields, events] = await Promise.all([loadSigners(ctx.agency.id, id), loadFields(ctx.agency.id, id), requestEvents(query, ctx.agency.id, id)]);
   const active = new Set(request.status === 'draft' ? [] : activeSigners(turns(signers), request.order_mode));
   const names = new Map(signers.map((s) => [s.id, s.name]));
-  const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(() => null);
+  const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(ifMissing(null));
   let pages: Array<{ width: number; height: number }> = [];
   if (document) pages = await pageSizes(await readBlob(ctx.agency.id, document.sha256)).catch(() => []);
   const { answer: _answer, reading: _reading, words: _words, ...explanation } = request.explanation ?? {};
@@ -388,7 +388,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   const document = await getDocument(ctx, request.document_id, { viaRecord: true });
   const today = todayIn(ctx.agency.timezone);
   let member: RecordRow | null = null;
-  if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(() => null);
+  if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(ifMissing(null));
   const agreement = request.member_id && signers.some((s) => s.kind === 'member') ? await agreementOf(ctx.agency, request.member_id) : null;
   if (agreement?.state === 'withdrawn' && !how.inPerson) throw badRequest('This member took back their agreement to electronic documents. Print the document and record the paper signature.');
   for (const signer of signers) {
@@ -525,9 +525,9 @@ async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<
 
 export async function voidRequest(ctx: Ctx, id: string, reason: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  if (!reason.trim()) throw badRequest('Say why you are cancelling this request.');
+  if (!reason.trim()) throw badRequest('Say why you are canceling this request.');
   const request = await getRequest(ctx, id);
-  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be cancelled. The signed copy stays on file.' : 'This request was already cancelled.');
+  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be canceled. The signed copy stays on file.' : 'This request was already canceled.');
   await updateRecord(ctx, 'signature_request', id, internal({ status: 'voided', voided_at: now().toISOString(), void_reason: reason.trim() }), { system: true });
   await query(`update sig_signer set token_hash = null where request_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
@@ -587,7 +587,7 @@ export class SigningProblem extends HttpError {
 const PROBLEM_TEXT: Record<TokenProblem | 'not_found', string> = {
   not_found: 'This link is not valid. Check that you opened the whole link, or ask the person who sent it for a new one.',
   expired: 'This link has expired. Ask the person who sent it for a new one.',
-  voided: 'This request was cancelled. You do not need to do anything.',
+  voided: 'This request was canceled. You do not need to do anything.',
   declined: 'This request was declined and is closed.',
   not_your_turn: 'It is not your turn to sign yet. You will get a message when it is.',
   not_sent: 'This request has not been sent yet.',
