@@ -135,7 +135,7 @@ describe.skipIf(!url)('signature requests', () => {
     it('keeps an adult’s signature their own unless somebody has a checked, current authority', async () => {
       const m = await person();
       await expect(tryHelper(m, { authority_basis: 'Conservator' })).resolves.toBeTruthy();
-      await expect(tryHelper(m, { authority_basis: 'Power of attorney for health care' })).resolves.toBeTruthy();
+      await expect(tryHelper(m, { authority_basis: 'Power of attorney for health care', authority_covers: 'health_care' })).resolves.toBeTruthy();
       await expect(tryHelper(m, { authority_basis: 'Parent' })).rejects.toThrow('does not let them sign for an adult');
       await expect(tryHelper(m, { authority_basis: 'Family friend' })).rejects.toThrow('does not let them sign for an adult');
       await expect(tryHelper(m, { authority_basis: 'Conservator', valid_until: '2025-01-01' })).rejects.toThrow('expired');
@@ -359,6 +359,20 @@ describe.skipIf(!url)('signature requests', () => {
       await expect(esign.publicSign(here, { method: 'tap', values: {} } as any, '', 'x')).rejects.toThrow(/cannot be opened here/);
     });
 
+    it('a power of attorney signs for care only when it covers care', async () => {
+      const m = await person({ ok_email: true });
+      const agent = (covers: string | null, basis = 'Power of attorney') => helperOf(m, { authority_basis: basis, ...(covers ? { authority_covers: covers } : {}), may_receive_messages: true });
+      await expect(asked(m, await agent('money'))).rejects.toThrow(/money only/);
+      await expect(asked(m, await agent(null))).rejects.toThrow(/Record what the power of attorney covers/);
+      await expect(asked(m, await agent('health_care'))).resolves.toBeTruthy();
+      await expect(asked(m, await agent(null, 'Health care agent'))).resolves.toBeTruthy();
+      const helper = await agent('both'); const made = await asked(m, helper);
+      const here = (await esign.startInPerson(ana, made.r.id, made.signer)).token; await read(here);
+      await db.query(`update o_member_contact set authority_covers = 'money' where id = $1`, [helper.contact_id]);
+      expect(await esign.publicState(here)).toMatchObject({ step: 'problem', problem: 'call' });
+      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/money only/);
+    });
+
     it('a safety hold set before refuses to send, and set after stops every way', async () => {
       const held = await child(); await db.query(`update o_member set safety_hold = true where id = $1`, [held.id]);
       await expect(asked(held, await parentOf(held))).rejects.toThrow(/[Ss]afety hold/);
@@ -386,6 +400,48 @@ describe.skipIf(!url)('signature requests', () => {
         }
       } finally { await app.close(); }
     }, 60_000);
+  });
+
+  describe('signing on their own phone during a video visit', () => {
+    const visitFor = async (memberId: string, more: { started?: boolean; ended?: boolean; agency?: string } = {}) => (await db.query<any>(`insert into video_visit (agency_id, event_id, room, member_id, started_at, ended_at) values ($1, gen_random_uuid(), gen_random_uuid()::text, $2, $3, $4) returning id`, [more.agency ?? agencyId, memberId, more.started === false ? null : new Date(), more.ended ? new Date() : null]))[0].id as string;
+    const sent = async () => { const m = await person({ ok_email: true }); const r = await draft(m); await esign.sendRequest(ana, r.id, { quiet: true }); const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]); return { m, r, signer: s.id as string }; };
+
+    it('starts at the document after the agreement, locks no device, and is recorded as a video visit', async () => {
+      const { m, r, signer } = await sent(); await db.query(`update o_signature_request set identity_check = 'code' where id = $1`, [r.id]); await db.query(`update sig_signer set identity_check = 'code' where id = $1`, [signer]);
+      const token = (await esign.startInPerson(ana, r.id, signer, await visitFor(m.id))).token;
+      const first = await esign.publicState(token); expect(first).toMatchObject({ step: 'consent', in_person: false }); expect((first as { host?: unknown }).host ?? null).toBeNull();
+      await read(token); await esign.publicSign(token, { method: 'tap', values: {} } as any, '', 'x');
+      // The same page goes on to the closing words and the copy.
+      expect(await esign.publicState(token)).toMatchObject({ step: 'done', can_download: true });
+      const detail = await esign.requestDetail(ana, r.id);
+      expect(detail.signers[0]).toMatchObject({ visit: true, in_person: false, method_label: expect.any(String) });
+      const words = JSON.stringify(detail.events); expect(words).toContain('Signing started during a video visit'); expect(words).toContain('during a video visit'); expect(words).not.toMatch(/in person|In-person/);
+    });
+
+    it('needs a visit with this member, of this agency, that is under way', async () => {
+      const { m, r, signer } = await sent(); const other = await person();
+      for (const [visit, why] of [[await visitFor(m.id, { started: false }), /not under way/], [await visitFor(m.id, { ended: true }), /not under way/], [await visitFor(other.id), /not with this member/], [await visitFor(m.id, { agency: (await db.query<any>(`select id from agency where id <> $1 limit 1`, [agencyId]))[0]?.id ?? '00000000-0000-0000-0000-000000000000' }), /not with this member/]] as const) {
+        await expect(esign.startInPerson(ana, r.id, signer, visit)).rejects.toThrow(why);
+      }
+    });
+
+    it('ends with the visit or at its own expiry, and a safety hold or ended authority stops it', async () => {
+      const one = await sent(); const visit = await visitFor(one.m.id); const token = (await esign.startInPerson(ana, one.r.id, one.signer, visit)).token;
+      expect(await esign.publicState(token)).not.toMatchObject({ step: 'problem' });
+      await db.query(`update video_visit set ended_at = now() where id = $1`, [visit]);
+      expect(await esign.publicState(token)).toMatchObject({ problem: 'expired' }); await expect(esign.publicSample(token, '')).rejects.toThrow(/expired/);
+      const two = await sent(); const late = (await esign.startInPerson(ana, two.r.id, two.signer, await visitFor(two.m.id))).token;
+      await db.query(`update sig_signer set token_expires_at = now() - interval '1 minute' where id = $1`, [two.signer]);
+      expect(await esign.publicState(late)).toMatchObject({ problem: 'expired' });
+      const m = await person({ date_of_birth: '2018-02-01' }); const helper = await helperOf(m, { authority_basis: 'Parent' });
+      const r = await draft(m, [helper as any]); await esign.sendRequest(ana, r.id, { quiet: true }); const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      const kin = (await esign.startInPerson(ana, r.id, s.id, await visitFor(m.id))).token;
+      await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]);
+      expect(await esign.publicState(kin)).toMatchObject({ problem: 'call' });
+      await db.query(`update o_member set safety_hold = false where id = $1`, [m.id]); await db.query(`update o_member_contact set valid_until = '2020-01-01' where id = $1`, [helper.contact_id]);
+      expect(await esign.publicState(kin)).toMatchObject({ problem: 'call' });
+      await expect(esign.startInPerson(ana, r.id, s.id, await visitFor(m.id))).rejects.toThrow(/authority|expired/);
+    });
   });
 
   describe('a paper signature (PORT-120)', () => {

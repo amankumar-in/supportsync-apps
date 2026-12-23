@@ -28,6 +28,6 @@ export async function stoppedWhy(agency: Pick<AgencyRow, 'id' | 'timezone'>, req
   if (contactProblem(contact, today)) return 'Their authority on the member’s record has ended or has not started.';
   const authority = authorityFor(member, today);
   if (authority.memberOnly) return authority.why;
-  if (signer.role !== 'copy' && signer.role !== 'viewer') return helperProblem({ ...contact, authority_basis: row.authority_basis as string | null, authority_verified_on: day(row.authority_verified_on) }, today, authority);
+  if (signer.role !== 'copy' && signer.role !== 'viewer') return helperProblem({ ...contact, authority_basis: row.authority_basis as string | null, authority_covers: row.authority_covers as string | null, authority_verified_on: day(row.authority_verified_on) }, today, authority);
   return null;
 }

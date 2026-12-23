@@ -121,7 +121,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   ];
   const signer = asking && 'signer' in asking ? asking.signer : null;
   // Said only when a check was really made: not for paper, a call, or a device handed over.
-  const checked = [...new Set(signers.filter((s) => s.role !== 'copy' && s.role !== 'in_person' && s.kind !== 'staff' && !s.in_person && s.method !== 'paper' && s.method !== 'verbal').map((s) => s.identity_check))].filter((v) => v !== 'none');
+  const checked = [...new Set(signers.filter((s) => s.role !== 'copy' && s.role !== 'in_person' && s.kind !== 'staff' && !s.in_person && !s.visit && s.method !== 'paper' && s.method !== 'verbal').map((s) => s.identity_check))].filter((v) => v !== 'none');
   const last = detail.events[detail.events.length - 1];
 
   return (
@@ -167,7 +167,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className="sg-name">
                     <b>{s.name}</b>
                     <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, s.phone].filter(Boolean).join(' · ')}</small>
-                    {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}</small>}
+                    {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
                     {!s.signed_at && !s.viewed_at && s.last_notified_at && <small>Sent {formatDateTime(s.last_notified_at)}</small>}
                     {(s.attached ?? []).map((a) => <small key={a.key}><Link to={`/documents?doc=${a.document_id}`}>{a.name}</Link></small>)}

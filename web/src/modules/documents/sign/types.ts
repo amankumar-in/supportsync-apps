@@ -12,7 +12,7 @@ export interface SignerInput { key?: string; kind: SignerKind; name: string; ema
 export interface Signer extends SignerInput {
   role: Role; not_sent: string | null; attached: Array<{ key: string; name: string; document_id: string }> | null; meaning: string | null;
   id: string; position: number; status: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined'; language: 'en' | 'es'; identity_check: string; identity_verified_at: string | null; explained_at: string | null; wants_paper_at: string | null;
-  staff_explain_needed: boolean; check_tries: number; consent_at: string | null; viewed_at: string | null; signed_at: string | null; method: string | null; method_label: string | null; in_person: boolean; ip: string | null;
+  staff_explain_needed: boolean; check_tries: number; consent_at: string | null; viewed_at: string | null; signed_at: string | null; method: string | null; method_label: string | null; in_person: boolean; /** Signed on their own phone during a video visit. */ visit?: boolean; ip: string | null;
   decline_reason: string | null; verbal: { by_name: string; witness: string; recording_reference: string | null; note: string | null } | null; last_notified_at: string | null; has_link: boolean; link_expires_at: string | null; active: boolean; locked: boolean;
 }
 export interface PlacedField { id: string; signer_id: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value?: string | null; choice?: string | null; name?: string | null; props?: FieldProps | null }

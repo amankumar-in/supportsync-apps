@@ -19,6 +19,7 @@ definePicklist('plan_form_route', 'Submission method', [
 ], true);
 definePicklist('plan_form_answer', 'Plan answer', [c('accepted', 'Accepted', 'green'), c('rejected', 'Rejected', 'red'), c('no_answer', 'No answer', 'default')], true);
 definePicklist('plan_form_final', 'Finished as', [c('signed', 'Signed'), c('attested', 'Attested complete')], true);
+definePicklist('authority_covers', 'What a power of attorney covers', [c('health_care', 'Health care'), c('money', 'Money only'), c('both', 'Health care and money')], true);
 definePicklist('plan_accepts', 'Plan’s answer', [c('unknown', 'Not confirmed'), c('yes', 'Yes', 'green'), c('conditions', 'Yes, with conditions', 'green'), c('no', 'No', 'red')], true);
 definePicklist('plan_form_set', 'Plan form set', [c('cencal_ecm', 'CenCal Health: Enhanced Care Management forms'), c('none', 'None')], true);
 

@@ -82,7 +82,7 @@ export interface RequestRow extends RecordRow {
 }
 export interface SignerRow {
   id: string; agency_id: string; request_id: string; kind: 'member' | 'helper' | 'staff' | 'outside'; name: string; email: string | null; phone: string | null; member_id: string | null; contact_id: string | null;
-  user_id: string | null; relationship: string | null; position: number; status: SignerStatus; language: string; token_hash: string | null; token_expires_at: Date | null; in_person_host: string | null;
+  user_id: string | null; relationship: string | null; position: number; status: SignerStatus; language: string; token_hash: string | null; token_expires_at: Date | null; in_person_host: string | null; /** The video visit during which this link was given; it ends with the visit. */ visit_id: string | null;
   identity_check: string; identity_verified_at: Date | null; identity_attempts: number; check_tries: number; explained_at: Date | null; staff_explain_needed: boolean; consent_at: Date | null;
   viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
   decline_reason: string | null; role: SignerRole; message: string | null; sees: number[] | null; wants: Wanted[] | null; attached: Attached[] | null; identity_want: string | null; host_id: string | null; stepup_user: string | null; meaning: string | null; sample_at: Date | null; not_sent: string | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null; /** For a paper signature: the date on the paper and the scan. */ signed_on?: string; scan_id?: string; scan_number?: string } | null; last_notified_at: Date | null; wants_paper_at: Date | null;
@@ -122,7 +122,7 @@ const METHOD_LABEL: Record<string, string> = {
   verbal: 'Gave verbal consent, recorded by staff', paper: 'Signed on paper',
 };
 const EVENT_LABEL: Record<string, string> = {
-  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
+  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', visit_signing_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
@@ -183,8 +183,8 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
       const childOnly = authority.minor && !authority.memberOnly;
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? authority.why : null, note: 'The member' });
       if (ctx.can('member_contact.view')) {
-        const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; valid_from: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
-          `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+        const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; authority_covers: string | null; valid_from: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
+          `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
         for (const helper of helpers) {
           const problem = helperProblem(helper, today, authority);
           out.push({ kind: 'helper', name: `${helper.first_name} ${helper.last_name}`.trim(), email: helper.email, phone: helper.phone, member_id: memberId, contact_id: helper.id, relationship: [helper.relationship, helper.authority_basis].filter(Boolean).join(', ') || null, language: helper.language === 'spanish' ? 'es' : 'en', blocked: problem, note: problem ?? 'May sign for the member' });
@@ -216,7 +216,7 @@ export async function signerProblem(ctx: Ctx, memberId: string | null, signer: {
   if (member.safety_hold) return 'This member has a safety hold. Only the member may sign.';
   if (authority.memberOnly) return authority.why;
   if (signer.kind !== 'helper' || signer.role === 'copy') return null;
-  const [helper] = await query<Parameters<typeof helperProblem>[0]>(`select may_sign, authority_basis, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [signer.contact_id, ctx.agency.id, memberId]);
+  const [helper] = await query<Parameters<typeof helperProblem>[0]>(`select may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [signer.contact_id, ctx.agency.id, memberId]);
   if (!helper) return 'This helper is no longer on the member’s record.';
   return helperProblem(helper, today, authority);
 }
@@ -449,7 +449,7 @@ function publicSigner(s: SignerRow, active: Set<string>) {
   return {
     id: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, status: s.status, language: s.language,
     role: s.role, message: s.message, sees: s.sees, wants: s.wants, attached: s.attached, identity: s.identity_want, host_id: s.host_id, meaning: s.meaning, identity_check: s.identity_check, identity_verified_at: s.identity_verified_at, explained_at: s.explained_at, staff_explain_needed: s.staff_explain_needed, check_tries: s.check_tries, consent_at: s.consent_at, viewed_at: s.viewed_at,
-    signed_at: s.signed_at, method: s.method, method_label: s.method ? METHOD_LABEL[s.method.replace(/^in_person_/, '')] ?? s.method : null, in_person: Boolean(s.method?.startsWith('in_person_')), ip: s.ip, decline_reason: s.decline_reason, verbal: s.verbal,
+    signed_at: s.signed_at, method: s.method, method_label: s.method ? METHOD_LABEL[s.method.replace(/^(in_person|visit)_/, '')] ?? s.method : null, in_person: Boolean(s.method?.startsWith('in_person_')), visit: Boolean(s.method?.startsWith('visit_')), ip: s.ip, decline_reason: s.decline_reason, verbal: s.verbal,
     wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, not_sent: s.not_sent, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
   };
 }
@@ -484,7 +484,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
 function eventDetail(e: StoredEvent): string | null {
   const b = e.body;
   if (e.kind === 'declined' || e.kind === 'voided') return b.reason ? String(b.reason) : null;
-  if (e.kind === 'signed') return [METHOD_LABEL[String(b.method ?? '').replace(/^in_person_/, '')], String(b.method ?? '').startsWith('in_person_') ? `in person with ${String(b.host_name ?? 'staff')}` : null, b.ip ? `from ${String(b.ip)}` : null].filter(Boolean).join(', ');
+  if (e.kind === 'signed') return [METHOD_LABEL[String(b.method ?? '').replace(/^(in_person|visit)_/, '')], String(b.method ?? '').startsWith('visit_') ? 'during a video visit' : String(b.method ?? '').startsWith('in_person_') ? `in person with ${String(b.host_name ?? 'staff')}` : null, b.ip ? `from ${String(b.ip)}` : null].filter(Boolean).join(', ');
   if (e.kind === 'paper_recorded') return `Signed ${String(b.signed_on ?? '')}, scan ${String(b.scan_number ?? '')}`;
   if (e.kind === 'verbal_recorded') return `Witness: ${String(b.witness ?? '')}`;
   if (e.kind === 'completed') return `Signed copy ${String(b.signed_sha256 ?? '').slice(0, 12)}`;
@@ -494,9 +494,9 @@ function eventDetail(e: StoredEvent): string | null {
 
 // ---------- Sending ----------
 
-export async function issueToken(signer: SignerRow, expires: Date, host: string | null = null): Promise<string> {
+export async function issueToken(signer: SignerRow, expires: Date, host: string | null = null, visitId: string | null = null): Promise<string> {
   const { token, hash } = newToken();
-  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = $4, identity_attempts = 0 where id = $1`, [signer.id, hash, expires, host]);
+  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = $4, identity_attempts = 0, visit_id = $5 where id = $1`, [signer.id, hash, expires, host, visitId]);
   return token;
 }
 
@@ -533,7 +533,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
-  if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
+  if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
   if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
   if (handOver) return { signer_id: signer.id, url, delivered: false };
   const refused = `Not sent. ${answer.reasons.join(' ')} ${OTHER_WAYS}`;
@@ -623,15 +623,27 @@ async function staffSigner(ctx: Ctx, id: string, signerId: string, allowed: Requ
 }
 
 /** Hands the device to a signer who is in the room. The signer still makes every mark themselves. */
-export async function startInPerson(ctx: Ctx, id: string, signerId: string) {
+/** How long a link given during a video visit can live at most; it ends sooner when the visit does. */
+const VISIT_LINK_HOURS = 4;
+
+/** Hands the signer their document: on a staff device or, with the id of a video visit that is under way, on their own phone
+ *  during that visit. A visit link starts at the document (staff see who they are talking to) and locks nobody's device. */
+export async function startInPerson(ctx: Ctx, id: string, signerId: string, visitId: string | null = null) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
   if (await paperOnly(ctx.agency, signer)) throw paperError();
-  const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000), ctx.user.id);
-  await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
-  await record(ctx.agency.id, id, signerId, 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip });
+  if (visitId) {
+    if (signer.kind !== 'member' && signer.kind !== 'helper') throw badRequest('Only the member, or who signs for them, can sign during their video visit.');
+    const [visit] = await query<{ member_id: string | null; started_at: Date | null; ended_at: Date | null }>(`select member_id, started_at, ended_at from video_visit where id = $1 and agency_id = $2`, [visitId, ctx.agency.id]);
+    if (!visit || !request.member_id || visit.member_id !== request.member_id) throw badRequest('This video visit is not with this member.');
+    if (!visit.started_at || visit.ended_at) throw badRequest('The video visit is not under way. Start it, or send a link instead.');
+  }
+  const at = now().getTime(); const own = request.expires_at ? new Date(request.expires_at).getTime() : Infinity;
+  const token = await issueToken(signer, new Date(visitId ? Math.min(at + VISIT_LINK_HOURS * 3600_000, own) : at + 30 * 60_000), visitId ? null : ctx.user.id, visitId);
+  await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end, identity_verified_at = case when $2 then $3::timestamptz else identity_verified_at end where id = $1`, [signer.id, Boolean(visitId), now()]);
+  await record(ctx.agency.id, id, signerId, visitId ? 'visit_signing_started' : 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip, ...(visitId ? { visit: visitId } : {}) });
   return { url: `/sign/${token}`, token };
 }
 
@@ -797,7 +809,8 @@ async function session(token: string): Promise<Session> {
   const copy = signer.role === 'copy' && request.status === 'completed';
   const paper = signer.status !== 'signed' && await paperOnly(agency, signer);
   // The one gate every public signing call passes: a hold, or an authority or access that ended after sending, stops the link.
-  const problem = await stoppedWhy(agency, request, signer) ? 'call' as const : paper ? 'paper' as const : copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
+  const visitOver = signer.visit_id ? !(await query(`select 1 from video_visit where id = $1 and agency_id = $2 and ended_at is null`, [signer.visit_id, signer.agency_id])).length : false;
+  const problem = await stoppedWhy(agency, request, signer) ? 'call' as const : paper ? 'paper' as const : visitOver ? 'expired' as const : copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
     now: now(), tokenExpiresAt: signer.token_expires_at, requestExpiresAt: request.expires_at ? new Date(request.expires_at) : null, requestStatus: request.status, signerStatus: signer.status,
     isActive: activeSigners(turns(signers), request.order_mode).includes(signer.id), identityAttempts: signer.identity_attempts, maxAttempts: MAX_IDENTITY_ATTEMPTS,
   });
@@ -811,7 +824,7 @@ async function openSession(token: string): Promise<Session> {
 }
 
 const IDENTITY_MINUTES = 60;
-const identityFresh = (signer: SignerRow) => signer.identity_check === 'none' || Boolean(signer.in_person_host) || (signer.identity_verified_at !== null && now().getTime() - new Date(signer.identity_verified_at).getTime() < IDENTITY_MINUTES * 60_000);
+const identityFresh = (signer: SignerRow) => signer.identity_check === 'none' || Boolean(signer.in_person_host) || Boolean(signer.visit_id) || (signer.identity_verified_at !== null && now().getTime() - new Date(signer.identity_verified_at).getTime() < IDENTITY_MINUTES * 60_000);
 const maskContact = (signer: SignerRow) => (signer.email ? signer.email.replace(/^(.).*(@.*)$/, '$1•••$2') : signer.phone ? `•••${signer.phone.replace(/\D/g, '').slice(-2)}` : null);
 
 /** What the signing page needs to draw itself. Nothing about the document is included until the signer has passed the identity check. */
@@ -825,7 +838,7 @@ export async function publicState(token: string) {
   if (s.problem) return { ...base, step: 'problem' as const, problem: s.problem, message: PROBLEM_TEXT[s.problem] };
   const [whose] = signer.kind === 'helper' && request.member_id ? await query<{ name: string }>(`select concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name) as name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]) : [];
   if (signer.status === 'signed' || (signer.role === 'copy' && request.status === 'completed')) {
-    return { ...base, step: 'done' as const, completed: request.status === 'completed', title: request.title, signed_at: signer.signed_at, scan: signer.method === 'paper', can_download: request.status === 'completed' && Boolean(request.signed_sha256) };
+    return { ...base, step: 'done' as const, completed: request.status === 'completed', title: request.title, signed_at: signer.signed_at, scan: signer.method === 'paper', visit: Boolean(signer.visit_id), can_download: request.status === 'completed' && Boolean(request.signed_sha256) };
   }
   if (!identityFresh(signer)) return { ...base, step: 'identity' as const, identity: { method: signer.identity_check, sent_to: maskContact(signer), attempts_left: MAX_IDENTITY_ATTEMPTS - signer.identity_attempts } };
   const member = signer.kind === 'member' && request.member_id ? (await query<{ first_name: string; last_name: string }>(`select first_name, last_name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]))[0] : undefined;
@@ -950,7 +963,7 @@ export async function publicConsent(token: string, agree: boolean, ip: string, u
     const [member] = signer.kind === 'member' && request.member_id ? await query<{ first_name: string; last_name: string }>(`select first_name, last_name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]) : [];
     const terms = await agreementText(agency, member ?? {}, shown);
     await query(`update sig_signer set consent_at = $2 where id = $1`, [signer.id, now()]);
-    await record(agency.id, request.id, signer.id, 'consented', { session: signer.in_person_host ? 'staff_device' : 'own_link', ...(terms ? { template_id: terms.template_id, template_version: terms.version } : { topics_shown: [...CONSENT_TOPICS] }), language: shown, ip, user_agent: userAgent.slice(0, 200) });
+    await record(agency.id, request.id, signer.id, 'consented', { session: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'staff_device' : 'own_link', ...(terms ? { template_id: terms.template_id, template_version: terms.version } : { topics_shown: [...CONSENT_TOPICS] }), language: shown, ip, user_agent: userAgent.slice(0, 200) });
     // A member agrees once, for every document. Anyone else agrees for this request only.
     if (member) await recordAgreement(await systemCtx(agency.id, request.created_by), { memberId: request.member_id!, name: signer.name, language: shown, requestId: request.id, template: terms });
   }
@@ -1072,7 +1085,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
   const seen = signer.sees ? await seenPages(agency.id, request, signer) : null;
   const values = fillFields(seen ? fields.filter((f) => seen.includes(f.page)) : fields, all.filter((f) => f.signer_id !== signer.id && f.value !== null), given, { dateText, signature: typed ?? (input.method === 'tap' ? `Agreed by ${signer.name}` : 'signature') });
   const host = signer.in_person_host ? (await query<{ name: string }>(`select name from "user" where id = $1`, [signer.in_person_host]))[0]?.name ?? 'a staff member' : null;
-  const method = `${signer.in_person_host ? 'in_person_' : ''}${input.method}`;
+  const method = `${signer.visit_id ? 'visit_' : signer.in_person_host ? 'in_person_' : ''}${input.method}`;
   const captured = sha256Of(image ?? Buffer.from(typed ?? `${input.method}:${signer.id}:${request.source_sha256}`, 'utf8'));
   await transaction(async (q) => {
     // Only one signature is ever accepted for a signer, even if the page is submitted twice.
@@ -1080,7 +1093,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
       [signer.id, at, method, image, typed, captured, ip, userAgent.slice(0, 300), signer.kind === 'staff' ? input.meaning ?? null : null]);
     if (!updated.length) throw badRequest('You already signed this document.');
     for (const [fieldId, value] of values) await q(`update sig_field set value = $2, filled_at = $3 where id = $1`, [fieldId, value, at]);
-    await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, role: signer.role, ...(input.meaning ? { meaning: input.meaning } : {}), language: input.language ?? signer.language, document_language: request.explanation?.language ?? null, captured_sha256: captured, document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.in_person_host ? 'in_person' : signer.identity_check }, at });
+    await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, role: signer.role, ...(input.meaning ? { meaning: input.meaning } : {}), language: input.language ?? signer.language, document_language: request.explanation?.language ?? null, captured_sha256: captured, document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'in_person' : signer.identity_check, ...(signer.visit_id ? { visit: signer.visit_id } : {}) }, at });
   });
   // A link used on a staff device stops working the moment the signer is done, so the device can be handed back safely.
   if (signer.in_person_host || signer.kind === 'staff') await query(`update sig_signer set token_hash = null where id = $1`, [signer.id]);
@@ -1109,7 +1122,7 @@ async function nextInPacket(request: RequestRow, signer: SignerRow): Promise<str
     const signers = await loadSigners(signer.agency_id, id); const active = activeSigners(turns(signers), other!.order_mode);
     const me = signers.find((s) => s.kind === signer.kind && s.member_id === signer.member_id && s.contact_id === signer.contact_id && s.name === signer.name && active.includes(s.id));
     if (!me || me.wants_paper_at) continue;
-    const token = await issueToken(me, new Date(now().getTime() + (signer.in_person_host ? 30 * 60_000 : 24 * 3600_000)), signer.in_person_host);
+    const token = await issueToken(me, new Date(now().getTime() + (signer.in_person_host ? 30 * 60_000 : signer.visit_id ? VISIT_LINK_HOURS * 3600_000 : 24 * 3600_000)), signer.in_person_host, signer.visit_id);
     // Who they are was confirmed in this session. The new link carries that on; it does not skip the check for anyone else.
     if (signer.identity_check === me.identity_check) await query(`update sig_signer set identity_verified_at = $2 where id = $1`, [me.id, signer.identity_verified_at]);
     return token;
@@ -1260,7 +1273,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   });
   const [creator] = await query<{ name: string }>(`select name from "user" where id = $1`, [request.created_by]);
   const completedAt = now();
-  const identityText = (s: SignerRow) => (s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
+  const identityText = (s: SignerRow) => (s.method?.startsWith('visit_') ? 'Seen by staff during the video visit' : s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
   const names = new Map(signers.map((s) => [s.id, s.name]));
   const [sourceDoc] = await query<DocumentRow>(`select * from o_document where id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const template = request.template_id ? (await query<{ name: string }>(`select name from o_document_template where id = $1 and agency_id = $2`, [request.template_id, agency.id]))[0] : undefined;
@@ -1270,7 +1283,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     signers: signers.filter((s) => s.role !== 'copy').map((s) => ({
       name: s.name, role: `${s.role === 'signer' ? '' : `${ROLE_LABEL[s.role]}, `}${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed',
       meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.method === 'paper' || s.method === 'verbal' ? null : s.ip, email: s.email,
-      method: `${METHOD_LABEL[(s.method ?? '').replace(/^in_person_/, '')] ?? s.method ?? ''}${s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
+      method: `${METHOD_LABEL[(s.method ?? '').replace(/^(in_person|visit)_/, '')] ?? s.method ?? ''}${s.method?.startsWith('visit_') ? ' (during a video visit)' : s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
       note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : null,
     })),
     events: events.map((e) => ({ at: formatWhen(e.at, tz), kind: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash })),
@@ -1298,7 +1311,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   }
   await tellSender(request, 'A document you sent is fully signed', 'The signed copy is filed in Documents.');
   for (const signer of signers) {
-    if (signer.kind === 'staff' || signer.role === 'in_person' || signer.in_person_host || (!signer.email && !signer.phone)) continue;
+    if (signer.kind === 'staff' || signer.role === 'in_person' || signer.in_person_host || signer.visit_id || (!signer.email && !signer.phone)) continue;
     const spanish = signer.language === 'es';
     const subject = spanish ? `Su copia firmada de ${agency.name}` : `Your signed copy from ${agency.name}`;
     if (signer.role === 'copy') {

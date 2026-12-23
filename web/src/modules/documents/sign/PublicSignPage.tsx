@@ -13,6 +13,7 @@ import { FormText } from '../../../platform/FormText';
 import { ReadAloud } from '../../../platform/ReadAloud';
 import { saveBytes } from '../api';
 import { api } from '../../../lib/api';
+import { formatPhone } from '../../../lib/format';
 import { Icon } from '../../../ui/Icon';
 import { Notice } from '../../../ui/Page';
 import { Choose } from '../../../ui/Choose';
@@ -37,7 +38,7 @@ interface PublicState {
   wants?: Array<{ key: string; label: string; required: boolean }>; attached?: Array<{ key: string; name: string }>; meaning_required?: boolean; saved_signature?: string | null; may_pass_on?: boolean; others_values?: Array<{ name: string; value: string }>;
   step: 'problem' | 'done' | 'identity' | 'consent' | 'staff_explain' | 'explain' | 'sign';
   problem?: string; message?: string | null;
-  completed?: boolean; title?: string; can_download?: boolean; /** Signed on paper: the scan can be opened. */ scan?: boolean;
+  completed?: boolean; title?: string; can_download?: boolean; /** Signed on paper: the scan can be opened. */ scan?: boolean; /** The link lasts as long as the video visit. */ visit?: boolean;
   identity?: { method: string; sent_to: string | null; attempts_left: number };
   explanation?: { summary: string | null; what_it_means: string | null; question: string | null; options: string[]; tries_left: number } | null;
   fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
@@ -651,8 +652,15 @@ function Locked() {
   return <Frame lang={lang} setLang={setLang} t={t}><Card className="ss-sign-card"><Result status="info" title={t.lockedTitle} subTitle={t.lockedHelp} /><Unlock t={t} /></Card></Frame>;
 }
 
+/** Whether another site holds this page in a frame. Reading the address of a frame of another site is refused by the browser. */
+function framedByOthers(): boolean {
+  if (window.self === window.top) return false;
+  try { return window.top!.location.origin !== window.location.origin; } catch { return true; }
+}
+
 export function PublicSignPage() {
   const { token = '' } = useParams();
+  if (framedByOthers()) return <p className="ss-center-screen"><a href={window.location.href} target="_top" rel="noreferrer">Open this page in your browser</a></p>;
   if (token === 'unlock') return <Locked />;
   if (token.startsWith('link-')) return <LinkStart token={token.slice(5)} />;
   return <SignSession key={token} token={token} />;
@@ -719,12 +727,12 @@ function SignSession({ token }: { token: string }) {
   const unlock = data.in_person ? <Unlock t={t} /> : null;
   if (data.step === 'problem') {
     const key = data.problem ?? 'not_found';
-    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={back} />{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={back} />{unlock}</Card>);
   }
   if (data.step === 'done') {
     return frame(
       <Card className="ss-sign-card">
-        <Result status="success" title={data.signer.kind === 'member' ? (data.completed ? t.signedCopy : t.signedLater) : t.doneTitle} subTitle={data.completed ? t.doneComplete : t.doneWaiting}
+        <Result status="success" title={data.in_person ? t.doneTitle : window.location.pathname.startsWith('/my/') ? (data.completed ? t.signedCopy : t.signedLater) : data.completed ? t.signedDownload : t.signedDownloadLater} subTitle={data.visit ? (data.completed ? t.visitComplete : t.visitWaiting) : data.completed ? t.doneComplete : t.doneWaiting}
           extra={<>{data.can_download && !data.in_person ? <Button type="primary" size="large" block icon={<Icon name="download" />} loading={downloading} onClick={() => void download()}>{t.download}</Button> : null}{data.scan && !data.in_person ? <Button size="large" block className="ss-gap-top" icon={<Icon name="file" />} onClick={() => void openScan()}>{t.openScan}</Button> : null}</>} />
         {back}{unlock}
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
@@ -740,12 +748,12 @@ function SignSession({ token }: { token: string }) {
   }
   if (data.step === 'identity') return frame(<Identity token={token} state={data} t={t} onDone={reload} />);
   if (data.wants_paper && !onScreen) {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}{unlock}</Card>);
   }
   const askedPaper = () => { setOnScreen(false); reload(); };
   if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);
   if (data.step === 'staff_explain') {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.staffExplainTitle} subTitle={<>{t.staffExplainText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<><Button size="large" block loading={isFetching} onClick={reload}>{t.checkAgain}</Button><PaperChoice token={token} t={t} onPaper={askedPaper} /></>} />{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.staffExplainTitle} subTitle={<>{t.staffExplainText(data.agency.name)}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={<><Button size="large" block loading={isFetching} onClick={reload}>{t.checkAgain}</Button><PaperChoice token={token} t={t} onPaper={askedPaper} /></>} />{unlock}</Card>);
   }
   if (data.step === 'explain' && data.explanation) return frame(<Explain token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);
   return frame(

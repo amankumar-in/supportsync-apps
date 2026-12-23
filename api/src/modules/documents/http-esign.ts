@@ -104,7 +104,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/my-link', async (request) => myLink(await requireMember(request), request.params.id));
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/link', async (request) => issueLink(await requireMember(request), request.params.id, request.params.signer));
-  app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/in-person', async (request) => startInPerson(await requireMember(request), request.params.id, request.params.signer));
+  app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/in-person', async (request) => startInPerson(await requireMember(request), request.params.id, request.params.signer, z.object({ visit_id: z.string().uuid().nullable().optional() }).parse(request.body ?? {}).visit_id ?? null));
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/explained', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ note: z.string().max(1000), way: z.enum(['in_person', 'phone']).optional() }).parse(request.body);

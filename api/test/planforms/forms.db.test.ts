@@ -253,6 +253,14 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       expect(legal.controls.filter((x) => /Zzcara/.test(x.text ?? ''))).toEqual([]);
       await db.query(`update o_member_contact set may_discuss = false where member_id = $1`, [c.member]); expect(texts(await forms.view(intake, await start(c)))[0]).toBe('');
     });
+    it('names no representative whose power of attorney is for money only', async () => {
+      const c = await adultCase(); const member = String(c.member.id);
+      const held = await kin(member, { relationship: 'other', is_guardian: false, authority_basis: 'Power of attorney', authority_covers: 'money' });
+      const named = async () => (await facts.loadSubject(intake, { referralId: String(c.referral.id) })).facts['representative.name']!;
+      expect(await named()).toMatchObject({ ok: false, why: expect.stringMatching(/money only/) });
+      await db.query(`update o_member_contact set authority_covers = 'health_care' where id = $1`, [held.id]);
+      expect(await named()).toMatchObject({ ok: true, value: 'Zzpat Parent' });
+    });
     it('keeps a confidential phone off the form, whoever’s record it stands on', async () => {
       const c = await child(); await kin(c.member); const id = await start(c);
       await db.query(`update o_member set phone = '8055550177', confidential_phone = true where id = $1`, [c.member]);
@@ -506,7 +514,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const id = (await forms.start(intake, { formId: 'ASCMI-NON-AB133', memberId: member.id })).id;
     let v = await forms.view(intake, id);
     expect(control(v, /^Client Name$/).text).toBe(`Nora ${String(member.last_name)}`);
-    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'ParentGuardianLegal Representative Name']));
+    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'Parent/Guardian/Legal Representative Name']));
     // Nothing is pre-selected: every permission starts unmarked.
     expect(v.controls.filter((c) => c.type === 'check' && c.checked)).toEqual([]);
     const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-NON-AB133')!;
