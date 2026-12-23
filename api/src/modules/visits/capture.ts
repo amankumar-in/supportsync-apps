@@ -143,6 +143,7 @@ export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker
     const choice = await aiChoice(agency, m.id);
     if (choice.state !== 'agreed') for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'ai_consent', text: choice.state === 'declined' ? 'The member said no to AI note-taking.' : 'The member’s consent to AI note-taking is not on file.', to: `/o/member/${m.id}?tab=consents` });
   }
+  if (visit.private) for (const k of CAPTURES) out[k].push({ key: 'private', text: 'End-to-end encryption is on, so nothing can be recorded, captioned or written down.' });
   const no = visit.capture_declined;
   if (no) for (const k of CAPTURES) out[k].push({ key: 'declined', text: `${no.name} said no to recording, so this session is not recorded. Write the note by hand.` });
   // Words come from the recording, and a draft from the words: what stops the first stops the rest.

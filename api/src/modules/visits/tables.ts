@@ -73,4 +73,17 @@ registerDdl(
   `alter table visit_caption add column if not exists capture_id uuid`,
   `alter table visit_caption add column if not exists seconds real`,
   `alter table visit_caption add column if not exists sealed bytea`,
+  `create table if not exists visit_personal_room (agency_id uuid not null, user_id text not null, token text not null unique, made_at timestamptz not null, primary key (agency_id, user_id))`,
+  // Pictures and videos of the waiting room. They are shown to anybody who has a visit link, so they hold no personal information.
+  `create table if not exists visit_media (id uuid primary key default gen_random_uuid(), agency_id uuid not null, name text not null, mime text not null, bytes bytea not null, size int not null, made_by text not null, made_at timestamptz not null)`,
+  // Files sent in the chat and pictures taken in a visit. The bytes are sealed, and go away when the visit ends unless they were filed on the member.
+  `create table if not exists visit_file (
+     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, kind text not null default 'chat', seat_id uuid, by_name text not null, name text not null, mime text not null, size int not null,
+     sealed bytea, scanned text, at timestamptz not null, agreed jsonb, document_id uuid)`,
+  `create index if not exists visit_file_visit_idx on visit_file (visit_id)`,
+  `create table if not exists visit_chat (id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null, by_name text not null, sealed bytea not null)`,
+  `alter table video_visit add column if not exists chat_document_id uuid`,
+  `alter table video_visit add column if not exists private boolean not null default false`,
+  `alter table visit_staff_invite add column if not exists purpose text not null default 'care'`,
+  `alter table visit_staff_invite add column if not exists agreed jsonb`,
 );

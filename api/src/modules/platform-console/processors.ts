@@ -1,6 +1,7 @@
 // The register of outside services that may carry or work on members' information: who they are, what they do for us, where, and the
 // agreement behind it. Operators keep it; every agency can read it. A service that is not approved here never receives a real member's
 // data, whatever is switched on elsewhere. Made-up agencies need no agreement. Precedents: subprocessor lists of Zoom and Twilio.
+import { dayIn, DEFAULT_ZONE } from '../../lib/agency-date.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -64,6 +65,6 @@ export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, serv
   const [p] = await query<Processor>(`select ${COLUMNS} from pc_processor where service = $1 and provider = $2 and removed_at is null`, [service, provider]);
   const what = { media: 'The service that carries the video and sound', speech: 'The speech-to-text service', ai: 'The AI service' }[service];
   if (!p) return `${what} is not in the register of approved services.`;
-  const problem = p.approved_at ? approvalProblem(p, now().toISOString().slice(0, 10)) : { text: '' };
+  const problem = p.approved_at ? approvalProblem(p, dayIn(DEFAULT_ZONE)) : { text: '' };
   return problem ? `${what} (${p.name}) is not approved for members’ information.${problem.text ? ` ${problem.text}` : ''}` : null;
 }

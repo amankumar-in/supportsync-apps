@@ -13,6 +13,7 @@ import { prerequisites } from './capture.js';
 import * as here from './here.js';
 import * as rec from './recordings.js';
 import * as visits from './service.js';
+import * as share from './share.js';
 import { TAGS, visitSettings, type CaptureSettings, type Tag } from './settings.js';
 
 const visit = z.uuid('Visit is required.').describe('The session, from the list of visits.'); const recording = z.uuid('Recording is required.').describe('The recording of that session.');
@@ -112,3 +113,10 @@ defineAction({
     return captureRules(ctx);
   },
 });
+
+// ---------- Inside a visit ----------
+defineAction({ name: 'get_my_video_room', title: 'See my video link', effect: 'read', permission: ['calendar_event.view'], description: 'The person’s own video link, which stays the same for every visit, when the agency allows personal links.', input: z.object({}), run: (ctx) => visits.myRoom(ctx) });
+defineAction({ name: 'renew_my_video_room', title: 'Make a new video link', effect: 'final', permission: ['calendar_event.view'], description: 'Makes a new personal video link. The old one stops working at once.', input: z.object({}), run: (ctx) => visits.myRoom(ctx, true) });
+defineAction({ name: 'list_visit_member_tasks', title: 'See what the member can do now', effect: 'read', permission: ['calendar_event.view'], description: 'Documents waiting for the member’s signature and the amount they owe, which can be put on their screen during the visit.', input: z.object({ visit_id: visit }), run: (ctx, i) => share.memberTasks(ctx, i.visit_id) });
+defineAction({ name: 'give_visit_task', title: 'Show to the member', effect: 'final', permission: ['calendar_event.view'], description: 'Puts a document to sign or a payment on the member’s own screen during the video visit. The member signs or pays.', input: z.object({ visit_id: visit, seat: z.uuid('Person is required.').describe('The person in the visit.'), request_id: z.uuid().nullish().describe('Signature request.'), signer_id: z.uuid().nullish().describe('The signer in it.'), amount: z.number().positive().max(100_000).nullish().describe('Amount to pay, in dollars.') }), run: (ctx, i) => share.giveTask(ctx, i.visit_id, i) });
+defineAction({ name: 'ask_visit_interpreter', title: 'Ask for an interpreter', effect: 'final', permission: ['calendar_event.view'], description: 'Asks the agency’s interpreter service for somebody now, with the language and a one-time link. Names no member.', input: z.object({ visit_id: visit, language: z.string().trim().min(1, 'Language is required.').max(60).describe('Language needed.') }), run: (ctx, i) => share.askInterpreter(ctx, i.visit_id, i.language) });

@@ -150,16 +150,16 @@ export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
 }
 
 /** A host asks another staff member (a provider, a supervisor) to join this visit. They are told, and wait to be let in like anyone else. */
-export async function inviteStaff(ctx: Ctx, id: string, userId: string): Promise<{ invited: string }> {
+export async function inviteStaff(ctx: Ctx, id: string, userId: string, purpose: 'care' | 'observe' = 'care'): Promise<{ invited: string }> {
   const { visit } = await hostVisit(ctx, id);
   if (visit.status === 'ended') throw badRequest('This visit has ended.');
   const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
   if (!person) throw badRequest('Select a user in this agency.');
   if (userId === ctx.user.id) throw badRequest('You are already in this visit.');
-  await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at) values ($1,$2,$3,$4,$5) on conflict (visit_id, user_id) do update set invited_by = excluded.invited_by, invited_at = excluded.invited_at`, [visit.id, ctx.agency.id, userId, ctx.user.id, now()]);
+  await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at, purpose) values ($1,$2,$3,$4,$5,$6) on conflict (visit_id, user_id) do update set invited_by = excluded.invited_by, invited_at = excluded.invited_at, purpose = excluded.purpose`, [visit.id, ctx.agency.id, userId, ctx.user.id, now(), purpose]);
   const { notify } = await import('../messaging/notify.js');
   // The notice names no member: it says who asked and opens the visit.
-  await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to join a video visit`, body: 'Open the visit to join. You wait to be let in.', link: `/visits/${visit.id}` });
-  await writeLog(visit, { kind: 'staff_invited', label: ctx.user.name, userId: ctx.user.id, detail: { invited: person.name } });
+  await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to ${purpose === 'observe' ? 'observe' : 'join'} a video visit`, body: 'Open the visit to join. You wait to be let in.', link: `/visits/${visit.id}` });
+  await writeLog(visit, { kind: 'staff_invited', label: ctx.user.name, userId: ctx.user.id, detail: { invited: person.name, purpose } });
   return { invited: person.name };
 }

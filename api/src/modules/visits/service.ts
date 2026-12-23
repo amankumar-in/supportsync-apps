@@ -18,13 +18,12 @@ import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import { consentInForce } from '../clinical/consents.js';
 import { processorProblem } from '../platform-console/processors.js';
-import { loadPerson } from '../messaging/people.js';
-import { decide } from '../messaging/service.js';
+import { logFailure } from '../../lib/errors.js';
+import { sendToPerson } from '../messaging/send.js';
 import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
-import { queueOutbox } from '../scheduling/tables.js';
 import { expandRows, loadEventRow, parseInstanceId, type EventRow } from '../scheduling/events.js';
 import { mediaProvider } from './media.js';
-import { visitSettings, type VisitSettings } from './settings.js';
+import { visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
 import './tables.js';
 
 export type Role = 'host' | 'staff' | 'member' | 'guest';
@@ -42,7 +41,7 @@ export interface VisitRow {
   identity_check: Record<string, unknown> | null; location_check: Record<string, unknown> | null; callback_check: Record<string, unknown> | null; consent_check: Record<string, unknown> | null;
   late_prompt_at: Date | null; created_at: Date; place: Place; note_id: string | null; capture_declined: { name: string; at: string } | null;
   /** Who is there, for a session outside the video room, and a call that was entered afterwards. */
-  people: Array<{ name: string; role: string }> | null; by_hand: ByHand | null; consent_ask_at: Date | null;
+  people: Array<{ name: string; role: string }> | null; by_hand: ByHand | null; consent_ask_at: Date | null; /** Encrypted from device to device for two people: nothing is recorded, captioned or written down. */ private: boolean;
 }
 export interface ByHand { start: string; minutes: number; phone: string; people: Array<{ name: string; role: string }>; by: string; byName: string; at: string }
 export interface SeatRow {
@@ -160,6 +159,19 @@ export async function staffVisit(ctx: Ctx, id: string): Promise<{ visit: VisitRo
 export const seatsOf = (visitId: string) => query<SeatRow>(`select * from visit_seat where visit_id = $1 order by joined_at`, [visitId]);
 const publicSeat = (s: SeatRow) => ({ id: s.id, name: s.name, role: s.role, guestRole: s.guest_role, state: s.state, how: s.how, device: s.device, joinedAt: s.joined_at, admittedAt: s.admitted_at, leftAt: s.left_at, signedIn: Boolean(s.user_id || s.portal_account_id) });
 
+/** How long each person was in the visit, added up over every time they came in, from the log. */
+export function timesOf(log: Array<Record<string, unknown>>): Array<{ seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean }> {
+  const all = new Map<string, { seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean; since: number | null }>();
+  for (const e of log) {
+    const id = e.seat_id ? String(e.seat_id) : null; if (!id) continue;
+    const at = new Date(e.at as string).getTime(); const was = all.get(id);
+    if (e.kind === 'joined' || e.kind === 'rejoined') { const p = was ?? { seat: id, name: '', role: null, how: null, device: null, seconds: 0, inside: false, since: null }; all.set(id, { ...p, name: String(e.label ?? p.name), role: (e.role as string | null) ?? p.role, how: (e.how as string | null) ?? p.how, device: (e.device as string | null) ?? p.device, inside: true, since: p.since ?? at }); }
+    else if (was?.since && ['left', 'disconnected', 'removed'].includes(String(e.kind))) { was.seconds += Math.round((at - was.since) / 1000); was.since = null; was.inside = false; }
+    else if (was && e.kind === 'renamed') was.name = String(e.label ?? was.name);
+  }
+  return [...all.values()].map(({ since: _s, ...p }) => p);
+}
+
 /** Everything the staff visit screen shows. */
 export async function visitView(ctx: Ctx, id: string) {
   const { visit, slot } = await staffVisit(ctx, id);
@@ -189,7 +201,7 @@ export async function visitView(ctx: Ctx, id: string) {
     join: { url: joinUrl(visit.room), window, joinFrom: new Date(slot.start.getTime() - settings.joinButtonMinutes * 60_000) },
     checks: {
       consent: { type: consentType, onFile: consent, noted: visit.consent_check, missing: await consentMissing(ctx.agency, visit), asking: Boolean(visit.consent_ask_at) },
-      identity: { required: settings.identifiersRequired, options: settings.identifiers, done: visit.identity_check },
+      identity: { required: identifiersFor(settings, slot.row.program_id), options: settings.identifiers, done: visit.identity_check },
       location: visit.location_check, callback: visit.callback_check,
     },
     outcome: visit.outcome ? { value: visit.outcome, label: OUTCOMES[visit.outcome], by: names.get(String(visit.outcome_by)) ?? null, at: visit.outcome_at, note: visit.outcome_note } : null,
@@ -197,7 +209,8 @@ export async function visitView(ctx: Ctx, id: string) {
     seats: seats.map(publicSeat), log,
     note: await (await import('./care.js')).noteOf(ctx, visit), staffNotes: { text: (visit as VisitRow & { staff_notes?: string | null }).staff_notes ?? '', at: (visit as VisitRow & { staff_notes_at?: Date | null }).staff_notes_at ?? null },
     media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
-    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: settings.identifiersRequired },
+    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter },
+    observers: (await query<{ user_id: string; name: string; purpose: string; agreed: unknown }>(`select i.user_id, u.name, i.purpose, i.agreed from visit_staff_invite i join "user" u on u.id = i.user_id where i.visit_id = $1 and i.purpose = 'observe'`, [visit.id])), private: visit.private, times: timesOf(log),
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
   };
 }
@@ -254,6 +267,8 @@ async function newSeat(visit: VisitRow, input: { role: Role; userId?: string | n
 }
 const ticketOut = (visit: VisitRow, seat: SeatRow) => ({ ticket: seat.ticket, seatId: seat.id, visitId: visit.id, role: seat.role, name: seat.name, ...mediaProvider().clientConfig(seat.id, now().getTime()) });
 
+/** How a supervisor who only watches is shown to everyone in the visit. */
+export const OBSERVER = 'Observing for supervision';
 /** A staff member's seat. The appointment's own staff are hosts; any other staff member waits to be let in and is always shown by name. */
 export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null, askConsent = false) {
   const { visit, slot } = await staffVisit(ctx, id);
@@ -264,11 +279,13 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null,
   if (host && visit.status === 'not_started') await consentBlock(ctx, visit, askConsent);
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and user_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, ctx.user.id]);
   if (mine) return ticketOut(visit, mine);
-  const seat = await newSeat(visit, { role: host ? 'host' : 'staff', userId: ctx.user.id, name: ctx.user.name, device: deviceOf(userAgent), state: host ? 'admitted' : 'waiting' });
+  // Staff who are not part of this appointment's care come to observe, unless a host asked them in for the care itself. The member decides about an observer.
+  const [asked] = host ? [] : await query<{ purpose: string }>(`select purpose from visit_staff_invite where visit_id = $1 and user_id = $2`, [visit.id, ctx.user.id]);
+  const seat = await newSeat(visit, { role: host ? 'host' : 'staff', guestRole: host || asked?.purpose === 'care' ? null : OBSERVER, userId: ctx.user.id, name: ctx.user.name, device: deviceOf(userAgent), state: host ? 'admitted' : 'waiting' });
   if (host && visit.status === 'not_started') {
     await query(`update video_visit set status = 'open', started_at = $2, host_id = coalesce(host_id, $3) where id = $1 and status = 'not_started'`, [visit.id, now(), ctx.user.id]);
     await writeLog(visit, { kind: 'visit_opened', seat });
-    await moveAppointment(ctx, visit, 'in_session');
+    await moveAppointment(ctx, visit, 'in_session'); await markSession((await refreshVisit(visit.id))!, 'open');
   }
   return ticketOut(visit, seat);
 }
@@ -276,7 +293,10 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null,
 /** What the join page may show before anyone is identified: nothing about the member or the kind of care. */
 export async function publicInfo(room: string, guest?: string | null) {
   const found = await byRoom(room);
-  if (!found) throw neutral();
+  if (!found) {
+    const own = guest ? null : await personalRoom(room); if (!own) throw neutral();
+    return { state: 'personal' as const, agency: own.agency.name, phone: own.agency.phone, logoUrl: own.agency.branding?.logoUrl ?? null, withName: own.staff, timeZone: own.agency.timezone, open: own.open };
+  }
   const { agency, slot, settings } = found;
   const at = now();
   const window = windowOf(slot.start, slot.end, settings, at);
@@ -288,6 +308,7 @@ export async function publicInfo(room: string, guest?: string | null) {
     if (!link || link.used_at || link.expires_at < at) return { state: 'used' as const, agency: agency.name, phone: agency.phone };
     guestRole = link.role_label;
   }
+  const waiting = waitingFor(settings, slot.row.program_id, slot.row.staff_id); const [media] = waiting.mediaId ? await query<{ id: string; mime: string }>(`select id, mime from visit_media where id = $1 and agency_id = $2`, [waiting.mediaId, agency.id]) : [];
   const consentReady = Boolean(settings.consentText.en.trim() && settings.consentApprovedBy && settings.consentApprovedOn);
   const memberId = slot.row.member_id; const today = at.toLocaleDateString('en-CA', { timeZone: agency.timezone });
   const consent = !guest && memberId ? await consentInForce(agency.id, memberId, visit?.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video', today) : null;
@@ -297,10 +318,32 @@ export async function publicInfo(room: string, guest?: string | null) {
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,
-    waitingMessage: settings.waitingMessage, closingMessage: settings.closingMessage, features: settings.features,
+    ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features,
     // For the connection check before joining. A relay's sign-in is given only with a seat.
     iceServers: mediaProvider().clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential),
   };
+}
+
+/** A staff member's personal link leads to their video appointment that is open now. With several, the visitor picks their time: no name is shown. */
+async function personalRoom(room: string): Promise<{ agency: AgencyRow; staff: string; open: Array<{ room: string; start: Date }> } | null> {
+  const [mine] = /^[A-Za-z0-9_-]{8,64}$/.test(room) ? await query<{ agency_id: string; user_id: string; name: string }>(`select p.agency_id, p.user_id, u.name from visit_personal_room p join "user" u on u.id = p.user_id join membership m on m.user_id = p.user_id and m.agency_id = p.agency_id and m.status = 'active' where p.token = $1`, [room]) : [];
+  const agency = mine ? await agencyOf(mine.agency_id) : null; if (!mine || !agency || agency.status === 'suspended') return null;
+  const settings = visitSettings(agency); if (!settings.personalRooms) return null;
+  const at = now(); const from = new Date(at.getTime() - 3 * 3600_000); const to = new Date(at.getTime() + settings.opensMinutesBefore * 60_000 + 60_000);
+  const { loadRows } = await import('../scheduling/events.js');
+  const rows = (await loadRows(agency.id, from, to, { staffIds: [mine.user_id] })).filter((r) => r.kind === 'appointment' && r.staff_id === mine.user_id && isVideo(r) && r.telehealth_room && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show'].includes(r.status));
+  // Open here means now or about to begin: until an hour after its end, not for the whole day the appointment's own link stays good.
+  const { instances } = await expandRows(agency.id, rows, from, to, agency.timezone);
+  const open = instances.filter((i) => at.getTime() >= i.start.getTime() - settings.opensMinutesBefore * 60_000 && at.getTime() <= i.end.getTime() + 3600_000).sort((a, b) => a.start.getTime() - b.start.getTime());
+  return { agency, staff: mine.name, open: open.map((i) => ({ room: String(i.row.telehealth_room), start: i.start })) };
+}
+/** The person's own link. It is made the first time it is asked for; a new one makes the old one stop working. */
+export async function myRoom(ctx: Ctx, fresh = false) {
+  if (!visitSettings(ctx.agency).personalRooms) return { on: false as const, url: null };
+  if (fresh) await query(`delete from visit_personal_room where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+  await query(`insert into visit_personal_room (agency_id, user_id, token, made_at) values ($1, $2, $3, $4) on conflict (agency_id, user_id) do nothing`, [ctx.agency.id, ctx.user.id, token(12), now()]);
+  const [row] = await query<{ token: string }>(`select token from visit_personal_room where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+  return { on: true as const, url: joinUrl(row!.token) };
 }
 
 async function byRoom(room: string): Promise<{ agency: AgencyRow; slot: Slot; settings: VisitSettings } | null> {
@@ -408,6 +451,7 @@ export async function endSession(ctx: Ctx, id: string) {
   const { stopHere } = await import('./here.js'); await stopHere(ctx, visit, 'the session ended');
   await query(`update video_visit set status = 'ended', ended_at = $2, ended_by = $3 where id = $1 and status = 'open'`, [visit.id, now(), ctx.user.id]);
   await writeLog(visit, { kind: 'session_ended', label: ctx.user.name, userId: ctx.user.id });
+  await markSession(visit, 'ended');
   return visitView(ctx, id);
 }
 /** A call that was made on another phone. It is kept and shown as entered by hand. */
@@ -472,22 +516,14 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
   if (visit.status === 'ended') throw conflict('This visit has ended.');
   if (!visit.member_id) throw badRequest('This appointment has no member to send the link to. Use a guest link instead.');
   await getRecord(ctx, 'member', visit.member_id);
-  const person = await loadPerson(ctx.agency.id, 'member', visit.member_id);
-  if (!person) throw notFound('Member');
-  const spanish = /spanish|español|^es$/i.test(String(person.language ?? ''));
   const url = joinUrl(visit.room);
-  const body = spanish ? `Su enlace para la visita por video: ${url}` : `Your video visit link: ${url}`;
-  const subject = spanish ? 'Su enlace para la visita por video' : 'Your video visit link';
-  const decided = await decide(ctx.agency, { person, channel, purpose: 'operational', body, subject, fromApprovedTemplate: true });
-  const reasons = [...(decided.connectionReason ? [decided.connectionReason] : []), ...(decided.decision.outcome === 'block' ? decided.decision.reasons : [])];
-  if (reasons.length || !decided.address) {
-    await writeLog(visit, { kind: 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reasons } });
-    throw conflict(reasons.length ? `The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${reasons.join(' ')}` : `No ${channel === 'sms' ? 'mobile number' : 'email address'} is on file for this member.`);
+  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
+  if (!answer.sent) {
+    await writeLog(visit, { kind: 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reasons: answer.reasons } });
+    throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons.join(' ')}`);
   }
-  const held = decided.decision.outcome === 'hold' ? decided.decision.sendAt : null;
-  await queueOutbox({ agencyId: ctx.agency.id, channel, to: decided.address, subject: channel === 'email' ? `${decided.settings.displayName}: ${subject}` : null, body: `${decided.settings.displayName}: ${body}`, eventId: visit.event_id, memberId: visit.member_id, userId: ctx.user.id, kind: 'visit_invite', at: now(), sendAfter: held, meta: { staff: true } });
-  await writeLog(visit, { kind: 'invite_sent', label: ctx.user.name, userId: ctx.user.id, detail: { channel, heldUntil: held ? held.toISOString() : null } });
-  return { sent: true, heldUntil: held, reasons: decided.decision.outcome === 'hold' ? decided.decision.reasons : [] };
+  await writeLog(visit, { kind: 'invite_sent', label: ctx.user.name, userId: ctx.user.id, detail: { channel, heldUntil: answer.at ? answer.at.toISOString() : null } });
+  return { sent: true, heldUntil: answer.at, reasons: answer.waits ? [answer.waits] : [] };
 }
 
 export interface ChecksInput {
@@ -498,12 +534,12 @@ export interface ChecksInput {
 }
 /** The start-of-visit confirmations. Each is stored with who confirmed it and when, and written to the log. */
 export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
-  const { visit } = await hostVisit(ctx, id);
-  const settings = visitSettings(ctx.agency);
+  const { visit, slot } = await hostVisit(ctx, id);
+  const settings = visitSettings(ctx.agency); const needed = identifiersFor(settings, slot.row.program_id);
   const stamp = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() };
   if (input.identity) {
     const ticked = input.identity.identifiers.filter((x) => settings.identifiers.includes(x));
-    if (settings.identifiersRequired && ticked.length < settings.identifiersRequired) throw badRequest(`This agency asks for ${settings.identifiersRequired} ways of confirming who the member is. ${ticked.length} ${ticked.length === 1 ? 'is' : 'are'} ticked.`);
+    if (needed && ticked.length < needed) throw badRequest(`This ${slot.row.program_id && settings.identifiersByProgram[slot.row.program_id] !== undefined ? 'program' : 'agency'} asks for ${needed} ways of confirming who the member is. ${ticked.length} ${ticked.length === 1 ? 'is' : 'are'} ticked.`);
     if (!ticked.length) throw badRequest('Tick what you checked.');
     await query(`update video_visit set identity_check = $2 where id = $1`, [visit.id, JSON.stringify({ identifiers: ticked, ...stamp })]);
     await writeLog(visit, { kind: 'identity_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { identifiers: ticked } });
@@ -545,6 +581,14 @@ export async function logFallback(ctx: Ctx, id: string, input: { what: 'called_c
   const { visit } = await hostVisit(ctx, id);
   await writeLog(visit, { kind: 'fallback', label: ctx.user.name, userId: ctx.user.id, detail: { what: input.what, note: (input.note ?? '').trim().slice(0, 500) || null } });
   return visitView(ctx, id);
+}
+
+/** The session's state on its appointment, so that the agency's own automations can react to it (member arrived, session open, ended, draft ready). A date of a series that is not yet an entry of its own is left alone. */
+export async function markSession(visit: Pick<VisitRow, 'id' | 'agency_id' | 'event_id' | 'occurrence'>, state: 'member_arrived' | 'open' | 'ended' | 'draft_ready'): Promise<void> {
+  if (visit.occurrence) return;
+  const agency = await agencyOf(visit.agency_id); if (!agency) return;
+  const { updateRecord } = await import('../../platform/engine.js'); const { systemCtxFor } = await import('../workflow/store.js');
+  await updateRecord(systemCtxFor(agency), 'calendar_event', visit.event_id, { session_state: state }, { system: true }).catch((e) => logFailure('The session state was not put on the appointment')(e));
 }
 
 /** The appointment on the calendar follows the visit, so the day sheet, the calendar and the member's chart agree. */
@@ -590,7 +634,7 @@ export async function closeFinishedVisits(at: Date = now(), occupied: (visitId: 
       const ended = await query(`update video_visit set status = 'ended', ended_at = $2 where id = $1 and status = 'open' returning id`, [visit.id, last?.at ?? slot.end]);
       if (!ended.length) continue;
       await query(`update visit_seat set state = 'left', left_at = coalesce(left_at, last_seen_at, $2) where visit_id = $1 and state in ('waiting', 'admitted')`, [visit.id, last?.at ?? slot.end]);
-      await writeLog(visit, { kind: 'closed_automatically', label: 'System' });
+      await writeLog(visit, { kind: 'closed_automatically', label: 'System' }); await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended');
       closed += 1;
       if (visit.host_id && !visit.outcome) {
         const { notifyUsers } = await import('../scheduling/notify.js');
@@ -673,6 +717,7 @@ export const touchSeat = (id: string, patch: Partial<Pick<SeatRow, 'state' | 'ho
 export const endVisit = async (visit: VisitRow, by: Pick<SeatRow, 'id' | 'name' | 'role' | 'user_id' | 'how' | 'device' | 'guest_role'>) => {
   await query(`update video_visit set status = 'ended', ended_at = $2, ended_by = $3 where id = $1 and status <> 'ended'`, [visit.id, now(), by.user_id]);
   await writeLog(visit, { kind: 'ended_for_everyone', seat: by });
+  await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended');
 };
 export const refreshVisit = (id: string) => query<VisitRow>(`select * from video_visit where id = $1`, [id]).then((r) => r[0] ?? null);
 export const agencyOf = (id: string) => query<AgencyRow>(`select * from agency where id = $1`, [id]).then((r) => r[0] ?? null);

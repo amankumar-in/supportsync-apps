@@ -1,0 +1,108 @@
+// What people hand to each other in a visit, who may watch, personal links, and what follows a visit.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { visitHarness } from './harness.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+describe.skipIf(!url)('together in a visit', () => {
+  let h: Awaited<ReturnType<typeof visitHarness>>; let share: typeof import('../../src/modules/visits/share.js');
+  const settings = async (patch: Record<string, unknown>) => { await h.db.query(`update agency set settings = jsonb_set(settings, '{visits}', coalesce(settings->'visits', '{}'::jsonb) || $2::jsonb) where id = $1`, [h.ana.agency.id, JSON.stringify(patch)]); await h.fresh(h.admin, h.ana, h.ben); };
+  const eventOf = async (id: string) => (await h.db.query<{ event_id: string }>(`select event_id from video_visit where id = $1`, [id]))[0]!.event_id;
+  beforeAll(async () => { h = await visitHarness(url!); share = await import('../../src/modules/visits/share.js'); }, 180_000);
+  afterAll(async () => { await h?.close(); });
+
+  it('puts the way into a video visit in the messages that tell its time, once, in the member’s language', async () => {
+    h.setNow('2027-05-03T16:00:00Z'); const { composeMemberMessage } = await import('../../src/modules/scheduling/notify.js'); const { loadEventRow } = await import('../../src/modules/scheduling/events.js');
+    for (const [language, words] of [['english', 'To join the video visit: '], ['spanish', 'Para entrar a la visita por video: ']] as const) {
+      const m = await h.member({ ok_text: true, ok_email: true, email: 'zz@example.test', written_language: language, spoken_language: language });
+      const row = (await loadEventRow(h.ana.agency.id, await h.book(m, `2027-05-0${language === 'english' ? 5 : 7}T17:00:00Z`)))!; const made = await composeMemberMessage(h.ana.agency, row, m, 'reminder');
+      expect(made.ok, JSON.stringify(made)).toBe(true); const body = (made as { body: string }).body; const link = `https://app.example.test/visit/${String(row.telehealth_room)}`;
+      expect(body).toContain(`${words}${link}`); expect(body.split(link)).toHaveLength(2); expect(body).toContain('/appointment/');
+      const there = (await loadEventRow(h.ana.agency.id, await h.book(m, `2027-05-${language === 'english' ? '06' : '10'}T17:00:00Z`, 'phone')))!; const other = await composeMemberMessage(h.ana.agency, there, m, 'reminder'); expect((other as { body: string }).body).not.toContain('/visit/');
+    }
+  });
+
+  it('leads a personal link to the visit that is open now, and names no member when there are several', async () => {
+    h.setNow('2027-05-11T14:00:00Z'); expect(await h.visits.myRoom(h.ana)).toEqual({ on: false, url: null }); await settings({ personalRooms: true });
+    const first = (await h.visits.myRoom(h.ana)).url!; expect((await h.visits.myRoom(h.ana)).url).toBe(first); const token = first.split('/visit/')[1]!;
+    expect(await h.visits.publicInfo(token)).toMatchObject({ state: 'personal', withName: 'Ana Ortiz', open: [] });
+    const m = await h.member(); await h.book(m, '2027-05-11T14:05:00Z'); const other = await h.member(); await h.book(other, '2027-05-11T14:45:00Z', 'telehealth', h.ben);
+    const one = await h.visits.publicInfo(token); expect(one.state === 'personal' && one.open).toHaveLength(1); expect(JSON.stringify(one)).not.toMatch(/Zed|Vega|Check-in/);
+    expect(await h.visits.publicInfo((one as { open: Array<{ room: string }> }).open[0]!.room)).toMatchObject({ state: 'open' });
+    const next = (await h.visits.myRoom(h.ana, true)).url!; expect(next).not.toBe(first); await expect(h.visits.publicInfo(token)).rejects.toThrow();
+    await settings({ personalRooms: false }); await expect(h.visits.publicInfo(next.split('/visit/')[1]!)).rejects.toThrow();
+  });
+
+  it('lets somebody observe only after the member says yes on their own screen', async () => {
+    const r = await h.inRoom(await h.member(), '2027-05-11T16:00:00Z'); const care = await import('../../src/modules/visits/care.js'); await care.inviteStaff(h.ana, r.id, h.ben.user.id, 'observe');
+    const seat = await h.visits.staffSeat(h.ben, r.id); const ben = await h.connect(seat.ticket); r.host.send({ t: 'admit', seat: seat.seatId });
+    expect(await r.guest.until((m) => m.t === 'observe')).toMatchObject({ state: 'asking', name: 'Ben Cho' }); expect(ben.got.some((m) => m.t === 'welcome')).toBe(false);
+    r.guest.send({ t: 'observe_answer', seat: seat.seatId, agree: false }); expect(await r.host.until((m) => m.t === 'observe' && m.state === 'declined')).toMatchObject({ name: 'Ben Cho' }); await ben.until((m) => m.t === 'message');
+    r.host.send({ t: 'admit', seat: seat.seatId }); await r.guest.until((m) => m.t === 'observe' && m.state === 'asking'); r.guest.send({ t: 'observe_answer', seat: seat.seatId, agree: true });
+    expect(await ben.until((m) => m.t === 'welcome')).toMatchObject({ state: 'admitted' }); expect((await r.guest.until((m) => m.t === 'peer_joined')).peer).toMatchObject({ guestRole: 'Observing for supervision' });
+    expect(await h.kinds(r.id)).toEqual(expect.arrayContaining(['observer_asked', 'observer_declined', 'observer_agreed'])); ben.close(); r.host.close(); r.guest.close();
+  });
+
+  it('shares files only inside the visit, and files the chat with the member when the agency keeps it', async () => {
+    await settings({ saveChat: true }); const m = await h.member(); const r = await h.inRoom(m, '2027-05-12T16:00:00Z'); const seats = await h.db.query<{ id: string; ticket: string; role: string }>(`select id, ticket, role from visit_seat where visit_id = $1`, [r.id]);
+    const ticket = (role: string) => seats.find((s) => s.role === role)!.ticket; const post = (t: string, name: string, data: Buffer) => h.app.inject({ method: 'POST', url: `/api/visits/seat/files?name=${encodeURIComponent(name)}`, headers: { 'content-type': 'application/octet-stream', 'x-visit-ticket': t }, payload: data });
+    const sent = await post(ticket('member'), 'ZZTEST letter.png', PNG); expect(sent.statusCode, sent.body).toBe(200); const file = (await r.host.until((x) => x.t === 'chat' && x.file)).file as { id: string; name: string }; expect(file.name).toBe('ZZTEST letter.png');
+    const got = await h.app.inject({ method: 'GET', url: `/api/visits/seat/files/${file.id}`, headers: { 'x-visit-ticket': ticket('host') } }); expect(got.rawPayload.equals(PNG)).toBe(true);
+    expect((await post(ticket('member'), 'run.exe', PNG)).statusCode).toBe(400); expect((await post(ticket('member'), 'false.pdf', PNG)).statusCode).toBe(400);
+    const [row] = await h.db.query<{ sealed: Buffer }>(`select sealed from visit_file where id = $1`, [file.id]); expect(row!.sealed.includes(PNG.subarray(0, 8))).toBe(false);
+    const late = await h.inRoom(await h.member(), '2027-05-12T17:00:00Z'); const [stranger] = await h.db.query<{ ticket: string }>(`select ticket from visit_seat where visit_id = $1 and role = 'member'`, [late.id]);
+    expect((await h.app.inject({ method: 'GET', url: `/api/visits/seat/files/${file.id}`, headers: { 'x-visit-ticket': stranger!.ticket } })).statusCode).toBe(404);
+    r.guest.send({ t: 'chat', text: 'ZZTEST my new address is on the letter' }); await r.host.until((x) => x.t === 'chat' && !x.file); r.host.send({ t: 'end' }); await r.guest.until((x) => x.t === 'ended');
+    await expect.poll(async () => (await h.db.query<{ name: string }>(`select name from o_document where member_id = $1 order by name`, [m])).map((d) => d.name)).toEqual(['Visit chat 2027-05-12.pdf', 'ZZTEST letter.png']);
+    expect(await h.db.query(`select 1 from visit_chat where visit_id = $1`, [r.id])).toHaveLength(0); expect((await h.db.query<{ sealed: Buffer | null }>(`select sealed from visit_file where id = $1`, [file.id]))[0]!.sealed).toBeNull();
+    // Nothing is kept when the agency does not keep it.
+    await settings({ saveChat: false }); const m2 = await h.member(); const q = await h.inRoom(m2, '2027-05-12T18:00:00Z'); q.guest.send({ t: 'chat', text: 'ZZTEST gone' }); await q.host.until((x) => x.t === 'chat'); q.host.send({ t: 'end' }); await q.guest.until((x) => x.t === 'ended');
+    expect(await h.db.query(`select 1 from visit_chat where visit_id = $1`, [q.id])).toHaveLength(0); expect(await h.db.query(`select 1 from o_document where member_id = $1`, [m2])).toHaveLength(0); late.host.close(); late.guest.close();
+  });
+
+  it('saves a picture only with the person’s yes, once, and puts the yes on the document', async () => {
+    const m = await h.member(); const r = await h.inRoom(m, '2027-05-13T16:00:00Z'); const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]);
+    r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const first = await r.guest.until((x) => x.t === 'snapshot_ask'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/has not agreed/);
+    r.guest.send({ t: 'snapshot_answer', id: first.id, agree: false }); await r.host.until((x) => x.t === 'snapshot' && x.state === 'declined'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/has not agreed/);
+    r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const ask = await r.guest.until((x) => x.t === 'snapshot_ask'); r.guest.send({ t: 'snapshot_answer', id: ask.id, agree: true }); await r.host.until((x) => x.t === 'snapshot' && x.state === 'agreed');
+    const jpg = await (await import('sharp').catch(() => null))?.default(PNG).jpeg().toBuffer() ?? Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0]), Buffer.alloc(64)]);
+    const { document_id } = await share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg }); await expect(share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg })).rejects.toThrow(/has not agreed/);
+    const [doc] = await h.db.query<{ member_id: string; description: string }>(`select member_id, description from o_document where id = $1`, [document_id]); expect(doc).toMatchObject({ member_id: m, description: expect.stringContaining('agreed on screen') }); r.host.close(); r.guest.close();
+  });
+
+  it('keeps a private visit to two people with nothing recorded, and gives captions to those who ask for them', async () => {
+    const r = await h.inRoom(await h.member(), '2027-05-14T16:00:00Z'); r.host.send({ t: 'private', on: true }); expect(await r.guest.until((x) => x.t === 'private')).toMatchObject({ on: true });
+    r.guest.send({ t: 'captions', on: true }); expect((await r.guest.until((x) => x.t === 'error')).message).toMatch(/end-to-end/); r.host.send({ t: 'recording_ask' }); await r.host.until((x) => x.t === 'error');
+    const { sessionGate, askerOf } = await import('../../src/modules/visits/capture.js'); const gate = await sessionGate(h.ana.agency, (await h.visits.refreshVisit(r.id))!, await askerOf(h.ana.agency.id, h.ana.user.id)); expect(gate.recording.map((s) => s.key)).toContain('private');
+    r.host.send({ t: 'private', on: false }); await r.guest.until((x) => x.t === 'private' && !x.on); await settings({ features: { captions: true }, speechToText: 'simulator' });
+    r.guest.send({ t: 'captions', on: true }); expect(await r.guest.until((x) => x.t === 'captions')).toMatchObject({ on: true, mine: 'spoken' }); expect(await r.host.until((x) => x.t === 'captions')).toMatchObject({ on: true, mine: null });
+    r.guest.send({ t: 'captions', on: true, lang: 'es' }); expect((await r.guest.until((x) => x.t === 'error')).message).toMatch(/AI service/); r.guest.send({ t: 'captions', on: false }); await r.host.until((x) => x.t === 'captions' && !x.on); r.host.close(); r.guest.close();
+  });
+
+  it('asks an interpreter service without naming the member, and tells the member what comes next at the end', async () => {
+    const m = await h.member(); await h.book(m, '2027-05-25T17:00:00Z'); const r = await h.inRoom(m, '2027-05-17T16:00:00Z'); await expect(share.askInterpreter(h.ana, r.id, 'Mixteco')).rejects.toThrow(/No interpreter service/);
+    await settings({ interpreter: { name: 'ZZTEST Language Line', phone: '805-555-0199', email: 'zz-interp@example.test', instructions: 'Give the agency code.' } }); expect(await share.askInterpreter(h.ana, r.id, 'Mixteco')).toMatchObject({ sent: true, service: { name: 'ZZTEST Language Line' } });
+    const [mail] = await h.db.query<{ body: string; subject: string }>(`select body, subject from outbox_message where agency_id = $1 and kind = 'interpreter_request'`, [h.ana.agency.id]); expect(mail!.body).toMatch(/Language: Mixteco[\s\S]*\/visit\//); expect(`${mail!.subject}${mail!.body}`).not.toMatch(/Zed|Vega/);
+    r.host.send({ t: 'end' }); expect(await r.guest.until((x) => x.t === 'ended')).toMatchObject({ next: { start: '2027-05-25T17:00:00.000Z', video: true } });
+    const event = await eventOf(r.id); await expect.poll(async () => (await h.db.query<{ session_state: string }>(`select session_state from o_calendar_event where id = $1`, [event]))[0]!.session_state).toBe('ended');
+    // A member whose appointments must not show on a screen gets none.
+    const quiet = await h.member({ safety_hold: true }); await h.book(quiet, '2027-05-26T17:00:00Z'); const s = await h.inRoom(quiet, '2027-05-17T18:00:00Z'); s.host.send({ t: 'end' }); expect((await s.guest.until((x) => x.t === 'ended')).next ?? null).toBeNull();
+  });
+
+  it('asks for a program’s own number of identifiers and shows its own waiting room', async () => {
+    const { identifiersFor, visitSettings, waitingFor } = await import('../../src/modules/visits/settings.js'); await settings({ identifiersRequired: 1, identifiersByProgram: { [h.program]: 2 }, waiting: [{ for: 'program', id: h.program, en: 'ZZTEST ECM hello', es: 'ZZTEST hola', mediaId: null, alt: '' }] });
+    const s = visitSettings(h.ana.agency); expect([identifiersFor(s, h.program), identifiersFor(s, null)]).toEqual([2, 1]); expect(waitingFor(s, h.program, h.ana.user.id).message.en).toBe('ZZTEST ECM hello'); expect(waitingFor(s, null, h.ana.user.id).message).toEqual(s.waitingMessage);
+    const media = await share.addWaitingMedia(h.admin, { name: 'garden.png', data: PNG }); expect((await h.app.inject({ method: 'GET', url: `/api/visits/media/${media.id}` })).headers['content-type']).toBe('image/png'); await expect(share.addWaitingMedia(h.ana, { name: 'garden.png', data: PNG })).rejects.toThrow();
+  });
+
+  it('puts a document to sign on the member’s own screen, only after staff confirmed who they are', async () => {
+    const esign = await import('../../src/modules/documents/esign.js'); const m = await h.member(); const r = await h.inRoom(m, '2027-05-18T16:00:00Z');
+    const request = await esign.createRequest(h.admin, { memberId: m, name: 'ZZTEST release', text: { title: 'ZZTEST release', body: 'ZZTEST I agree.', footer: 'ZZTEST' }, signers: [{ kind: 'member', name: 'Zztest Vega', member_id: m }] } as never); await esign.sendRequest(h.admin, request.id, { quiet: true });
+    const tasks = await share.memberTasks(h.ana, r.id); expect(tasks.to_sign).toMatchObject([{ request_id: request.id, title: 'ZZTEST release 2027-05-18', signer: 'Zztest Vega' }]);
+    const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]); const [host] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'host'`, [r.id]);
+    const give = (to: string) => share.giveTask(h.ana, r.id, { seat: to, request_id: request.id, signer_id: tasks.to_sign[0]!.signer_id }); await expect(give(seat!.id)).rejects.toThrow(/Confirm who the member is/);
+    await h.visits.saveChecks(h.ana, r.id, { identity: { identifiers: (await import('../../src/modules/visits/settings.js')).visitSettings(h.ana.agency).identifiers.slice(0, 2) } }); await expect(give(host!.id)).rejects.toThrow(/not in the visit/); await give(seat!.id);
+    const task = await r.guest.until((x) => x.t === 'task'); expect(task).toMatchObject({ kind: 'sign', title: 'ZZTEST release 2027-05-18' }); const token = String(task.url).split('/sign/')[1]!; expect(await esign.publicConsent(token, true, '', 'test')).toBeTruthy();
+    expect(r.host.got.some((x) => x.t === 'task')).toBe(false); r.host.close(); r.guest.close();
+  });
+});

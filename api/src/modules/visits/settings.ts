@@ -25,6 +25,10 @@ export interface CaptureSettings {
   /** Words the speech service should expect: programs, local agencies, medicines, staff names. Never a member's name. */
   vocabulary: string[];
 }
+/** What a person sees while they wait. The staff member's own comes first, then the program's, then the agency's. */
+export interface WaitingContent { for: 'agency' | 'program' | 'staff'; id: string | null; en: string; es: string; mediaId: string | null; /** What the picture or video shows, for people who cannot see it. */ alt: string }
+/** The interpreter service the agency uses. Without one, the button says so and offers a guest link. */
+export interface InterpreterService { name: string; phone: string | null; email: string | null; instructions: string | null }
 export interface VisitSettings {
   /** The join link opens this many minutes before the start. */
   opensMinutesBefore: number;
@@ -46,8 +50,20 @@ export interface VisitSettings {
   identifiers: string[];
   /** How many identifiers must be ticked before the check counts; 0 turns the check off. */
   identifiersRequired: number;
+  /** Programs that ask for another number of identifiers than the agency. */
+  identifiersByProgram: Record<string, number>;
+  waiting: WaitingContent[];
+  /** Each staff member who runs visits may have a personal link that stays the same. */
+  personalRooms: boolean;
+  /** Chat messages and files are kept with the visit and filed in the member's documents. Otherwise nothing of the chat is kept. */
+  saveChat: boolean;
+  /** The closing screen shows the member's next appointment. */
+  showNext: boolean;
+  interpreter: InterpreterService | null;
+  /** What members read for "video visit", per language. */
+  visitName: { en: string; es: string };
   quickReplies: string[];
-  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean; breakouts: boolean; /** Sound recording for the visit note, with everyone's consent. Off unless the agency turns it on. */ recording: boolean; captions: boolean };
+  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean; breakouts: boolean; /** Files in the chat. */ files: boolean; /** Pictures of the member's video, each with the member's yes. */ snapshots: boolean; /** Sound recording for the visit note, with everyone's consent. Off unless the agency turns it on. */ recording: boolean; captions: boolean };
   /** Where a transcript and captions come from. No service is connected; 'simulator' produces marked test text and works only for an agency with no real members. */
   speechToText: 'none' | 'simulator' | 'self_hosted';
   /** The language spoken in visits, for captions: 'auto' lets the service decide for each stretch of speech. */
@@ -65,9 +81,9 @@ export const VISIT_DEFAULTS: VisitSettings = {
   waitingMessage: { en: 'Thank you for joining. Your care team member will let you in shortly.', es: 'Gracias por conectarse. Un miembro de su equipo de cuidado le dará acceso en breve.' },
   closingMessage: { en: 'Your visit has ended. Thank you.', es: 'Su visita ha terminado. Gracias.' },
   identifiers: ['Full name', 'Date of birth', 'Address', 'Medi-Cal ID (CIN)', 'Photo ID shown on camera', 'Known to staff by sight or voice'],
-  identifiersRequired: 0,
+  identifiersRequired: 0, identifiersByProgram: {}, waiting: [], personalRooms: false, saveChat: false, showNext: true, interpreter: null, visitName: { en: 'Video visit', es: 'Visita por video' },
   quickReplies: ['I am running about 5 minutes late.', 'I will be with you in a moment.', 'Please check that your camera and microphone are on.'],
-  features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false }, speechToText: 'none', speechLanguage: 'auto',
+  features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, files: true, snapshots: true, recording: false, captions: false }, speechToText: 'none', speechLanguage: 'auto',
   consentText: { en: '', es: '' }, consentApprovedBy: null, consentApprovedOn: null,
   capture: { transcription: false, notes: false, except: { recording: noExcept(), transcription: noExcept(), notes: noExcept() }, stopped: null, tags: {}, onWithdraw: 'ask', keep: [], draftDays: 14, vocabulary: [] },
 };
@@ -88,6 +104,14 @@ const num = (v: unknown, fallback: number, min: number, max: number) => (typeof 
 const two = (v: unknown, fallback: { en: string; es: string }) => { const o = (v ?? {}) as Record<string, unknown>; return { en: typeof o.en === 'string' ? o.en.slice(0, 4000) : fallback.en, es: typeof o.es === 'string' ? o.es.slice(0, 4000) : fallback.es }; };
 const list = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 200)).slice(0, 20) : fallback);
 
+const interpreterOf = (v: unknown): InterpreterService | null => { const o = (v ?? {}) as Record<string, unknown>; const t = (x: unknown, n: number) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, n) : null); const name = t(o.name, 120); return name ? { name, phone: t(o.phone, 40), email: t(o.email, 160), instructions: t(o.instructions, 500) } : null; };
+/** How many ways of confirming who the member is this visit's program asks for. */
+export const identifiersFor = (s: VisitSettings, programId: string | null | undefined) => (programId && s.identifiersByProgram[programId] !== undefined ? s.identifiersByProgram[programId]! : s.identifiersRequired);
+/** What the waiting room shows for this staff member and program. */
+export function waitingFor(s: VisitSettings, programId: string | null | undefined, staffId: string | null | undefined): { message: { en: string; es: string }; mediaId: string | null; alt: string } {
+  const w = s.waiting.find((x) => x.for === 'staff' && x.id === staffId) ?? s.waiting.find((x) => x.for === 'program' && x.id === programId) ?? s.waiting.find((x) => x.for === 'agency');
+  return { message: { en: w?.en || s.waitingMessage.en, es: w?.es || s.waitingMessage.es }, mediaId: w?.mediaId ?? null, alt: w?.alt ?? '' };
+}
 const day = (v: unknown) => (typeof v === 'string' ? v : '');
 function captureSettings(raw: unknown): CaptureSettings {
   const c = (raw ?? {}) as Record<string, any>; const d = VISIT_DEFAULTS.capture;
@@ -115,8 +139,12 @@ export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSetting
     rejoinMinutes: num(raw.rejoinMinutes, d.rejoinMinutes, 1, 120), endWarningMinutes: num(raw.endWarningMinutes, d.endWarningMinutes, 0, 60),
     waitingMessage: two(raw.waitingMessage, d.waitingMessage), closingMessage: two(raw.closingMessage, d.closingMessage),
     identifiers, identifiersRequired: num(raw.identifiersRequired, d.identifiersRequired, 0, identifiers.length),
+    identifiersByProgram: Object.fromEntries(Object.entries((raw.identifiersByProgram ?? {}) as Record<string, unknown>).filter(([, v]) => typeof v === 'number').map(([k, v]) => [k, num(v, 0, 0, identifiers.length)])),
+    waiting: (Array.isArray(raw.waiting) ? raw.waiting as WaitingContent[] : []).filter((w) => ['agency', 'program', 'staff'].includes(w?.for)).slice(0, 200).map((w) => ({ for: w.for, id: w.for === 'agency' ? null : w.id || null, en: String(w.en ?? '').slice(0, 1000), es: String(w.es ?? '').slice(0, 1000), mediaId: w.mediaId || null, alt: String(w.alt ?? '').slice(0, 200) })),
+    personalRooms: raw.personalRooms === true, saveChat: raw.saveChat === true, showNext: raw.showNext !== false,
+    interpreter: interpreterOf(raw.interpreter), visitName: two(raw.visitName, d.visitName),
     quickReplies: list(raw.quickReplies, d.quickReplies),
-    features: { chat: f.chat !== false, screenShare: f.screenShare !== false, guests: f.guests !== false, reactions: f.reactions !== false, whiteboard: f.whiteboard !== false, breakouts: f.breakouts !== false, recording: f.recording === true, captions: f.captions === true },
+    features: { chat: f.chat !== false, screenShare: f.screenShare !== false, guests: f.guests !== false, reactions: f.reactions !== false, whiteboard: f.whiteboard !== false, breakouts: f.breakouts !== false, files: f.files !== false, snapshots: f.snapshots !== false, recording: f.recording === true, captions: f.captions === true },
     speechToText: raw.speechToText === 'simulator' ? 'simulator' : raw.speechToText === 'self_hosted' ? 'self_hosted' : 'none',
     speechLanguage: raw.speechLanguage === 'en' || raw.speechLanguage === 'es' ? raw.speechLanguage : 'auto',
     consentText: two(raw.consentText, d.consentText),

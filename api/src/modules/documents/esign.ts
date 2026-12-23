@@ -87,7 +87,7 @@ const METHOD_LABEL: Record<string, string> = {
   verbal: 'Gave verbal consent, recorded by staff', paper: 'Signed on paper',
 };
 const EVENT_LABEL: Record<string, string> = {
-  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
+  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', in_visit_started: 'Opened on the signer’s own screen during a visit', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Canceled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
@@ -442,13 +442,13 @@ async function staffSigner(ctx: Ctx, id: string, signerId: string, allowed: Requ
 }
 
 /** Hands the device to a signer who is in the room. The signer still makes every mark themselves. */
-export async function startInPerson(ctx: Ctx, id: string, signerId: string) {
+export async function startInPerson(ctx: Ctx, id: string, signerId: string, /** The video visit in which staff confirmed who the signer is; the signer uses their own device. */ visitId: string | null = null) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { signer } = await staffSigner(ctx, id, signerId);
   if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
   const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000), ctx.user.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
-  await record(ctx.agency.id, id, signerId, 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip });
+  await record(ctx.agency.id, id, signerId, visitId ? 'in_visit_started' : 'in_person_started', { ...(visitId ? { visit_id: visitId } : {}), by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip });
   return { url: `/sign/${token}`, token };
 }
 

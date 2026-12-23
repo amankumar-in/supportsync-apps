@@ -185,7 +185,7 @@ describe.skipIf(!url)('video visits', () => {
     await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/locked/);
     await visits.setLock(ana, id, false);
     await visits.setPasscode(ana, id, 'blue42');
-    expect((await visits.publicInfo(room)).needsPasscode).toBe(true);
+    expect(await visits.publicInfo(room)).toMatchObject({ needsPasscode: true });
     await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/passcode is not right/);
     await expect(visits.setPasscode(ben, id, 'x')).rejects.toThrow(/Only the staff on this appointment|4 to 12/);
     await visits.setPasscode(ana, id, null);
@@ -200,6 +200,7 @@ describe.skipIf(!url)('video visits', () => {
     expect((await visits.publicInfo(room, g)).state).toBe('used');
 
     // Another staff member is never hidden: they wait to be let in and are shown by name.
+    await (await import('../../src/modules/visits/care.js')).inviteStaff(ana, id, ben.user.id);
     const benSeat = await visits.staffSeat(ben, id);
     expect(benSeat.role).toBe('staff');
     const benConn = await connect(benSeat.ticket);

@@ -31,3 +31,5 @@ route('GET /api/visits/speech-health', 'get_speech_service_health', 'Check the s
 skip('file upload', 'POST /api/visits/:id/recordings');
 skip('file download', 'GET /api/visits/:id/recordings/:rid/audio', 'GET /api/visits/:id/recordings/:rid/transcript');
 skip('joins the live room or makes its link or passcode', 'POST /api/visits/:id/seat', 'POST /api/visits/:id/passcode', 'POST /api/visits/:id/guest-links');
+skip('opened by the people in the live room', 'POST /api/visits/seat/files', 'GET /api/visits/seat/files/:id', 'GET /api/visits/media/:id');
+skip('file upload', 'POST /api/visits/settings/media', 'POST /api/visits/:id/snapshot');
