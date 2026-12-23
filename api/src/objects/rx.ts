@@ -53,7 +53,7 @@ defineObject({
 defineObject({
   key: 'rx_pharmacy', label: 'Pharmacy', plural: 'Pharmacies', group: 'clinical', icon: 'shop', hidden: true, writePermission: 'rx.prepare', nameField: 'name', description: 'Pharmacies prescriptions go to', route: '/prescriptions/pharmacies',
   fields: [
-    text('name', 'Name', { required: true, searchable: true, maxLength: 160 }), phone('phone', 'Phone'), phone('fax', 'Fax'), text('street', 'Street', { maxLength: 160 }), text('city', 'City', { searchable: true, maxLength: 80 }), pick('state', 'State', 'us_state'), text('zip', 'ZIP code', { searchable: true, format: 'zip' }),
+    text('name', 'Name', { required: true, searchable: true, maxLength: 160 }), phone('phone', 'Phone', { searchable: true }), phone('fax', 'Fax'), text('street', 'Street', { maxLength: 160 }), text('city', 'City', { searchable: true, maxLength: 80 }), pick('state', 'State', 'us_state'), text('zip', 'ZIP code', { searchable: true, format: 'zip' }),
     bool('open_24_hours', 'Open 24 hours'), bool('mail_order', 'Mail order'), bool('specialty', 'Specialty'), text('npi', 'NPI', { format: 'npi' }), text('ncpdp_id', 'NCPDP ID', { searchable: true, maxLength: 20 }), bool('active', 'Active', { default: true }),
   ],
   sections: [{ key: 'main', label: 'Pharmacy', columns: 2, fields: ['name', 'phone', 'fax', 'street', 'city', 'state', 'zip', 'open_24_hours', 'mail_order', 'specialty', 'npi', 'ncpdp_id', 'active'] }],

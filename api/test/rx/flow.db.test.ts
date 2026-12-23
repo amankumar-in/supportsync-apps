@@ -160,6 +160,7 @@ describe.skipIf(!url)('prescribing', () => {
     const out = await rx.prepareSeries(nurse, base({ name: 'Zztestidate', controlled_schedule: '2', refills: 0, site_id: site }), [{ days_supply: 30, quantity: 30, earliest_fill_on: null }, { days_supply: 30, quantity: 30, earliest_fill_on: '2026-11-03' }]);
     expect(out.map((r) => [r.series_no, r.refills, r.status])).toEqual([[1, 0, 'pending'], [2, 0, 'pending']]);
     expect(new Set(out.map((r) => r.series_id)).size).toBe(1);
+    await expect(rx.updateRx(doctor, out[1]!.id, { ...rx.inputFrom(out[1]!) as RxInput, days_supply: 90 })).rejects.toThrow(/90 days/);
   });
 
   it('records the monitoring database check and reports controlled prescribing to the prescriber', async () => {

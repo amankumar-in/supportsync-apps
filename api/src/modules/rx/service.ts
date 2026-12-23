@@ -137,9 +137,15 @@ export async function updateRx(ctx: Ctx, id: string, input: RxInput): Promise<Re
   const settings = await assertRxOn(ctx); const r = await open(ctx, id);
   if (!OPEN_DRAFT.includes(String(r.status))) throw badRequest('An approved prescription cannot be changed. Cancel it and write a new one.');
   if (input.member_id !== r.member_id) throw badRequest('A prescription cannot move to another member.');
-  if (r.series_id) { if (input.refills) throw badRequest('A Schedule II prescription cannot have refills.'); }
+  if (r.series_id) {
+    // Changed on its own, it still has to fit with the others written with it.
+    if (input.controlled_schedule !== '2') throw badRequest('Prescriptions written together stay Schedule II. Cancel them and write new ones.');
+    const rest = await query<{ id: string; days_supply: string; earliest_fill_on: string | null }>(`select id, days_supply, earliest_fill_on::text as earliest_fill_on from o_prescription where agency_id = $1 and series_id = $2 and deleted_at is null and status <> 'cancelled' order by series_no`, [ctx.agency.id, r.series_id]);
+    const together = seriesProblem(rest.map((x) => (x.id === id ? { days_supply: input.days_supply, earliest_fill_on: input.earliest_fill_on ?? null } : { days_supply: Number(x.days_supply), earliest_fill_on: x.earliest_fill_on })), day(r.written_on)!);
+    if (together) throw badRequest(together);
+  }
   const values = await facts(ctx, settings, input, id);
-  await sysUpdate(ctx, RX, id, { ...values, return_reason: null }, 'Prescription changed');
+  await sysUpdate(ctx, RX, id, { ...values, owner_id: input.prescriber_id, return_reason: null }, 'Prescription changed');
   await logRx(ctx, { kind: 'changed', detail: `${r.number} changed`, prescriber_id: input.prescriber_id, prescription_id: id, member_id: input.member_id, controlled: Boolean(input.controlled_schedule) });
   if (input.prescriber_id !== r.prescriber_id && r.status === 'pending') { await closeTask(ctx, `${RX}:${id}:approve`); await askApproval(ctx, { ...r, prescriber_id: input.prescriber_id }); }
   return open(ctx, id);
