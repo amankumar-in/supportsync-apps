@@ -29,7 +29,7 @@ interface AgencyLike { id?: string; settings?: Record<string, unknown> | null; s
 /** The module of a group of record types; "core" and "safety" are never taken away. */
 const GROUP: Record<string, string> = { care: 'core', setup: 'core', work: 'core', crm: 'crm', scheduling: 'scheduling', clinical: 'clinical', documents: 'documents', messaging: 'messaging', billing: 'billing', exchange: 'exchange', compliance: 'compliance', workforce: 'workforce', foster: 'foster', reports: 'reports' };
 /** Record types that belong somewhere else than their group. */
-const OBJECT: Record<string, string> = {
+const OBJECT: Record<string, string> = { destination_contact: 'clinical', assessment_template: 'clinical',
   organization: 'core', contact: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core', staff_profile: 'core', staff_emergency_contact: 'core',
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
   consent: 'safety', disclosure: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety',

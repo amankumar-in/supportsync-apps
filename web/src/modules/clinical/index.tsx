@@ -51,6 +51,7 @@ registerModule({
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
     { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
+    { path: '/setup/screening', element: page(() => import('./screening/ScreeningSetupPage'), 'ScreeningSetupPage') },
     { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },
     { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },
     { path: '/care-plans/templates/:id', element: page(() => import('./careplan/PlanSetPage'), 'PlanSetPage') },
@@ -74,5 +75,6 @@ registerModule({
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
     { key: 'clinical-erx', label: 'E-prescribing', path: '/clinical/e-prescribing', group: 'clinical', permission: 'medication.view', order: 60 },
     { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'setup.customize', order: 6 },
+    { key: 'setup-screening', label: 'Screening and assessment', path: '/setup/screening', group: 'setup', permission: 'setup.customize', order: 6 },
   ],
 });
