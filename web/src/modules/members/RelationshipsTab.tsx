@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Alert, Button, Checkbox, Dropdown, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,11 +16,11 @@ import { Icon } from '../../ui/Icon';
 import { Nothing, Section, Status } from '../../ui/Page';
 
 interface Person {
-  id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[];
+  id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[]; outsideHold: string | boolean;
   told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null; access: 'on' | 'waiting' | null;
 }
 interface Around {
-  people: Person[];
+  people: Person[]; hold: boolean;
   outside: Array<{ id: string; name: string; role: string | null; organization: string | null; phone: string | null }>;
   helperFor: Array<{ id: string; memberId: string; name: string; relationship: string | null }>;
 }
@@ -143,6 +144,28 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
 export function MayTell({ helper }: { helper: RecordRow }) {
   const q = useRelationships(String(helper.member_id ?? ''));
   const p = q.data?.people.find((x) => x.id === helper.id);
-  if (!p?.told) return null;
-  return <p className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</p>;
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient();
+  const [reason, setReason] = useState<string | null>(null);
+  const setHold = async (outside: boolean, why?: string) => {
+    try { await act('set_outside_safety_hold', { contact_id: helper.id, outside, reason: why }); setReason(null); await client.invalidateQueries(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'The change could not be saved.'); }
+  };
+  const unchecked = Boolean((helper.is_guardian || helper.may_sign) && !helper.authority_verified_on && !helper.revoked_on);
+  const check = () => modal.confirm({
+    title: 'Check authority', okText: 'I have seen the paper', content: `${String(helper.authority_basis ?? '') || 'No authority basis entered yet.'} Your name and today’s date are recorded. A later change of the basis, its document or its dates cancels the check.`,
+    onOk: async () => { try { await act('check_authority', { contact_id: helper.id }); void message.success('Authority checked.'); await client.invalidateQueries(); } catch (e) { void message.error(e instanceof Error ? e.message : 'The check could not be recorded.'); } },
+  });
+  return (
+    <>
+      {p?.told && <p className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</p>}
+      {q.data?.hold && p && can('member.edit') && (p.outsideHold
+        ? <p className="rm-line">Not covered by the safety hold{typeof p.outsideHold === 'string' ? `: ${p.outsideHold}` : ''}. <Button size="small" onClick={() => void setHold(false)}>Cover by the hold again</Button></p>
+        : <p className="rm-line"><Button size="small" onClick={() => setReason('')}>Not covered by the safety hold</Button></p>)}
+      <Modal title="Not covered by the safety hold" open={reason !== null} okText="Record" onCancel={() => setReason(null)} onOk={() => (reason?.trim() ? void setHold(true, reason.trim()) : void message.error('Reason is required.'))}>
+        <p>Staff may then talk with this person about the member if a release or checked authority allows it. The website stays closed to them.</p>
+        <Input.TextArea aria-label="Reason" placeholder="Reason" rows={3} value={reason ?? ''} onChange={(e) => setReason(e.target.value)} />
+      </Modal>
+      {unchecked && can('member_contact.edit') && <p className="rm-line"><Button size="small" onClick={check}>Check authority</Button></p>}
+    </>
+  );
 }

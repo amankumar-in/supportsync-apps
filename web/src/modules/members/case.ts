@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 
 export interface Overview {
   member: { id: string; name: string; status: string; care_manager_id: string | null };
-  episode: null | { id: string; number: string; stage: string; engagement_status: string | null; program_type?: string | null; assessment_done?: string | null; care_plan_done?: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
+  episode: null | { id: string; number: string; stage: string; engagement_status: string | null; program_type?: string | null; ecm?: boolean; assessment_done?: string | null; care_plan_done?: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
   stages: Array<{ key: string; label: string; state: 'done' | 'current' | 'todo' }>;
   next: { stage: string; needs: string[] } | null;
   /** The one next step, worked out by the server from the records (casework/next-step.ts). */

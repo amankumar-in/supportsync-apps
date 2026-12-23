@@ -219,6 +219,10 @@ defineObject({
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
+    // A hold that is lifted or set again starts over: nobody is set apart from it until somebody says so again.
+    afterSave: async (ctx, saved, existing) => {
+      if (existing && Boolean(existing.safety_hold) !== Boolean(saved.safety_hold)) await ctx.query(`update o_member_contact set outside_safety_hold = false, outside_safety_hold_reason = null, outside_safety_hold_on = null, outside_safety_hold_by = null where agency_id = $1 and member_id = $2 and outside_safety_hold`, [ctx.agencyId, saved.id]);
+    },
   },
 });
 
@@ -231,8 +235,11 @@ defineObject({
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
     bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
-    text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority verified date'), user('authority_verified_by', 'Verified by'),
-    ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
+    text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
+    ref('authority_document_id', 'Document of the authority', 'document'),
+    // While a safety hold is on, a helper is covered by it unless a named person set them apart with a reason (set_outside_safety_hold). Emptied when the hold is lifted or set again.
+    bool('outside_safety_hold', 'Not covered by the safety hold', { readOnly: true }), text('outside_safety_hold_reason', 'Why not covered', { readOnly: true, sensitive: true }),
+    date('outside_safety_hold_on', 'Set apart on', { readOnly: true }), user('outside_safety_hold_by', 'Set apart by', { readOnly: true }), date('authority_document_on', 'Document date'),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
@@ -242,6 +249,15 @@ defineObject({
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
     { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
+  hooks: {
+    // A check of authority is about one paper with its dates: when any of them changes, nobody has checked it (check_authority sets it again).
+    beforeSave: (_ctx, next, existing) => {
+      if (!existing || next.authority_verified_on !== existing.authority_verified_on && next.authority_verified_on) return;
+      const day = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
+      const changed = ['authority_basis', 'authority_covers', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'may_sign', 'is_guardian'].some((k) => k in next && day(next[k]) !== day(existing[k]));
+      if (changed) { next.authority_verified_on = null; next.authority_verified_by = null; }
+    },
+  },
   listColumns: ['first_name', 'last_name', 'relationship', 'phone', 'is_emergency', 'is_guardian', 'may_discuss', 'valid_until'],
 });
 
