@@ -6,10 +6,10 @@ import { defineAction } from '../../platform/actions.js';
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
 import { splitAddress } from '../../lib/address.js';
-import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
@@ -22,6 +22,8 @@ import { notify } from '../messaging/notify.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
+import { approvedStaff } from '../../platform/sensitive.js';
+import { restrictedReferrals, whoMayHear } from './restricted.js';
 export { missingElements };
 
 export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'waitlist' | 'duplicates' | 'late' | 'decided' | 'all';
@@ -48,6 +50,8 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
   if (!open.length) return out;
   const cins = open.map((r) => String(r.person_cin ?? '').toUpperCase()).filter(Boolean);
   const keys = open.filter((r) => r.person_last_name && r.person_dob).map((r) => `${String(r.person_last_name).toLowerCase()}|${String(r.person_dob).slice(0, 10)}`);
+  // Somebody who has a restricted referral open also hears of another one to such a program about the same person. For an ordinary referral nothing is said.
+  const closed = open.some((r) => r.sensitive_tags) ? (await restrictedReferrals(ctx)).filter((c) => isOpen(c.status)) : [];
   const [refs, members] = await Promise.all([
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null; member_id: string | null }>(
       `select id, number, person_first_name as first, person_last_name as last, upper(person_cin) as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
@@ -67,6 +71,11 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
       if (o.id === r.id) continue;
       const w = why(o.cin, o.dob, o.last);
       if (w) found.push({ object: 'referral', id: o.id, number: o.number, name: [o.first, o.last].filter(Boolean).join(' '), why: w });
+    }
+    for (const c of r.sensitive_tags ? closed : []) {
+      if (c.id === r.id || found.some((f) => f.id === c.id)) continue;
+      const w = why(String(c.person_cin ?? '').toUpperCase() || null, c.person_dob ? String(c.person_dob).slice(0, 10) : null, c.person_last_name as string | null);
+      if (w) found.push({ object: 'referral', id: c.id, number: String(c.number), name: 'Restricted referral', why: w });
     }
     for (const m of members) {
       if (m.id === r.member_id) continue;
@@ -118,7 +127,12 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
     all: () => true,
   };
   const counts = Object.fromEntries((Object.keys(inView) as View[]).map((v) => [v, rows.filter(inView[v]).length])) as Record<View, number>;
-  return { view, counts, rows: rows.filter(inView[view]), settings };
+  // Work on restricted referrals that this person may open: which one, since when, by when and whose. A search or a program would tell more, so it leaves them out.
+  const closed = input.q?.trim() || input.programId ? [] : (await restrictedReferrals(ctx)).filter((r) => isOpen(r.status)).map((r) => ({
+    id: r.id, number: r.number, status: r.status, received_at: r.received_at, acknowledge_by: r.acknowledge_by ?? null, acknowledged_at: r.acknowledged_at ?? null, decision_due: r.decision_due ?? null, owner_id: r.owner_id ?? null, backup_owner_id: r.backup_owner_id ?? null,
+    late: (!r.acknowledged_at && Boolean(r.acknowledge_by) && String(r.acknowledge_by).slice(0, 10) < today) || (!r.opened_at && settings.notOpenedHours !== null && hoursSince(r.received_at) > settings.notOpenedHours),
+  }));
+  return { view, counts, rows: rows.filter(inView[view]), settings, restricted: closed };
 }
 
 async function referralFor(ctx: Ctx, id: string, mode: 'view' | 'edit' = 'edit'): Promise<RecordRow> {
@@ -127,14 +141,19 @@ async function referralFor(ctx: Ctx, id: string, mode: 'view' | 'edit' = 'edit')
   return r;
 }
 
+/** Words that also stand in the audit trail, where they are not closed with the referral. */
+const openWords = (r: RecordRow, words: string | null | undefined) => (r.sensitive_tags ? null : words?.trim() || null);
 async function log(ctx: Ctx, referral: RecordRow, summary: string) {
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'referral', recordId: String(referral.id), recordLabel: String(referral.number ?? ''), summary });
 }
 
+/** A restricted referral can stand with somebody who may not open it, for example since before anybody was approved. Then whoever may open it takes it over. */
+const ownerOpens = async (ctx: Ctx, r: RecordRow): Promise<boolean> => !r.sensitive_tags || (await approvedStaff(ctx.agency.id, r.sensitive_tags as string[], agencyToday(ctx))).has(String(r.owner_id));
+
 export async function claim(ctx: Ctx, id: string) {
   const r = await referralFor(ctx, id);
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
-  if (r.owner_id && r.owner_id !== ctx.user.id) throw conflict('Someone else already owns this referral. Ask them, or a supervisor can reassign it.');
+  if (r.owner_id && r.owner_id !== ctx.user.id && await ownerOpens(ctx, r)) throw conflict('Someone else already owns this referral. Ask them, or a supervisor can reassign it.');
   const at = now().toISOString();
   return updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id, status: r.status === 'new' ? 'in_review' : r.status, acknowledged_at: r.acknowledged_at ?? at, opened_at: r.opened_at ?? at }, { reason: 'Claimed from the referral inbox' });
 }
@@ -163,13 +182,16 @@ export async function markDuplicate(ctx: Ctx, id: string, input: { ofReferralId?
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   if (!input.ofReferralId && !input.memberId) throw badRequest('Choose the referral or member this one repeats.');
   if (input.ofReferralId === id) throw badRequest('A referral cannot duplicate itself.');
-  if (input.ofReferralId) await getRecord(ctx, 'referral', input.ofReferralId);
+  const other = input.ofReferralId ? (await restrictedReferrals(ctx)).find((c) => c.id === input.ofReferralId) ?? (await getRecord(ctx, 'referral', input.ofReferralId)) : null;
   if (input.memberId && r.member_id) await chosenMember(ctx, input.memberId, 'referral', id); // Otherwise the save below checks and logs it.
-  const saved = await updateRecord(ctx, 'referral', id, {
+  // The repeated one may be closed: this person may open it, and has not. The referral gets its tags then.
+  const wider = other && ((other.sensitive_tags as string[] | null) ?? []).some((t) => !((r.sensitive_tags as string[] | null) ?? []).includes(t)); const beside = r.sensitive_tags && other?.sensitive_tags;
+  const save = () => updateRecord(ctx, 'referral', id, {
     status: 'duplicate', duplicate_of_id: input.ofReferralId ?? null, ...(input.memberId && !r.member_id ? { member_id: input.memberId } : {}),
     notes: [r.notes, input.note ? `Duplicate: ${input.note}` : null].filter(Boolean).join('\n') || null,
-  }, { reason: 'Marked as a duplicate from the referral inbox' });
-  await log(ctx, r, `Marked as a duplicate${input.note ? `: ${input.note}` : ''}`);
+  }, { reason: 'Marked as a duplicate from the referral inbox', ...(wider || beside ? { system: true } : {}) });
+  const saved = wider || beside ? await openTags('inherit', save) : await save();
+  await log(ctx, r, `Marked as a duplicate${openWords(saved, input.note) ? `: ${input.note}` : ''}`);
   return saved;
 }
 
@@ -179,13 +201,14 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   const what = input.what.trim();
   if (!what) throw badRequest('Say what is missing.');
-  const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: r.owner_id ?? ctx.user.id, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
+  const owner = r.owner_id && await ownerOpens(ctx, r) ? r.owner_id : ctx.user.id;
+  const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: owner, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
   await createRecord(ctx, 'task', {
     subject: `Get missing referral information${r.referrer_name ? ` from ${String(r.referrer_name)}` : ''}: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
-    assignee_id: r.owner_id ?? ctx.user.id, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
+    assignee_id: owner, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral waiting on information' });
-  await log(ctx, r, `Asked for information: ${what}`);
+  await log(ctx, r, `Asked for information${openWords(r, what) ? `: ${what}` : ''}`);
   return saved;
 }
 
@@ -218,7 +241,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
     await linkMember(ctx, id, { create: true });
   }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
-  await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', input.eligibilityReason?.trim()].filter(Boolean).join(': ').slice(0, 250) });
+  await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', openWords(r, input.eligibilityReason)].filter(Boolean).join(': ').slice(0, 250) });
   const done = await getRecord(ctx, 'referral', id);
   if (typeof done.episode_id === 'string') {
     // The answers given on acceptance go on the case, so its steps do not ask again.
@@ -226,7 +249,9 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
       ...(input.otherProgram === 'later' ? {} : { exclusion_screened_on: agencyToday(ctx), duplicative_program: input.otherProgram === 'yes', duplicative_program_name: input.otherProgram === 'yes' ? input.otherProgramName!.trim() : null }),
       ...(input.careManagerId ? { care_manager_id: input.careManagerId } : {}), ...(input.backupCareManagerId ? { backup_care_manager_id: input.backupCareManagerId } : {}),
     };
-    if (Object.keys(patch).length) await updateRecord(ctx, 'episode', done.episode_id, patch, { system: true, reason: `Answered when referral ${String(done.number)} was accepted` });
+    // The case of a restricted referral is as closed as the referral; these answers still belong on it.
+    const answer = () => updateRecord(ctx, 'episode', String(done.episode_id), patch, { system: true, reason: `Answered when referral ${String(done.number)} was accepted` });
+    if (Object.keys(patch).length) await (r.sensitive_tags ? openTags('inherit', answer) : answer());
   }
   return done;
 }
@@ -350,29 +375,30 @@ export async function escalateUnopened(): Promise<number> {
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const { notOpenedHours: hours, staleDays, assignDays } = intakeSettings({ agency } as unknown as Ctx);
     // Once for each case, to its supervisor or the first one.
-    const unassigned = await query<{ id: string; supervisor_id: string | null }>(
+    const today = await todayAt(query, agency.id);
+    const unassigned = await query<{ id: string; supervisor_id: string | null; tags: string[] | null }>(
       `update o_episode e set assign_reminded_at = $2 from o_referral r where r.agency_id = e.agency_id and r.id = e.referral_id and e.agency_id = $1 and e.deleted_at is null and e.care_manager_id is null
-          and e.assign_reminded_at is null and e.stage in ('referral', 'outreach') and agency_day($1, r.received_at) <= agency_day($1, $2::timestamptz) - $3::int returning e.id, e.supervisor_id`, [agency.id, now(), assignDays]);
+          and e.assign_reminded_at is null and e.stage in ('referral', 'outreach') and agency_day($1, r.received_at) <= agency_day($1, $2::timestamptz) - $3::int returning e.id, e.supervisor_id, e.sensitive_tags as tags`, [agency.id, now(), assignDays]);
     if (unassigned.length) {
       const [first] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [agency.id]);
       for (const e of unassigned) {
-        const to = e.supervisor_id ?? first?.user_id; if (!to) continue;
+        const [to] = await whoMayHear(agency.id, e.tags, [e.supervisor_id ?? first?.user_id].filter((x): x is string => Boolean(x)), today); if (!to) continue;
         await notify(agency.id, to, { event: 'referral.not_assigned', kind: 'warning', title: `A case has had no care manager for ${count(assignDays, 'day')} after its referral`, body: 'This is your agency’s own setting, not a plan deadline.', link: `/o/episode/${e.id}` });
         sent++;
       }
     }
-    const stale = await query<{ id: string; owner_id: string | null }>(
+    const stale = await query<{ id: string; owner_id: string; tags: string[] | null }>(
       `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and status_reminded_at is null and owner_id is not null
-          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, agency_day($1, received_at)) <= agency_day($1, $3::timestamptz) - $4::int returning id, owner_id`,
+          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, agency_day($1, received_at)) <= agency_day($1, $3::timestamptz) - $4::int returning id, owner_id, sensitive_tags as tags`,
       [agency.id, CLOSED, now(), staleDays]);
-    for (const r of stale) {
-      await notify(agency.id, r.owner_id!, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });
+    for (const r of stale) for (const to of await whoMayHear(agency.id, r.tags, [r.owner_id], today)) {
+      await notify(agency.id, to, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });
       sent++;
     }
     if (!hours) return;
-    const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null }>(
+    const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null; tags: string[] | null }>(
       `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and opened_at is null and escalated_at is null
-          and coalesce(direction, 'in') <> 'out' and received_at < $3::timestamptz - ($4 || ' hours')::interval returning id, backup_owner_id, owner_id`,
+          and coalesce(direction, 'in') <> 'out' and received_at < $3::timestamptz - ($4 || ' hours')::interval returning id, backup_owner_id, owner_id, sensitive_tags as tags`,
       [agency.id, CLOSED, now(), String(hours)]);
     if (!late.length) return;
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [agency.id]);
@@ -380,8 +406,8 @@ export async function escalateUnopened(): Promise<number> {
       // The roles the referral's program names come before the agency's supervisors.
       const own = await query<{ user_id: string }>(`select m.user_id from o_referral f join o_program p on p.agency_id = f.agency_id and p.id = f.program_id join membership m on m.agency_id = f.agency_id and m.status = 'active' and p.supervisor_role_ids ? m.role_id::text where f.agency_id = $1 and f.id = $2`, [agency.id, r.id]);
       const people = new Set([r.backup_owner_id, ...(own.length ? own : supervisors).map((s) => s.user_id)].filter((x): x is string => Boolean(x)));
-      for (const userId of people) {
-        await notify(agency.id, userId, { event: 'referral.not_opened', kind: 'warning', title: `A referral has not been opened in ${count(hours, 'hour')}`, body: 'Open the referral inbox to see it.', link: `/referrals?view=late` });
+      for (const userId of await whoMayHear(agency.id, r.tags, [...people], today)) {
+        await notify(agency.id, userId, { event: 'referral.not_opened', kind: 'warning', title: `A referral has not been opened in ${count(hours, 'hour')}`, body: 'Open the referral inbox to see it.', link: r.tags ? `/referrals/${r.id}` : `/referrals?view=late` });
         sent++;
       }
     }

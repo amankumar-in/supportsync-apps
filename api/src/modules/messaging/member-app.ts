@@ -15,12 +15,12 @@ import './tables.js';
 const T = 'o_conversation';
 /** The person in the member app: the member, or one helper by their contact record. */
 export interface AppPerson { object: 'member' | 'member_contact'; id: string; memberId: string }
-export interface AppMessage { id: string; category: string | null; assignee_id: string | null; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; author_user_id: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
+export interface AppMessage { id: string; replies_off: boolean | null; category: string | null; assignee_id: string | null; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; author_user_id: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
 
 /** Secure messages to or from this person. What was stopped or removed never shows. $1 agency, $2 record type, $3 person. */
 const MINE = `from msg_message m join ${T} t on t.id = m.thread_id and t.deleted_at is null join msg_participant p on p.thread_id = m.thread_id and p.ref_object = $2 and p.ref_id = $3
   where m.agency_id = $1 and m.channel = 'secure' and m.deleted_at is null and ((m.direction = 'in' and m.author_ref_id = $3) or (m.direction = 'out' and m.recipient_participant_id = p.id and m.status <> 'blocked'))`;
-const COLUMNS = `m.id, t.category, t.assignee_id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.author_user_id, m.body, m.read_at, m.created_at, m.attachments,
+const COLUMNS = `m.id, t.replies_off, t.category, t.assignee_id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.author_user_id, m.body, m.read_at, m.created_at, m.attachments,
   (select coalesce(nullif(sa.title, ''), r.name) from membership ms join role r on r.id = ms.role_id left join staff_account sa on sa.agency_id = ms.agency_id and sa.user_id = ms.user_id where ms.agency_id = m.agency_id and ms.user_id = m.author_user_id limit 1) as author_role`;
 
 /** Every message, oldest first. With `ctx`, only from the conversations that staff member may open. */
@@ -43,12 +43,12 @@ export async function appMarkRead(agencyId: string, who: AppPerson): Promise<voi
 }
 
 /** The conversation a new message belongs to: the latest with this person that used the secure channel and is open, or was closed less than 14 days ago (the same rule as for a text). */
-async function currentThread(agencyId: string, who: AppPerson, ctx?: Ctx): Promise<{ threadId: string; participantId: string } | null> {
+async function currentThread(agencyId: string, who: AppPerson, ctx?: Ctx, answerable = false): Promise<{ threadId: string; participantId: string } | null> {
   const params: unknown[] = [agencyId, who.object, who.id, new Date(now().getTime() - 14 * 86_400_000)];
   const seen = ctx ? ` and ${visibleSql(ctx, params)}` : '';
   const [row] = await query<{ threadId: string; participantId: string }>(
     `select t.id as "threadId", p.id as "participantId" from ${T} t join msg_participant p on p.thread_id = t.id and p.ref_object = $2 and p.ref_id = $3
-      where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and (t.status <> 'closed' or t.closed_at > $4) and exists (select 1 from msg_message m where m.thread_id = t.id and m.channel = 'secure' and m.deleted_at is null
+      where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and (t.status <> 'closed' or t.closed_at > $4)${answerable ? ' and t.replies_off is not true' : ''} and exists (select 1 from msg_message m where m.thread_id = t.id and m.channel = 'secure' and m.deleted_at is null
         and (m.author_ref_id = $3 or m.recipient_participant_id = p.id))${seen} order by t.last_message_at desc nulls last limit 1`, params);
   return row ?? null;
 }
@@ -94,11 +94,12 @@ export async function fromApp(agencyId: string, who: AppPerson, body: string, mo
   if (more.key) { const before = await sentAlready(agencyId, more.key); if (before) return before; }
   let to: { threadId: string; participantId: string } | null = null;
   if (more.threadId) {
-    const [mine] = await query<{ participantId: string }>(`select p.id as "participantId" ${MINE} and m.thread_id = $4 limit 1`, [agencyId, who.object, who.id, more.threadId]);
+    const [mine] = await query<{ participantId: string; off: boolean | null }>(`select p.id as "participantId", t.replies_off as off ${MINE} and m.thread_id = $4 limit 1`, [agencyId, who.object, who.id, more.threadId]);
     if (!mine) throw notFound('Conversation');
+    if (mine.off) throw badRequest('Your care team turned replies off here. Choose “Call me instead”, or write a new message.');
     to = { threadId: more.threadId, participantId: mine.participantId };
   }
-  to ??= more.category ? await openThread(agencyId, who, more.category) : (await currentThread(agencyId, who)) ?? (await openThread(agencyId, who));
+  to ??= more.category ? await openThread(agencyId, who, more.category) : (await currentThread(agencyId, who, undefined, true)) ?? (await openThread(agencyId, who));
   const attachments = more.files ? await more.files(to.threadId) : [];
   const { messageId } = await receiveInbound(agencyId, { channel: 'secure', from: '', participantId: to.participantId, body, attachments, providerId: more.key ? `app:${more.key}` : undefined });
   return messageId!;

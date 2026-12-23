@@ -20,6 +20,8 @@ import type { RecordRow } from '../../platform/types.js';
 import { ctxForUser } from '../reports/store.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
+import { billRecipient, billTo } from './guarantor.js';
+import { needSecond } from './second-person.js';
 import { createReceipt, memberAccount, memberBillingSettings, moneyAtOnce, onDay, whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { recomputeClaim } from './claims.js';
@@ -101,7 +103,8 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
   const settings = memberBillingSettings(ctx); if (!settings.payLinks) throw badRequest('Payment links are off. An administrator can turn them on in Billing setup, under Member billing.');
   const pay = round2(amount ?? account.balance);
   if (!(pay > 0)) throw badRequest('The member owes nothing.');
-  const text = (link: string, ask: boolean, about?: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'sms', use: 'pay_link', ask, ...(about ? { about: { object: 'processor_transaction', id: about } } : {}),
+  const { to } = await billRecipient(ctx, await get(ctx, 'member', memberId));
+  const text = (link: string, ask: boolean, about?: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to, channel: 'sms', use: 'pay_link', ask, ...(about ? { about: { object: 'processor_transaction', id: about } } : {}),
     words: { en: `You can make a payment securely here: ${link} The link works once, for ${LINK_DAYS} days. Questions? Call us.`, es: `Puede hacer un pago de forma segura aquí: ${link} El enlace funciona una vez, por ${LINK_DAYS} días. ¿Preguntas? Llámenos.` } });
   await needsBirth(ctx, memberId);
   // Asked first, so that no payment page is opened for a text that may not go.
@@ -224,6 +227,7 @@ export async function requestRefund(ctx: Ctx, id: string, input: { amount: numbe
   const left = round2(Math.min(n(t.amount) - n(t.refunded_amount), await memberHeld(ctx, String(t.member_id))));
   if (!(input.amount > 0) || input.amount > left + 0.005) throw badRequest(`Up to $${left.toFixed(2)} of this payment can be refunded.`);
   if (!input.reason.trim()) throw badRequest('Say why the money is given back.');
+  await needSecond(ctx, 'card_refund');
   return update(ctx, 'processor_transaction', id, { refund_status: 'requested', refund_amount: round2(input.amount), refund_reason: input.reason.trim().slice(0, 300), refund_requested_by: ctx.user.id, refund_decided_by: null, refund_decided_at: null }, `Refund of ${input.amount.toFixed(2)} asked for: ${input.reason.trim()}`);
 }
 
@@ -339,13 +343,14 @@ function withinLimits(ctx: Ctx, p: { total: number; installment: number; frequen
   let end = p.startDate; for (let i = 0; i < s.planMaxMonths; i++) end = step(end, 'monthly');
   if (planCourse(p).last > end) throw fieldError('installment', `A plan lasts at most ${count(s.planMaxMonths, 'month')}. Choose a larger payment.`);
 }
-type NewPlan = { memberId: string; methodId: string; total: number; installment: number; frequency: Frequency; startDate: string; consented: boolean; consentHow?: string };
+type NewPlan = { memberId: string; methodId: string; total: number; installment: number; frequency: Frequency; startDate: string; consented: boolean; consentHow?: string; /** Agreed to on the member website by the person who pays. */ online?: boolean };
 export const createPlan = (ctx: Ctx, input: NewPlan): Promise<RecordRow> => moneyAtOnce(ctx, [input.memberId], () => makePlan(ctx, input));
 async function makePlan(ctx: Ctx, input: NewPlan): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to set up a payment plan.');
   const method = await get(ctx, 'payment_method', input.methodId);
   if (method.member_id !== input.memberId || method.status !== 'active') throw badRequest('That card is not on file for this member.');
   if (!input.consented) throw badRequest('The member must agree to the schedule before the plan starts.');
+  if (!input.online) await billRecipient(ctx, await get(ctx, 'member', input.memberId));
   const account = await memberAccount(ctx, input.memberId);
   if (!(input.total > 0) || input.total > account.balance + 0.005) throw badRequest(`The member’s balance is $${account.balance.toFixed(2)}. The plan’s total cannot be more than that.`);
   if (!(input.installment > 0) || input.installment > input.total + 0.005) throw badRequest('Each payment must be above zero and no more than the total.');
@@ -411,10 +416,11 @@ async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: numb
     out.failed += 1;
     return async () => {
     // The member is told, with no amount owed for what and no health detail; staff get a notice with the plan.
-    const told = await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: { memberId }, channel: 'either', use: 'autopay_failed', about: { object: 'payment_plan', id: String(plan.id) }, key: `${plan.id}:${plan.next_due}:${tries}`, subject: { en: 'A payment did not go through', es: 'Un pago no se realizó' },
+    const payer = await billTo(ctx, await get(ctx, 'member', memberId));
+    const told = payer.kind === 'ask' ? { sent: false as const, reasons: [payer.why] } : await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: payer.kind === 'guarantor' ? { helperId: String(payer.contact.id) } : { memberId }, channel: 'either', use: 'autopay_failed', about: { object: 'payment_plan', id: String(plan.id) }, key: `${plan.id}:${plan.next_due}:${tries}`, subject: { en: 'A payment did not go through', es: 'Un pago no se realizó' },
       words: { en: `Your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`, es: `Su pago automático no se realizó. ${retryOn ? 'Lo intentaremos de nuevo en unos días.' : 'Su plan de pagos está en pausa.'} Llámenos si su tarjeta cambió.` } });
     const { notify } = await import('../messaging/notify.js');
-    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'The retries are used up and the plan is paused. Call the member.'}${told.sent ? '' : ` The member was not told. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
+    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'The retries are used up and the plan is paused. Call the member.'}${told.sent ? '' : ` Nobody was told. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
     };
 }
 

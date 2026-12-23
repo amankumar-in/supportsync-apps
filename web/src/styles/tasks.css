@@ -183,6 +183,29 @@
 .tk-cal-all { display: flex; flex-direction: column; gap: 4px; max-width: var(--ss-side); max-height: var(--ss-side); overflow-y: auto; }
 .tk-cal-item.is-overdue { background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
 .tk-cal-item.is-done { text-decoration: line-through; opacity: 0.6; }
+.tk-cal-item.is-range { position: relative; border-radius: 0; margin-inline: calc(-1 * var(--ss-8)); white-space: nowrap; }
+.tk-cal-item.is-range > span { -webkit-line-clamp: 1; }
+.tk-cal-item.is-range.is-from { margin-inline-start: 0; border-start-start-radius: var(--ant-border-radius-sm); border-end-start-radius: var(--ant-border-radius-sm); }
+.tk-cal-item.is-range.is-to { margin-inline-end: 0; border-start-end-radius: var(--ant-border-radius-sm); border-end-end-radius: var(--ant-border-radius-sm); }
+.tk-cal-item { position: relative; }
+.tk-end { position: absolute; inset-block: 0; width: var(--ss-8); cursor: ew-resize; }
+.tk-end.is-start { inset-inline-start: 0; }
+.tk-end.is-due { inset-inline-end: 0; }
+.tk-cal-item:hover .tk-end { background: var(--ant-color-primary-border); }
+.tk-tl { overflow-x: auto; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.tk-tl-row { display: grid; grid-template-columns: minmax(var(--ss-menu), 2fr) repeat(35, minmax(var(--ss-24), 1fr)); min-height: var(--ss-32); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.tk-tl-row:last-child { border-bottom: 0; }
+.tk-cal-wrap.is-wide { grid-template-columns: minmax(0, 1fr); }
+.tk-tl-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--ant-color-bg-container); padding: var(--ss-8) var(--ss-8); min-width: 0; border-inline-end: 1px solid var(--ant-color-border-secondary); }
+.tk-tl-name button { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: start; }
+.tk-tl-day { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.tk-tl-day.is-weekend { background: var(--ant-color-fill-quaternary); }
+.tk-tl-day.is-today { background: var(--ant-color-primary-bg); }
+.tk-tl-row.is-head .tk-tl-day { align-items: center; justify-content: flex-end; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); padding-block: var(--ss-4); }
+.tk-tl .tk-cal-item { min-height: var(--ss-16); padding: 0; }
+.tk-tl .tk-cal-item.is-range { margin-inline: 0; }
+.tk-tl .tk-cal-item { background: var(--ant-color-primary-border); }
+.tk-tl .tk-cal-item.is-overdue { background: var(--ant-color-error-border); }
 .tk-cal-more.ant-btn { align-self: start; padding: 0; font-size: var(--ss-text-small); }
 @media (max-width: 767px) {
   /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */

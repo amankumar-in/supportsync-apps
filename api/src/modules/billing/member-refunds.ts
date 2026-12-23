@@ -11,6 +11,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { defineAction, fieldError, mine } from './access.js';
 import { assertTillOpen, memberAccount, moneyAtOnce } from './member-billing.js';
 import { assertPeriodOpen } from './posting.js';
+import { deciderOf, needSecond } from './second-person.js';
 import { create, get, isoDate, n, round2, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const PERMISSION = ['billing.post']; const REASON = z.string().trim().min(3, 'Reason is required.').max(300);
@@ -40,9 +41,9 @@ defineAction({
   input: z.object({ member_id: z.uuid().describe('The member.'), amount: z.number('Amount is required.').positive('Enter an amount above zero.').max(1_000_000).describe('Amount.'), method: METHOD.describe('How it will be paid.'), reason: REASON.describe('Why the money goes back.') }),
   run: (ctx, i) => moneyAtOnce(ctx, [i.member_id], async () => {
     const a = await memberAccount(ctx, i.member_id); if (i.amount > a.unapplied_credit + 0.005) throw fieldError('amount', a.unapplied_credit > 0.005 ? `The member has ${dollars(a.unapplied_credit)} of credit. Enter an amount up to that.` : 'The member has no credit. Move the payment off its charge first.');
+    await needSecond(ctx, 'member_refund');
     const r = await create(ctx, 'member_refund', { member_id: i.member_id, amount: round2(i.amount), method: i.method, reason: i.reason, status: 'requested', requested_by: ctx.user.id });
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ($3 or m.user_id <> $2) and ('billing.write_off' = any(r.permissions) or '*' = any(r.permissions)) order by (r.key = 'billing_supervisor') desc, (r.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id, !twoPeopleRequired(ctx)]);
-    await createTask(ctx, { subject: `Decide refund ${String(r.number)} of ${dollars(i.amount)}`, assignee_id: who?.user_id ?? null, due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
+    await createTask(ctx, { subject: `Decide refund ${String(r.number)} of ${dollars(i.amount)}`, assignee_id: await deciderOf(ctx, 'member_refund'), due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
     return { id: r.id, number: r.number };
   }),
 });

@@ -57,6 +57,7 @@ function About({ member }: { member: RecordRow }) {
         ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
+      {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
       {Boolean(member.safety_hold) && <Tooltip title={String(member.safety_notes ?? 'No messages are sent to this member.')}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Tooltip>}
       {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
@@ -118,5 +119,5 @@ function Standing({ member }: { member: RecordRow }) {
 const Photo = ({ member }: { member: RecordRow }) => <MemberPhoto member={member} canEdit={useMeta().can('member.edit')} />;
 
 export const memberHead = (member: RecordRow): RecordHead => ({
-  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags'], facts: <MemberCoverageFacts member={member} />, photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
+  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], facts: <MemberCoverageFacts member={member} />, photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
 });

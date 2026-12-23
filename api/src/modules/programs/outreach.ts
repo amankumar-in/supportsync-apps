@@ -6,7 +6,7 @@ type Q = HookContext['query'];
 /** Homelessness, serious mental illness or addiction, a language barrier: the plan's FAQ counts these members as hard to reach. */
 const HARD_TO_REACH = ['homeless_adult', 'homeless_child', 'smi_sud_adult', 'smi_sud_child'];
 export const IN_PERSON_METHODS = ['in_person', 'street'];
-export interface Outreach { attempts: number; in_person: number; methods: number | null; days: number | null; confirmed: boolean; source: string | null }
+export interface Outreach { attempts: number; in_person: number; methods: number | null; days: number | null; spacing: number | null; confirmed: boolean; source: string | null }
 
 export async function outreachRule(q: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<Outreach | null> {
   if (!episode.program_id) return null; const rules = await rulesOn(q, agencyId, String(episode.program_id), episode.payer_id ? String(episode.payer_id) : null, on); const get = (key: string) => rules.find((r) => r.key === key) ?? null;
@@ -14,7 +14,7 @@ export async function outreachRule(q: Q, agencyId: string, episode: Record<strin
   const populations = Array.isArray(episode.populations) ? (episode.populations as string[]) : []; let hard = episode.hard_to_reach === true || populations.some((p) => HARD_TO_REACH.includes(p));
   if (!hard && episode.member_id) { const [m] = await q<{ interpreter_needed: boolean | null }>(`select interpreter_needed from o_member where id = $1 and agency_id = $2`, [episode.member_id, agencyId]); hard = m?.interpreter_needed === true; }
   const more = hard ? get('outreach_attempts_hard') : null; const used = more && ruleNumber(more) !== null ? more : base;
-  return { attempts: ruleNumber(used)!, in_person: ruleNumber(get('outreach_in_person')) ?? 0, methods: ruleNumber(get('outreach_methods')), days: ruleNumber(get('outreach_days')), confirmed: used.confirmed, source: used.source };
+  return { attempts: ruleNumber(used)!, in_person: ruleNumber(get('outreach_in_person')) ?? 0, methods: ruleNumber(get('outreach_methods')), days: ruleNumber(get('outreach_days')), spacing: ruleNumber(get('outreach_spacing_days')), confirmed: used.confirmed, source: used.source };
 }
 /**
  * An outreach attempt that counts. The case, the closing, the plan's files and the reports all ask here: a corrected attempt counts once, as it was corrected; a mass mailing, and a contact made without

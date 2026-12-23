@@ -76,7 +76,7 @@
 .msg-row-check { padding: 12px 0 0 10px; align-self: flex-start; }
 .msg-row-button { flex: 1; min-width: 0; display: grid; gap: 2px; border: 0; background: none; padding: 10px 12px; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .msg-row-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.msg-row-who { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-row-who { display: inline-flex; align-items: center; gap: var(--ant-margin-xxs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-row-unread .msg-row-who, .msg-row-unread .msg-row-subject { font-weight: 650; }
 .msg-row-time { color: var(--ant-color-text-tertiary); font-size: 12px; white-space: nowrap; }
 .msg-row-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -369,3 +369,18 @@
 .msg-record-list { list-style: none; margin: 0; padding: 0; }
 .msg-record-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .msg-record-main { display: grid; min-width: 0; flex: 1 1 16rem; }
+
+.msg-figures-title.ant-typography { font-size: var(--ant-font-size-lg); margin-top: var(--ant-margin-lg); }
+
+/* The choices of the email editor, drawn in received and sent mail. The same words as the server keeps (rich-text.ts). */
+.msg-align-center { text-align: center; }
+.msg-align-right { text-align: right; }
+.msg-color-crimson { color: var(--ant-color-error-text); }
+.msg-color-navy { color: var(--ant-color-info-text); }
+.msg-color-darkgreen { color: var(--ant-color-success-text); }
+.msg-color-dimgray { color: var(--ant-color-text-secondary); }
+.msg-font-serif { font-family: serif; }
+.msg-font-monospace { font-family: monospace; }
+.msg-size-small { font-size: var(--ant-font-size-sm); }
+.msg-size-large { font-size: var(--ant-font-size-lg); }
+.msg-size-x-large { font-size: var(--ant-font-size-xl); }

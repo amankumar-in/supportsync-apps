@@ -11,7 +11,8 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Count, Head, MoreActions, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
-import { useBillingRefresh } from './data';
+import { useAlone, useBillingRefresh } from './data';
+import { useSecondPerson } from './SecondPerson';
 import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, useExportMenu } from './shared';
 
 interface Month { period: string; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
@@ -38,12 +39,13 @@ const TABS = ['checklist', 'totals', 'unbilled'] as const; type Tab = (typeof TA
 type Asking = { kind: 'close' | 'reopen' | 'export' | 'accounts' } | { kind: 'accept'; item: Item };
 
 export function MonthClosePage() {
-  const { can, personName } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState<Asking | null>(null);
+  const { can, meta, personName } = useMeta(); const alone = useAlone(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState<Asking | null>(null);
   const allowed = can('reports.view'); const amounts = can('rate.view'); const mayClose = can('billing.close_period'); const mayExport = can('data.export') && amounts;
   const months = useQuery({ queryKey: ['billing', 'months'], queryFn: () => act<Months>('list_billing_months', {}), enabled: allowed }); const list = months.data?.months ?? [];
   const next = months.data?.next_to_close ?? [...list].reverse().find((m) => m.status === 'open')?.period; const period = params.get('month') ?? (list.some((m) => m.period === next) ? next : list[0]?.period) ?? null; const picked = list.find((m) => m.period === period);
   const check = useQuery({ queryKey: ['billing', 'month-check', period], queryFn: () => act<Checklist>('check_month_close', { period }), enabled: allowed && Boolean(period) });
   const figures = useQuery({ queryKey: ['billing', 'month-figures', period], queryFn: () => act<Figures>('get_month_figures', { period }), enabled: allowed && amounts && Boolean(period), placeholderData: keepPreviousData });
+  const own = check.data?.status === 'closed' && check.data.closedBy === meta.user.id && !alone; const nobody = useSecondPerson('month', mayClose && own && period === months.data?.last_closed);
   if (!allowed) return <Page><NoAccess what="see month close" /></Page>;
   const c = check.data; const f = figures.data; const tab: Tab = amounts && TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'checklist'; const closed = c?.status === 'closed'; const over = closed || Boolean(c?.closed_with); const left = over ? 0 : c?.items.filter((i) => !i.done).length ?? 0; const older = !months.data?.last_closed && list.some((m) => m.period < (period ?? '')); const name = period ? monthName(period) : '';
   const set = (changes: Record<string, string | null>) => setParams((now) => { const n = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
@@ -52,7 +54,7 @@ export function MonthClosePage() {
   const outOfOrder = picked?.status === 'open' && months.data?.next_to_close && period !== months.data.next_to_close ? months.data.next_to_close : null; const canClose = mayClose && picked?.status === 'open' && !outOfOrder;
   const more = [
     ...(mayExport ? [{ key: 'packet', label: closed ? 'Month-end packet' : 'Draft of the packet', onClick: () => save({ kind: 'packet' }) }] : []), ...(mayExport && f && !f.lists_hidden ? (files(`/api/billing/months/${period}/file`, () => ({ kind: 'unbilled' })).map((m) => ({ ...m, key: 'unbilled', label: 'Export unbilled services' }))) : []),
-    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', onClick: () => setAsking({ kind: 'reopen' }) }] : []),
+    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
   return (
     <Page className="ss-list">
@@ -61,6 +63,7 @@ export function MonthClosePage() {
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>} />
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
         <Notice of={[
+          nobody,
           outOfOrder && { tone: 'info', title: `Close ${monthName(outOfOrder)} first`, action: <Button type="link" onClick={() => set({ month: outOfOrder })}>Go to {monthName(outOfOrder)}</Button> },
           canClose && left > 0 && { tone: 'warn', title: `${count(left, 'item')} to work or accept before ${name} can close` },
           closed && { tone: 'info', title: `Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`, why: c.acceptedExceptions ?? undefined },
@@ -135,11 +138,11 @@ const useAccounts = () => useQuery({ queryKey: ['billing', 'accounting-accounts'
 const KINDS = [{ value: 'totals', label: 'Totals', note: 'By payer, contract, program and funding source' }, { value: 'quickbooks', label: 'QuickBooks journal entry', note: 'CSV file' }, { value: 'intacct', label: 'Sage Intacct journal entry', note: 'CSV file' }];
 
 function ExportDialog({ period, onClose, onAccounts }: { period: string; onClose: () => void; onAccounts: () => void }) {
-  const { can } = useMeta(); const accounts = useAccounts(); const missing = accounts.data?.complete === false;
-  return <FormDialog<{ kind: string; format: string }> title={`Export ${monthName(period)} for accounting`} ok="Export" initial={{ kind: 'totals', format: 'xlsx' }} onClose={onClose} onSave={async (v) => { await download(`/api/billing/months/${period}/file`, v.kind === 'totals' ? v : { kind: v.kind, format: 'csv' }); onClose(); }}>
-    <Form.Item name="kind" label="File" rules={[{ required: true, message: 'File is required.' }]}><Choose options={KINDS} /></Form.Item>
+  const { can } = useMeta(); const accounts = useAccounts(); const missing = accounts.data?.complete !== true; const [kind, setKind] = useState('totals');
+  return <FormDialog<{ kind: string; format: string }> title={`Export ${monthName(period)} for accounting`} ok="Export" disabled={kind !== 'totals' && missing} initial={{ kind: 'totals', format: 'xlsx' }} onClose={onClose} onSave={async (v) => { await download(`/api/billing/months/${period}/file`, v.kind === 'totals' ? v : { kind: v.kind, format: 'csv' }); onClose(); }}>
+    <Form.Item name="kind" label="File" rules={[{ required: true, message: 'File is required.' }]}><Choose options={KINDS} onChange={(k) => setKind(String(k))} /></Form.Item>
     <Form.Item noStyle shouldUpdate>{({ getFieldValue }) => (getFieldValue('kind') === 'totals' ? <Form.Item name="format" label="Format" rules={[{ required: true, message: 'Format is required.' }]}><Choose options={[{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'pdf', label: 'PDF' }]} /></Form.Item>
-      : missing && <Notice of={[{ tone: 'warn', title: 'Some account numbers are missing', why: can('setup.agency') ? undefined : 'Someone who can change agency settings enters them.', action: can('setup.agency') ? <Button type="link" onClick={onAccounts}>Enter accounts</Button> : undefined }]} />)}</Form.Item>
+      : accounts.data?.complete === false && <Notice of={[{ tone: 'warn', title: 'Enter the account numbers first', why: can('setup.agency') ? undefined : 'Someone who can change agency settings enters them.', action: can('setup.agency') ? <Button type="link" onClick={onAccounts}>Enter accounts</Button> : undefined }]} />)}</Form.Item>
   </FormDialog>;
 }
 

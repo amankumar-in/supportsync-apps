@@ -1309,7 +1309,8 @@ export async function progress(run: Run, definition: { name: string; published_v
       startedAt: run.inst.started_at, completedAt: run.inst.completed_at, cancelledReason: run.inst.cancelled_reason, startedAtStep: run.inst.data.startedAtStep ?? null,
     },
     phases, current, overdue: current.filter((s) => s.overdue), upcoming: dated.filter((d) => d.confirmed), notConfirmed: dated.filter((d) => !d.confirmed),
-    clocks: run.body.clocks.map((c) => ({ from: countedFrom(c.anchor, run.body), sourceWords: clockLabelWords(c.label, c.confirmed), key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
+    // Where each deadline of this case stands now: the step still running on it, else the last one that finished on it.
+    clocks: run.body.clocks.map((c) => ({ state: (current.find((s) => s.deadline?.clock === c.key && s.deadline.state) ?? [...all].reverse().find((s) => s.deadline?.clock === c.key && s.deadline.state))?.deadline?.state ?? null, from: countedFrom(c.anchor, run.body), sourceWords: clockLabelWords(c.label, c.confirmed), key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
     lanes: run.body.lanes, responsibilities: run.body.responsibilities.map((r) => ({ key: r.key, label: r.label, needsSetup: Boolean(r.needsSetup && r.resolve.every((x) => x.type !== 'users' || !x.userIds.length)) })),
     labelDefinitions: run.body.labelDefinitions ?? {}, notes: run.body.notes ?? [], holidayListSetUp: run.setup.hasHolidayList,
   };

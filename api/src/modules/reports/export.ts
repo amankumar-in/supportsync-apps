@@ -379,7 +379,9 @@ export async function listAs(list: ListTable, format: ExportFormat): Promise<Buf
 export interface PaperPart { title: string; lines?: string[]; tables: Array<{ title?: string; header: string[]; /** As in `ListTable`. */ types: string[]; rows: unknown[][]; /** The last row adds the others up. */ total?: boolean; /** Said when there are no rows. */ empty?: string }> }
 /** Several tables under their own headings as one paper with a cover: the packet of a closed month. */
 export function packetPdf(parts: PaperPart[], meta: ExportMeta, cover: PdfCover): Promise<Buffer> {
-  return paper(meta, cover, parts.map((p) => p.title), parts.map((p) => (doc) => {
+  // Short parts follow each other: a new page starts only when the next heading would stand at the foot of this one.
+  return paper(meta, cover, parts.map((p) => p.title), [(doc) => parts.forEach((p, k) => {
+    if (k && doc.y > doc.page.height - 200) doc.addPage(); else if (k) doc.moveDown(1);
     doc.x = PAGE.margin; doc.font('Helvetica-Bold').fontSize(14).fillColor(COLORS.text).text(p.title); doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted); for (const line of p.lines ?? []) doc.text(line); doc.moveDown(0.6);
     for (const t of p.tables) {
       if (t.title) { if (doc.y > doc.page.height - 110) doc.addPage(); doc.x = PAGE.margin; doc.font('Helvetica-Bold').fontSize(10).fillColor(COLORS.text).text(t.title).moveDown(0.3); }
@@ -387,5 +389,5 @@ export function packetPdf(parts: PaperPart[], meta: ExportMeta, cover: PdfCover)
       else { doc.x = PAGE.margin; doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted).text(t.empty ?? 'None'); }
       doc.moveDown(0.9);
     }
-  }));
+  })]);
 }

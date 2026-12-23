@@ -389,3 +389,7 @@ td .bl-needs { min-width: 16rem; }
   .bl-tpl-line { padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
   .bl-missing { max-width: none; }
 }
+
+/* Naming a second person, inside a notice. */
+.bl-second { display: grid; gap: var(--ant-margin-xs); }
+.bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }

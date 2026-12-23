@@ -59,7 +59,7 @@ export function LengthFields({ value, onChange, skipClock, skipStep, check }: { 
   );
 }
 
-export const sourceWords = (labels: SourceLabel[]) => labels.filter((l) => l !== 'TV').map((l) => SOURCE_LABELS[l].text).join(', ') || 'Not known';
+export const sourceWords = (labels: SourceLabel[]) => [...new Set(labels.filter((l) => l !== 'TV').map((l) => SOURCE_LABELS[l].text))].join(', ') || 'Not known';
 export const NotConfirmed = () => <Status tone="warn">Not confirmed</Status>;
 
 /** Days before a date, typed one after another. */
@@ -91,7 +91,8 @@ export function Lines<T>({ items, onChange, render, add, addLabel, empty, readOn
 
 /** Where a rule comes from, and whether somebody confirmed it against the document. */
 export function SourceFields({ labels, onLabels, confirmed, onConfirmed, single }: { labels: SourceLabel[]; onLabels: (labels: SourceLabel[]) => void; confirmed: boolean; onConfirmed: (yes: boolean) => void; single?: boolean }) {
-  const shown = labels.filter((l) => l !== 'TV'); const all = (['LAW', 'PLAN', 'AGENCY', 'SS'] as SourceLabel[]).map((l) => ({ value: l, label: SOURCE_LABELS[l].text }));
+  // A rule of the product's own design is a setting the agency may change, so it reads as one (TASK-126).
+  const shown = [...new Set(labels.filter((l) => l !== 'TV').map((l) => (l === 'SS' ? 'AGENCY' : l)))]; const all = (['LAW', 'PLAN', 'AGENCY'] as SourceLabel[]).map((l) => ({ value: l, label: SOURCE_LABELS[l].text }));
   return (
     <>
       <Form.Item label="Source" required>{single

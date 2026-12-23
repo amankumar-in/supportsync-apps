@@ -154,7 +154,7 @@ export function DefinitionEditor() {
     return <Page><Head title="Workflow" back={back} /><Nothing title={gone ? 'This workflow does not exist' : 'The workflow could not be loaded'} action={gone ? undefined : <Button onClick={() => void refetch()}>Try again</Button>}>{gone ? undefined : errorText(error)}</Nothing></Page>;
   }
   const d = { ...listRow, ...detail.definition, running: listRow?.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? 0, program_name: detail.definition.program_name ?? listRow?.program_name ?? null, payer_name: detail.definition.payer_name ?? listRow?.payer_name ?? null };
-  const editor: Editor | null = body ? { definition: d, body, readOnly, saving: saving > 0, options: options.data, subject: d.subject_object, words, aliases, savePart, removePart, saveBody, openStep: (key) => setPanel({ key }), newStep: (preset) => setPanel({ key: null, preset }) } : null;
+  const editor: Editor | null = body ? { definition: d, body, readOnly, lockedClocks: detail.lockedClocks, saving: saving > 0, options: options.data, subject: d.subject_object, words, aliases, savePart, removePart, saveBody, openStep: (key) => setPanel({ key }), newStep: (preset) => setPanel({ key: null, preset }) } : null;
 
   const openDraft = async () => {
     setBusy(true);

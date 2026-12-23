@@ -19,12 +19,13 @@ export const WAYS = {
 export type Way = keyof typeof WAYS;
 
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
-  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string }
+  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */
 export const TAG_WAYS = {
   opening: 'Which tags a member has, to ask for a reason, and opening them for an approved person',
+  arrival: 'A referral to a program with a tag arrives without anybody having opened anything, and an earlier one about the same person is found; who works it sees that there is one, never who or what for',
   tagging: 'Putting a tag on and taking it off, by the people who may',
   inherit: 'What is added to a tagged case, conversation or document gets its tags',
   'medication check': 'A new order is compared with everything on the chart; the answer is neutral (modules/meds/chart-check.ts)',
@@ -57,10 +58,15 @@ export const tagsOf = (scope: Scope): string => scope.tags ?? '*';
 export function openTags<T>(_way: TagWay, run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '*' }, run) : run(); }
 /** Runs a piece of work with no tag open, also where the rest of it has them open: a report, an AI text, anything that a wider circle reads. */
 export function closedTags<T>(run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '' }, run) : run(); }
-/** What this request opened, as `<member>:<tags>`; nothing where a named way has everything open for work of the product. */
+/** What this request opened, as `<member or record>:<tags>;…`; nothing where a named way has everything open for work of the product. */
 export const openedTags = (): string => { const t = scopeNow()?.tags; return t && t !== '*' ? t : ''; };
-/** This person opened these tags of this member, for the rest of this request (platform/sensitive.ts, which checked it). */
-export function enterTags(memberId: string, tags: string[]): void { const at = current.getStore(); if (at?.request && uuid.test(memberId)) at.tags = `${memberId.toLowerCase()}:${tags.join(',')}`; }
+/** The tags this request opened for this member or record. */
+export const openedFor = (id: string): string[] => openedTags().split(';').find((o) => o.startsWith(`${id.toLowerCase()}:`))?.split(':')[1]!.split(',') ?? [];
+/** This person opened these tags of this member, or of these single records, for the rest of this request (platform/sensitive.ts, which checked it). */
+export function enterTags(of: string | string[], tags: string[]): void { const at = current.getStore(); const ids = [of].flat().filter((x) => uuid.test(x)); if (at?.request && ids.length) at.tags = ids.map((x) => `${x.toLowerCase()}:${tags.join(',')}`).join(';'); }
+
+/** What somebody adds inside a record they opened is open to them for the rest of the same request. */
+export function openAlso(id: string): void { const at = current.getStore(); const first = openedTags().split(';')[0]?.split(':')[1]; if (at?.request && first && uuid.test(id)) at.tags = `${openedTags()};${id.toLowerCase()}:${first}`; }
 
 /** Work for one agency: the database shows and accepts only its rows. */
 export function inAgency<T>(agencyId: string, run: () => T): T {

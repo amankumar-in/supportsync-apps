@@ -27,6 +27,8 @@ registerNotificationEvent({ key: 'message.mention', group: 'Conversations', labe
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload waits past the reply target', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
+registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'A person on my caseload stopped texts', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
 registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording waits for my approval' });
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });

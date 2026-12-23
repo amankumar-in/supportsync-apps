@@ -9,7 +9,7 @@ export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content',
+  'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -48,8 +48,20 @@ export async function removeReferralsFromPartnerRole(): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{partnerRoleCleaned}', 'true'::jsonb) where not coalesce((settings->>'partnerRoleCleaned')::boolean, false)`);
 }
 
+/** The intake mailbox was open to everybody who works referrals. From now on it is for intake (a message can be about any program): the roles that a program names for its intake keep it. */
+export async function keepIntakeMailboxRoles(): Promise<void> {
+  await query(`update role r set permissions = r.permissions || array['intake.mailbox'] from agency a where a.id = r.agency_id and not 'intake.mailbox' = any(r.permissions) and not coalesce((a.settings->>'intakeMailboxKept')::boolean, false) and exists (select 1 from o_program p where p.agency_id = r.agency_id and p.deleted_at is null and p.intake_role_ids ? r.id::text)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{intakeMailboxKept}', 'true'::jsonb) where not coalesce((settings->>'intakeMailboxKept')::boolean, false)`);
+}
+
 /** Reading what members send was once part of opening conversations. A role an agency made keeps it; from then on the agency decides. */
 export async function keepPortalContentRoles(): Promise<void> {
   await query(`update role r set permissions = r.permissions || array['portal.content'] from agency a where a.id = r.agency_id and not r.system and 'conversation.view' = any(r.permissions) and not 'portal.content' = any(r.permissions) and not coalesce((a.settings->>'portalContentKept')::boolean, false)`);
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portalContentKept}', 'true'::jsonb) where not coalesce((settings->>'portalContentKept')::boolean, false)`);
+}
+
+/** Opening conversations once meant reading those about members. A role an agency made keeps that; from then on the agency decides. */
+export async function keepMemberMessageRoles(): Promise<void> {
+  await query(`update role r set permissions = r.permissions || array['messaging.members'] from agency a where a.id = r.agency_id and not r.system and 'conversation.view' = any(r.permissions) and not 'messaging.members' = any(r.permissions) and not coalesce((a.settings->>'memberMessagesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{memberMessagesKept}', 'true'::jsonb) where not coalesce((settings->>'memberMessagesKept')::boolean, false)`);
 }

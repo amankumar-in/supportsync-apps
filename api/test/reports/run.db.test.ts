@@ -54,7 +54,8 @@ describe.skipIf(!url)('reports with a database', () => {
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'zztest-reports-')) });
-    await import('../../src/objects/index.js');
+    // The reports read views over tables of other areas, so the whole server is loaded.
+    await import('../../src/app.js');
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
     store = await import('../../src/modules/reports/store.js');

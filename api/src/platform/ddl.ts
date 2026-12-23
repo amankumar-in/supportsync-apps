@@ -102,7 +102,9 @@ async function makeTables(): Promise<void> {
     }
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
   }
-  for (const statement of extraDdl) await alone(statement);
+  // A view comes after every table: which module is loaded first must not decide whether a new database starts.
+  const view = (s: string) => /^\s*create or replace view/i.test(s);
+  for (const statement of [...extraDdl.filter((s) => !view(s)), ...extraDdl.filter(view)]) await alone(statement);
   for (const make of extraSteps) await make();
   await alone(TAG_FUNCTIONS);
   for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
@@ -113,11 +115,11 @@ async function makeTables(): Promise<void> {
   const there = async (table: string) => (await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [table]))[0]!.t !== null;
   for (const [table, c] of Object.entries(TAG_CHILDREN)) {
     if (!(await there(table)) || !(await there(c.parent))) continue;
-    await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
+    await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
       drop trigger if exists tags_from_parent on ${table}; create trigger tags_from_parent before insert or update of ${c.by} on ${table} for each row execute function tags_from_parent('${c.parent}', '${c.by}');
       drop trigger if exists tags_to_${table} on ${c.parent}; create trigger tags_to_${table} after update of sensitive_tags, member_id on ${c.parent} for each row when (old.sensitive_tags is distinct from new.sensitive_tags or (new.sensitive_tags is not null and old.member_id is distinct from new.member_id)) execute function tags_to_children('${table}', '${c.by}');`);
   }
-  for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
+  for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
     drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
   // When a tagged record goes to another member (two files of one person joined, or apart again), the words kept about it go along.
   const about: string[] = []; for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) about.push(table, c.object, c.id);
