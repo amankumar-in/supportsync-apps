@@ -17,7 +17,7 @@ const DOORS: Array<[string, RegExp]> = [
 const PAYMENT = 'Payment with the member’s own plan: the claim, the check or the file is itself the record of what was sent. 45 CFR 164.528(a)(1)(i)';
 const NOTHING = 'No fact about a member’s care leaves: a time, a link or a code';
 const WHY: Record<string, string> = {
-  'modules/billing/claims.ts': PAYMENT, 'modules/eligibility/service.ts': PAYMENT, 'modules/edi/adapter.ts': PAYMENT, 'modules/exchange/sftp.ts': PAYMENT, 'modules/exchange/outbound.ts': PAYMENT,
+  'modules/billing/claims.ts': PAYMENT, 'modules/billing/batch-work.ts': PAYMENT, 'modules/eligibility/service.ts': PAYMENT, 'modules/edi/adapter.ts': PAYMENT, 'modules/exchange/sftp.ts': PAYMENT, 'modules/exchange/outbound.ts': PAYMENT,
   'modules/messaging/sender.ts': 'Carries what other places queued; a file about a member is never attached', 'modules/messaging/adapters.ts': 'As sender.ts', 'modules/workflow/messages.ts': NOTHING, 'modules/workflow/actions.ts': 'A web call of the agency’s own workflow; its data are checked for member facts there',
   'modules/assistant/provider.ts': 'The AI provider works for the agency; fictional records only without an agreement', 'modules/visits/speech.ts': 'Our own speech server',
   'modules/billing/statements.ts': 'A statement goes to the member', 'modules/documents/fax.ts': 'The fax service; documents/sharing.ts sends with it and writes the entry', 'modules/documents/http-esign.ts': 'Only asks whether fax is connected', 'modules/documents/http-files.ts': 'Only asks whether fax is connected',
