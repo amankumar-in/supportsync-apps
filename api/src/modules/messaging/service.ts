@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { detailsAllowed } from './text-details.js';
 import { memberContentSql } from './member-content.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
@@ -443,6 +444,12 @@ export async function assignRules(agencyId: string): Promise<AssignRule[]> {
   return query<AssignRule>(`select id, name, active, position, "when", "then" from msg_rule where agency_id = $1 order by position, created_at`, [agencyId]);
 }
 
+async function typedTextProblem(agency: AgencyRow, person: Person): Promise<string[]> {
+  if (person.kind === 'member') return (await detailsAllowed(agency, person.id)) ? [] : [`Before a text in your own words, ${person.firstName} has to hear that texts are not encrypted and still want them. Record it under Details and permissions, or use an approved template.`];
+  const told = await query(`select 1 from msg_agreement where agency_id = $1 and person_object = 'member_contact' and person_id = $2 and channel = 'sms' and ended_at is null and how in ('told', 'paper', 'consent_form', 'website') limit 1`, [agency.id, person.id]);
+  return told.length ? [] : [`Before a text in your own words, record that ${person.firstName} agreed to texts that are not encrypted.`];
+}
+
 /** Runs the agency's rules on a conversation that has no owner yet. */
 export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; language?: string | null; careManagerId?: string | null; from?: string | null; person?: Person | null }): Promise<void> {
   const run = await import('./rules-run.js');
@@ -591,7 +598,7 @@ export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replac
 
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
-  fromApprovedTemplate: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
+  fromApprovedTemplate: boolean; /** A person wrote these words for this message. Only such words may go by text without an approved template, when the agency allows it: a template nobody approved never does. */ typed?: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
   /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** Tells the person that something waits, or is an announcement: not a message that staff write to this person. */ notice?: NoticeEvent | true; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
@@ -635,7 +642,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, subject: channel === 'email' ? outside?.subject : null, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
-    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
+    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms && input.typed === true, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
@@ -756,7 +763,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   let doc = input.channel === 'email' && input.doc ? cleanDoc(input.doc) : null;
   let body = doc ? docText(doc).trim() : (input.body ?? '').trim();
   let subject = input.subject?.trim() || null;
-  let fromApprovedTemplate = false; let missing: string[] = []; let usedFallbackLanguage = false; let templateId: string | null = null; let wordingNote: string | null = null;
+  let typed = !input.templateId; let fromApprovedTemplate = false; let missing: string[] = []; let usedFallbackLanguage = false; let templateId: string | null = null; let wordingNote: string | null = null;
   let purpose: Purpose = input.purpose ?? (thread.sensitive ? 'sensitive' : 'operational');
   if (input.templateId) {
     const rendered = await renderFor(ctx.agency, await templatesFor(ctx.agency.id, ctx.user.id), input.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
@@ -767,6 +774,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (locked || !body) { body = rendered.body; doc = null; }
     if (!subject) subject = rendered.subject;
     fromApprovedTemplate = rendered.template.approved === true && (locked || body === rendered.body);
+    typed = body !== rendered.body; // changed by the person: their words
     if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customize the product approves it under Message templates.`;
     else if (!fromApprovedTemplate) wordingNote = 'The template’s wording was changed, so it no longer counts as approved. Send the template as written, or send a secure message.';
     if (!input.purpose) purpose = rendered.template.purpose;
@@ -820,8 +828,12 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   // An answer without a subject keeps the one of the email it answers, so that it stays in the other person's thread too.
   if (input.channel === 'email' && !subject && purpose === 'operational') subject = answerSubject((await query<{ subject: string }>(`select subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null and status <> 'cancelled' and deleted_at is null order by created_at desc limit 1`, [threadId]))[0]?.subject);
   const made = secure ? newSecureEmail(secure, messagingSettings(ctx.agency).displayName, ctx.agency.timezone, at) : null;
-  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
-  const copyReasons = [...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
+  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, typed, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
+  // Words a person typed go by text to a member or helper only after they agreed to texts that are not encrypted, and never from a sensitive conversation (COMM-110).
+  const typedText = input.channel === 'sms' && typed && !fromApprovedTemplate && purpose !== 'secure_prompt' && purpose !== 'sensitive' && (person?.kind === 'member' || person?.kind === 'helper');
+  const typedReasons = !typedText || !messagingSettings(ctx.agency).freeTextSms ? [] : thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length ? ['A text with your own words is not sent from a sensitive conversation. Call, or send a secure message.']
+    : await typedTextProblem(ctx.agency, person!);
+  const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
@@ -849,7 +861,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
         `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at, cc, bcc, html)
          values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$11,$8,$12,$13,$14,$15) returning id`,
         [ctx.agency.id, input.channel, built.address, built.outside!.subject, built.outside!.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
-          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
+          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, ...(typed ? { typed: true } : {}), staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
             urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length && !made ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
           JSON.stringify(cc.copies), JSON.stringify(bcc.copies), built.outside!.html ?? null]);
       await q(`update msg_message set outbox_id = $2 where id = $1`, [row!.id, outbox!.id]);

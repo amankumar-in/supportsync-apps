@@ -110,6 +110,8 @@ describe.skipIf(!url)('texting', () => {
     await db.query(`update msg_message set created_at = created_at - interval '3 days' where thread_id = $1`, [inbound!.threadId]); // or what staff write would be an answer, which no limit holds
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, 'sms', $2, 'member', $3, $4, $4) on conflict do nothing`, [agencyId, m.phone, m.id, NOW]);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{messaging}', coalesce(settings->'messaging', '{}') || '{"freeTextSms": true}') where id = $1`, [agencyId]);
+    // Words of their own go only after the member heard that texts are not encrypted.
+    await db.query(`insert into msg_text_detail (agency_id, member_id, how, language, words, shown_at) values ($1,$2,'told','english','ZZTEST warning', now())`, [agencyId, m.id]);
     const send = (more: Record<string, unknown> = {}) => post(`/api/messaging/threads/${inbound!.threadId}/messages`, { channel: 'sms', body: 'Please call us.', ...more });
     const first = await send(); expect(first.body.outcome, JSON.stringify(first.body)).toMatch(/sent|queued/);
     const second = await send({ urgentReason: 'ZZTEST the plan needs an answer today' }); expect(second.body.outcome, JSON.stringify(second.body)).toBe('blocked');

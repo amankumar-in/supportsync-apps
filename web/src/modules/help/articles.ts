@@ -218,6 +218,7 @@ export const ARTICLES: Article[] = [
     { title: 'Signature and automatic reply', steps: ['Open your signature settings from your name, and write the signature.', 'Under **Out of office**, write the **Automatic reply**. It answers each conversation once while you are away, and never a sensitive one.'] },
   ] },
   { id: 'mailboxes', title: 'Add mailboxes and lines, and set who opens a team inbox', area: 'Documents and messages', paths: ['/setup/messaging'], words: 'shared inbox role access rules fax voicemail eml mailbox', parts: [
+    { title: 'Texts in your own words', text: ['You can write your own text to a member or helper after they heard that texts are not encrypted and still want them. Such a text never goes from a sensitive conversation. An administrator can turn your own texts off, and then every text starts from an approved template.'] },
     { title: 'Mailboxes and lines', text: ['Nothing is connected yet. You can add a saved email, a received fax or a voicemail by hand.'], steps: ['Go to **Texting and email**, and then **Connections**.', 'Select **Add mailbox or line**.', 'On a line, open the menu and add the fax or the recording. It becomes a conversation in its team inbox.'] },
     { title: 'Access and rules', steps: ['On a team inbox, set **Access by role** to no access, read only, or read and reply.', 'In a rule, **Runs when** chooses a new conversation, any incoming message or no reply.'] },
   ] },

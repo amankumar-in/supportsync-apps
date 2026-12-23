@@ -285,4 +285,14 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const r = await findCopies(admin, [{ object: 'organization', id: org.id, to: true }, { userId: people.intake_coordinator! }]);
     expect(r.problems).toEqual([]); expect(r.copies.map((c) => Boolean(c.to))).toEqual([true, false]);
   });
+
+  it('sends words a person typed by text only after the member agreed to unencrypted texts', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Typed', date_of_birth: '1980-01-01', status: 'active', phone: '(805) 555-0181', ok_to_text: true }, {});
+    const t = await svc.createThread(admin, { memberId: m.id, person: { object: 'member', id: m.id }, subject: 'ZZTEST ride' });
+    const ask = () => svc.sendMessage(admin, t.id, { channel: 'sms', body: 'We can help with the ride.', dryRun: true });
+    expect((await ask()).reasons.join(' ')).toContain('not encrypted');
+    await db.query(`insert into msg_text_detail (agency_id, member_id, how, language, words, shown_at, shown_by) values ($1,$2,'told','english','ZZTEST warning', now(), $3)`, [agencyId, m.id, people.agency_admin]);
+    expect((await ask()).reasons.join(' ')).not.toContain('not encrypted');
+  });
 });

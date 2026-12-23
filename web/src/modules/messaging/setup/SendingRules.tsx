@@ -54,7 +54,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <Form.Item name="capsConfirmed" valuePropName="checked"><Checkbox>Counsel reviewed the quiet hours, the limits and the texts without a written agreement</Checkbox></Form.Item>
       </Section>
       <Section title="Wording">
-        <Form.Item name="freeTextSms" valuePropName="checked" extra="Otherwise a text always starts from an approved template."><Checkbox>Staff may write their own texts</Checkbox></Form.Item>
+        <Form.Item name="freeTextSms" valuePropName="checked" extra="A member gets them only after hearing that texts are not encrypted and still wanting them. Never from a sensitive conversation. Off: every text starts from an approved template."><Checkbox>Staff may write their own texts</Checkbox></Form.Item>
         <Form.Item name="defaultLanguage" label="Language when the person’s is not known" rules={[{ required: true, message: 'Language is required.' }]}><PicklistInput picklist="language" /></Form.Item>
         <Form.Item name="emailNotice" label="Notice under every email" extra="Have your counsel approve the words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
       </Section>
