@@ -2,6 +2,7 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { env } from '../../env.js';
 import { callInstead } from './call-instead.js';
 import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
@@ -153,7 +154,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
   const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
   const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
-  const adapter = held ? simulators[channel] : adapterFor(channel);
+  // Made-up people have made-up addresses. A demo or practice agency emails only the test addresses the server's configuration names, and only those of a message's recipients.
+  const tests = new Set((env.MAIL_TEST_RECIPIENTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)); const listed = (a: string) => tests.has(a.toLowerCase());
+  const testing = held && channel === 'email' && listed(address) && Boolean(adapterFor('email')?.live);
+  if (testing) copies = { cc: copies.cc.filter((c) => listed(c.address)), bcc: copies.bcc.filter((c) => listed(c.address)) };
+  const adapter = held && !testing ? simulators[channel] : adapterFor(channel);
   // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
   if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true && !setup) {
     const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel);
@@ -174,9 +179,9 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
   // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
   if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
-  // A carrier takes no second copy by number: a text handed over before the server stopped is never sent again by itself (COMM-274).
-  if (channel === 'sms') {
-    if (row.meta.handed_over) return finish(row, 'failed', { error: 'Unknown, check before sending again. The server stopped while this text was being handed to the carrier.' });
+  // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
+  if (channel === 'sms' || adapter.live) {
+    if (row.meta.handed_over) return finish(row, 'failed', { error: `Unknown, check before sending again. The server stopped while this ${channel === 'sms' ? 'text was being handed to the carrier' : 'email was being handed to the email service'}.` });
     await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
   }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
@@ -217,6 +222,14 @@ async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' |
   await inAgency(row.agency_id, () => finish({ ...row, meta: row.meta ?? {} }, status, { error }));
   return true;
 }
+
+/** A notice from the email service about an email it took, named by the service's reference or by ours. Answers whose it was, for a complaint. */
+export const recordMailNotice = (ids: string[], status: 'delivered' | 'failed', error: string | null): Promise<{ agencyId: string; address: string } | null> => openTags('messages', async () => {
+  const [row] = await query<{ agency_id: string; provider_id: string | null; to: string; to_address: string | null }>(`select agency_id, provider_id, "to", to_address from outbox_message where channel = 'email' and (provider_id = any($1) or id::text = any($1)) limit 1`, [ids]);
+  if (!row?.provider_id) return null;
+  await deliveryStatus(row.provider_id, status, error);
+  return { agencyId: row.agency_id, address: row.to_address ?? row.to };
+});
 
 /** Wakes snoozed conversations, warns before a reply is late, closes long-quiet conversations when the agency asks for that. */
 export async function housekeeping(): Promise<void> {

@@ -29,13 +29,13 @@ import { officeView } from '../modules/documents/preview.js';
 import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
-import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
+import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
-import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
+import { deliverDue, recordDeliveryStatus, recordMailNotice, startSender, stopSender } from '../modules/messaging/sender.js';
 import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
@@ -355,7 +355,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
       discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
-      webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
+      webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET), emailReports: `${api}/api/messaging/webhooks/zeptomail`, emailReportsSigned: Boolean(env.ZEPTOMAIL_WEBHOOK_KEY) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
       optOuts: ctx.can('conversation.view') ? await query(`select o.channel, o.address, o.opted_out_at, o.keyword, o.source, l.method, l.by_name from msg_optout o left join lateral (select c.method, u.name as by_name from msg_consent_log c left join "user" u on u.id = c.created_by where c.agency_id = o.agency_id and c.channel = o.channel and c.address = o.address and c.action = 'stop' order by c.created_at desc limit 1) l on true where o.agency_id = $1 order by opted_out_at desc limit 200`, [ctx.agency.id]) : [],
@@ -713,6 +713,19 @@ async function webhookRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
+  app.post('/api/messaging/webhooks/zeptomail', async (request, reply) => {
+    const raw = String(request.body ?? '');
+    if (!raw) return reply.code(200).send(); // the "verify" button of the provider's page posts nothing
+    if (!validZeptoSignature(env.ZEPTOMAIL_WEBHOOK_KEY, String(request.headers['producer-signature'] ?? ''), raw, now().getTime())) { await noteBadSignature('an email delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    let event: unknown; try { event = JSON.parse(raw.startsWith('{') ? raw : decodeURIComponent(raw.replace(/^[^=]*=/, '').replace(/\+/g, ' '))); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
+    for (const n of zeptoNotices(event)) {
+      const whose = await recordMailNotice(n.ids, n.what === 'delivered' ? 'delivered' : 'failed', n.what === 'bounced' ? 'The email bounced: the address does not accept mail.' : n.what === 'complaint' ? 'The person marked the email as unwanted.' : null);
+      // Whoever calls our email unwanted gets no more of it.
+      if (whose && n.what === 'complaint') { enterAgency(whose.agencyId); await setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null); }
+    }
+    return reply.code(204).send();
+  });
+
   app.post('/api/messaging/webhooks/resend/inbound', async (request, reply) => {
     const raw = String(request.body ?? '');
     const secret = process.env.RESEND_WEBHOOK_SECRET;
@@ -731,8 +744,6 @@ async function webhookRoutes(app: FastifyInstance) {
       }
       await receiveEmail({ emailId: data.email_id, from: data.from, to: data.to ?? [], subject: data.subject ?? null, messageId: data.message_id ?? null }, { unsubscribe: (agencyId, address) => setEmailOptOut(agencyId, address, true, 'reply', null) })
         .catch((error) => request.log.warn({ err: String(error) }, 'inbound email not filed'));
-    } else if ((event.type === 'email.delivered' || event.type === 'email.bounced' || event.type === 'email.complained') && data.email_id) {
-      await recordDeliveryStatus(data.email_id, event.type === 'email.delivered' ? 'delivered' : 'failed', event.type === 'email.bounced' ? 'The email bounced: the address does not accept mail.' : event.type === 'email.complained' ? 'The person marked the email as unwanted.' : null);
     }
     return reply.code(204).send();
   });

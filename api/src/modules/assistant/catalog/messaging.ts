@@ -51,4 +51,4 @@ skip('read receipts and screen state', 'POST /api/messaging/threads/:id/read', '
 skip('registers this browser\'s notification key', 'POST /api/messaging/push/subscribe', 'POST /api/messaging/push/unsubscribe');
 skip('development only', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/deliver');
 skip('signed link opened by the recipient', 'GET /api/messaging/unsubscribe/:token', 'POST /api/messaging/unsubscribe/:token');
-skip('webhook', 'POST /api/messaging/webhooks/twilio/inbound', 'POST /api/messaging/webhooks/twilio/status', 'POST /api/messaging/webhooks/resend/inbound');
+skip('webhook', 'POST /api/messaging/webhooks/twilio/inbound', 'POST /api/messaging/webhooks/twilio/status', 'POST /api/messaging/webhooks/zeptomail', 'POST /api/messaging/webhooks/resend/inbound');
