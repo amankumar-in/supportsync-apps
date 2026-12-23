@@ -6,6 +6,7 @@ import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
+import { caseloadFields, memberOverdueField } from '../modules/casework/caseload-fields.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -153,6 +154,7 @@ defineObject({
     bool('lives_apart_self_supporting', '15 or older, lives apart and manages own money', { underAge: { field: 'date_of_birth', years: 18 }, help: 'May consent to own medical, vision and dental care (Family Code 6922). This is not emancipation.' }),
     date('lives_apart_confirmed_on', 'Confirmed on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'lives_apart_self_supporting', in: [true] }] }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
+    memberOverdueField,
   ],
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
@@ -516,6 +518,7 @@ defineObject({
     date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
     text('consent_status', 'ASCMI consent', { readOnly: true }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
+    ...caseloadFields,
   ],
   sections: [
     { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'acuity_reason', 'acuity_set_on', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
@@ -526,7 +529,8 @@ defineObject({
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
   ],
-  listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],
+  exportNeeds: { permission: 'episode.export_rows', when: 'true', message: 'Your role exports counts of the caseload, not its members. Use Export counts.' },
+  listColumns: ['member_id', 'stage', 'engagement_status', 'last_signed_contact', 'next_task', 'authorization_ends', 'member_language', 'member_flags', 'contact_overdue_days', 'care_manager_id', 'number', 'program_id'],
   related: [
     { object: 'outreach_attempt', field: 'episode_id', label: 'Outreach' }, { object: 'authorization', field: 'episode_id' }, { object: 'note', field: 'episode_id' }, { object: 'task', field: 'episode_id' },
     { object: 'care_plan', field: 'episode_id' }, { object: 'form_response', field: 'episode_id', label: 'Assessments and forms' }, { object: 'plan_form', field: 'episode_id', label: 'Plan forms' }, { object: 'consent', field: 'episode_id' },
