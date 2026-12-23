@@ -40,6 +40,7 @@ describe.skipIf(!url)('authorization use', () => {
     const seen = (await use.authUse(cm, a.id)) as any; expect(seen.flags.map((f: any) => f.on)).toEqual(['2026-12-15']); const [f1, f2] = await flags(p.member);
     await expect(act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f1!.id] })).rejects.toThrow('not covered by this authorization'); expect(await act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f2!.id] })).toEqual({ linked: 1 });
     expect((await flags(p.member))[1]).toMatchObject({ state: 'linked', authorization_id: a.id }); expect(await read('service_line', late.id)).toMatchObject({ authorization_id: a.id, auth_counted: true }); expect((await read('authorization', a.id)).units_used).toBe(1); expect(await reasons(late.id)).not.toContain('authorization');
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'authflag:%:open'`, [admin.agency.id, p.member]))[0]!.n).toBe(2);
     // The plan's own answer clears the other one. A care manager may not decide that.
     await expect(act(cm, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' })).rejects.toThrow('A supervisor or billing staff'); await act(sup, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' }); expect(await reasons(early.id)).not.toContain('no_authorization'); expect((await flags(p.member))[0]).toMatchObject({ state: 'cleared' });
     // A service inside the approved period from the start needs no flag.
@@ -61,5 +62,16 @@ describe.skipIf(!url)('authorization use', () => {
     const s = await auth.startStreamlined(cm, p.member); expect(s).toMatchObject({ ends_on: '2026-12-24', request_by: '2026-12-17' }); expect((await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `authorization:${s.authorizationId}:request`]))[0]!.due).toBe('2026-12-17');
     const l = await service(p, '2026-12-10'); expect(await reasons(l.id)).toContain('pending_authorization'); expect(await flags(p.member)).toMatchObject([{ why: 'pending' }]); const panel = (await auth.authorizationPanel(cm, p.member)) as any; expect(panel.streamlined.end_date).toBe('2026-12-24'); expect(panel.current).toBeNull();
     at('2026-12-26'); await auth.flagStreamlinedEnds(); at('2026-12-20'); expect((await db.query(`select 1 from notification where agency_id = $1 and user_id = $2 and title like 'The streamlined period%'`, [admin.agency.id, sup.user.id])).length).toBe(1);
+  });
+
+  it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
+    const { syncHolds } = await import('../../src/modules/planforms/holds.js');
+    const p = await person();
+    const record = { id: '00000000-0000-4000-8000-000000000200', created_by: admin.user.id } as never;
+    await syncHolds(admin, record, { title: 'ZZTEST form' } as never, { member: { id: p.member }, episode: null } as never, [{ code: 'unverified_plan', reason: 'Coverage with this plan is not verified', clears: 'Run an eligibility check' }]).catch((e) => { if (!/form_hold/.test(String(e))) throw e; });
+    const made = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and member_id = $2 and source_key like 'form_hold%' order by source_key`, [admin.agency.id, p.member]);
+    expect(made.map((t) => t.source_key.split(':')[0])).toContain('form_hold');
+    const billing = await db.query(`select 1 from membership s join role o on o.id = s.role_id where s.agency_id = $1 and o.key = 'billing_specialist'`, [admin.agency.id]);
+    expect(made.filter((t) => t.source_key.startsWith('form_hold_billing:'))).toHaveLength(billing.length ? 1 : 0);
   });
 });

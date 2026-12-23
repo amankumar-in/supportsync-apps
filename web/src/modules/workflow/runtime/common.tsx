@@ -18,7 +18,7 @@ export const STATUS: Record<StepStatus, { label: string; tone: 'none' | 'info' |
 };
 export const StepState = ({ status }: { status: StepStatus }) => <Status tone={STATUS[status].tone}>{STATUS[status].label}</Status>;
 export const isOpen = (step: Pick<StepView, 'status'>) => ['available', 'in_progress', 'blocked'].includes(step.status);
-export const sourceWords = (labels: SourceLabel[]) => labels.filter((l) => l !== 'TV').map((l) => SOURCE_LABELS[l]?.text).filter(Boolean).join(', ') || 'Not known';
+export const sourceWords = (labels: SourceLabel[]) => [...new Set(labels.filter((l) => l !== 'TV').map((l) => SOURCE_LABELS[l]?.text).filter(Boolean))].join(', ') || 'Not known';
 export const daysBetween = (today: string, date: string) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 
 type Dated = Pick<StepView, 'dueDate' | 'target' | 'deadline' | 'daysLeft' | 'overdue'> & Partial<Pick<StepView, 'dueAt'>>;
