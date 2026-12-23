@@ -144,6 +144,7 @@ export const STARTER_FORMS: StarterForm[] = [
     // The key of each question is the topic it allows (messaging/rules.ts), without its underscore: an answer of yes is what lets that kind of text go out.
     name: 'Text messages', consent_type: 'text_messaging', source: OURS,
     summary: 'You choose what we may text you about.', what_it_means: 'You can say no and still get all services. Reply STOP to any text to stop them all.',
+    check_question: 'How can you stop the texts?', check_options: ['Reply STOP to any of them', 'You cannot stop them', 'Only by writing a letter'], check_answer: 'Reply STOP to any of them',
     body: [
       'I agree to get text messages from {{agency.name}} at the phone number I gave, about what I choose below. Some texts are sent automatically.', '',
       '- Agreeing is not a condition of getting services.', '- [HOW OFTEN TEXTS ARE SENT]', '- [MESSAGE AND DATA RATES, OR “TEXTS ARE FREE TO YOU”]',
@@ -159,6 +160,7 @@ export const STARTER_FORMS: StarterForm[] = [
     ],
     spanish: {
       title: 'Mensajes de texto', summary: 'Usted elige sobre qué podemos enviarle mensajes de texto.', what_it_means: 'Puede decir que no y seguir recibiendo todos los servicios. Responda STOP a cualquier mensaje para no recibir más.',
+      check_question: '¿Cómo puede dejar de recibir los mensajes?', check_option_0: 'Responder STOP a cualquiera de ellos', check_option_1: 'No se puede', check_option_2: 'Solo por carta',
       body: [
         'Acepto recibir mensajes de texto de {{agency.name}} en el número de teléfono que di, sobre lo que elijo abajo. Algunos mensajes se envían de forma automática.', '',
         '- Aceptar no es una condición para recibir servicios.', '- [CON QUÉ FRECUENCIA SE ENVÍAN MENSAJES]', '- [TARIFAS DE MENSAJES Y DATOS, O “LOS MENSAJES SON GRATIS PARA USTED”]',

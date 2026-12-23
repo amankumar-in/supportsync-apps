@@ -11,7 +11,7 @@ import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
-import { carryCriteria, consentInForce, revokeConsent } from '../clinical/consents.js';
+import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
 import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData } from '../documents/merge.js';
@@ -231,6 +231,7 @@ export async function tellTeam(ctx: Ctx, about: { member_id: string | null; epis
 }
 
 onRequestCompleted(recordSigned);
+onRequestCompleted((ctx, request) => consentFromSignedRequest(ctx, request as unknown as RecordRow));
 onRequestDeclined(recordDeclined);
 
 /** Opens a waiting consent for the person beside staff. */

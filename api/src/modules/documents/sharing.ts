@@ -9,7 +9,9 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { tableOf } from '../../platform/ddl.js';
 import { createRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -202,6 +204,14 @@ export interface SendInput {
   sentAt?: Date;
 }
 
+/** The member a document is about: the one it is filed to, or the one behind a record it is linked to. A records packet, for example, is filed to the request and not to the member. */
+async function memberBehind(ctx: Ctx, doc: { id: string; member_id?: string | null }): Promise<string | null> {
+  if (doc.member_id) return doc.member_id;
+  const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where agency_id = $1 and document_id = $2`, [ctx.agency.id, doc.id]); const own = links.find((l) => l.object === 'member'); if (own) return own.record_id;
+  for (const l of links) { const def = getObject(l.object); if (!def?.fields.some((f) => f.key === 'member_id')) continue; const [r] = await query<{ member_id: string | null }>(`select member_id from ${tableOf(def)} where agency_id = $1 and id = $2`, [ctx.agency.id, l.record_id]); if (r?.member_id) return r.member_id; }
+  return null;
+}
+
 /**
  * Records that a document left the agency, in the one ledger of sends. For a document about a member the sharing check
  * runs first and the disclosure is logged; without a recipient, a purpose and authority nothing is recorded.
@@ -212,11 +222,12 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
   await readBlob(ctx.agency.id, doc.sha256);
   let disclosureId: string | null = null;
   let notice: string | null = null;
-  if (doc.member_id) {
+  const about = await memberBehind(ctx, doc);
+  if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
     const { disclosure } = await logDisclosure(ctx, {
-      memberId: doc.member_id, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
+      memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
       description: `Document ${doc.number}, version ${doc.version}`, route: ROUTE_LABEL[input.route] ?? 'Other', documentRef: doc.number,
     });
     disclosureId = disclosure.id;
@@ -249,10 +260,11 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   const doc = await getDocument(ctx, input.documentId);
   if (doc.mime !== 'application/pdf') throw badRequest('Only PDF documents can be faxed.');
   // Every check of the send runs before the pages leave, so a refused disclosure faxes nothing.
-  if (doc.member_id) {
+  const about = await memberBehind(ctx, doc);
+  if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
-    const check = await canDiscloseMany(ctx, { memberId: doc.member_id, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
+    const check = await canDiscloseMany(ctx, { memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
     if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
   }
   const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: await readBlob(ctx.agency.id, doc.sha256) });

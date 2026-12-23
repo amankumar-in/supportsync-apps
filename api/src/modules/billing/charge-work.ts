@@ -3,7 +3,7 @@
 // missing charge and claim hold worklists of ambulatory billing systems.
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
+import { ifMissing, badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { addDays } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -84,7 +84,7 @@ export interface BulkResult { done: number; ready: number; skipped: Array<{ id: 
 async function each(ctx: Ctx, ids: string[], step: (line: Row) => Promise<Row | void>): Promise<BulkResult> {
   const out: BulkResult = { done: 0, ready: 0, skipped: [] };
   for (const id of new Set(ids)) {
-    const line = await getRecord(ctx, 'service_line', id).catch(() => null); if (!line) { out.skipped.push({ id, number: '', reason: 'This charge does not exist, or you may not see it.' }); continue; }
+    const line = await getRecord(ctx, 'service_line', id).catch(ifMissing(null)); if (!line) { out.skipped.push({ id, number: '', reason: 'This charge does not exist, or you may not see it.' }); continue; }
     try { const saved = await step(await get(ctx, 'service_line', id)); out.done++; if (saved && ['ready', 'encounter_only'].includes(String(saved.status))) out.ready++; } catch (e) { if (!(e instanceof HttpError)) throw e; out.skipped.push({ id, number: String(line.number), reason: e.message }); }
   }
   return out;

@@ -454,6 +454,8 @@ export function mayShare(consents: ConsentFacts[], request: {
     if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
     return { allowed: true, reason: 'The member is covered by the AB 133 form, which allows this kind of information to be shared with Care Partners for care coordination without extra consent.', basis: 'ab133', consent_id: ascmi.id ?? null, next: null };
   }
+  // The form lets partners share for care. A lawyer, an employer or a court needs a release of their own.
+  if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
   const answer = ascmi.choices?.[permission];
   if (answer !== 'Yes') return no(answer ? 'The member answered “No / Does not apply to me” for this kind of information.' : 'The form on file has no answer for this kind of information.');
   return { allowed: true, reason: `The member gave permission on the ${ascmiForms[type].number} form signed ${ascmi.signed_on}.`, basis: 'ascmi_permission', consent_id: ascmi.id ?? null, next: null };

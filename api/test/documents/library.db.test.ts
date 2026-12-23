@@ -154,7 +154,7 @@ describe.skipIf(!url)('document library', () => {
     const doc = await add(ana, 'vault.pdf', await pdfOf('Vault words'), { locked: true });
     expect((await vault.verifyDocument(ana, doc.id)).ok).toBe(true);
     await writeFile(storage.blobPath(agencyId, doc.sha256), Buffer.from('tampered'));
-    expect((await vault.rehashVault(500)).failed).toBeGreaterThan(0);
+    expect((await vault.rehashVault(1_000_000)).failed).toBeGreaterThan(0);
     const [event] = await db.query(`select summary from audit_log where agency_id = $1 and action = 'security_event' and record_id::text = $2`, [agencyId, doc.id]);
     expect(event.summary).toContain(doc.number); expect(event.summary).not.toContain('vault.pdf');
   });
