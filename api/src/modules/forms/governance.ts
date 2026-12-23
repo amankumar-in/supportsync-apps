@@ -10,12 +10,12 @@ export const ACCENTS = ['blue', 'teal', 'green', 'plum', 'slate'] as const;
 export const BACKGROUNDS = ['plain', 'tint'] as const;
 export const CHART_PLACES = ['assessments', 'consents', 'health', 'documents'] as const;
 export interface FormTheme { accent: (typeof ACCENTS)[number]; background: (typeof BACKGROUNDS)[number]; logo?: string | null }
-export interface FormSettings { theme: FormTheme; requireApproval: boolean; /** Category value to the part of the chart that lists its completed forms. */ chartPlaces: Record<string, (typeof CHART_PLACES)[number]> }
+export interface FormSettings { theme: FormTheme; requireApproval: boolean; /** Booking an appointment asks the member for the forms and consents its type requires. */ sendOnBooking: boolean; /** Category value to the part of the chart that lists its completed forms. */ chartPlaces: Record<string, (typeof CHART_PLACES)[number]> }
 
-const DEFAULTS: FormSettings = { theme: { accent: 'blue', background: 'plain', logo: null }, requireApproval: false, chartPlaces: { consent: 'consents', demographics: 'documents' } };
+const DEFAULTS: FormSettings = { theme: { accent: 'blue', background: 'plain', logo: null }, requireApproval: false, sendOnBooking: false, chartPlaces: { consent: 'consents', demographics: 'documents' } };
 export function formSettings(settings: Record<string, unknown> | null | undefined): FormSettings {
   const s = (settings?.forms ?? {}) as Partial<FormSettings>;
-  return { theme: { ...DEFAULTS.theme, ...s.theme }, requireApproval: s.requireApproval ?? false, chartPlaces: { ...DEFAULTS.chartPlaces, ...s.chartPlaces } };
+  return { theme: { ...DEFAULTS.theme, ...s.theme }, requireApproval: s.requireApproval ?? false, sendOnBooking: s.sendOnBooking ?? false, chartPlaces: { ...DEFAULTS.chartPlaces, ...s.chartPlaces } };
 }
 export async function settingsNow(agencyId: string): Promise<FormSettings> {
   const [a] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]);
@@ -23,13 +23,13 @@ export async function settingsNow(agencyId: string): Promise<FormSettings> {
 }
 export async function saveFormSettings(ctx: Ctx, patch: Partial<FormSettings>): Promise<FormSettings> {
   const current = await settingsNow(ctx.agency.id);
-  const next: FormSettings = { theme: { ...current.theme, ...patch.theme }, requireApproval: patch.requireApproval ?? current.requireApproval, chartPlaces: patch.chartPlaces ?? current.chartPlaces };
+  const next: FormSettings = { theme: { ...current.theme, ...patch.theme }, requireApproval: patch.requireApproval ?? current.requireApproval, sendOnBooking: patch.sendOnBooking ?? current.sendOnBooking, chartPlaces: patch.chartPlaces ?? current.chartPlaces };
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{forms}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(next)]);
   ctx.agency.settings = { ...ctx.agency.settings, forms: next };
   return next;
 }
 /** A form's own look over the agency's. */
-export const themeOf = (settings: FormSettings, rules?: { theme?: Partial<FormTheme> } | null): FormTheme => ({ ...settings.theme, ...rules?.theme });
+export const themeOf = (settings: FormSettings, rules?: { theme?: Partial<FormTheme> | null } | null): FormTheme => ({ ...settings.theme, ...rules?.theme });
 
 /** Every piece of text a person reads in one language, in order. A review holds for exactly these words. */
 export function wordsIn(def: FormDefinition, lang: 'es'): string[] {

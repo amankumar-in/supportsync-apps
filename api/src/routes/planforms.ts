@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
 import { badRequest } from '../lib/errors.js';
-import { checkEditions } from '../modules/planforms/blanks.js';
+import '../modules/planforms/steps.js';
 import '../modules/planforms/boxes.js';
 import '../modules/planforms/methods.js';
 import * as forms from '../modules/planforms/forms.js';
@@ -21,7 +21,6 @@ export async function planFormRoutes(app: FastifyInstance) {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
       lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
-      checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
     };
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
     // The first run comes a few minutes after start, so a server that restarts often still runs its daily checks.
@@ -67,7 +66,7 @@ export async function planFormRoutes(app: FastifyInstance) {
       .header('content-disposition', `${download ? 'attachment' : 'inline'}; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(Buffer.from(file.bytes));
   });
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/finalize', async (request) => forms.finalize(await requireMember(request), id.parse(request.params).id,
-    z.object({ statement: z.boolean(), signedDocumentId: uuid.nullable().optional(), signedHow: z.string().max(200).nullable().optional(), acceptMissing: z.boolean().optional(),
+    z.object({ statement: z.boolean(), signedDocumentId: uuid.nullable().optional(), signedHow: z.string().max(200).nullable().optional(), signerName: z.string().max(200).nullable().optional(), signerCredential: z.string().max(80).nullable().optional(), signedOn: z.iso.date().nullable().optional(), editionReason: z.string().max(500).nullable().optional(), acceptMissing: z.boolean().optional(),
       consent: z.object({ signedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), signers: z.array(z.enum(['member', 'representative'])).min(1).max(2), signerName: z.string().min(1).max(200), signerRelationship: z.string().max(60).nullable().optional(), legalRepAuthority: z.boolean().optional(), byHand: z.record(z.string(), z.string().max(40)).optional() }).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/signing', async (request) => forms.startSigning(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/bring-in-care-plan', async (request) => forms.bringInCarePlan(await requireMember(request), id.parse(request.params).id));
@@ -79,7 +78,11 @@ export async function planFormRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/episodes/:id/form-holds', async (request) => forms.caseHolds(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/correct', async (request) => forms.correct(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(2000) }).parse(request.body).reason));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/send', async (request) => forms.send(await requireMember(request), id.parse(request.params).id,
-    z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
+    z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), proofDocumentId: uuid.nullable().optional(), portalUser: z.string().max(120).nullable().optional(), editionReason: z.string().max(500).nullable().optional() }).parse(request.body)));
+  app.get<{ Params: { id: string } }>('/api/plan-forms/:id/copy-sheet', async (request, reply) => {
+    const { copySheet } = await import('../modules/planforms/copy-sheet.js'); const file = await copySheet(await requireMember(request), id.parse(request.params).id);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `inline; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"`).send(Buffer.from(file.bytes));
+  });
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/acknowledge', async (request) => forms.acknowledge(await requireMember(request), id.parse(request.params).id,
     z.object({ reference: z.string().min(1).max(200), at: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/cancel', async (request) => forms.cancel(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000) }).parse(request.body).reason));

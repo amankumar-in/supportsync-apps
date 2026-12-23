@@ -49,6 +49,7 @@ export async function closeAfterDecline(ctx: Ctx, episode: RecordRow, reason: st
 /** A death stops messages elsewhere (clinical/transitions.ts). Here the member's to-dos end and every open case goes to closing for the supervisor. */
 export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<number> {
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The member died', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, memberId, now()]);
+  await (await import('../forms/assign.js')).cancelMemberAssignments(ctx, memberId, 'The member died');
   const open = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') not in ('closed')`, [ctx.agency.id, memberId]);
   for (const { id } of open) {
     const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, e.program_id)).type, 'deceased') }, { system: true, reason: 'The member died' });

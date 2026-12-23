@@ -231,11 +231,11 @@ defineObject({
   key: 'form_packet', label: 'Form packet', plural: 'Form packets', group: 'clinical', icon: 'form', route: '/forms/packets', description: 'Forms and consents given together', nameField: 'name',
   fields: [
     text('name', 'Packet name', { required: true, searchable: true }), area('description', 'Description'), pick('status', 'Status', 'form_packet_status', { default: 'active' }),
-    json('items', 'Forms and consents', { ownScreen: true }), ref('program_id', 'Program', 'program'), ref('appointment_type_id', 'Appointment type', 'appointment_type'),
+    json('items', 'Forms and consents', { ownScreen: true }), ref('program_id', 'Program', 'program'),
     json('triggers', 'Sent automatically', { ownScreen: true }), num('due_days', 'Due after (days)', { min: 0, max: 365 }), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), json('schedule', 'Time points', { ownScreen: true }),
   ],
-  sections: [{ key: 'main', label: 'Packet', columns: 2, fields: ['name', 'status', 'description', 'program_id', 'appointment_type_id', 'due_days', 'reminder_days'] }],
-  listColumns: ['name', 'status', 'program_id', 'appointment_type_id'], defaultSort: { field: 'name', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
+  sections: [{ key: 'main', label: 'Packet', columns: 2, fields: ['name', 'status', 'description', 'program_id', 'due_days', 'reminder_days'] }],
+  listColumns: ['name', 'status', 'program_id'], defaultSort: { field: 'name', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
 });
 
 defineObject({

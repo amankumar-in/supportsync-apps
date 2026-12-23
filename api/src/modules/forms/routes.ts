@@ -5,19 +5,17 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember } from '../../lib/context.js';
-import { badRequest, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { getForm, byToken, formFor, openVersion, saveFor, type FillRow } from '../clinical/forms.js';
 import type { Answers, FormDefinition } from '../clinical/forms-eval.js';
 import { discard, receive } from '../documents/storage.js';
-import { allowed } from '../portal/access.js';
-import { requireView, type View } from '../portal/service.js';
-import { activeAgencies } from '../scheduling/notify.js';
+import { allowed, requireView, type View } from '../portal/service.js';
 import { gate, linkRow, proveIdentity, splitToken } from './access.js';
 import { signNow } from './after.js';
-import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, runFormJobs, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
+import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
 import { readCode, storeAnswerFile } from './files.js';
 import { ACCENTS, BACKGROUNDS, CHART_PLACES, reviewRecord, saveFormSettings, settingsNow, themeOf } from './governance.js';
 import { exportDictionary, listBlocks, proposeFromPdf, readDictionary, removeBlock, saveBlock } from './library.js';
@@ -69,6 +67,7 @@ defineAction({
   input: z.object({
     theme: z.object({ accent: z.enum(ACCENTS), background: z.enum(BACKGROUNDS), logo: z.string().max(280_000).regex(/^data:image\/(png|jpeg);base64,/, 'Use a PNG or JPG picture.').nullable().optional() }).optional().describe('Accent color, background and logo.'),
     requireApproval: z.boolean().optional().describe('A second person approves before a form is published.'),
+    sendOnBooking: z.boolean().optional().describe('Booking an appointment asks the member for what its type requires.'),
     chartPlaces: z.record(z.string().max(60), z.enum(CHART_PLACES)).optional().describe('Category to part of the member record.'),
   }),
   run: async (ctx, i) => { const next = await saveFormSettings(ctx, i); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: 'Changed form settings', ip: ctx.ip, userAgent: ctx.userAgent }); return next; },
@@ -115,13 +114,6 @@ function limit(request: FastifyRequest, max: number) {
 }
 
 export async function formsRoutes(app: FastifyInstance) {
-  app.addHook('onReady', async () => {
-    if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    let last = '';
-    timer = setInterval(() => { const day = now().toISOString().slice(0, 10); if (day === last) return; last = day; void (async () => { for (const a of await activeAgencies()) await runFormJobs(typeof a === 'string' ? a : a.id); })().catch(logFailure('Form reminders')); }, 3_600_000);
-    timer.unref();
-  });
-
   app.get('/api/forms/settings', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return settingsNow(ctx.agency.id); });
   app.get('/api/forms/packets', async (r) => {
     const ctx = await requireMember(r); assertCan(ctx, 'form_packet.view');
@@ -203,4 +195,3 @@ export async function formsRoutes(app: FastifyInstance) {
     return oneFile(r, (name, received) => storeAnswerFile(row, def, z.string().max(60).parse((r.params as { field: string }).field), name, received));
   });
 }
-let timer: NodeJS.Timeout | undefined;

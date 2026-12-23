@@ -17,7 +17,7 @@ export const rulesInput = z.object({
 /** Where answers go on the agency's own PDF: a box of the PDF by name, or a place on a page as parts of its width and height. */
 export interface PdfMap { documentId: string; fields: Array<{ field: string; control?: string; page?: number; x?: number; y?: number; w?: number; h?: number }> }
 export type FormRules = Omit<z.infer<typeof rulesInput>, 'notify'> & { notify?: Array<{ user_id?: string; role?: string; when?: Condition }>; pdf?: PdfMap | null };
-export const rulesOf = (form: { rules?: unknown }): FormRules => (form.rules ?? {}) as FormRules;
+export const rulesOf = (form: object): FormRules => ((form as { rules?: unknown }).rules ?? {}) as FormRules;
 
 /** Why no new response may be started, or null. */
 export async function closedReason(agencyId: string, formId: string, rules: FormRules, memberId: string, today: string): Promise<string | null> {

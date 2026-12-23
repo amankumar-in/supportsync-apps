@@ -374,6 +374,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
     const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
   }
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The case was closed', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, row.member_id, now()]);
+  await (await import('../forms/assign.js')).cancelMemberAssignments(ctx, row.member_id, 'The case was closed', row.episode_id);
   if (reasonByCode(row.dhcs_reason)?.means === 'deceased') {
     const { stopMessagesFor } = await import('../clinical/transitions.js');
     await stopMessagesFor(ctx, row.member_id, row.end_date);

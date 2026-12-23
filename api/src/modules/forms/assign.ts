@@ -4,18 +4,23 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { addDays, addMonths, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, ifRefused, logFailure } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, sys } from '../clinical/common.js';
 import { consentInForce } from '../clinical/consents.js';
+import { addMonths } from '../clinical/rules.js';
 import { startResponse } from '../clinical/forms.js';
-import { getForm as consentForm } from '../consents/forms.js';
+import { allForms, getForm as consentForm } from '../consents/forms.js';
+import { mayReach } from '../documents/reach.js';
+import { visitNeeds } from '../scheduling/visit-rules.js';
+import type { EventRow } from '../scheduling/events.js';
+import { formSettings } from './governance.js';
 import { sendConsents } from '../consents/send.js';
 import { memberLink } from '../portal/links.js';
 import { publicBaseUrl } from '../scheduling/access.js';
@@ -27,8 +32,8 @@ export const itemInput = z.object({ kind: z.enum(['form', 'consent']), form_id: 
 export const packetInput = z.object({
   id: z.uuid().optional().describe('The packet to change. Leave out for a new one.'), name: z.string().trim().min(2, 'Packet name is required.').max(200).describe('Packet name.'),
   description: z.string().max(2000).nullish().describe('What the packet is for.'), items: z.array(itemInput).min(1, 'Add at least one form or consent.').max(40).describe('Forms and consents in the order the member sees them.'),
-  program_id: z.uuid().nullish().describe('Only for members of this program.'), appointment_type_id: z.uuid().nullish().describe('Only for this appointment type.'),
-  triggers: z.object({ appointment_booked: z.boolean().optional(), case_opened: z.boolean().optional(), every_days: z.number().int().min(7).max(730).nullable().optional() }).optional().describe('When the packet is assigned by itself.'),
+  program_id: z.uuid().nullish().describe('Only for members of this program.'),
+  triggers: z.object({ case_opened: z.boolean().optional(), every_days: z.number().int().min(7).max(730).nullable().optional() }).optional().describe('When the packet is assigned by itself.'),
   due_days: z.number().int().min(0).max(365).nullish().describe('Days after assigning that it is due.'), reminder_days: z.number().int().min(1).max(90).nullish().describe('Days between reminders.'),
   schedule: z.object({ points: z.array(z.object({ label: z.string().min(1).max(60), months: z.number().int().min(0).max(120) })).max(24) }).nullish().describe('Months from case start at which it is due again.'),
   status: z.enum(['active', 'retired']).default('active').describe('Active packets can be assigned.'),
@@ -89,7 +94,7 @@ export async function refreshAssignments(ctx: Ctx, memberId: string): Promise<vo
   }
 }
 
-export interface AssignInput { memberId: string; packetId?: string | null; formId?: string | null; episodeId?: string | null; dueDate?: string | null; reminderDays?: number | null; language?: string | null; send: SendHow; sourceKey?: string | null }
+export interface AssignInput { /** What a booked visit still needs, already named; used in place of a packet or form. */ needs?: AssignmentItem[]; name?: string; memberId: string; packetId?: string | null; formId?: string | null; episodeId?: string | null; dueDate?: string | null; reminderDays?: number | null; language?: string | null; send: SendHow; sourceKey?: string | null }
 export interface Assigned { assignment: RecordRow; link: { path: string; code: string | null } | null; problems: string[] }
 export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   assertCan(ctx, 'forms.assign');
@@ -101,8 +106,8 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   const packet = input.packetId ? await getRecord(ctx, 'form_packet', input.packetId) : null;
   if (packet && packet.status !== 'active') throw fieldError('packetId', 'This packet is retired.');
   const wanted = (packet ? (packet.items as PacketItem[]) : input.formId ? [{ kind: 'form' as const, form_id: input.formId, required: true }] : []);
-  if (!wanted.length) throw fieldError('packetId', 'Choose a form or a packet.');
-  const items = await namedItems(ctx, wanted);
+  if (!input.needs?.length && !wanted.length) throw fieldError('packetId', 'Choose a form or a packet.');
+  const items = input.needs ?? (await namedItems(ctx, wanted));
   const language = input.language ?? (/spanish|^es$/i.test(String(member.written_language ?? '')) ? 'es' : 'en');
   const today = agencyToday(ctx);
   const dueDays = packet?.due_days as number | null | undefined;
@@ -119,12 +124,12 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   const consents = items.filter((i) => i.kind === 'consent');
   if (consents.length && input.send !== 'none') {
     for (const item of consents) {
-      if (await consentInForce(ctx.agency.id, input.memberId, String(item.consent_type), today)) continue;
+      if (!item.consent_key || (await consentInForce(ctx.agency.id, input.memberId, String(item.consent_type), today))) continue;
       // Consents go through the one consent path; a refusal there (no approved wording, already waiting) is told, not hidden.
       await sendConsents(ctx, { member_id: input.memberId, forms: [String(item.consent_key)], delivery: input.send === 'kiosk' ? 'in_person' : 'send' }).catch((e) => { ifRefused(null)(e); problems.push(`${item.name}: ${(e as Error).message}`); });
     }
   }
-  const name = packet ? String(packet.name) : items[0]!.name;
+  const name = input.name ?? (packet ? String(packet.name) : items[0]!.name);
   let assignment = await createRecord(ctx, 'form_assignment', sys({ name, member_id: input.memberId, episode_id: input.episodeId ?? null, packet_id: packet?.id ?? null, status: 'open', due_date: due, reminder_days: input.reminderDays ?? packet?.reminder_days ?? null, items, language, sent_how: SENT_WORDS[input.send], source_key: input.sourceKey ?? null }), { system: true });
   const link = input.send === 'none' || input.send === 'portal' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
   if (input.send === 'email' || input.send === 'text' || input.send === 'portal') await tellMember(ctx, member, assignment, input.send, link?.path ?? null);
@@ -147,24 +152,47 @@ export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{
   return { path: `/form/${token}`, code };
 }
 
-/** A neutral notice: that there are forms, and where. No name of a form and nothing about health. */
-async function tellMember(ctx: Ctx, member: RecordRow, assignment: RecordRow, how: 'email' | 'text' | 'portal', path: string | null): Promise<void> {
-  const channel = how === 'text' ? 'sms' : 'email';
-  const to = channel === 'sms' ? (member.ok_text === true ? member.phone : null) : member.ok_email === false ? null : member.email;
-  if (!to) { if (how === 'portal') return; throw fieldError('send', how === 'text' ? 'The member has no phone number, or has not agreed to texts.' : 'The member has no email address, or asked not to get email.'); }
+/** A neutral notice: that there are forms, and where. No name of a form and nothing about health. Whether it may go at all is decided in one place
+ *  (documents/reach): the member's agreement to that channel, no STOP, and never under a safety hold. */
+async function tellMember(ctx: Ctx, member: RecordRow, assignment: RecordRow, how: 'email' | 'text' | 'portal', path: string | null): Promise<boolean> {
+  const reach = await mayReach(ctx.agency.id, { kind: 'member', member_id: member.id, contact_id: null, name: String(member.first_name ?? 'The member'), email: how === 'text' ? null : (member.email as string | null) ?? null, phone: how === 'email' ? null : (member.phone as string | null) ?? null });
+  if (!reach.channel || !reach.to) {
+    // On the member website the forms are there with or without a notice.
+    if (how === 'portal') return false;
+    throw fieldError('send', reach.hold ? 'This member has a safety hold, so nothing is sent. Choose Don’t send, or hand over this device.' : how === 'text' ? 'The member has no phone number, or has not agreed to texts.' : 'The member has no email address, or has not agreed to email.');
+  }
   const es = assignment.language === 'es';
   const url = path ? `${publicBaseUrl()}${path}` : memberLink({ slug: ctx.agency.slug! }, '/to-do');
   await query(`insert into outbox_message (agency_id, channel, "to", subject, body, status, related_object, related_id, member_id, kind, meta, created_at) values ($1,$2,$3,$4,$5,'queued','form_assignment',$6,$7,'form_request','{}',$8)`,
-    [ctx.agency.id, channel, String(to), es ? `Formularios de ${ctx.agency.name}` : `Forms from ${ctx.agency.name}`, es ? `${ctx.agency.name} le pide completar unos formularios: ${url}` : `${ctx.agency.name} asks you to complete some forms: ${url}`, assignment.id, member.id, now()]);
+    [ctx.agency.id, reach.channel, reach.to, es ? `Formularios de ${ctx.agency.name}` : `Forms from ${ctx.agency.name}`, es ? `${ctx.agency.name} le pide completar unos formularios: ${url}` : `${ctx.agency.name} asks you to complete some forms: ${url}`, assignment.id, member.id, now()]);
+  return true;
 }
 
 export async function cancelAssignment(ctx: Ctx, id: string): Promise<RecordRow> {
   assertCan(ctx, 'forms.assign');
   const a = await getRecord(ctx, 'form_assignment', id);
   if (a.status !== 'open') throw badRequest('This assignment is closed.');
+  return withdraw(ctx, a, 'Canceled');
+}
+/** Ends an assignment: its link stops working, and the forms of it that nobody sent in are taken away, so that nothing keeps asking. */
+async function withdraw(ctx: Ctx, a: { id: string; items?: unknown }, reason: string): Promise<RecordRow> {
+  const id = a.id;
+  for (const item of (a.items ?? []) as AssignmentItem[]) {
+    if (!item.response_id) continue;
+    const [draft] = await query(`select 1 from o_form_response where agency_id = $1 and id = $2 and status = 'draft' and deleted_at is null`, [ctx.agency.id, item.response_id]);
+    if (draft) await deleteRecord(ctx, 'form_response', item.response_id, { system: true, reason });
+  }
   await query(`delete from form_link where agency_id = $1 and kind = 'assignment' and target_id = $2`, [ctx.agency.id, id]);
   await closeTask(ctx, `form_assignment:${id}:overdue`);
-  return updateRecord(ctx, 'form_assignment', id, sys({ status: 'cancelled' }), { system: true, reason: 'Canceled' });
+  return updateRecord(ctx, 'form_assignment', id, sys({ status: 'cancelled' }), { system: true, reason });
+}
+
+/** A closed case or a death ends what was asked of the member. With a case given, forms of another case that is still open are left alone. */
+export async function cancelMemberAssignments(ctx: Ctx, memberId: string, reason: string, episodeId?: string): Promise<number> {
+  const other = episodeId ? (await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and id <> $3 and deleted_at is null and coalesce(stage, '') not in ('closed', 'closing') limit 1`, [ctx.agency.id, memberId, episodeId])).length > 0 : false;
+  const open = await query<{ id: string; items: AssignmentItem[] }>(`select id, items from o_form_assignment where agency_id = $1 and member_id = $2 and status = 'open' and deleted_at is null and ($3::uuid is null or episode_id = $3 or (episode_id is null and not $4))`, [ctx.agency.id, memberId, episodeId ?? null, other]);
+  for (const a of open) await withdraw(ctx, a, reason);
+  return open.length;
 }
 
 export async function memberAssignments(ctx: Ctx, memberId: string) {
@@ -177,32 +205,56 @@ export async function memberAssignments(ctx: Ctx, memberId: string) {
 
 // ---------- By itself ----------
 
-interface PacketRow { id: string; agency_id: string; name: string; program_id: string | null; appointment_type_id: string | null; triggers: { appointment_booked?: boolean; case_opened?: boolean; every_days?: number | null } | null; schedule: { points?: Array<{ label: string; months: number }> } | null }
-const packets = (agencyId: string) => query<PacketRow>(`select id, agency_id, name, program_id, appointment_type_id, triggers, schedule from o_form_packet where agency_id = $1 and status = 'active' and deleted_at is null`, [agencyId]);
+interface PacketRow { id: string; agency_id: string; name: string; program_id: string | null; triggers: { case_opened?: boolean; every_days?: number | null } | null; schedule: { points?: Array<{ label: string; months: number }> } | null }
+const packets = (agencyId: string) => query<PacketRow>(`select id, agency_id, name, program_id, triggers, schedule from o_form_packet where agency_id = $1 and status = 'active' and deleted_at is null`, [agencyId]);
 
-/** One automatic assignment. What cannot be assigned becomes a task for the care manager, never silence. */
-async function auto(ctx: Ctx, packet: PacketRow, memberId: string, episodeId: string | null, sourceKey: string): Promise<void> {
-  const [member] = await query<{ care_manager_id: string | null; email: string | null; ok_email: boolean | null }>(`select care_manager_id, email, ok_email from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, ctx.agency.id]);
-  if (!member) return;
-  const [forStaff] = await query(`select 1 from o_form_packet p, jsonb_array_elements(p.items) i join o_form_definition f on f.id = (i->>'form_id')::uuid where p.id = $1 and not ('member' = any(f.who_may_fill))`, [packet.id]);
+/** What cannot be assigned by a rule becomes a task for the care manager, never silence. */
+async function orTask(ctx: Ctx, what: string, memberId: string, episodeId: string | null, sourceKey: string, work: () => Promise<unknown>): Promise<void> {
   try {
-    await assign(ctx, { memberId, packetId: packet.id, episodeId, send: forStaff ? 'none' : 'portal', sourceKey });
-    await audit({ agencyId: ctx.agency.id, userName: 'Automatic', action: 'create', object: 'form_assignment', recordLabel: packet.name, summary: 'A packet was assigned by its rule' });
+    await work();
+    await audit({ agencyId: ctx.agency.id, userName: 'Automatic', action: 'create', object: 'form_assignment', recordLabel: what, summary: 'Forms were assigned by a rule' });
   } catch (e) {
     ifRefused(null)(e);
-    await createTask(ctx, { subject: `Assign the packet ${packet.name} by hand`, description: (e as Error).message, assignee_id: member.care_manager_id, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}` });
+    const [member] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
+    await createTask(ctx, { subject: `Assign by hand: ${what}`, description: (e as Error).message, assignee_id: member?.care_manager_id ?? null, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}` });
   }
+}
+async function auto(ctx: Ctx, packet: PacketRow, memberId: string, episodeId: string | null, sourceKey: string): Promise<void> {
+  const [forStaff] = await query(`select 1 from o_form_packet p, jsonb_array_elements(p.items) i join o_form_definition f on f.id = (i->>'form_id')::uuid where p.id = $1 and not ('member' = any(f.who_may_fill))`, [packet.id]);
+  await orTask(ctx, packet.name, memberId, episodeId, sourceKey, () => assign(ctx, { memberId, packetId: packet.id, episodeId, send: forStaff ? 'none' : 'portal', sourceKey }));
+}
+
+/** A booked visit asks the member for what its type requires and is not on file yet. The appointment type holds the only list. */
+async function forVisit(ctx: Ctx, event: RecordRow): Promise<void> {
+  if (!formSettings(ctx.agency.settings).sendOnBooking) return;
+  const memberId = String(event.member_id); const today = agencyToday(ctx);
+  const needs = (await visitNeeds(ctx, event as unknown as EventRow, memberId)).filter((n) => !n.done);
+  const items: AssignmentItem[] = [];
+  for (const need of needs) {
+    if (need.kind === 'form') {
+      const [f] = await query(`select 1 from o_form_definition where agency_id = $1 and id = $2 and status = 'published' and 'member' = any(who_may_fill)`, [ctx.agency.id, need.key]);
+      if (f) items.push({ kind: 'form', name: need.label, required: true, form_id: need.key });
+    } else if (need.kind === 'consent') {
+      const form = (await allForms(ctx.agency.id)).find((c) => c.consent_type === need.key && c.active);
+      items.push({ kind: 'consent', name: need.label, required: true, consent_type: need.key, consent_key: form?.key });
+    }
+  }
+  if (!items.length) return;
+  const starts = dayIn(ctx.agency.timezone, new Date(event.start_at as string));
+  const due = addDays(starts, -1) < today ? today : addDays(starts, -1);
+  const sourceKey = `visit:${event.id}`;
+  await orTask(ctx, 'Forms for a booked visit', memberId, (event.episode_id as string | null) ?? null, sourceKey, () => assign(ctx, { memberId, needs: items, name: 'Forms for your visit', episodeId: (event.episode_id as string | null) ?? null, dueDate: due, send: 'portal', sourceKey }));
 }
 
 onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object === 'consent' && type !== 'deleted' && record.member_id) return void (await refreshAssignments(await systemCtx(ctx.agency.id), String(record.member_id)).catch(logFailure('Form assignments')));
-  if (type !== 'created' || !record.member_id || (object !== 'episode' && !(object === 'calendar_event' && record.kind === 'appointment'))) return;
+  const visit = object === 'calendar_event' && record.kind === 'appointment';
+  if (type !== 'created' || !record.member_id || (object !== 'episode' && !visit)) return;
   const sc = await systemCtx(ctx.agency.id);
   if (holding(sc.agency, 'clinical') !== 'held') return;
+  if (visit) return void (await forVisit(sc, record).catch(logFailure('Forms for a booked visit')));
   for (const packet of await packets(ctx.agency.id)) {
-    const fits = object === 'episode' ? packet.triggers?.case_opened && (!packet.program_id || packet.program_id === record.program_id)
-      : packet.triggers?.appointment_booked && (!packet.appointment_type_id || packet.appointment_type_id === record.appointment_type_id) && (!packet.program_id || packet.program_id === record.program_id);
-    if (fits) await auto(sc, packet, String(record.member_id), object === 'episode' ? record.id : ((record.episode_id as string | null) ?? null), `${packet.id}:${object}:${record.id}`).catch(logFailure('Form packet rule'));
+    if (packet.triggers?.case_opened && (!packet.program_id || packet.program_id === record.program_id)) await auto(sc, packet, String(record.member_id), record.id, `${packet.id}:episode:${record.id}`).catch(logFailure('Form packet rule'));
   }
 });
 
@@ -216,7 +268,7 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
   for (const packet of await packets(agencyId)) {
     const every = packet.triggers?.every_days; const points = packet.schedule?.points ?? [];
     if (!every && !points.length) continue;
-    const cases = await query<{ id: string; member_id: string; opened: string }>(`select id, member_id, coalesce(enrolled_on, agency_day(created_at, $3))::text as opened from o_episode where agency_id = $1 and deleted_at is null and stage <> 'closed' and ($2::uuid is null or program_id = $2)`, [agencyId, packet.program_id, ctx.agency.timezone]);
+    const cases = await query<{ id: string; member_id: string; opened: string }>(`select id, member_id, coalesce(enrolled_on, agency_day(created_at, $3))::text as opened from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, '') not in ('closed', 'closing') and ($2::uuid is null or program_id = $2)`, [agencyId, packet.program_id, ctx.agency.timezone]);
     for (const c of cases) {
       if (every) {
         const [recent] = await query(`select 1 from o_form_assignment where agency_id = $1 and packet_id = $2 and member_id = $3 and deleted_at is null and agency_day(created_at, $5) > $4::date`, [agencyId, packet.id, c.member_id, addDays(today, -every), ctx.agency.timezone]);
@@ -236,7 +288,7 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
     const how = a.sent_how === SENT_WORDS.text ? 'text' : a.sent_how === SENT_WORDS.email || a.sent_how === SENT_WORDS.portal ? 'portal' : null;
     if (how && a.reminder_days && addDays(a.last, a.reminder_days) <= today) {
       // A reminder points to the member website: the private link itself is not kept, only its hash.
-      await tellMember(ctx, member, a as unknown as RecordRow, how, null).then(() => { out.reminded += 1; }, logFailure('Form reminder'));
+      await tellMember(ctx, member, a as unknown as RecordRow, how, null).then((sent) => { if (sent) out.reminded += 1; }, logFailure('Form reminder'));
       await updateRecord(ctx, 'form_assignment', a.id, sys({ reminded_on: today }), { system: true, quiet: true });
     }
     if (a.due_date && a.due_date < today) {

@@ -1,9 +1,10 @@
 // Forms that come round at set months from the start of a case: which time points are done, due or missed, for one member and across all.
 // Whether a point is done is read from the completed forms; nothing is ticked. Precedent: REDCap's longitudinal grid.
 import { query } from '../../db/client.js';
-import { addDays, addMonths, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
+import { addMonths } from '../clinical/rules.js';
 import { rulesOf } from './rules.js';
 
 export type PointState = 'done' | 'due' | 'missed' | 'upcoming';

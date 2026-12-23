@@ -571,9 +571,10 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
        from o_episode e join o_member m on m.id = e.member_id
       where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine}
      union all
-     select e.id, e.number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.next_reassessment_due, 'reassessment', null::uuid
-       from o_episode e join o_member m on m.id = e.member_id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.next_reassessment_due is not null and e.next_reassessment_due <= $2::date ${mine}
+     select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id
+       from o_form_response r join o_member m on m.id = r.member_id join o_episode e on e.id = r.episode_id
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine}
+        and not exists (select 1 from o_form_response x where x.agency_id = r.agency_id and x.member_id = r.member_id and x.form_id = r.form_id and x.deleted_at is null and x.created_at > r.created_at)
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.due_date, 'in_progress', r.id
        from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id

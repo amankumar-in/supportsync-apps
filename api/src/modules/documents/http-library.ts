@@ -8,6 +8,7 @@ import { now } from '../../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import './admin.js';
+import './vault.js';
 import { getDocument, logAccess } from './files.js';
 import { disposition } from './http-files.js';
 import { coverSheet, markUnfiled, receiveFile, saveScan } from './intake.js';

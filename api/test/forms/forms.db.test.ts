@@ -1,0 +1,183 @@
+// Forms through the real server: publishing rules, limits, files and links, signatures, packets, reminders, time points, responses and PDFs.
+// Every person is made up.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FormDefinition, FormField } from '../../src/modules/clinical/forms-eval.js';
+
+const url = process.env.TEST_DATABASE_URL; const PASS = 'violet-Harbor-lamp-42';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+describe.skipIf(!url)('forms', () => {
+  let app: Awaited<ReturnType<typeof import('../../src/app.js')['buildApp']>>; let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let clock: typeof import('../../src/lib/clock.js'); let sys: any;
+  let agencyId: string; let n = 0; const people: Record<string, { id: string; cookie: string }> = {}; let member: any; let episode: any; let program: any;
+  const request = async (who: string, method: string, path: string, payload?: unknown) => { const r = await app.inject({ method: method as 'GET', url: path, headers: { cookie: people[who]!.cookie, 'x-agency-id': agencyId }, ...(payload === undefined ? {} : { payload: payload as object }) }); return { s: r.statusCode, b: r.payload && String(r.headers['content-type']).includes('json') ? JSON.parse(r.payload) : r.payload, raw: r }; };
+  const open = async (method: string, path: string, payload?: unknown, proof?: string) => { const r = await app.inject({ method: method as 'GET', url: `/api/public/forms/${path}`, headers: { 'x-forwarded-for': `10.9.0.${++n % 250}`, ...(proof ? { 'x-form-proof': proof } : {}) }, ...(payload === undefined ? {} : { payload: payload as object }) }); return { s: r.statusCode, b: JSON.parse(r.payload) }; };
+  const act = (who: string, name: string, input: unknown) => request(who, 'POST', `/api/actions/${name}`, input);
+  const make = (object: string, v: Record<string, unknown>) => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string) => engine.getRecord(sys, object, id, { system: true });
+  const definition = (fields: FormField[], more: Partial<FormDefinition> = {}): FormDefinition => ({ schema: 1, key: 'x', title: 'ZZTEST form', languages: ['en'], pages: [{ key: 'p1', sections: [{ key: 's1', fields }] }], settings: { whoMayFill: ['staff', 'member'] }, ...more });
+  let k = 0;
+  const newForm = async (fields: FormField[], more: Partial<FormDefinition> = {}, who = 'admin') => {
+    const made = await request(who, 'POST', '/api/clinical/forms', { key: `zz_${++k}`, name: `ZZTEST form ${k}`, category: 'intake', definition: definition(fields, { title: `ZZTEST form ${k}`, ...more }) });
+    expect(made.s, JSON.stringify(made.b)).toBe(201); return made.b.form.id as string;
+  };
+  const publish = (id: string, who = 'admin') => request(who, 'POST', `/api/clinical/forms/${id}/publish`, {});
+  const published = async (fields: FormField[], more: Partial<FormDefinition> = {}) => { const id = await newForm(fields, more); const r = await publish(id); expect(r.s, JSON.stringify(r.b)).toBe(200); return id; };
+  const name: FormField[] = [{ key: 'story', type: 'short_text', label: 'Story', required: true }];
+  const start = (formId: string, who = 'ana', more: Record<string, unknown> = {}) => request(who, 'POST', '/api/clinical/responses', { formId, memberId: member.id, episodeId: episode.id, ...more });
+  const complete = (id: string, answers: Record<string, unknown>, who = 'ana') => request(who, 'POST', `/api/clinical/responses/${id}/complete`, { answers });
+  const link = async (id: string) => { const r = await request('ana', 'POST', `/api/clinical/responses/${id}/member-link`, {}); expect(r.s, JSON.stringify(r.b)).toBe(200); return { token: r.b.path.split('/').at(-1) as string, code: r.b.code as string | null }; };
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js');
+    await (await import('../../src/db/migrate.js')).runMigrations(); const { syncObjectTables } = await import('../../src/platform/ddl.js'); await syncObjectTables(); app = await (await import('../../src/app.js')).buildApp({ logger: false }); await syncObjectTables();
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-forms-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Forms Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
+    for (const [key, person, role] of [['admin', 'Avery Quill', 'agency_admin'], ['ana', 'Ana Ortiz', 'care_manager'], ['sol', 'Sol Reyes', 'supervisor']] as const) { const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: person, email, password: PASS }); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.8.1.${++n}` }, payload: { email, password: PASS } }); people[key] = { id, cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') }; }
+    sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
+    program = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); member = await make('member', { first_name: 'ZZTEST', last_name: 'Formperson', date_of_birth: '1980-01-31', phone: '805-555-0101', email: 'zz@example.test', care_manager_id: people.ana!.id, status: 'active' }); episode = await make('episode', { member_id: member.id, program_id: program.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id });
+  }, 180_000);
+  afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await db?.pool.end().catch(() => undefined); });
+
+  it('publishes only what is licensed, reviewed and, where asked, approved by a second person', async () => {
+    expect((await request('ana', 'POST', '/api/clinical/forms', { key: 'zz_no', name: 'ZZTEST no' })).s).toBe(403);
+    const es = await newForm([{ key: 'q', type: 'short_text', label: { en: 'Name', es: 'Nombre' } }], { languages: ['en', 'es'], title: { en: 'T', es: 'T' } });
+    expect((await publish(es)).b.message).toMatch(/who reviewed the Spanish/);
+    const made = await request('admin', 'GET', `/api/clinical/forms/${es}`); const def = made.b.form.draft as FormDefinition;
+    def.pages[0]!.title = { en: 'P', es: 'P' }; def.pages[0]!.sections[0]!.title = { en: 'S', es: 'S' };
+    await request('admin', 'PUT', `/api/clinical/forms/${es}/draft`, { definition: def });
+    expect((await act('admin', 'record_translator_review', { form_id: es, reviewer: 'ZZTEST Translator' })).s).toBe(200);
+    expect((await publish(es)).b.form.status).toBe('published');
+    expect((await act('admin', 'save_form_settings', { requireApproval: true })).s).toBe(200);
+    const two = await newForm(name);
+    expect((await publish(two)).b.form).toMatchObject({ status: 'draft', publish_request: { by: people.admin!.id } });
+    expect((await publish(two)).b.message).toMatch(/Another person must approve/);
+    expect((await publish(two, 'sol')).b.form.status).toBe('published');
+    await act('admin', 'save_form_settings', { requireApproval: false });
+  });
+
+  it('keeps the form’s limits, carries the last answers over, and refuses a repeated unique answer', async () => {
+    const id = await published([{ key: 'code', type: 'short_text', label: 'Code', validation: { unique: true } }, { key: 'uid', type: 'unique_id', label: 'ID' }, { key: 'seq', type: 'sequence', label: 'No.' }, { key: 'at', type: 'timestamp', label: 'At' }, { key: 'h', type: 'hidden', label: 'H', default: 'z' }]);
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { carryForward: true, editAfterSubmit: true } })).s).toBe(200);
+    const one = (await start(id)).b.response; expect(one.answers).toMatchObject({ seq: 1, h: 'z' }); expect(one.answers.uid).toHaveLength(10);
+    const done = await complete(one.id, { code: 'A-1', uid: 'typed', seq: 99 }); expect(done.s, JSON.stringify(done.b)).toBe(200); expect(done.b.response.answers).toMatchObject({ code: 'A-1', seq: 1, h: 'z' }); expect(done.b.response.answers.uid).not.toBe('typed'); expect(done.b.response.answers.at).toBeTruthy();
+    const two = (await start(id)).b.response; expect(two.answers.code).toBe('A-1'); expect(two.carried.values.code).toBe('A-1');
+    expect((await complete(two.id, { code: 'a-1' })).b.message).toMatch(/already used/);
+    expect((await act('ana', 'correct_form_response', { response_id: one.id, answers: { code: 'A-2' }, reason: 'Wrong code' })).s).toBe(200);
+    expect((await read('form_response', one.id)).history.at(-1)).toMatchObject({ reason: 'Wrong code', answers: { code: 'A-1' } });
+    await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: true } });
+    expect((await start(id)).b.message).toMatch(/once for each member/);
+    await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: false, closesOn: '2020-01-01' } });
+    expect((await start(id)).b.message).toMatch(/closed on/);
+  });
+
+  it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
+    const id = await published([{ key: 'story', type: 'short_text', label: 'Story', required: true }, { key: 'pic', type: 'file', label: 'Photo', validation: { fileTypes: ['.png'], maxFiles: 1 } }, { key: 'sig', type: 'signature', label: 'Signature', required: true }]);
+    await act('admin', 'save_form_rules', { form_id: id, rules: { linkCheck: 'dob', notify: [{ user_id: people.sol!.id }], approver: { user_id: people.sol!.id } } });
+    const r = (await start(id)).b.response; const { token } = await link(r.id);
+    expect((await open('GET', token)).b.code).toBe('needs_birth_date');
+    expect((await open('POST', `${token}/identity`, { date_of_birth: '1999-01-01' })).b.message).toMatch(/4 tries left/);
+    const proof = (await open('POST', `${token}/identity`, { date_of_birth: '1980-01-31' })).b.proof;
+    expect((await open('GET', token, undefined, proof)).b.title).toContain('ZZTEST');
+    const boundary = 'zz'; const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const up = await app.inject({ method: 'POST', url: `/api/public/forms/${token}/files/pic`, headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'x-form-proof': proof }, payload: body });
+    expect(up.statusCode, up.payload).toBe(200); const file = JSON.parse(up.payload);
+    const sent = await open('POST', token, { submit: true, answers: { story: 'hello', pic: [file, { id: '00000000-0000-4000-8000-000000000000', name: 'other' }], sig: { name: 'Forged', image: 'data:x' } } }, proof);
+    expect(sent.s, JSON.stringify(sent.b)).toBe(200);
+    const saved = await read('form_response', r.id);
+    expect(saved.answers.pic).toHaveLength(1); expect(saved.answers.sig).toBeUndefined();
+    expect(saved).toMatchObject({ status: 'completed', verified: false, signature_status: 'waiting', review_status: 'pending' });
+    expect(saved.signature_request_id).toBeTruthy(); expect(sent.b.sign).toMatch(/^\/sign\//);
+    const note = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and title = 'A form was sent in'`, [agencyId, people.sol!.id]);
+    expect(note.length).toBe(1);
+    expect((await open('POST', token, { submit: true, answers: {} }, proof)).s).toBe(410);
+    const other = (await start(id)).b.response; const second = await link(other.id);
+    for (let i = 0; i < 5; i += 1) await open('POST', `${second.token}/identity`, { date_of_birth: '1900-01-01' });
+    expect((await open('POST', `${second.token}/identity`, { date_of_birth: '1980-01-31' })).b.code).toBe('link_locked');
+  });
+
+  it('assigns a packet, sends only what may be sent, and ends it with the case', async () => {
+    const a = await published(name); const b = await published(name);
+    const packet = await act('admin', 'save_form_packet', { name: 'ZZTEST Intake', items: [{ kind: 'form', form_id: a }, { kind: 'form', form_id: b, required: false }], due_days: 3, reminder_days: 2 });
+    expect(packet.s, JSON.stringify(packet.b)).toBe(200);
+    // No recorded agreement to email, so nothing is emailed.
+    expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' })).b.message).toMatch(/has not agreed to email/);
+    await engine.updateRecord(sys, 'member', member.id, { ok_email: true, ok_text: true, safety_hold: true }, { system: true });
+    expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'text' })).b.message).toMatch(/safety hold/);
+    await engine.updateRecord(sys, 'member', member.id, { safety_hold: false }, { system: true });
+    await db.query(`delete from o_form_assignment where agency_id = $1`, [agencyId]);
+    const sent = await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' });
+    expect(sent.s, JSON.stringify(sent.b)).toBe(200);
+    const [mail] = await db.query<{ body: string; subject: string }>(`select subject, body from outbox_message where agency_id = $1 and kind = 'form_request'`, [agencyId]);
+    expect(mail!.body).toContain('/form/'); expect(`${mail!.subject} ${mail!.body}`).not.toMatch(/Formperson|Intake/);
+    const handed = await act('ana', 'create_assignment_link', { assignment_id: sent.b.assignment.id });
+    const token = handed.b.path.split('/').at(-1);
+    expect((await open('GET', token)).b.list.items.map((i: any) => i.state)).toEqual(['open', 'open']);
+    expect((await open('GET', `${token}.0`)).b.title).toContain('ZZTEST');
+    expect((await open('POST', `${token}.0`, { submit: true, answers: { story: 'x' } })).s).toBe(200);
+    expect((await read('form_assignment', sent.b.assignment.id)).status).toBe('done');
+
+    const again = await act('ana', 'assign_forms', { member_id: member.id, form_id: a, send: 'portal', due_date: '2026-01-01', reminder_days: 1 });
+    const { runFormJobs, cancelMemberAssignments } = await import('../../src/modules/forms/assign.js');
+    clock.setClockOffset(2 * 86_400_000); const round = await runFormJobs(agencyId); clock.setClockOffset(0);
+    expect(round).toMatchObject({ reminded: 1, overdue: 1 });
+    await (await import('../../src/modules/casework/care-rules.js')).closeAfterDeath;
+    expect(await cancelMemberAssignments(sys, member.id, 'The member died')).toBe(1);
+    const gone = await read('form_assignment', again.b.assignment.id); expect(gone.status).toBe('cancelled');
+    expect((await db.query(`select 1 from o_form_response where id = $1 and deleted_at is null`, [gone.items[0].response_id])).length).toBe(0);
+    expect((await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [agencyId, `form_assignment:${gone.id}:overdue`])).length).toBe(0);
+  });
+
+  it('asks what a booked visit still needs, from the appointment type’s own list', async () => {
+    const id = await published(name);
+    await act('admin', 'save_form_settings', { sendOnBooking: true });
+    const type = await make('appointment_type', { name: 'ZZTEST Visit', default_duration: 30, required_forms: [id], required_consents: [] });
+    const calendar = await make('calendar', { name: 'ZZTEST Cal', type: 'staff', owner_id: people.ana!.id }).catch(() => null);
+    const event = await make('calendar_event', { title: 'ZZTEST visit', kind: 'appointment', member_id: member.id, appointment_type_id: type.id, ...(calendar ? { calendar_id: calendar.id } : {}), start_at: '2027-01-15T18:00:00Z', end_at: '2027-01-15T18:30:00Z', status: 'scheduled', location_type: 'office' });
+    await expect.poll(async () => (await db.query(`select 1 from o_form_assignment where agency_id = $1 and source_key = $2`, [agencyId, `visit:${event.id}`])).length, { timeout: 5000 }).toBe(1);
+    await act('admin', 'save_form_settings', { sendOnBooking: false });
+  });
+
+  it('shows time points, puts them and reassessments on the one due list', async () => {
+    const id = await published(name);
+    await act('admin', 'save_form_rules', { form_id: id, rules: { schedule: { points: [{ label: 'Start', months: 0 }, { label: '3 months', months: 3 }] } } });
+    await db.query(`update o_form_definition set category = 'assessment' where id = $1`, [id]);
+    const grid = await request('ana', 'GET', `/api/forms/${id}/grid?memberId=${member.id}`);
+    expect(grid.b.rows[0].points.map((p: any) => [p.due, p.state])).toEqual([['2026-10-01', 'missed'], ['2027-01-01', 'due']].map(([d, s]) => [d, d! < '2026-12-20' ? 'missed' : s]));
+    const r = (await start(id)).b.response; await complete(r.id, { story: 'x' }, 'ana');
+    const due = await request('ana', 'GET', '/api/clinical/assessments/due?withinDays=400');
+    expect(due.s, JSON.stringify(due.b)).toBe(200);
+    expect(due.b.items.some((i: any) => i.kind === 'time_point')).toBe(true);
+    expect(due.b.items.some((i: any) => i.kind === 'reassessment' && i.response_id === r.id)).toBe(Boolean((await read('form_response', r.id)).next_due));
+  });
+
+  it('lists, sums, exports, comments on and deletes responses, and hides restricted answers', async () => {
+    const id = await published([{ key: 'mood', type: 'single_choice', label: 'Mood', options: [{ value: 'g', label: 'Good' }, { value: 'b', label: 'Bad' }] }, { key: 'age', type: 'number', label: 'Age' }, { key: 'secret', type: 'short_text', label: 'Secret', sensitive: true }]);
+    const one = (await start(id, 'admin')).b.response; await complete(one.id, { mood: 'g', age: 40, secret: 'hidden-words' }, 'admin');
+    const two = (await start(id, 'admin')).b.response; await complete(two.id, { mood: 'b', age: 20 }, 'admin');
+    const table = await request('ana', 'GET', `/api/forms/${id}/responses`);
+    expect(table.b.total).toBe(2); expect(table.b.rows.find((r: any) => r.id === one.id).values).toMatchObject({ mood: 'Good', secret: 'Restricted' });
+    const summary = await request('ana', 'GET', `/api/forms/${id}/summary`);
+    expect(summary.b.questions.find((q: any) => q.key === 'age')).toMatchObject({ average: 30, min: 20, max: 40 });
+    expect((await request('ana', 'GET', `/api/forms/${id}/export?format=csv`)).s).toBe(403);
+    const csv = await request('sol', 'GET', `/api/forms/${id}/export?format=csv&values=codes`);
+    expect(csv.s).toBe(200); expect(csv.b).toContain('mood'); expect(csv.b).toMatch(/,g,/);
+    expect((await db.query(`select 1 from audit_log where agency_id = $1 and action = 'export' and record_id = $2`, [agencyId, id])).length).toBe(1);
+    expect((await act('ana', 'add_form_comment', { response_id: one.id, body: 'Call back' })).b.comments).toHaveLength(1);
+    expect((await act('ana', 'delete_form_response', { response_id: two.id, reason: 'Entered twice' })).s).toBe(403);
+    expect((await act('admin', 'delete_form_response', { response_id: two.id, reason: 'Entered twice' })).s).toBe(200);
+    const pdf = await request('admin', 'GET', `/api/forms/responses/${one.id}/pdf`); expect(pdf.s).toBe(200); expect(pdf.raw.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    const blank = await request('admin', 'GET', `/api/forms/${id}/blank-pdf`); expect(blank.s, String(blank.b).slice(0, 300)).toBe(200);
+    const { PDFDocument } = await import('@cantoo/pdf-lib'); expect((await PDFDocument.load(blank.raw.rawPayload)).getForm().getFields().length).toBeGreaterThan(2);
+    const file = await request('admin', 'GET', `/api/forms/${id}/questions-file?format=csv`);
+    const { pagesFromDictionary } = await import('../../src/modules/forms/library.js'); const { parseCsv } = await import('../../src/modules/exchange/table.js');
+    expect(pagesFromDictionary(parseCsv(String(file.b).replace(/^\uFEFF/, '')))[0]!.sections[0]!.fields.map((f) => f.key)).toEqual(['mood', 'age', 'secret']);
+  });
+
+  it('keeps one agency’s forms from another', async () => {
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-other-${Date.now()}`; const other = await createAgency({ name: 'ZZTEST Other Agency', slug, timezone: 'America/Los_Angeles' });
+    const email = `o@${slug}.test`; await addUserToAgency({ agencyId: other.id, roleId: other.roles.agency_admin!, name: 'Oli Other', email, password: PASS });
+    const sign = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': '10.8.2.9' }, payload: { email, password: PASS } });
+    const id = await published(name);
+    const r = await app.inject({ method: 'GET', url: `/api/forms/${id}/responses`, headers: { cookie: [sign.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': other.id } });
+    expect(r.statusCode).toBe(404);
+  });
+});

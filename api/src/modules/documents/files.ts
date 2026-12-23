@@ -7,6 +7,7 @@ import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, nameExpr, refuseHeld, resolveObject, updateRecord } from '../../platform/engine.js';
@@ -64,7 +65,8 @@ const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
 function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean } = {}): string[] {
   const blocked = blockedFolderIds(ctx, folders);
-  const sharedFile = fileGrantSql(ctx, 'd', (v) => params.p(v));
+  // Built only where it is used: a value bound but not read is refused by the database.
+  const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
   if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
@@ -73,15 +75,15 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
-  if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or ${sharedFile})`);
+  if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
     const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
-    const shared = `${sharedFile} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
+    const shared = () => `${sharedFile()} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
     if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
-      where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared})`);
-    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared})`);
+      where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared()})`);
+    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared()})`);
   }
   return where;
 }
@@ -212,9 +214,10 @@ export async function documentActivity(ctx: Ctx, id: string) {
 // ---------- Search index ----------
 
 export async function indexDocument(agencyId: string, id: string, content?: { text: string; with: string } | null): Promise<void> {
-  const [doc] = await query<{ name: string; description: string | null; tags: string[] | null; number: string | null }>(`select name, description, tags, number from o_document where id = $1 and agency_id = $2`, [id, agencyId]);
+  const [doc] = await query<{ name: string; description: string | null; tags: string[] | null; number: string | null; custom: Record<string, unknown> | null }>(`select name, description, tags, number, custom from o_document where id = $1 and agency_id = $2`, [id, agencyId]);
   if (!doc) return;
-  const meta = [doc.name, doc.number ?? '', doc.description ?? '', (doc.tags ?? []).join(' ')].join(' ');
+  // The agency's own fields are searched with the rest.
+  const meta = [doc.name, doc.number ?? '', doc.description ?? '', (doc.tags ?? []).join(' '), ...Object.values(doc.custom ?? {}).flat().filter((v) => typeof v === 'string' || typeof v === 'number').map(String)].join(' ');
   if (content === undefined) {
     await query(
       `insert into doc_text (document_id, agency_id, content, tsv, updated_at) values ($1,$2,'', to_tsvector('simple', $3), $4)
@@ -380,6 +383,13 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
     if (!folders.some((f) => f.id === patch.folder_id)) throw badRequest('Choose a folder you can open.');
     assertLevel(folderAccess(ctx, folders, patch.folder_id).level, 'editor', 'that folder');
   }
+  // Filing under a category needs the details the agency set for it.
+  if (patch.category && patch.category !== doc.category) {
+    const [setup] = await query<{ required_fields: Array<'document_date' | 'expires_on' | 'member_id' | 'description'> }>(`select required_fields from doc_category_setup where agency_id = $1 and category = $2`, [ctx.agency.id, patch.category]);
+    const words = { document_date: 'Document date', expires_on: 'Expiration date', member_id: 'Member', description: 'Description' } as const;
+    const missing = (setup?.required_fields ?? []).find((key) => !(patch[key] === undefined ? doc[key] : patch[key]));
+    if (missing) throw fieldError(missing, `${words[missing]} is required for this category.`);
+  }
   const { custom, ...known } = patch;
   if (doc.locked) {
     const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
@@ -390,7 +400,7 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   const extra = Object.fromEntries(Object.entries(custom ?? {}).filter(([key]) => customKeys.has(key)));
   await updateRecord(ctx, 'document', id, internal({ ...extra, ...known }), { system: true });
   if (patch.folder_id !== undefined && patch.folder_id !== doc.folder_id) await logAccess(ctx, doc, 'move', 'Moved to another folder');
-  if (patch.name !== undefined || patch.description !== undefined || patch.tags !== undefined) await indexDocument(ctx.agency.id, id);
+  if (patch.name !== undefined || patch.description !== undefined || patch.tags !== undefined || patch.custom !== undefined) await indexDocument(ctx.agency.id, id);
   return getDocument(ctx, id);
 }
 

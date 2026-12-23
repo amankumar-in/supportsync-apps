@@ -13,7 +13,7 @@ import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
-import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, trashDocument, updateDocument, type DocumentRow } from './files.js';
+import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { addImage, extractPages, loadPdf } from './library.js';
 import { keepBuffer } from './storage.js';
 import { assertAllowedType } from './uploads.js';
@@ -83,9 +83,9 @@ export async function findCoverCode(data: Buffer, mime: string): Promise<string 
     const pdf = await getDocumentProxy(new Uint8Array(data)).catch(() => null);
     if (!pdf) return null;
     try {
-      const images = await extractImages(pdf, 1);
+      const images = await extractImages(pdf, 1, { format: 'png' });
       const big = images.sort((a, b) => b.width * b.height - a.width * a.height)[0];
-      if (big) picture = await sharp(Buffer.from(big.data), { raw: { width: big.width, height: big.height, channels: big.channels } }).png().toBuffer();
+      if (big) picture = Buffer.from(big.data);
     } catch { return null; } finally { await pdf.loadingTask.destroy(); }
   }
   if (!picture) return null;
@@ -183,7 +183,9 @@ export async function splitUnfiled(ctx: Ctx, documentId: string, parts: Array<Fi
     made.push(part.memberId || part.folderId || part.record ? await fileUnfiled(ctx, piece.id, { ...part, name: null }) : piece);
   }
   await query(`update doc_intake set filed_at = $3, filed_by = $4, needs_check = false where agency_id = $1 and document_id = $2`, [ctx.agency.id, documentId, now(), ctx.user.id]);
-  await trashDocument(ctx, documentId, 'Split into separate documents');
+  // Filing is not deleting: the packet goes to Trash, restorable, even for a filer who may not delete documents.
+  await query(`update o_document set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [documentId, ctx.agency.id, now(), ctx.user.id]);
+  await logAccess(ctx, doc, 'trash', 'Split into separate documents');
   return made;
 }
 
@@ -216,5 +218,5 @@ const toFiling = (i: FilingInput): Filing => ({ memberId: i.member_id, category:
 defineAction({ name: 'list_unfiled_documents', title: 'See unfiled documents', effect: 'read', permission: ['document.create', 'member.view'], description: 'Scans, faxes, email, dictation, and uploads waiting to be filed.', input: z.object({}), run: (ctx) => unfiledQueue(ctx) });
 defineAction({ name: 'file_document', title: 'File an unfiled document', effect: 'change', permission: ['document.create', 'document.edit', 'member.view'], description: 'Files a waiting document to a member and category, a folder, or a record.', input: z.object({ document_id: z.string().uuid().describe('The document.'), ...filing }), run: (ctx, i) => fileUnfiled(ctx, i.document_id, toFiling(i)) });
 defineAction({ name: 'arrange_unfiled_pages', title: 'Arrange pages of an unfiled document', effect: 'change', permission: ['document.edit', 'member.view'], description: 'Turns, reorders, or drops pages, as a new version.', input: z.object({ document_id: z.string().uuid().describe('The document.'), pages: z.array(z.object({ page: z.number().int().min(1), rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() })).min(1).max(500).describe('Pages in the new order.') }), run: (ctx, i) => arrangeUnfiled(ctx, i.document_id, i.pages) });
-defineAction({ name: 'split_unfiled_document', title: 'Split an unfiled document', effect: 'change', permission: ['document.create', 'document.delete', 'member.view'], description: 'Makes several documents from one packet, each filed to its own place; the packet goes to Trash.', input: z.object({ document_id: z.string().uuid().describe('The document.'), parts: z.array(z.object({ pages: z.array(z.number().int().min(1)).min(1).max(500), ...filing })).min(2).max(30).describe('The parts.') }), run: (ctx, i) => splitUnfiled(ctx, i.document_id, i.parts.map((p) => ({ ...toFiling(p), pages: p.pages }))) });
+defineAction({ name: 'split_unfiled_document', title: 'Split an unfiled document', effect: 'change', permission: ['document.create', 'document.edit', 'member.view'], description: 'Makes several documents from one packet, each filed to its own place; the packet goes to Trash.', input: z.object({ document_id: z.string().uuid().describe('The document.'), parts: z.array(z.object({ pages: z.array(z.number().int().min(1)).min(1).max(500), ...filing })).min(2).max(30).describe('The parts.') }), run: (ctx, i) => splitUnfiled(ctx, i.document_id, i.parts.map((p) => ({ ...toFiling(p), pages: p.pages }))) });
 

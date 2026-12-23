@@ -14,4 +14,6 @@ export const RECORD_FIELDS: RecordField[] = [
   f('authorization.service_auth', 'Authorization number', 'Authorization', 'text', 'eligibility', 'ZZ-0001'), f('payer.verified_name', 'Health plan', 'Authorization', 'text', 'eligibility', 'Zztest Plan'),
   f('ecm_org.name', 'Agency name', 'Agency', 'text', 'administrator', 'Zztest Agency'), f('ecm_org.npi', 'Agency NPI', 'Agency', 'npi10', 'administrator', '1234567893'), f('ecm_org.phone', 'Agency phone', 'Agency', 'phone', 'administrator', '8055550104'), f('ecm_org.lcm_name', 'Lead care manager', 'Agency', 'text', 'administrator', 'Zztest Manager'), f('ecm_org.lcm_phone', 'Lead care manager phone', 'Agency', 'phone', 'administrator', '8055550105'), f('ecm_org.lcm_email', 'Lead care manager email', 'Agency', 'email', 'administrator', 'manager@example.test'),
 ];
+import { PROGRAMS } from '../../platform-console/registry.js';
+export const programName = (type: string) => PROGRAMS.find((p) => p.recordType === type)?.name ?? 'another program';
 export const fieldByPath = new Map(RECORD_FIELDS.map((x) => [x.path, x]));

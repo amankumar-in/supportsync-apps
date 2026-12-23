@@ -14,14 +14,13 @@ const WIDTH = 400;
 /** The largest picture on a PDF page: a scanned page is one. Text PDFs have none. */
 async function pageImages(data: Buffer, pages: number): Promise<Buffer[]> {
   const { extractImages, getDocumentProxy } = await import('unpdf');
-  const sharp = (await import('sharp')).default;
   const pdf = await getDocumentProxy(new Uint8Array(data));
   const out: Buffer[] = [];
   try {
     for (let n = 1; n <= Math.min(pdf.numPages, pages); n++) {
-      const big = (await extractImages(pdf, n)).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      const big = (await extractImages(pdf, n, { format: 'png' })).sort((a, b) => b.width * b.height - a.width * a.height)[0];
       // A logo or a stamp is not the page.
-      if (big && big.width * big.height > 250_000) out.push(await sharp(Buffer.from(big.data), { raw: { width: big.width, height: big.height, channels: big.channels } }).png().toBuffer());
+      if (big && big.width * big.height > 250_000) out.push(Buffer.from(big.data));
     }
   } finally { await pdf.loadingTask.destroy(); }
   return out;

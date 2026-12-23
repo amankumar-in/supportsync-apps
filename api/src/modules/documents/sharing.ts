@@ -6,11 +6,11 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord } from '../../platform/engine.js';
-import { logDisclosure } from '../clinical/consents.js';
+import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -223,12 +223,39 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
   const send = await createRecord(ctx, 'document_send', internal({
     document_id: doc.id, disclosure_id: disclosureId, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null,
     note: [input.note?.trim(), notice ? `Sent with the notice: ${notice}` : null].filter(Boolean).join('\n') || null,
-  }));
+    // The disclosure field is set only here, so the save runs as the system's own; the permission was checked above.
+  }), { system: true });
   await logAccess(ctx, doc, 'send', `Sent to ${input.recipient}`);
   return { send_id: send.id, number: send.number, disclosure_id: disclosureId, notice };
 }
 
 const ROUTE_LABEL: Record<string, string> = { portal: 'Plan portal', secure_email: 'Secure email', fax: 'Fax', mail: 'Mail', hand: 'In person' };
+
+/** Faxes a document and records it. A health plan is faxed only at the number approved for it in the route register. */
+export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'detail'> & { number?: string | null; payerId?: string | null }) {
+  if (!ctx.can('document_send.create')) throw forbidden('Your role does not allow you to record sends.');
+  let number = input.number?.trim() ?? '';
+  if (input.payerId) {
+    const { approvedRoute } = await import('../planforms/routes-register.js');
+    number = String((await approvedRoute(ctx, input.payerId, 'fax'))?.destination ?? '').trim();
+    if (!number) throw badRequest('This health plan has no approved fax route, so nothing can be faxed to it.');
+  }
+  if (number.replace(/\D/g, '').length < 10) throw fieldError('number', 'Fax number is required.');
+  const { faxAdapter } = await import('./fax.js');
+  const fax = faxAdapter();
+  if (!fax.connected) throw new HttpError(409, 'fax_not_connected', 'Fax is not connected.');
+  const doc = await getDocument(ctx, input.documentId);
+  if (doc.mime !== 'application/pdf') throw badRequest('Only PDF documents can be faxed.');
+  // Every check of the send runs before the pages leave, so a refused disclosure faxes nothing.
+  if (doc.member_id) {
+    if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
+    if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
+    const check = await canDiscloseMany(ctx, { memberId: doc.member_id, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
+    if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
+  }
+  const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: await readBlob(ctx.agency.id, doc.sha256) });
+  return sendOutside(ctx, { ...input, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
+}
 
 // ---------- Actions ----------
 
@@ -293,4 +320,11 @@ defineAction({
   }),
   run: (ctx, i) => sendOutside(ctx, { documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
 });
-
+defineAction({
+  name: 'fax_document', title: 'Send a document by fax', effect: 'final', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. A health plan is faxed only at its approved number.',
+  input: z.object({
+    document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), number: z.string().max(30).optional().describe('Fax number.'), payer_id: z.string().uuid().optional().describe('Health plan, instead of a number.'),
+    purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why (member documents).'), categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'),
+  }),
+  run: (ctx, i) => faxDocument(ctx, { documentId: i.document_id, recipient: i.recipient, number: i.number, payerId: i.payer_id, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason }),
+});
