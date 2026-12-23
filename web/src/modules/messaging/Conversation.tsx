@@ -282,6 +282,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           </ol>
         )}
       </div>
+      {detail.care_warning ? <Alert type="warning" showIcon banner title="Do not write care details" description={detail.care_warning} /> : null}
       <Composer key={id} ref={composer} detail={detail} boot={boot} onSent={() => void changed()} onTyping={setTyping} canSend={canEdit} />
 
       <SnoozeDialog open={dialog === 'time'} title="Send at" ok="Save" onClose={() => setDialog(null)} onPick={(iso) => (moving ? move(moving, iso) : undefined)} />

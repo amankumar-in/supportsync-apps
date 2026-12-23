@@ -338,7 +338,8 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
   const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where id = $1`, [thread.member_id]) : [];
-  return { about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : null;
+  return { care_warning: await careWarning(ctx, helper), about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
@@ -513,7 +514,7 @@ export async function composeOptions(ctx: Ctx, input: { object?: string; id?: st
     if (!person) throw notFound('Person');
     await getRecord(ctx, person.object, person.id);
     const participant = { ref_object: person.object, ref_id: person.id } as unknown as ParticipantRow;
-    return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+    return { ...await channelOptions(ctx.agency, null as unknown as ThreadRow, participant), care_warning: await careWarning(ctx, person) };
   }
   const address = String(input.address ?? '').trim();
   if (!address) throw badRequest('Choose who the message is for.');
@@ -662,11 +663,21 @@ export async function renderFor(agency: AgencyRow, templates: TemplateRow[], tem
 const NO_COPIES = { copies: [] as Copy[], problems: [] as string[] };
 
 /** The files of a message, read from the store and never from what the screen says about them: each belongs to this conversation or was just attached by this person. */
+/** What staff are told before they write to a family member or helper about care, or null when care may be discussed. */
+async function careWarning(ctx: Ctx, person: Pick<Person, 'object' | 'id' | 'memberId'> | null): Promise<string | null> {
+  if (person?.object !== 'member_contact' || !person.memberId) return null;
+  const { mayBeTold } = await import('../portal/service.js');
+  const told = (await mayBeTold(ctx, person.memberId)).get(person.id);
+  return told && (told.basis === 'consent' || told.basis === 'authority') ? null : told?.words ?? 'May discuss care: no.';
+}
+
 async function filesFor(ctx: Ctx, threadId: string, input: SendInputBody, person: Person | null, about: string | null, purpose: Purpose): Promise<MessageRow['attachments']> {
   const ids = [...new Set((input.attachments ?? []).map((a) => a.id))]; if (!ids.length) return [];
   const rows = await filesById(ctx.agency.id, ids);
   if (rows.length !== ids.length || rows.some((r) => r.object !== 'conversation' || (r.record_id ? r.record_id !== threadId : r.uploaded_by !== ctx.user.id))) throw badRequest('A file is no longer there. Attach it again.');
   if (input.channel === 'sms') throw badRequest('A text cannot carry files. Send them by secure message.');
+  const warning = input.channel === 'note' ? null : await careWarning(ctx, person);
+  if (warning) throw badRequest(`Files cannot go to this person. ${warning}`);
   if (input.channel === 'email' || input.channel === 'secure') {
     // A document from a member's record goes to that member, inside the member website.
     const own = rows.filter((r) => r.description?.startsWith('member:'));

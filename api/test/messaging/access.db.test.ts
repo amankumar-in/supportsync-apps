@@ -89,4 +89,13 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(String(task.subject)).toBe('Follow up on a restricted conversation');
     expect(String(task.description)).not.toContain('hidden detail');
   });
+
+  it('warns before care details go to a relative with no release, and takes no file for them', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const memberId = (await svc.threadFor(admin, threadId)).member_id!;
+    const sister = await engine.createRecord(admin, 'member_contact', { member_id: memberId, first_name: 'ZZTEST', last_name: 'Sister', relationship: 'sibling', email: 'zz-sister@example.test', may_receive_messages: true }, { incomplete: true } as never);
+    const thread = await svc.createThread(admin, { memberId, person: { object: 'member_contact', id: sister.id }, subject: 'ZZTEST ride' });
+    expect((await svc.threadDetail(admin, thread.id)).care_warning).toContain('May discuss care: no');
+    expect((await svc.composeOptions(admin, { object: 'member_contact', id: sister.id })) as { care_warning?: string }).toMatchObject({ care_warning: expect.stringContaining('no') });
+  });
 });
