@@ -8,6 +8,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { caseCounts, NO_CASES, OPEN_CASE } from '../workforce/caseloads.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 import { ECM_TYPES } from './program-rules.js';
 import { authEndingSql, caseOfAuthSql, contactsSql, noContactSql } from './standing.js';
 
@@ -47,7 +48,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
     unassigned: list('episode', `select e.id ${open} and e.care_manager_id is null`),
     // In outreach, assigned more than 7 days ago, and no attempt in the last 7 days.
     missedOutreach: list('episode', `select e.id ${open} and e.stage = 'outreach' and coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)) < $5::date
-      and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and o.deleted_at is null and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass' and agency_day(o.agency_id, o.attempted_at) >= $5::date)`, addDays(today, -7)),
+      and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and ${attemptCountsSql('o')} and agency_day(o.agency_id, o.attempted_at) >= $5::date)`, addDays(today, -7)),
     noContact: list('episode', `select e.id ${open} and ${noContactSql('e', '$5::date')}`, monthStart),
     assessmentsDue: list('episode', `select e.id ${open} and e.assessment_done is null and e.assessment_due <= $5::date`, addDays(today, DUE_DAYS)),
     carePlansDue: list('episode', `select e.id ${open} and e.care_plan_done is null and e.care_plan_due <= $5::date`, addDays(today, DUE_DAYS)),

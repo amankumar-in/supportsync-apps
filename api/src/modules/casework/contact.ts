@@ -19,7 +19,7 @@ import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
 import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
-import { outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
+import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -60,7 +60,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   if (state.needs.length) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
   if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
-    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' order by attempted_at`, [ctx.agency.id, episode.id]);
+    `select attempted_at, method, outcome, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
     summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),

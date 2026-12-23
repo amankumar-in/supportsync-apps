@@ -3,7 +3,9 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql } from '../casework/standing.js';
+import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
+import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, objectsFor, type ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
@@ -43,7 +45,14 @@ function facts(at: Date): Record<string, FieldDef[]> {
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
     note: [fact('member_contact', 'Signed contact with the member', 'boolean', memberContactSql)],
-    authorization: [fact('renewed', 'Renewed', 'boolean', (a) => takesOverSql(a)), fact('case_open', 'Case is open', 'boolean', (a) => `exists (select 1 from o_episode oc where ${caseOfAuthSql(a, 'oc')})`)],
+    authorization: [fact('renewed', 'Renewed', 'boolean', (a) => takesOverSql(a)), fact('case_open', 'Case is open', 'boolean', (a) => `exists (select 1 from o_episode oc where ${caseOfAuthSql(a, 'oc')})`),
+      fact('in_effect', 'In effect today', 'boolean', (a) => authInEffectSql(a, today(a))), fact('units_left', 'Units left', 'number', unitsLeftSql),
+    ],
+    outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
+    coverage: [
+      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),
+      fact('goes_on', 'Continues with the same payer', 'boolean', coverageGoesOnSql),
+    ],
   };
 }
 const withFacts = (o: ResolvedObject, more: FieldDef[] | undefined): ResolvedObject => {

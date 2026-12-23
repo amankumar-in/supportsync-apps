@@ -16,11 +16,16 @@ export async function outreachRule(q: Q, agencyId: string, episode: Record<strin
   const more = hard ? get('outreach_attempts_hard') : null; const used = more && ruleNumber(more) !== null ? more : base;
   return { attempts: ruleNumber(used)!, in_person: ruleNumber(get('outreach_in_person')) ?? 0, methods: ruleNumber(get('outreach_methods')), days: ruleNumber(get('outreach_days')), confirmed: used.confirmed, source: used.source };
 }
+/**
+ * An outreach attempt that counts. The case, the closing, the plan's files and the reports all ask here: a corrected attempt counts once, as it was corrected; a mass mailing, and a contact made without
+ * the member's consent, count for nothing.
+ */
+export const attemptCountsSql = (o: string): string => `${o}.deleted_at is null and coalesce(${o}.method, '') <> 'mass' and coalesce(${o}.not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt cx where cx.corrects_id = ${o}.id and cx.deleted_at is null)`;
 export interface Made { n: number; in_person: number; methods: number }
 export const outreachMet = (rule: Outreach | null, made: Made): boolean | null => (rule ? made.n >= rule.attempts && made.in_person >= rule.in_person && (rule.methods === null || made.methods >= rule.methods) : null);
-/** What was tried on a case. A corrected attempt counts once, as it was corrected; three calls are one method; and a contact made without the member's consent counts for nothing. */
+/** What was tried on a case. Three calls are one method. */
 export async function outreachMade(q: Q, agencyId: string, episodeId: string): Promise<Made> {
-  const [m] = await q<Made>(`select count(*)::int as n, count(*) filter (where method = any($3::text[]))::int as in_person, count(distinct case when method = 'street' then 'in_person' else method end)::int as methods from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [agencyId, episodeId, IN_PERSON_METHODS]); return m ?? { n: 0, in_person: 0, methods: 0 };
+  const [m] = await q<Made>(`select count(*)::int as n, count(*) filter (where method = any($3::text[]))::int as in_person, count(distinct case when method = 'street' then 'in_person' else method end)::int as methods from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [agencyId, episodeId, IN_PERSON_METHODS]); return m ?? { n: 0, in_person: 0, methods: 0 };
 }
 export function outreachNeeds(rule: Outreach | null, made: Made): string[] {
   const out: string[] = []; const attempts = rule?.attempts ?? 1;

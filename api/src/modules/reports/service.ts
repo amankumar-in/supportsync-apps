@@ -9,7 +9,7 @@ import { audit } from '../../platform/audit.js';
 import { CONTENT_TYPES, describeFilters, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
-import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
+import { ATTEMPT_COUNTS, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { addDays, namedRange, previousRange, todayIn } from './period.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { reportPicklists } from './sources.js';
@@ -228,10 +228,10 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
       rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members enrolled' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
     run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Members with at least one outreach attempt', 'Different members who had an outreach attempt in the period, and how many of those were reached.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED],
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode],
       measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Enrollments', 'Episodes whose enrollment date falls in the period.', {

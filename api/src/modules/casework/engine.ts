@@ -28,7 +28,7 @@ import { isMemberContact } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
-import { outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
+import { attemptCountsSql, outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 const NEXT_CONTACT_DAYS = 30;
@@ -215,12 +215,13 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const [stats] = await query<{ first: string | null; reached: string | null }>(
     `select to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
-       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and deleted_at is null and coalesce(not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
+       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
   const { made, patch: standing } = await outreachState(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
-  if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
-  if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
+  // A mass mailing, or a contact without consent, does not begin the outreach.
+  if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
+  if (made.n && (!episode.engagement_status || episode.engagement_status === 'pending')) patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.
