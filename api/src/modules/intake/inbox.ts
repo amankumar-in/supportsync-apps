@@ -3,6 +3,7 @@
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
+import { splitAddress } from '../../lib/address.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -20,15 +21,17 @@ import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 export { missingElements };
 
-export type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
+export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
 const OPEN = ['new', 'in_review', 'waiting'];
 
-export interface IntakeSettings { notOpenedHours: number | null }
+export interface IntakeSettings { notOpenedHours: number | null; staleDays: number }
 export const intakeSettings = (ctx: Pick<Ctx, 'agency'>): IntakeSettings => {
   const raw = (ctx.agency.settings as { intake?: Partial<IntakeSettings> } | null)?.intake ?? {};
   const hours = Number(raw.notOpenedHours);
   // The research leaves the time to the agency; until it sets one, one working day is used and the screen says so.
-  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24 };
+  const days = Number(raw.staleDays);
+  // How long a status may stand before its owner is reminded is the agency's choice; a month is a default no plan has confirmed.
+  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24, staleDays: Number.isFinite(days) && days > 0 ? days : 30 };
 };
 
 /** Other open referrals or members that look like the same person (same CIN, or same last name and birth date). */
@@ -93,6 +96,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   });
   const me = ctx.user.id;
   const inView: Record<View, (r: (typeof rows)[number]) => boolean> = {
+    open: (r) => OPEN.includes(String(r.status)),
     new: (r) => OPEN.includes(String(r.status)) && !r.owner_id,
     mine: (r) => OPEN.includes(String(r.status)) && r.owner_id === me,
     backup: (r) => OPEN.includes(String(r.status)) && r.backup_owner_id === me,
@@ -228,8 +232,8 @@ export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
 export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): Promise<void> {
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
-  const [street, city, zip] = String(r.person_address ?? '').split(',').map((x) => x.trim());
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', street], ['city', city], ['zip', /^\d{5}/.test(zip ?? '') ? zip!.slice(0, 5) : null]];
+  const at = splitAddress(r.person_address);
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.
@@ -324,7 +328,15 @@ export async function escalateUnopened(): Promise<number> {
   const agencies = await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status <> 'suspended'`);
   let sent = 0;
   for (const agency of agencies) {
-    const hours = intakeSettings({ agency } as unknown as Ctx).notOpenedHours;
+    const { notOpenedHours: hours, staleDays } = intakeSettings({ agency } as unknown as Ctx);
+    const stale = await query<{ id: string; owner_id: string | null }>(
+      `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and status_reminded_at is null and owner_id is not null
+          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, received_at::date) <= $3::timestamptz::date - $4::int returning id, owner_id`,
+      [agency.id, OPEN, now(), staleDays]);
+    for (const r of stale) {
+      await notify(agency.id, r.owner_id!, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });
+      sent++;
+    }
     if (!hours) continue;
     const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null }>(
       `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and opened_at is null and escalated_at is null

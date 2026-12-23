@@ -2,7 +2,7 @@
 // Duplicates are also shown on members and payers. A merge can be undone from the record's menu.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Modal, Radio } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, zoned } from '../../lib/format';
@@ -77,17 +77,21 @@ function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | f
   ];
 }
 
-export function RecordNotice({ def, record }: { def: ObjectDef; record: RecordRow }) {
-  const { can } = useMeta(); const invalidate = useInvalidateRecords(); const [merging, setMerging] = useState<string | null>(null); const { data, refetch } = useDuplicates(def, record); const contact = useContactRules(def, record);
+/** The possible-duplicates line of a record's one notice, with the window that merges. */
+export function useDuplicateSituation(def: ObjectDef, record: RecordRow): { situation: Situation | false; window: ReactNode } {
+  const { can } = useMeta(); const invalidate = useInvalidateRecords(); const [merging, setMerging] = useState<string | null>(null); const { data, refetch } = useDuplicates(def, record);
   const canMerge = can(`${def.key}.edit`) && can(`${def.key}.delete`); const found = data?.supported && record.status !== 'converted' ? data.candidates : [];
-  return (
-    <>
-      <Notice of={[...contact, found.length > 0 && {
+  return {
+    situation: found.length > 0 && {
         tone: 'warn', title: found.length === 1 ? 'Possible duplicate' : `${found.length} possible duplicates`,
-        why: found.map((c, i) => <span key={c.id}>{i > 0 && '; '}<Link to={recordPath(def.key, c.id)}>{c.name}</Link> ({c.reasons.join(', ').toLowerCase()})</span>),
+        why: <>{found.slice(0, 2).map((c, i) => <span key={c.id}>{i > 0 && '; '}<Link to={recordPath(def.key, c.id)}>{c.name}</Link> ({c.reasons.join(', ').toLowerCase()})</span>)}{found.length > 2 && `; and ${found.length - 2} more under Merge`}</>,
         action: canMerge && (found.length === 1 ? <Button onClick={() => setMerging(found[0]!.id)}>Merge</Button> : <Dropdown trigger={['click']} menu={{ items: found.map((c) => ({ key: c.id, label: c.name })), onClick: ({ key }) => setMerging(key) }}><Button>Merge</Button></Dropdown>),
-      }]} />
-      {merging && <MergeModal def={def} master={record} duplicateId={merging} onClose={(merged) => { setMerging(null); if (merged) { invalidate(); void refetch(); } }} />}
-    </>
-  );
+    },
+    window: merging && <MergeModal def={def} master={record} duplicateId={merging} onClose={(merged) => { setMerging(null); if (merged) { invalidate(); void refetch(); } }} />,
+  };
+}
+
+export function RecordNotice({ def, record }: { def: ObjectDef; record: RecordRow }) {
+  const contact = useContactRules(def, record); const duplicates = useDuplicateSituation(def, record);
+  return <><Notice of={[...contact, duplicates.situation]} />{duplicates.window}</>;
 }

@@ -325,7 +325,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
           {canUpload && (
             <>
               <Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
-              <Button type="primary" icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
+              <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
             </>
           )}
         </span>

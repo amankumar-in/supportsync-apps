@@ -134,7 +134,12 @@ defineObject({
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
     ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
-    bool('is_minor_consent', 'Minor consent', { }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
+    bool('is_minor_consent', 'Minor consent', { }),
+    // Facts about a minor, asked only for one. Emancipation: Family Code 7002. The other is not emancipation and covers medical, vision and dental care only: Family Code 6922.
+    pick('emancipated_basis', 'Emancipated by', 'emancipated_basis', { underAge: { field: 'date_of_birth', years: 18 } }), date('emancipated_on', 'Emancipated on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'emancipated_basis', set: true }] }),
+    ref('emancipation_document_id', 'Proof of emancipation', 'document', { underAge: { field: 'date_of_birth', years: 18 } }),
+    bool('lives_apart_self_supporting', '15 or older, lives apart and manages own money', { underAge: { field: 'date_of_birth', years: 18 }, help: 'May consent to own medical, vision and dental care (Family Code 6922). This is not emancipation.' }),
+    date('lives_apart_confirmed_on', 'Confirmed on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'lives_apart_self_supporting', in: [true] }] }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
   ],
   sections: [
@@ -144,7 +149,7 @@ defineObject({
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
-    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent'] },
+    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent', 'emancipated_basis', 'emancipated_on', 'emancipation_document_id', 'lives_apart_self_supporting', 'lives_apart_confirmed_on'] },
     { key: 'team', label: 'Care team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'site_id', 'pcp_organization_id', 'pcp_name', 'portal_enabled', 'portal_invited_on'] },
     { key: 'work', label: 'Employment and school', columns: 3, collapsed: true, fields: ['employment_status', 'employer_name', 'occupation', 'school_name', 'school_grade'] },
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
@@ -179,6 +184,14 @@ defineObject({
       }
       // A safety hold turns discreet notifications on. Lifting it leaves them on until the member or staff turn them off.
       if (next.safety_hold === true && existing?.safety_hold !== true) next.discreet_notices = true;
+      // Emancipation and consent to own care are facts about a minor: they are not put on an adult.
+      if (!ctx.system && (next.emancipated_basis && next.emancipated_basis !== existing?.emancipated_basis || next.lives_apart_self_supporting === true && existing?.lives_apart_self_supporting !== true)) {
+        const born = String(next.date_of_birth ?? existing?.date_of_birth ?? '').slice(0, 10); const today = await todayAt(ctx.query, ctx.agencyId);
+        const field = next.emancipated_basis && next.emancipated_basis !== existing?.emancipated_basis ? 'emancipated_basis' : 'lives_apart_self_supporting';
+        if (!born) throw fieldError(field, 'Enter the date of birth first.');
+        if (born <= `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`) throw fieldError(field, 'This member is 18 or older: an adult needs no emancipation or consent of this kind.');
+        if (field === 'lives_apart_self_supporting' && born > `${Number(today.slice(0, 4)) - 15}${today.slice(4)}`) throw fieldError(field, 'This applies from age 15.');
+      }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
       // Placing or lifting a hold has a named user (the audit log) and a reason (MEMB-064).
       if (!ctx.system && Boolean(existing?.safety_hold) !== Boolean(next.safety_hold) && (!String(next.safety_hold_reason ?? '').trim() || next.safety_hold_reason === existing?.safety_hold_reason)) throw fieldError('safety_hold_reason', `Say why the safety hold is ${next.safety_hold ? 'placed' : 'lifted'}.`);
@@ -208,6 +221,10 @@ defineObject({
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
+    // A hold that is lifted or set again starts over: nobody is set apart from it until somebody says so again.
+    afterSave: async (ctx, saved, existing) => {
+      if (existing && Boolean(existing.safety_hold) !== Boolean(saved.safety_hold)) await ctx.query(`update o_member_contact set outside_safety_hold = false, outside_safety_hold_reason = null, outside_safety_hold_on = null, outside_safety_hold_by = null where agency_id = $1 and member_id = $2 and outside_safety_hold`, [ctx.agencyId, saved.id]);
+    },
   },
 });
 
@@ -220,7 +237,11 @@ defineObject({
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
     bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
-    text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority verified date'), user('authority_verified_by', 'Verified by'),
+    text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
+    ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
+    // While a safety hold is on, a helper is covered by it unless a named person set them apart with a reason (set_outside_safety_hold). Emptied when the hold is lifted or set again.
+    bool('outside_safety_hold', 'Not covered by the safety hold', { readOnly: true }), text('outside_safety_hold_reason', 'Why not covered', { readOnly: true, sensitive: true }),
+    date('outside_safety_hold_on', 'Set apart on', { readOnly: true }), user('outside_safety_hold_by', 'Set apart by', { readOnly: true }),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
@@ -228,8 +249,17 @@ defineObject({
     { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'may_discuss'] },
     { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
-    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_covers', 'authority_verified_on', 'authority_verified_by', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
+    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_covers', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
+  hooks: {
+    // A check of authority is about one paper with its dates: when any of them changes, nobody has checked it (check_authority sets it again).
+    beforeSave: (_ctx, next, existing) => {
+      if (!existing || next.authority_verified_on !== existing.authority_verified_on && next.authority_verified_on) return;
+      const day = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
+      const changed = ['authority_basis', 'authority_covers', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'may_sign', 'is_guardian'].some((k) => k in next && day(next[k]) !== day(existing[k]));
+      if (changed) { next.authority_verified_on = null; next.authority_verified_by = null; }
+    },
+  },
   listColumns: ['first_name', 'last_name', 'relationship', 'phone', 'is_emergency', 'is_guardian', 'may_discuss', 'valid_until'],
 });
 
@@ -359,6 +389,7 @@ defineObject({
   nameTemplate: '{number} {person_last_name} {person_first_name}',
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
+    date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
     pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
     datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
     pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
@@ -375,7 +406,7 @@ defineObject({
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_address', 'person_language', 'member_aware', 'guardian_consent'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
@@ -414,6 +445,12 @@ defineObject({
         if (!merged.member_id) throw badRequest('The referral cannot be accepted until it is linked to a member. Use “Accept and open the case” on the referral, which creates or finds the member.');
       }
       if (status === 'declined' && !(next.decline_reason ?? existing?.decline_reason)) throw badRequest('Say why the referral is declined.');
+      // Every referral says since when it has had its status (SCRM-068); a stale one is measured from here (SCRM-069).
+      if (!existing || status !== existing.status) { next.status_date = dayIn(await zoneOf(ctx.query, ctx.agencyId), at); next.status_reminded_at = null; }
+      // A member the plan assigned, keyed by hand or from its file, is "Identified by the plan" (EXCH-082).
+      if ((next.origin ?? existing?.origin) === 'plan_assignment_file' && !(next.referral_type ?? existing?.referral_type)) next.referral_type = 'plan';
+      // The date of the decision has this one writer.
+      if (['converted', 'declined', 'duplicate'].includes(String(status)) && status !== existing?.status && !next.decided_at && !existing?.decided_at) next.decided_at = at.toISOString();
       const received = new Date(String(next.received_at ?? existing?.received_at ?? at.toISOString()));
       if (next.decided_at && new Date(String(next.decided_at)).getTime() < received.getTime()) next.decided_at = received.toISOString();
     },

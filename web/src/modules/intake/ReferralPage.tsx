@@ -3,10 +3,11 @@
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
 import { RecordBack } from '../../platform/RecordBack';
+import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
-import { CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, HistoryOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
+import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -101,92 +102,39 @@ export function ReferralPage() {
   const canAccept = editable && d.missing.length === 0 && Boolean(d.member);
   const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label.toLowerCase()).join(', ')}.` : '';
 
+  const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
+    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'nobody'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'nobody'}`,
+    r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
+    r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
+  const items = editable ? [
+    !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
+    { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
+    { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
+    { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
+  ].filter(Boolean) as NonNullable<MenuProps['items']> : [];
+
   return (
-    <div className="ss-page ri-detail">
-      <header className="ss-page-head">
-        <div>
-          <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
-          <Typography.Title level={3} className="ss-page-title">{[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}</Typography.Title>
-          <Space wrap size={6}>
-            <Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>
-            {r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}
-            <Typography.Text type="secondary">{String(r.number)} · Received {formatDateTime(String(r.received_at))} ({fromNow(String(r.received_at))})</Typography.Text>
-            {Boolean(r.acknowledge_by) && !r.acknowledged_at && <Tag color="gold" variant="outlined">Acknowledge by {formatDate(String(r.acknowledge_by))}</Tag>}
-          </Space>
-        </div>
-        <Space wrap>
-          {editable && !r.owner_id && <Button onClick={() => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' }))}>Claim</Button>}
-          {editable && <Button icon={<ExclamationCircleOutlined />} onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button>}
-          {editable && <Button icon={<CopyOutlined />} onClick={() => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); }}>Mark duplicate</Button>}
-          {editable && <Button danger icon={<StopOutlined />} onClick={() => setDialog('decline')}>Decline</Button>}
-          {editable && <Tooltip title={acceptBlocked}><Button type="primary" icon={<CheckOutlined />} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
+    <Page className="ri-detail">
+      <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
+      <Head title={[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}
+        status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
+        about={<>{facts}{r.status === 'duplicate' && r.duplicate_of_id ? <> · <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></> : null}</>}
+        actions={<>
+          {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
+          {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           {Boolean(r.episode_id) && <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>}
-        </Space>
-      </header>
+        </>} />
+      <Notice of={[
+        editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
+        editable && !d.member && { tone: 'info', title: 'No member is linked yet', why: 'Link one before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
+      ]} />
 
-      <div className="ri-owners">
-        <span><Typography.Text type="secondary">Owner</Typography.Text> {r.owner_id ? personName(String(r.owner_id)) : <Typography.Text type="warning">Unassigned</Typography.Text>}</span>
-        <span><Typography.Text type="secondary">Backup</Typography.Text> {r.backup_owner_id ? personName(String(r.backup_owner_id)) : <Typography.Text type="warning">Unassigned</Typography.Text>}</span>
-        {editable && <Button size="small" type="link" onClick={() => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); }}>Change</Button>}
-        {r.status === 'declined' && <span><Typography.Text type="secondary">Decline reason</Typography.Text> {String(r.decline_reason ?? '')}</span>}
-        {r.status === 'duplicate' && r.duplicate_of_id ? <span><Typography.Text type="secondary">Duplicate of</Typography.Text> <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></span> : null}
-      </div>
-
-      <div className="ri-columns">
-        <div className="ri-left">
-        <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
-          {d.missing.length > 0 && editable && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${d.missing.length} required ${d.missing.length === 1 ? 'element' : 'elements'} missing`} description={d.missing.map((m) => m.label).join(' · ')} />}
-          {SECTIONS.map((s) => {
-            const gaps = d.missing.filter((m) => m.section === s.key).length;
-            return (
-              <section key={s.key} className="ri-section" aria-label={s.label}>
-                <Typography.Title level={5}>{s.label} {gaps > 0 && <Badge count={`${gaps} missing`} className="ri-gap" />}</Typography.Title>
-                <div className="ri-grid">
-                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).map((key) => {
-                    const f = field('referral', key);
-                    if (!f) return null;
-                    const planned = d.planValues[key];
-                    return (
-                      <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
-                        extra={f.help}>
-                        <FieldInput field={f} disabled={!editable && !(accepted && AFTER.includes(key))} />
-                      </Form.Item>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
-          {(editable || accepted) && (
-            <div className="ri-save">
-              <Button type="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save</Button>
-              {dirty && <Typography.Text type="secondary">Unsaved changes</Typography.Text>}
-            </div>
-          )}
-        </Form>
-        {can('document.view') && (
-          <section className="ri-section ri-files" aria-label="Referral documents">
-            <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
-            <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText="No documents" />
-          </section>
-        )}
-        <section className="ri-section" aria-label="Tasks and outreach">
-          <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} />
-          <RecordsCard object="outreach_attempt" title="Outreach attempts" addText="" empty="No outreach attempts" readOnly filters={[{ field: 'referral_id', op: 'eq', value: id }]} columns={['attempted_at', 'method', 'outcome', 'staff_id']} />
-        </section>
-        <section className="ri-section" aria-label="Activity">
-          <Typography.Title level={5}><HistoryOutlined /> Activity</Typography.Title>
-          <ActivityTimeline object="referral" id={id} canAdd={can('referral.edit')} />
-          <Collapse ghost className="ri-history" items={[{ key: 'h', label: 'Change history', children: <RecordHistory object="referral" id={id} /> }]} />
-        </section>
-        </div>
-
-        <aside className="ri-side">
+      <Columns side={<div className="ri-side">
           <section className="ri-card" aria-label="Member">
             <Typography.Title level={5}>Member</Typography.Title>
             {d.member
               ? <Space orientation="vertical" size={4}><Link to={`/o/member/${d.member.id}`}><LinkOutlined /> {d.member.name}</Link><Typography.Text type="secondary">{d.member.number} · {option('member_status', d.member.status)?.label ?? d.member.status}</Typography.Text></Space>
-              : <Space orientation="vertical" size={6}><Typography.Text type="secondary">No member linked</Typography.Text>{editable && <Button icon={<UserAddOutlined />} onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button>}</Space>}
+              : <Typography.Text type="secondary">No member linked</Typography.Text>}
             {d.conflicts.length > 0 && (
               <div className="ri-conflicts">
                 <Typography.Text strong>Conflicting values</Typography.Text>
@@ -217,15 +165,60 @@ export function ReferralPage() {
                 <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange?tab=receive&file=${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
-            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}` : 'No source file'}</Typography.Paragraph>}
+            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}Entered by hand{r.created_by ? ` by ${personName(String(r.created_by))}` : ''} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>
             <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <FieldValue field={field('referral', k)!} record={r} /> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
             {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
           </section>
-        </aside>
-      </div>
+      </div>}>
+        <div className="ri-left">
+        <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
+          {SECTIONS.map((s) => {
+            return (
+              <section key={s.key} className="ri-section" aria-label={s.label}>
+                <Typography.Title level={5}>{s.label}</Typography.Title>
+                <div className="ri-grid">
+                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).map((key) => {
+                    const f = field('referral', key);
+                    if (!f) return null;
+                    const planned = d.planValues[key];
+                    return (
+                      <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
+                        extra={f.help}>
+                        <FieldInput field={f} disabled={!editable && !(accepted && AFTER.includes(key))} />
+                      </Form.Item>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+          {dirty && (editable || accepted) && (
+            <div className="ri-save">
+              <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
+              <Typography.Text type="secondary">Unsaved changes</Typography.Text>
+            </div>
+          )}
+        </Form>
+        {can('document.view') && (
+          <section className="ri-section ri-files" aria-label="Referral documents">
+            <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
+            <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText="No documents" />
+          </section>
+        )}
+        <section className="ri-section" aria-label="Tasks and outreach">
+          <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} />
+          <RecordsCard object="outreach_attempt" title="Outreach attempts" addText="" empty="No outreach attempts" readOnly filters={[{ field: 'referral_id', op: 'eq', value: id }]} columns={['attempted_at', 'method', 'outcome', 'staff_id']} />
+        </section>
+        <section className="ri-section" aria-label="Activity">
+          <Typography.Title level={5}><HistoryOutlined /> Activity</Typography.Title>
+          <ActivityTimeline object="referral" id={id} canAdd={can('referral.edit')} />
+          <Collapse ghost className="ri-history" items={[{ key: 'h', label: 'Change history', children: <RecordHistory object="referral" id={id} /> }]} />
+        </section>
+        </div>
+      </Columns>
 
       <Modal title="Request information" open={dialog === 'info'} onCancel={() => setDialog(null)} okText="Request information" confirmLoading={busy} onOk={() => void act('Information requested.', () => api(`/api/intake/referrals/${id}/request-information`, { json: { what: text, dueDate: due ?? null } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
@@ -290,7 +283,7 @@ export function ReferralPage() {
           <label className="ri-field"><span>Backup owner</span><UserInput value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
-    </div>
+    </Page>
   );
 }
 

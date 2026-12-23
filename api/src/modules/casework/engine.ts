@@ -127,7 +127,6 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
   if (decided) await closeTasks(ctx, `referral_id = $2 and source = 'Plan data files'`, [referral.id], `Done: the referral was ${String(changes.status!.to) === 'converted' ? 'accepted' : String(changes.status!.to)}`);
   if (changes.status?.to !== 'converted') return;
   const patch: Record<string, unknown> = {};
-  if (!referral.decided_at) patch.decided_at = now().toISOString();
   if (typeof referral.member_id === 'string' && !referral.episode_id) {
     const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null);
     const episodeId = open[0]?.id ?? (await createRecord(ctx, 'episode', {

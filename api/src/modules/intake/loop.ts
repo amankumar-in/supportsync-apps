@@ -1,6 +1,7 @@
 // The closed-loop referral to the agency: what the health plan is told about each referral it tracks. Every status is its own
 // dated entry by a named person; the plan hears of it only through the monthly return file (DHCS Closed-Loop Referral
 // Implementation Guidance, pp. 10-11 and 31-33). Precedent for the screen: the referral status history of findhelp and Unite Us.
+import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -45,7 +46,7 @@ export const entriesOf = (agencyId: string, referralId: string) => query<StatusE
 /** Tracked by the plan: an ECM or Community Supports referral to this agency for a plan's member. */
 async function tracked(ctx: Ctx, r: RecordRow): Promise<boolean> {
   if (r.direction === 'out' || !r.payer_id || !r.program_id || r.status === 'duplicate') return false;
-  const [p] = await query<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id]); return ['ecm', 'cs'].includes(p?.type ?? '');
+  const [p] = await query<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id]); return isEcmType(p?.type) || p?.type === 'cs';
 }
 
 export interface Decision { needed: boolean; on: string | null; denied: boolean; number: string | null }
@@ -181,7 +182,7 @@ export const markReported = (agencyId: string, entryIds: string[], fileId: strin
 export async function loopWork(ctx: Ctx) {
   const month = `${todayOf(ctx).slice(0, 7)}-01`;
   const rows = await query<{ id: string }>(
-    `select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and p.type in ('ecm','cs') and coalesce(r.status, '') <> 'duplicate' and (coalesce(r.loop_status, '') <> 'loop_closed' or exists (select 1 from referral_status_entry e join o_payer y on y.id = r.payer_id where e.referral_id = r.id and y.status_route <> 'return_file' and ${UNTOLD})) order by r.received_at limit 1000`, [ctx.agency.id]);
+    `select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and (${isEcmSql('p')} or p.type = 'cs') and coalesce(r.status, '') <> 'duplicate' and (coalesce(r.loop_status, '') <> 'loop_closed' or exists (select 1 from referral_status_entry e join o_payer y on y.id = r.payer_id where e.referral_id = r.id and y.status_route <> 'return_file' and ${UNTOLD})) order by r.received_at limit 1000`, [ctx.agency.id]);
   const seen = await visibleIds(ctx, 'referral', rows.map((x) => x.id)); const out = []; const routes = new Map((await query<{ id: string; status_route: string | null }>(`select id, status_route from o_payer where agency_id = $1`, [ctx.agency.id])).map((p) => [p.id, p.status_route]));
   for (const { id } of rows) {
     if (!seen.has(id)) continue; const r = await getRecord(ctx, 'referral', id); const before = live(await entriesOf(ctx.agency.id, id)); const decision = await decisionOn(ctx, r); const last = before.at(-1);

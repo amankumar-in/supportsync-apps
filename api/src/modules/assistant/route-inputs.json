@@ -846,7 +846,7 @@
 {"method":"GET","path":"/api/imports/:id/problems"},
 {"method":"GET","path":"/api/imports/template/:object"},
 {"method":"POST","path":"/api/imports/upload/:object"},
-{"method":"GET","path":"/api/intake/referrals","query":{"type":"object","properties":{"view":{"type":"string","enum":["new","mine","backup","waiting","duplicates","late","decided","all"]},"q":{"type":"string","maxLength":200},"programId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"}}}},
+{"method":"GET","path":"/api/intake/referrals","query":{"type":"object","properties":{"view":{"type":"string","enum":["open","new","mine","backup","waiting","duplicates","late","decided","all"]},"q":{"type":"string","maxLength":200},"programId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"}}}},
 {"method":"GET","path":"/api/intake/referrals/:id"},
 {"method":"POST","path":"/api/intake/referrals/:id/accept","body":{"type":"object","properties":{"otherProgram":{"type":"string","enum":["no","yes","later"]},"otherProgramName":{"anyOf":[{"type":"string","maxLength":250},{"type":"null"}]},"careManagerId":{"type":["string","null"]},"backupCareManagerId":{"type":["string","null"]},"eligibilityReason":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]}},"required":["otherProgram"]}},
 {"method":"POST","path":"/api/intake/referrals/:id/assign","body":{"type":"object","properties":{"ownerId":{"type":["string","null"]},"backupOwnerId":{"type":["string","null"]}}}},

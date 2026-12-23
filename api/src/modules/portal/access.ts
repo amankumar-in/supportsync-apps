@@ -127,18 +127,20 @@ export function contactProblem(contact: ContactFacts | null, today: string): Den
  * outreach log and forms. It rests on a signed release or on legal authority a person has checked, never on website access.
  * `released` is what canDisclose says for this person; `adult` is whether the member is 18 or older.
  */
-export function mayDiscussCare(contact: ContactFacts & { relationship?: string | null; authority_verified_on?: unknown }, member: { safety_hold?: boolean | null; is_minor_consent?: boolean | null; adult: boolean }, today: string, released: boolean): { yes: boolean; basis: 'consent' | 'authority' | 'none'; why: string } {
+export function mayDiscussCare(contact: ContactFacts & { relationship?: string | null; authority_verified_on?: unknown; authority_covers?: string | null; outside_safety_hold?: boolean | null }, member: { safety_hold?: boolean | null; is_minor_consent?: boolean | null; adult: boolean }, today: string, released: boolean): { yes: boolean; basis: 'consent' | 'authority' | 'none'; why: string } {
   const no = (why: string) => ({ yes: false, basis: 'none' as const, why });
-  if (member.safety_hold) return no('a safety hold is on this member');
+  if (member.safety_hold && !contact.outside_safety_hold) return no('a safety hold is on this member');
   if (member.is_minor_consent) return no('the member consents to their own care');
   const ended = contactProblem(contact, today);
   if (ended) return no(ended === 'grant_not_started' ? 'their permission has not started yet' : 'their permission has ended');
   if (released) return { yes: true, basis: 'consent', why: 'the member signed a release' };
   if (!contact.is_guardian && !contact.may_sign) return no('no signed release or legal authority is on file');
   if (!contact.authority_verified_on) return no('their legal authority has not been checked yet');
-  if (member.adult && !contact.is_guardian && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(contact.relationship ?? '')) return no('the member is an adult, so they need documented legal authority');
+  if (contact.authority_covers === 'money') return no('their document covers money only, not care');
+  const forCare = contact.authority_covers === 'health_care' || contact.authority_covers === 'both';
+  if (member.adult && !contact.is_guardian && !forCare && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(contact.relationship ?? '')) return no('the member is an adult, so they need documented legal authority');
   // A signing authority can be for money only. Care is told on it only where what it covers is known: a guardian, or the parent of a child.
-  if (!contact.is_guardian && !(!member.adult && ['parent', 'foster_parent'].includes(contact.relationship ?? ''))) return no('check what the document covers');
+  if (!contact.is_guardian && !forCare && !(!member.adult && ['parent', 'foster_parent'].includes(contact.relationship ?? ''))) return no('check what the document covers');
   const day = new Date(contact.authority_verified_on as string).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return { yes: true, basis: 'authority', why: `legal authority checked ${day}` };
 }

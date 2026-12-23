@@ -14,6 +14,7 @@ describe('may staff talk with a helper about care', () => {
   });
   it('stops at a safety hold, a minor’s own consent, an ended permission, and a parent of an adult without documented authority', () => {
     expect(ask({}, true, { safety_hold: true }).yes).toBe(false);
+    expect(mayDiscussCare({ ...contact, outside_safety_hold: true }, { ...member, safety_hold: true }, '2026-12-23', true).yes).toBe(true);
     expect(ask({}, true, { is_minor_consent: true }).yes).toBe(false);
     expect(ask({ revoked_on: '2026-12-01' }, true).yes).toBe(false);
     expect(ask({ may_sign: true, authority_verified_on: '2026-12-01' }, false, { adult: true }).yes).toBe(false);

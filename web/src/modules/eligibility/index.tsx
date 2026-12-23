@@ -1,12 +1,11 @@
 import { lazy } from 'react';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/eligibility.css';
-import { CoverageBanner, MemberCoverageTab } from './MemberCoverage';
+import { MemberCoverageTab } from './MemberCoverage';
 import { PayerEligibilityTab, SendTestCheckButton } from './PayerEligibility';
 
 // Members: a warning when coverage is not verified this month or was not active, and a tab to check and review it.
 registerRecordExtras('member', (record) => ({
-  banner: <CoverageBanner member={record} />,
   tabs: [{ key: 'eligibility', label: 'Coverage', children: <MemberCoverageTab member={record} /> }],
 }));
 

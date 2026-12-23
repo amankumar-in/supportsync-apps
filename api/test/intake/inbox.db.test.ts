@@ -142,6 +142,15 @@ describe.skipIf(!url)('referral inbox', () => {
     await intake.escalateUnopened();
     expect((await db.query(`select 1 from notification where agency_id = $1 and event = 'referral.not_opened'`, [intakeUser.agency.id])).length).toBe(before);
   });
+  it('keeps the date of each status, and reminds the owner once when it has stood too long', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Sal', person_last_name: 'Zztestreyes' });
+    expect((await engine.getRecord(intakeUser, 'referral', r.id)).status_date).toBeTruthy();
+    await db.query(`update o_referral set status_date = status_date - 40 where id = $1`, [r.id]);
+    const mine = () => db.query(`select 1 from notification where agency_id = $1 and event = 'referral.status_stale' and link = $2`, [intakeUser.agency.id, `/referrals/${r.id}`]);
+    await intake.escalateUnopened(); await intake.escalateUnopened();
+    expect((await mine()).length).toBe(1);
+  });
+
   it('keeps the original referral document on the referral, and on the member once the referral is linked', async () => {
     const files = await import('../../src/modules/documents/files.js');
     const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02', person_phone: '8055550181' });
