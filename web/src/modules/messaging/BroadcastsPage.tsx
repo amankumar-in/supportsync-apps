@@ -1,5 +1,5 @@
 // Broadcasts: pick who, pick a template, read the report of who will be skipped and why, then send.
-import { DateInput } from '../../platform/FieldInput';
+import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Tag, Typography } from 'antd';
@@ -15,7 +15,7 @@ import { errorText, useBootstrap } from './data';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
-interface Broadcast { id: string; name: string; status: string; audience: string; channel: string; template_name: string | null; throttle_per_minute: number | null; scheduled_at: string | null; started_at: string | null; finished_at: string | null; total_count: number | null; sent_count: number | null; skipped_count: number | null; failed_count: number | null; created_at: string; created_by_name: string | null }
+interface Broadcast { id: string; name: string; status: string; audience: string; channel: string; template_name: string | null; throttle_per_minute: number | null; scheduled_at: string | null; started_at: string | null; finished_at: string | null; total_count: number | null; sent_count: number | null; skipped_count: number | null; failed_count: number | null; created_at: string; created_by_name: string | null; campaign_id?: string | null; campaign_name?: string | null }
 interface Report {
   total: number; send: number; hold: number; skip: number; languageFallback: number; connected: boolean; simulated: boolean; reasons: Array<{ reason: string; count: number }>;
   sample: Array<{ personId: string; name: string; address: string | null; language: string | null; outcome: 'send' | 'hold' | 'skip'; reasons: string[]; body: string; subject: string | null; fallback: boolean }>;
@@ -25,7 +25,7 @@ const STATUS: Record<string, { label: string; color: string }> = { draft: { labe
 const RECIPIENT: Record<string, { label: string; color: string }> = { pending: { label: 'Pending', color: 'default' }, queued: { label: 'Queued', color: 'processing' }, sent: { label: 'Sent', color: 'success' }, skipped: { label: 'Skipped', color: 'warning' }, failed: { label: 'Not delivered', color: 'error' } };
 const AUDIENCE: Record<string, string> = { member: 'Members', contact: 'Contacts', lead: 'Leads' };
 
-function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A member group to start with. */ group?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
+function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; /** A member group to start with. */ group?: string | null; /** A campaign to start with: its leads or contacts, and the broadcast counts for it. */ campaign?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const { data: boot } = useBootstrap();
@@ -39,11 +39,14 @@ function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A memb
   const [name, setName] = useState('');
   const [throttle, setThrottle] = useState(30);
   const [when, setWhen] = useState<string | null>(null);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); } }, [open, group]);
+  useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); setCampaignId(campaign ?? null); if (campaign && !group) { setAudience(can('lead.view') ? 'lead' : 'contact'); setFilters(ofCampaign(can('lead.view') ? 'lead' : 'contact', campaign)); } } }, [open, group, campaign]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The people of the campaign. Members are in none. */
+  function ofCampaign(list: string, id: string | null | undefined): Filter[] { return id && list !== 'member' ? [{ field: 'campaign_member', op: 'in', value: [id] }] : []; }
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && t.purpose === 'operational' && (t.channel === 'any' || t.channel === channel));
-  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when });
+  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when, campaignId });
   const check = async () => {
     if (!templateId) { message.warning('Select a template.'); return; }
     setBusy(true);
@@ -69,7 +72,7 @@ function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A memb
       {step === 0 && (
         <Space orientation="vertical" size="middle" className="ss-full">
           <Form layout="vertical">
-            <Form.Item label="Audience"><Segmented value={audience} onChange={(v) => { setAudience(v as typeof audience); setFilters([]); }} options={audiences.map((a) => ({ value: a, label: AUDIENCE[a] }))} /></Form.Item>
+            <Form.Item label="Audience"><Segmented value={audience} onChange={(v) => { setAudience(v as typeof audience); setFilters(ofCampaign(String(v), campaign)); }} options={audiences.map((a) => ({ value: a, label: AUDIENCE[a] }))} /></Form.Item>
             <Form.Item label="Channel"><Radio.Group value={channel} onChange={(e) => { setChannel(e.target.value); setTemplateId(undefined); }} options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }]} /></Form.Item>
             <Form.Item label="Filter" extra="People who haven’t agreed to this channel are skipped.">
               <FilterBuilder object={audience} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} />
@@ -86,6 +89,7 @@ function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A memb
           </Form.Item>
           {templateId && <div className="msg-outside-preview">{templates.find((t) => t.id === templateId)?.body}</div>}
           <Form.Item label="Name" className="ss-gap-top"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Holiday office hours" /></Form.Item>
+          {can('campaign.view') && <Form.Item label="Campaign (optional)"><LookupInput object="campaign" value={campaignId ?? undefined} onChange={(v) => setCampaignId((v as string | null) ?? null)} /></Form.Item>}
           <Space size="middle" wrap className="msg-form-row">
             <Form.Item label="Send rate (per minute)"><InputNumber min={1} max={600} value={throttle} onChange={(v) => setThrottle(v ?? 30)} /></Form.Item>
             <Form.Item label="Send time" extra="Leave empty to send now. Quiet hours still apply."><DateInput showTime value={when ?? undefined} onChange={setWhen} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} /></Form.Item>
@@ -130,7 +134,7 @@ function Results({ id, onClose }: { id: string | null; onClose: () => void }) {
       extra={b && (b.status === 'sending' || b.status === 'scheduled') && can('broadcast.edit') ? <Popconfirm title="Stop this broadcast?" description="Messages that have not gone yet will not be sent." okText="Stop" onConfirm={() => void stop()}><Button danger icon={<StopOutlined />}>Stop</Button></Popconfirm> : null}>
       {b && (
         <Space orientation="vertical" size="middle" className="ss-full">
-          <Space wrap><Tag color={STATUS[b.status]?.color}>{STATUS[b.status]?.label ?? b.status}</Tag><ChannelTag channel={b.channel} /><span className="msg-quiet">{AUDIENCE[b.audience]} · template “{b.template_name}” · {b.created_by_name ?? ''} · {formatDateTime(b.created_at)}</span></Space>
+          <Space wrap><Tag color={STATUS[b.status]?.color}>{STATUS[b.status]?.label ?? b.status}</Tag><ChannelTag channel={b.channel} /><span className="msg-quiet">{AUDIENCE[b.audience]} · template “{b.template_name}” · {b.created_by_name ?? ''} · {formatDateTime(b.created_at)}</span>{b.campaign_name && b.campaign_id && <Link to={`/o/campaign/${b.campaign_id}`}>{b.campaign_name}</Link>}</Space>
           {b.status === 'scheduled' && b.scheduled_at && <Alert type="info" showIcon title={`Starts ${formatDateTime(b.scheduled_at)}`} />}
           <Progress percent={total ? Math.round((done / total) * 100) : 0} status={b.status === 'sending' ? 'active' : undefined} />
           <div className="msg-stats"><Statistic title="Recipients" value={total} /><Statistic title="Sent" value={Number(b.sent_count ?? 0)} /><Statistic title="Skipped" value={Number(b.skipped_count ?? 0)} /><Statistic title="Not delivered" value={Number(b.failed_count ?? 0)} /></div>
@@ -150,7 +154,7 @@ function Results({ id, onClose }: { id: string | null; onClose: () => void }) {
 export function BroadcastsPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
-  const [creating, setCreating] = useState(Boolean(params.get('group')));
+  const [creating, setCreating] = useState(Boolean(params.get('group')) || params.get('new') === '1');
   const openId = params.get('b');
   const list = useQuery({ queryKey: ['messaging', 'broadcasts'], queryFn: () => api<{ broadcasts: Broadcast[] }>('/api/messaging/broadcasts'), refetchInterval: 10_000, enabled: can('broadcast.view') });
   if (!can('broadcast.view')) return <Result status="403" title="You don’t have access to broadcasts" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
@@ -173,7 +177,7 @@ export function BroadcastsPage() {
             { title: 'Created by', dataIndex: 'created_by_name' }, { title: 'Created', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
           ]} />
       </Card>
-      <Wizard open={creating} group={params.get('group')} onClose={() => setCreating(false)} onStarted={(id) => { void list.refetch(); open(id); }} />
+      <Wizard open={creating} group={params.get('group')} campaign={params.get('campaign')} onClose={() => { setCreating(false); const p = new URLSearchParams(params); for (const k of ['new', 'group', 'campaign']) p.delete(k); setParams(p, { replace: true }); }} onStarted={(id) => { void list.refetch(); open(id); }} />
       <Results id={openId} onClose={() => open(null)} />
     </div>
   );

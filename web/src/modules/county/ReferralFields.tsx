@@ -22,7 +22,7 @@ export function OriginFields({ member, settled }: { member?: string | null; sett
   const { field } = useMeta(); const f = (k: string) => <FieldInput field={field('county_authorization', k)!} />;
   return (
     <>
-      {!settled && <Form.Item name="member_id" label="Member" extra="Leave this empty when the person is not on file yet."><LookupInput object="member" initialLabel={member ?? undefined} placeholder="Search members" /></Form.Item>}
+      {!settled && <Form.Item name="member_id" label="Member" extra="Leave this empty when the person is not on file yet."><LookupInput purpose="intake" object="member" initialLabel={member ?? undefined} placeholder="Search members" /></Form.Item>}
       <div className="cy-pair"><Form.Item name="source" label="Received from" rules={rule('Received from')}><Input maxLength={160} placeholder="Department or office" /></Form.Item><Form.Item name="received_at" label="Received" rules={rule('Received')}>{f('received_at')}</Form.Item></div>
       <div className="cy-pair"><Form.Item name="referral_number" label="County referral number" rules={rule('County referral number')}><Input maxLength={60} /></Form.Item><Form.Item name="client_number" label="County client number"><Input maxLength={60} /></Form.Item></div>
       <Form.Item name="worker_name" label="Referring worker"><Input maxLength={120} /></Form.Item>

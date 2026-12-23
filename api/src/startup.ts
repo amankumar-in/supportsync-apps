@@ -29,8 +29,8 @@ import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
 export const START_STEPS: StartStep[] = [
-  { key: 'crm', failed: 'Older leads could not be prepared', run: () => prepareCrm() },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
+  { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },

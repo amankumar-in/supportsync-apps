@@ -7,11 +7,12 @@ import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { Changes, type ChangeLine } from '../../platform/Changes';
 import { DataTable } from '../../platform/DataTable';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
-interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; changes: Record<string, unknown> | null }
+interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; lines: ChangeLine[] }
 const ACTIONS: Record<string, string> = { view: 'Viewed', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', import: 'Imported', setup: 'Setup change', activity: 'Timeline entry', sign: 'Signed', submit: 'Submitted', eligibility: 'Eligibility check' };
 
 export function AuditTrail() {
@@ -34,14 +35,14 @@ export function AuditTrail() {
         </Space>
         <DataTable<Entry> opens={null} rowKey="id" size="small" loading={isFetching} dataSource={data?.entries ?? []} scroll={{ x: 'max-content' }}
           pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} ${t === 1 ? 'entry' : 'entries'}` }}
-          expandable={{ rowExpandable: (row) => Boolean(row.changes && Object.keys(row.changes).length), expandedRowRender: (row) => <pre className="ss-json">{JSON.stringify(row.changes, null, 2)}</pre> }}
+          expandable={{ rowExpandable: (row) => row.lines.length > 0, expandedRowRender: (row) => <Changes lines={row.lines} /> }}
           columns={[
             { title: 'Date and time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
             { title: 'User', dataIndex: 'user_name', render: (v: string | null) => v ?? 'System' },
             { title: 'Action', dataIndex: 'action', render: (v: string) => <Tag>{ACTIONS[v] ?? v}</Tag> },
             { title: 'Record type', dataIndex: 'object', render: (v: string | null) => (v ? getObject(v)?.label ?? v : '') },
             { title: 'Record', render: (_, row) => (row.object && row.record_id && getObject(row.object) ? <Link to={`/o/${row.object}/${row.record_id}`}>{row.record_label || 'Open'}</Link> : row.record_label) },
-            { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.changes ? `${Object.keys(row.changes).length} ${Object.keys(row.changes).length === 1 ? 'field' : 'fields'} changed` : '') },
+            { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.lines.length ? row.lines.slice(0, 3).map((l) => l.label).join(', ') + (row.lines.length > 3 ? ` and ${row.lines.length - 3} more` : '') : '') },
             { title: 'Reason', dataIndex: 'reason' },
             { title: 'IP address', dataIndex: 'ip' },
           ]}
