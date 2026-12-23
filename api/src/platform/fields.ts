@@ -84,7 +84,7 @@ export function linkComputed<T extends Linked>(objects: Map<string, T>, options:
   const total = (o: T, field: FieldDef, r: NonNullable<FieldDef['rollup']>) => {
     const child = objects.get(r.object); if (!child) throw new FormulaError('The linked record type is no longer there.');
     if (closedType(child)) throw new FormulaError(`${child.plural} are not open to every role, so they cannot be counted here.`);
-    const link = child.fieldMap.get(r.field); if (link?.type !== 'lookup' || link.ref !== o.key) throw new FormulaError(`${child.plural} no longer link to ${o.plural.toLowerCase()} through this field.`);
+    const link = child.fieldMap.get(r.field); if (link?.type !== 'lookup' || link.ref !== o.key) throw new FormulaError(`${child.plural} do not link to ${o.plural.toLowerCase()} through this field.`);
     const of = r.op === 'count' ? undefined : child.fieldMap.get(r.of ?? ''); if (r.op !== 'count' && !of) throw new FormulaError('Choose the field to add up.');
     if (of && !(NUMBERS.includes(of.type) || (DATES.includes(of.type) && (r.op === 'min' || r.op === 'max')))) throw new FormulaError(`“${of.label}” cannot be used for this.`);
     if (field.type !== (of && DATES.includes(of.type) ? of.type : field.type) || (!of && field.type !== 'number') || (of && NUMBERS.includes(of.type) && !NUMBERS.includes(field.type))) throw new FormulaError('The kind of the total does not fit its field.');

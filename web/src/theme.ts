@@ -92,6 +92,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       Steps: { colorPrimary: t.step },
       Progress: { remainingColor: t.line, defaultColor: blue.solid },
       Pagination: { itemActiveColor: t.ink, itemActiveColorHover: t.ink, itemActiveBg: 'transparent' },
+      Rate: { starBg: t.control, starColor: blue.solid },
       Badge: { dotSize: 8, colorError: t.step },
       Form: { labelColor: t.text, labelFontSize: 14, verticalLabelPadding: '0 0 4px' },
       Descriptions: { labelColor: t.third },

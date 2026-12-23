@@ -1,6 +1,7 @@
 import { cinNote } from '../lib/cin';
 import { agencyToday, formatPhone } from '../lib/format';
-import { Button, Input, InputNumber, Radio, Rate, Select, Switch } from 'antd';
+import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
+import { Stars } from './Stars';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
@@ -152,7 +153,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, ...pro
     case 'richtext':
       return <Input.TextArea {...(p as object)} autoSize={{ minRows: 3, maxRows: 14 }} maxLength={field.maxLength ?? 100000} placeholder={field.placeholder} onChange={(e) => props.onChange?.(e.target.value)} value={props.value as string} />;
     case 'number':
-      if (field.display === 'rating') return <Rate {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
+      if (field.display === 'rating') return <Stars {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
       if (field.display === 'duration') return <DurationInput {...(props as InputProps<number>)} />;
       return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'currency':
