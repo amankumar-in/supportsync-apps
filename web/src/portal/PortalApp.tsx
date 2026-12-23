@@ -109,6 +109,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       )}
       <Drawer placement="bottom" size="auto" open={more} onClose={() => setMore(false)} title={t.more} className="pt-sheet">
         <nav aria-label={t.more}>{rest.map((tab) => page(tab, 20))}</nav>
+        <nav aria-label={t.recordsPart} onClick={() => setMore(false)}><Link to="/my/settings/records" className="pt-link">{t.records}</Link><Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link></nav>
         <div className="pt-sheet-own">{language}{out}</div>
       </Drawer>
     </div>
@@ -172,7 +173,7 @@ function SignedIn() {
         <Route path="health" element={<HealthPage refills={data.refills !== false} />} />
         <Route path="insurance" element={<InsurancePage />} />
         <Route path="bills" element={<BillsPage me={data} />} />
-        <Route path="settings" element={<SettingsPage me={data} />} />
+        <Route path="settings/:part?" element={<SettingsPage me={data} />} />
         <Route path="forms/:id" element={<FormFillPage />} />
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>

@@ -207,3 +207,14 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 /* A link that is the way forward, or a crisis number, is as easy to touch as a button. */
 .pt-gate-alt a { display: inline-block; padding-block: var(--ss-12); }
 .pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin-block: calc(var(--ss-12) * -1); font-weight: 700; }
+
+/* Settings and other short lists of pages: the whole row is the press. */
+.pt-index { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
+.pt-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: var(--ss-48); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); color: var(--ant-color-text); font-size: var(--ss-text-section); font-weight: 600; }
+.pt-notices-all th { font-weight: 600; }
+/* A label belongs to the field under it: the room is above the label, not between it and its field. */
+.pt-app .ant-form-vertical .ant-form-item, .pt-gate .ant-form-vertical .ant-form-item { margin-bottom: var(--ss-24); }
+.pt-app .ant-form-vertical .ant-form-item-label, .pt-gate .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-4); }
+.pt-app .ant-form-vertical .ant-form-item-label > label, .pt-gate .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; }
+.pt-label { margin-top: var(--ss-24); }
+.pt-app .ant-switch::after { content: ""; position: absolute; inset: calc(var(--ss-8) * -1) 0; }
