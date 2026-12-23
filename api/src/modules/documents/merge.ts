@@ -97,6 +97,9 @@ async function withhold(ctx: Ctx, data: Record<string, unknown>, memberId: strin
 }
 
 
+/** An address on one line, without the commas of the parts that are missing. */
+const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
+
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
   const lists = await picklistLabels(ctx);
   const today = subject.date ?? todayIn(ctx.agency.timezone);
@@ -105,7 +108,7 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
   const [staff] = ctx.membership.id ? await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]) : [];
   const data: Record<string, unknown> = {
     today,
-    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '' },
+    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '', address: oneLine(address as Record<string, unknown>) },
     staff: { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title ?? '', credentials: ctx.membership.credentials ?? '', phone: staff?.phone ?? '' },
   };
   let memberId = subject.memberId ?? null;
@@ -141,6 +144,8 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
       data.member = member;
     }
     await withhold(ctx, data, memberId, subject.object);
+    // After what may not be printed is taken out, so the whole address never says more than its parts.
+    if (member) { member.address = oneLine(member); const held = data._held as Record<string, string> | undefined; if (held?.['member.street']) held['member.address'] = held['member.street']; }
   }
   return data;
 }
@@ -160,7 +165,7 @@ const pathsFor = (prefix: string, fields: FieldDef[]): MergeField[] => fields.fi
 export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<MergeGroup[]> {
   const groups: MergeGroup[] = [
     { key: 'general', label: 'General', fields: [{ path: 'today | longdate', label: 'Today’s date (January 5, 2027)', type: 'date' }, { path: 'today | date', label: 'Today’s date (01/05/2027)', type: 'date' }] },
-    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
+    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['address', 'Full address'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
     { key: 'staff', label: 'The person making the document', fields: [['name', 'Name'], ['title', 'Job title'], ['credentials', 'Credentials'], ['email', 'Email'], ['phone | phone', 'Phone']].map(([p, label]) => ({ path: `staff.${p}`, label: label!, type: 'text' })) },
   ];
   const add = async (key: string, objectKey: string, label: string, prefix: string, list = false, extra: MergeField[] = []) => {
@@ -168,7 +173,7 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
     const resolved = await resolveObject(ctx.agency.id, objectKey);
     groups.push({ key, label, list, fields: [...extra, ...pathsFor(prefix, resolved.fields.filter((f) => !f.sensitive))] });
   };
-  await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);
+  await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.address', label: 'Full address', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);
   await add('member.contacts', 'member_contact', 'Member’s family and helpers (a list)', '', true);
   await add('member.coverage', 'coverage', 'Member’s main coverage', 'member.coverage.');
   await add('member.coverages', 'coverage', 'All of the member’s coverage (a list)', '', true);

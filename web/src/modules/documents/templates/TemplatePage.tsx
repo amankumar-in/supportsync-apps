@@ -1,10 +1,9 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Input, Select, Skeleton, type MenuProps } from 'antd';
-import type { TextAreaRef } from 'antd/es/input/TextArea';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { getDocument } from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
@@ -14,13 +13,15 @@ import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
 import { contentPath, errorText, fetchBytes } from '../api';
+import { MergeEditor } from '../merge/MergeEditor';
+import type { Group } from '../merge/model';
 import { PdfPages } from '../PdfPages';
 import { KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
 interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; check_question: string | null; check_options: string[] | null; check_answer: string | null }
-interface Group { key: string; label: string; list?: boolean; fields: Array<{ path: string; label: string }> }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'A person types it' }, { value: 'attested', label: 'A reviewer ticks it' }, { value: 'never_fill', label: 'Completed by hand' }];
+const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
 
 export function TemplatePage() {
@@ -32,9 +33,9 @@ export function TemplatePage() {
   const fields = useQuery({ queryKey: ['merge-fields'], queryFn: () => api<{ groups: Group[] }>('/api/documents/merge-fields').then((r) => r.groups) });
   const [draft, setDraft] = useState<Partial<Template>>({});
   const [member, setMember] = useState<string | null>(null);
+  const [large, setLarge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const area = useRef<TextAreaRef>(null);
   const editable = can('document_template.edit');
   const t = q.data ? { ...q.data, ...draft } : null;
   const dirty = Object.keys(draft).length > 0;
@@ -53,6 +54,12 @@ export function TemplatePage() {
     queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member } }),
   });
 
+  // The same page that is printed, sent or signed.
+  const paper = useQuery({
+    queryKey: ['template-paper', id, shown, member, t?.font_size], retry: false, gcTime: 0, placeholderData: keepPreviousData, enabled: Boolean(shown.trim()) && t?.kind !== 'pdf_form' && preview.isSuccess,
+    queryFn: async () => (await fetchBytes('/api/documents/templates/preview-pdf', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: shown, member_id: member, name: t?.name, font_size: t?.font_size ?? undefined }) })).data,
+  });
+
   const save = async (patch: Partial<Template>, done: string) => {
     setBusy(true); setProblem(null);
     try {
@@ -69,14 +76,6 @@ export function TemplatePage() {
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (q.error || !t) return <Page><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const set = (patch: Partial<Template>) => setDraft((d) => ({ ...d, ...patch }));
-  const insert = (path: string) => {
-    const el = area.current?.resizableTextArea?.textArea;
-    const body = t.body ?? '';
-    const at = el?.selectionStart ?? body.length;
-    set({ body: `${body.slice(0, at)}{{${path}}}${body.slice(el?.selectionEnd ?? at)}` });
-    el?.focus();
-  };
-  const fieldMenu: MenuProps['items'] = (fields.data ?? []).map((g) => ({ key: g.key, label: g.label, children: g.fields.map((f) => ({ key: `${g.key}:${f.path}`, label: f.label, onClick: () => insert(f.path) })) }));
   const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status };
   const setStatus = (next: string, done: string) => void save({ status: next }, done);
 
@@ -95,13 +94,13 @@ export function TemplatePage() {
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
-          <Side title="Preview">
+          <Side title="Preview" extra={paper.data && <Button type="link" size="small" onClick={() => setLarge(true)}>Enlarge</Button>}>
             {can('member.view') && <LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Preview with a member" />}
             {preview.error ? <p className="dx-problem" role="alert">{errorText(preview.error)}</p> : preview.data ? (
               <>
                 {preview.data.held.length > 0 && <p className="dx-problem">Not printed: {preview.data.held.map((h) => h.field).join(', ')}. {preview.data.held[0]!.reason}</p>}
                 {member && preview.data.missing.length > 0 && <p className="dx-quiet">Not on file: {preview.data.missing.join(', ')}</p>}
-                <pre className="dx-template-preview">{preview.data.text}</pre>
+                {paper.data ? <PdfPages data={paper.data} className="dx-template-paper" /> : paper.error ? <p className="dx-problem" role="alert">{errorText(paper.error)}</p> : <Skeleton active />}
               </>
             ) : <p className="dx-quiet">{shown ? 'Loading' : 'No text yet'}</p>}
           </Side>
@@ -109,8 +108,7 @@ export function TemplatePage() {
           <Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name"><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-            <div className="dx-toolbar"><b>Text</b><span className="dx-toolbar-end"><Dropdown trigger={['click']} menu={{ items: fieldMenu }} disabled={!editable}><Button>Insert field</Button></Dropdown></span></div>
-            <Input.TextArea ref={area} value={t.body ?? ''} onChange={(e) => set({ body: e.target.value })} autoSize={{ minRows: 16, maxRows: 30 }} aria-label="Text" />
+            <Form.Item label="Text"><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
             {t.kind === 'signable' && (
               <>
                 <Form.Item label="Summary for the signer"><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
@@ -123,6 +121,7 @@ export function TemplatePage() {
           </Form>
         </Columns>
       )}
+      <Modal open={large} title="Preview" width={900} footer={null} onCancel={() => setLarge(false)} destroyOnHidden><PdfPages data={paper.data ?? null} /></Modal>
     </Page>
   );
 }

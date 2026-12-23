@@ -240,6 +240,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     <button type="button" className="dx-name" onClick={() => openRow(row)}>
       <FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span>
       {row.restricted ? <Icon name="lock" size={12} label="Limited" className="dx-mark" /> : row.shared ? <Icon name="group" size={12} label="Shared" className="dx-mark" /> : null}
+      <small className="dx-count">{count(row.count, 'document')}</small>
     </button>
   ) : (
     <div className="dx-name-cell">
@@ -258,14 +259,14 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
       { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
     ] : []),
-    { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : count(row.count, 'document')) },
+    { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
     ...(compact ? [{ title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }] : [
       { title: 'Member', key: 'member', width: 180, responsive: ['lg' as const], render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
-      { title: 'Owner', ...sorted('owner_id'), width: 150, responsive: ['xl' as const], render: file((d) => personName(d.owner_id ?? d.created_by)) },
+      { title: 'Owner', ...sorted('owner_id'), width: 150, responsive: ['xxl' as const], render: file((d) => personName(d.owner_id ?? d.created_by)) },
     ]),
     { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
     ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, responsive: ['xxl' as const], render: file((d) => fileTypeLabel(d)) }]),
-    { title: 'Size', ...sorted('size'), width: 90, align: 'right', responsive: ['md'], render: file((d) => formatBytes(d.size)) },
+    { title: 'Size', ...sorted('size'), width: 90, align: 'right', responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
     { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 

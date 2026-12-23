@@ -118,7 +118,7 @@
 .dx-problem { color: var(--ant-color-error); margin: 0 0 8px; }
 .dx-row-end, .dx-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 .dx-row-end { margin-top: 12px; }
-.dx-menu.ant-dropdown-menu { max-height: 55vh; overflow: auto; }
+@media (min-width: 601px) { .dx-menu.ant-dropdown-menu { max-height: 55vh; overflow: auto; } }
 .dx-actions { margin: 0; }
 .dx-field { display: grid; gap: 4px; margin-bottom: 12px; }
 .dx-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
@@ -224,7 +224,8 @@
   .dx-rail { position: static; max-height: none; }
 }
 @media (max-width: 767px) {
-  .dx-search, .dx-filter { width: 100%; }
+  .dx-search { flex: 1 1 0; width: auto; min-width: 0; }
+  .dx-filter { width: 100%; }
   .dx-toolbar-end { margin-left: 0; width: 100%; flex-wrap: wrap; }
   .dx-preview-stage { padding: 8px 8px 16px; }
   .dx-preview-nav.ant-btn { top: auto; bottom: 44px; }
@@ -237,12 +238,16 @@
   .dx-share-add, .dx-filing, .dx-parts li { grid-template-columns: minmax(0, 1fr); }
   .dx-queue { max-height: 30vh; }
   .dx-preview-bar { flex-wrap: wrap; }
+  .dx-preview-full { display: none; }
 }
 .dx-held { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--ant-color-warning-border); border-radius: var(--ant-border-radius); }
 .dx-held ul { margin: 4px 0 0; padding-left: 16px; }
-.dx-template-preview { max-height: 60vh; overflow: auto; margin: 8px 0 0; padding: 12px; white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
+.dx-template-paper { max-height: 75vh; margin-top: 8px; overflow: auto; }
 .dx-fields { display: grid; gap: 2px; max-height: 50vh; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .dx-fields button { width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: none; font: inherit; color: inherit; text-align: left; cursor: grab; }
 .ss-pdf-overlay .dx-box { fill: var(--ant-color-primary); fill-opacity: 0.08; stroke: var(--ant-color-primary); stroke-width: 0.75; cursor: pointer; pointer-events: all; }
 .ss-pdf-overlay .dx-box.is-set { fill: var(--ant-color-success); fill-opacity: 0.25; stroke: var(--ant-color-success); }
 .ss-pdf-overlay .dx-box.is-picked { stroke-width: 2.5; }
+
+.dx-count { font-weight: 400; color: var(--ant-color-text-secondary); white-space: nowrap; }
+.ant-drawer-header-title:has(.dx-drawer-title), .ant-drawer-title:has(.dx-drawer-title) { min-width: 0; }

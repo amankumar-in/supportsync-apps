@@ -618,3 +618,5 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* A strip of choices wider than the screen scrolls by itself, not the page. */
 .ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }
+/* A long menu on a phone scrolls inside itself; opened from the middle of the page it was cut off at the top. */
+@media (max-width: 600px) { .ant-dropdown > .ant-dropdown-menu { max-height: 42dvh; overflow-y: auto; } }

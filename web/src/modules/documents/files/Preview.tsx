@@ -137,7 +137,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
               {tool('Rotate', 'refresh', () => setRotate((rotate + 90) % 360))}
             </>
           )}
-          <Button type="text" className="dx-preview-btn" onClick={full}>Full screen</Button>
+          <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
           {(kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
           {tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}

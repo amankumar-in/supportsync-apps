@@ -273,8 +273,8 @@ Thank you for talking with us. This letter confirms that you are working with {{
 {{#if episode.program}}You are enrolled in {{episode.program}}.{{else}}We will tell you which program you are enrolled in as soon as it is confirmed.{{/if}}
 
 ## How to reach us
-- Phone: {{agency.phone | phone}}
-- Address: {{agency.street}}, {{agency.city}}, {{agency.state}} {{agency.zip}}
+{{#if agency.phone}}- Phone: {{agency.phone | phone}}{{/if}}
+{{#if agency.address}}- Address: {{agency.address}}{{/if}}
 
 {{#if member.contacts}}## People you told us we may contact
 {{#each member.contacts}}- {{first_name}} {{last_name}} ({{relationship | default:"relationship not recorded"}})
