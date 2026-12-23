@@ -3,6 +3,7 @@
 // look at what the member or a helper would see (a preview that changes nothing).
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
+import { earlierTime, openOffers, takeOffer } from '../modules/portal/waitlist.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -152,7 +153,9 @@ export async function portalRoutes(app: FastifyInstance) {
     const { front, back, fields } = await receiveCard(request, view.agency.id);
     return sendCard(view, { front, back }, z.string().trim().max(500).optional().parse(fields.note) || null);
   });
-  app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
+  app.get('/api/portal/appointments', async (request) => { const view = await portal.requireView(request); const list = await wired.listAppointments(view); return { ...list, offers: list.available ? await openOffers(view) : [] }; });
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/offers/:id/accept', async (request) => takeOffer(await portal.requireView(request), z.string().uuid().parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/earlier', async (request) => earlierTime(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
@@ -187,6 +190,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/portal/sign/:id/online', async (request) => wired.signOnlineAgain(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/call-me', async (request) => wired.callMeAboutSign(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/open', async (request) => wired.openForm(await portal.requireView(request), id.parse(request.params).id));
@@ -201,6 +205,7 @@ export async function portalRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/care-plan/steps/:id/done', async (request) => wired.reportStepDone(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
@@ -214,7 +219,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
   app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request),
-    z.object({ want: z.enum(['inspect', 'copies']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+    z.object({ want: z.enum(['inspect', 'copies', 'amendment']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/records-requests/:id/second-review', async (request) => rights.askSecondReview(await portal.requireView(request), id.parse(request.params).id));
   const words = z.string().trim().min(3, 'Tell us what happened.').max(5000); const wanted = z.string().max(2000).nullable().optional();
   app.get('/api/portal/grievances', async (request) => rights.listGrievances(await portal.requireView(request)));

@@ -13,7 +13,7 @@ import { say } from './say';
 import { Row } from './todos';
 
 interface Message { id: string; thread_id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; files: Array<{ id: string; name: string; mime: string | null }> }
-interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; away: { name: string; until: string | null; cover: string | null } | null }
+interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
 interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string }
 
 export function MessagesPage({ me }: { me: Me }) {
@@ -61,7 +61,7 @@ export function MessagesPage({ me }: { me: Me }) {
       <Input size="large" allowClear value={find} onChange={(e) => setFind(e.target.value)} placeholder={t.findMessages} aria-label={t.findMessages} />
       {shown.length === 0 ? <p className="pt-quiet">{t.nothingFound}</p> : (
         <ul className="pt-rows">{shown.map((x) => (
-          <Row key={x.id} icon="chat" onClick={() => setParams({ t: x.id })} title={topicName(x.topic)} line={<>{x.preview}<br />{longDate(x.last_at, lang)}</>}
+          <Row key={x.id} icon="chat" onClick={() => setParams({ t: x.id })} title={x.from.team ? [x.from.name, x.from.role].filter(Boolean).join(', ') : t.youWrote} line={<>{x.preview}<br />{[topicName(x.topic), longDate(x.last_at, lang)].join(' · ')}</>}
             tag={x.unread || x.saved ? <>{x.unread > 0 && <Tag color="red">{t.newMessages(x.unread)}</Tag>}{x.saved && <Tag>{t.savedTag}</Tag>}</> : undefined} />
         ))}</ul>
       )}
