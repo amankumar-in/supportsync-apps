@@ -1,6 +1,6 @@
 // Sending an authorization request to the plan (X12 278) from an authorization record, and the history of requests.
 import { AuditOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Col, Form, Input, InputNumber, Modal, Row, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
@@ -51,13 +51,13 @@ function AuthRequestModal({ open, authorization, onClose }: { open: boolean; aut
         {error && <Alert type="error" showIcon title={error} />}
         {answer ? <Alert type="info" showIcon title="Plan response" description={answer} /> : (
           <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ units: authorization.units_requested ?? authorization.units_authorized ?? undefined, startDate: start.format('YYYY-MM-DD'), endDate: start.add(6, 'month').subtract(1, 'day').format('YYYY-MM-DD'), serviceCode: authorization.service_code ?? undefined, diagnosis: authorization.diagnosis_code ?? undefined }}>
-            <Row gutter={12}>
-              <Col xs={24} sm={8}><Form.Item name="units" label="Units requested" rules={[{ required: true, message: 'Units requested is required.' }]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item></Col>
-              <Col xs={12} sm={8}><Form.Item name="startDate" label="Start date" rules={[{ required: true }]}><DateInput /></Form.Item></Col>
-              <Col xs={12} sm={8}><Form.Item name="endDate" label="End date" rules={[{ required: true }]}><DateInput /></Form.Item></Col>
-              <Col xs={12}><Form.Item name="serviceCode" label="Procedure code" rules={[{ pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" placeholder="G9008" /></Form.Item></Col>
-              <Col xs={12}><Form.Item name="diagnosis" label="Diagnosis"><Input maxLength={8} className="bl-mono" placeholder="Z59.00" /></Form.Item></Col>
-            </Row>
+            <div className="elig-two">
+              <Form.Item name="units" label="Units requested" rules={[{ required: true, message: 'Units requested is required.' }]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item>
+              <Form.Item name="startDate" label="Start date" rules={[{ required: true }]}><DateInput /></Form.Item>
+              <Form.Item name="endDate" label="End date" rules={[{ required: true }]}><DateInput /></Form.Item>
+              <Form.Item name="serviceCode" label="Procedure code" rules={[{ pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" placeholder="G9008" /></Form.Item>
+              <Form.Item name="diagnosis" label="Diagnosis"><Input maxLength={8} className="bl-mono" placeholder="Z59.00" /></Form.Item>
+            </div>
             <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
           </Form>
         )}

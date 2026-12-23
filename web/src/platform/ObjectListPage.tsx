@@ -223,8 +223,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: 'ls-wide', onCell: () => ({ 'data-label': own.title, className: 'ls-wide' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly;
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),

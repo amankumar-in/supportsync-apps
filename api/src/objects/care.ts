@@ -281,7 +281,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
+  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
   fields: [
