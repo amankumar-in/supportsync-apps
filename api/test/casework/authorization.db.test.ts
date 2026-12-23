@@ -72,6 +72,14 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     await expect(auth.submitRequest(viewer, assigned.memberId, { route: 'portal' })).rejects.toThrow(/cannot work on authorizations/);
   });
 
+  it('treats a case after release from custody as ECM, and one before release not', async () => {
+    const { authUse } = await import('../../src/modules/casework/auth-use.js'); const kind = async (type: string) => { const p = await engine.createRecord(admin, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); return newCase({ program_id: p.id }); };
+    const after = await kind('reentry'); expect(await auth.authorizationPanel(admin, after.memberId)).toMatchObject({ required: true, kind: 'initial' });
+    const sent = await auth.submitRequest(admin, after.memberId, { route: 'portal', overrideReason: 'ZZTEST asked by phone to send it today.' }); expect(await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true })).toMatchObject({ episode_id: after.episodeId });
+    expect((await authUse(admin, String(sent.authorizationId))).ecm).toBe(true);
+    const before = await kind('prerelease'); expect((await auth.authorizationPanel(admin, before.memberId)).required).not.toBe(true); await expect(auth.submitRequest(admin, before.memberId, { route: 'portal' })).rejects.toThrow();
+  });
+
   it('keeps the plan’s decision clock in business days, stops it while the plan waits for more, and restarts it on the reply', async () => {
     const { memberId } = await newCase();
     await expect(auth.submitRequest(admin, memberId, { route: 'portal', requestedOn: '2027-03-02' })).rejects.toThrow(/future/);
