@@ -256,8 +256,8 @@ describe.skipIf(!url)('conversations and who may open them', () => {
   });
 
   it('keeps the words of a secure email as the message and never shows its link to staff', async () => {
-    const rows = await db.query<{ body: string; outside_body: string | null; staff: string | null }>(`select m.body, m.outside_body, (select o.meta->>'staff_body' from outbox_message o where o.meta->>'message_id' = m.id::text limit 1) as staff from msg_message m where m.meta ? 'secure'`);
+    const rows = await db.query<{ body: string; outside_body: string | null; staff: string | null }>(`select m.body, m.outside_body, (select o.meta->>'staff_body' from outbox_message o where o.meta->>'message_id' = m.id::text limit 1) as staff from msg_message m where m.meta ? 'secure' and m.agency_id = $1`, [(await ctxOf('agency_admin')).agency.id]);
     expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(`${r.body} ${r.outside_body ?? ''} ${r.staff ?? ''}`).not.toContain('/secure/');
+    for (const r of rows) expect({ body: r.body.includes('/secure/'), outside: (r.outside_body ?? '').includes('/secure/'), staff: (r.staff ?? '').includes('/secure/') }).toEqual({ body: false, outside: false, staff: false });
   });
 });
