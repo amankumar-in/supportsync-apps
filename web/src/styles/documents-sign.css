@@ -163,7 +163,10 @@
 .ss-sign-words fieldset { border: 1px solid var(--ant-color-border); border-radius: 8px; margin: 0 0 12px; padding: 12px; min-width: 0; }
 .ss-sign-words legend { float: left; width: 100%; font-weight: 600; margin-bottom: 4px; font-size: inherit; }
 .ss-sign-words .ant-radio-group { display: grid; clear: both; width: 100%; }
-.ss-sign-words .ant-radio-wrapper, .ss-sign-words .ant-checkbox-wrapper { font-size: 17px; padding: 10px 0; margin: 0; }
+.ss-sign-words .ant-radio-wrapper, .ss-sign-words .ant-checkbox-wrapper { font-size: 17px; padding: 10px 0; margin: 0; align-items: flex-start; }
+/* The box stands level with the first line of its words, also when they wrap. */
+.ss-sign-words .ant-radio, .ss-sign-words .ant-checkbox { align-self: flex-start; margin-top: 5px; }
+.ss-sign-check .ant-checkbox, .ss-sig-suggest .ant-checkbox { align-self: flex-start; margin-top: 3px; }
 .ss-sign-words .is-focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 2px var(--ant-color-primary-bg-hover); }
 .ss-sign-words-field { margin-top: 12px; border-radius: 8px; }
 .ss-sign-words-field button { width: 100%; min-height: 64px; padding: 8px 14px; text-align: start; font: inherit; font-weight: 600; color: var(--ant-color-text); background: var(--ant-color-warning-bg); border: 2px solid var(--ant-color-warning); border-radius: 8px; cursor: pointer; }
