@@ -21,7 +21,7 @@ registerModule({ routes: [
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
-registerListColumn('member', { title: 'Next step', useValues: useNextStep });
+registerListColumn('member', { title: 'Next step', wide: true, useValues: useNextStep });
 
 registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
 

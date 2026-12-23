@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch } from '../platform/engine.js';
-import { channelStatus, fetchReceivedEmail, stripQuotedReply, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
+import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, stripQuotedReply, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
 import { cancelBroadcast, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
@@ -674,10 +675,16 @@ async function webhookRoutes(app: FastifyInstance) {
     const secret = process.env.RESEND_WEBHOOK_SECRET;
     const ok = validSvixSignature(secret, { id: String(request.headers['svix-id'] ?? ''), timestamp: String(request.headers['svix-timestamp'] ?? ''), signature: String(request.headers['svix-signature'] ?? '') }, raw, now().getTime());
     if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-    let event: { type?: string; data?: { email_id?: string; from?: string; to?: string[]; subject?: string; message_id?: string } };
+    let event: { type?: string; data?: { email_id?: string; from?: string; to?: string[]; cc?: string[]; bcc?: string[]; subject?: string; message_id?: string } };
     try { event = JSON.parse(raw); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
     const data = event.data ?? {};
     if (event.type === 'email.received' && data.email_id && data.from) {
+      const intake = await agencyForIntake([...(data.to ?? []), ...(data.cc ?? []), ...(data.bcc ?? [])]);
+      if (intake) {
+        const [content, attached] = await Promise.all([fetchReceivedEmail(data.email_id), fetchReceivedFiles(data.email_id)]);
+        await takeIntakeMail(intake, { from: data.from, subject: data.subject ?? null, text: content?.text || '(The email had no text.)', providerId: data.message_id ?? data.email_id, files: attached.files, lost: attached.lost });
+        return reply.code(204).send();
+      }
       const agencyId = await agencyForAddress('email', data.to?.[0] ?? null);
       const content = await fetchReceivedEmail(data.email_id);
       const text = stripQuotedReply(content?.text ?? '') || '(The email had no text.)';
