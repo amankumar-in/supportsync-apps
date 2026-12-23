@@ -12,6 +12,7 @@ import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { agencyPicklists, createRecord, updateRecord } from '../../platform/engine.js';
 import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
+import { NOT_SHOWN_NOTE } from './suppress.js';
 import { normalizeDefinition } from './library.js';
 import { namedRange, previousRange, todayIn } from './period.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
@@ -115,13 +116,13 @@ async function metaFor(ctx: Ctx, title: string, description: string | null, def:
   }
   if (period) filters.push(`Period: ${period}`);
   const notes = [...extraNotes];
-  if (result?.suppressed) notes.push(`For outside sharing: numbers from 1 to ${(result.threshold ?? 11) - 1} are hidden, with one more beside each so totals do not reveal them. Individual records are not included.`);
+  if (result?.suppressed) notes.push(NOT_SHOWN_NOTE);
   if (result?.notApplied.length) notes.push(`Not limited by: ${result.notApplied.join(', ')} (this report’s records do not have that field).`);
   return { title, description, agencyName: ctx.agency.name, preparedBy: ctx.user.name, filters, notes, asOf: now().toISOString(), timezone: ctx.agency.timezone };
 }
 
 async function build(format: ExportFormat, result: ReportResult, def: ReportDefinition, meta: ExportMeta): Promise<Buffer> {
-  if (format === 'csv') return Buffer.from(toCsv(result, def, result.rowGroups.length + result.colGroups.length > 0 || !result.details), 'utf8');
+  if (format === 'csv') return Buffer.from(toCsv(result, def, result.rowGroups.length + result.colGroups.length > 0 || !result.details, meta.timezone), 'utf8');
   if (format === 'xlsx') return toXlsx(result, def, meta);
   return toPdf([{ title: meta.title, description: meta.description, filters: meta.filters, notes: meta.notes, result, def }], meta);
 }

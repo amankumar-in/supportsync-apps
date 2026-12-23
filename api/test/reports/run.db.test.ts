@@ -340,10 +340,10 @@ describe.skipIf(!url)('reports with a database', () => {
     expect(sb.cells[col(result, 'Enrolled')]!.s).toBe(true);
     expect(slo.cells[col(result, 'Enrolled')]!.s).toBe(true);
     expect(slo.cells[col(result, 'Closed')]!.s).toBe(true);
-    expect(value(sb)).toBe(7);
-    expect(value(slo)).toBe(5);
+    // San Luis Obispo’s two are 3 or less, so its total goes as well, and Santa Barbara’s with it. Only the number of all is left.
+    expect(slo.cells.total!.s).toBe(true);
+    expect(sb.cells.total!.s).toBe(true);
     expect(total(result).cells[col(result, 'Outreach')]!.s).toBe(true);
-    expect(value(total(result), col(result, 'Enrolled'))).toBe(6);
     expect(value(total(result))).toBe(12);
     expect(result.suppressed).toBe(true);
     // Individual records are never part of a suppressed report.
@@ -465,8 +465,8 @@ describe.skipIf(!url)('reports with a database', () => {
     await expect(service.decideRelease(ctxFor(admin, cmB.user, {}, { deny: ['report_release.edit'] }), release.id, { approve: true })).rejects.toThrow(/cannot approve/);
     await service.decideRelease(approver, release.id, { approve: true, note: 'Totals only' });
     const file = await service.exportReport(admin, outside, 'csv');
-    // 7 and 5 members: both under 11, so both are hidden and the total stays.
-    expect(file.buffer.toString('utf8')).toContain('Hidden (fewer than 11)');
+    // 7 and 5 members: both under 11, so both are left out and the total stays. The file does not say which were small.
+    expect(file.buffer.toString('utf8')).toContain('Not shown');
     expect(file.buffer.toString('utf8')).not.toMatch(/Santa Barbara,7/);
     const [log] = await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'export' and record_id = $2 order by id desc limit 1`, [admin.agency.id, outside.id]);
     expect(log!.summary).toMatch(/outside sharing approved in RPA-\d+ for ZZTEST Health Plan/);

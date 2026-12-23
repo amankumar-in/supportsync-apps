@@ -1,17 +1,18 @@
 // Records requests: copies, inspections, corrections and accountings of disclosures, from receipt to release.
+import { canDisclose } from '../clinical/consents.js';
 import { memberReach } from '../members/contact-use.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
-import { getRecord, updateRecord } from '../../platform/engine.js';
+import { getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { area, date, datetime, money, pick, ref, text, user } from '../../objects/helpers.js';
+import { area, date, datetime, money, multi, pick, ref, text, user } from '../../objects/helpers.js';
 import { sysCreate, sysUpdate, sys } from '../clinical/common.js';
 import { createRecord } from '../../platform/engine.js';
 import { disclosureAccounting } from '../clinical/consents.js';
-import { disclosureCategories } from '../clinical/rules.js';
+import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
 import { contactProblem, type ContactFacts } from '../portal/access.js';
@@ -21,7 +22,7 @@ import { agencySetup } from '../workflow/store.js';
 import { count, phoneText } from '../../lib/words.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
 import { longDay } from './grievances.js';
-import { buildPacket, gather, itemsOf, WITHHELD_NOTICE, type Item } from './packet.js';
+import { buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { LAW, recordsClock } from './rules.js';
 import { officerFor, settingsFor } from './settings.js';
 
@@ -48,9 +49,27 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
   if (outsider(r) && !r.legal_basis && !r.consent_id) return 'Record a signed release or another legal basis first.';
   if (r.consent_id && outsider(r)) {
     const c = await getRecord(ctx, 'consent', String(r.consent_id), { system: true }).catch(ifMissing(null));
-    if (!c || c.member_id !== r.member_id || !c.signed_on || !['active', 'expiring'].includes(String(c.status))) return 'The signed release is not in force.';
+    if (!c || c.member_id !== r.member_id || c.type !== 'release_of_information' || !c.signed_on || !['active', 'expiring'].includes(String(c.status))) return 'The signed release is not in force.';
+    const named = ((c.categories as DisclosureCategory[] | null) ?? []); if (!named.length) return 'The signed release does not say which kinds of information may be shared.';
+    if (!(await covered(ctx, r, named)).some(Boolean)) return `The signed release names ${c.recipient_name || (c._labels as Record<string, string> | undefined)?.recipient_organization_id || 'no recipient'}, not ${r.requester_name || 'this requester'}. Records go only to the person or organization on the release.`;
   }
   return null;
+}
+/** For each kind of information: does the release chosen for this request name this requester and this kind, today? The one rule for sharing decides (mayShare). */
+async function covered(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Promise<boolean[]> {
+  const out: boolean[] = []; for (const category of kinds) out.push((await canDisclose(ctx, { memberId: String(r.member_id), category, recipientName: r.requester_name as string | null, recipientOrganizationId: r.requester_organization_id as string | null, purpose: r.requester === 'court' ? 'legal' : 'other', consentId: String(r.consent_id) })).allowed); return out;
+}
+const kindLabel = async (ctx: Ctx, k: string) => (await picklistOptions(ctx.agency.id, 'disclosure_category')).find((o) => o.value === k)?.label ?? k;
+/** What the packet holds against what the release names. Another legal basis (law, subpoena, order) is judged by the person who recorded it. */
+async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Promise<string | null> {
+  if (!outsider(r) || !r.consent_id) return null; const ok = await covered(ctx, r, kinds); const missing = kinds.filter((_k, i) => !ok[i]); if (!missing.length) return null;
+  return `The signed release does not cover ${(await Promise.all(missing.map((k) => kindLabel(ctx, k)))).join(', ')}. Leave those records out, or get a release that names them.`;
+}
+const included = async (ctx: Ctx, r: RecordRow) => (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included');
+/** The kinds in the packet: what the records say themselves, and what a person named. */
+async function packetKinds(ctx: Ctx, r: RecordRow, items: Item[], named: string[]) {
+  const { kinds, unsorted } = await kindsIn(ctx, items, (await memberOf(ctx, r)).is_minor_consent === true); const all = new Set<DisclosureCategory>([...kinds.keys(), ...(named as DisclosureCategory[])]); if (!all.size) all.add('general_medical');
+  return { kinds, unsorted, all: disclosureCategories.filter((c) => all.has(c)) };
 }
 /** Who released or withheld what: one person must not decide both. */
 const withheldBy = (items: Item[]) => new Set(items.filter((i) => i.state === 'withheld').map((i) => i.reviewer_id));
@@ -79,7 +98,6 @@ async function disclose(ctx: Ctx, r: RecordRow, v: { route: string | null; descr
   }), { system: true });
   return row.id;
 }
-const categoriesOf = (items: Item[]) => { const out = new Set<string>(['general_medical']); if (items.some((i) => ['billing'].includes(i.section) || i.object === 'coverage')) out.add('health_insurance'); return [...out].filter((c) => (disclosureCategories as readonly string[]).includes(c)); };
 
 const releaseAsks = async (r: RecordRow, ctx: Ctx): Promise<Ask[]> => {
   const m = await memberOf(ctx, r); const doc = r.packet_id ? await getRecord(ctx, 'document', String(r.packet_id), { system: true }) : null;
@@ -112,13 +130,21 @@ export const requestSteps: Step[] = [
   },
   {
     key: 'packet', label: 'Build packet', primary: true, open: (r, ctx) => ['gathering', 'review'].includes(String(r.status)) && isRecords(r) && works(r, ctx),
-    run: async (ctx, r) => {
+    // Notes, forms and documents are text: only a person can say what kind of information is in them.
+    asks: async (r, ctx) => (outsider(r) ? [{ ...multi('packet_kinds', 'Kinds of information in this packet', 'disclosure_category', { required: true }), initial: (await packetKinds(ctx, r, await included(ctx, r), (r.packet_kinds as string[] | null) ?? [])).all }] : []),
+    run: async (ctx, r, v) => {
       const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
       const items = await itemsOf(ctx, r.id); const waiting = items.filter((i) => i.asked_by && !i.decided_at);
       if (waiting.length) throw badRequest(`A licensed reviewer still has to decide on ${count(waiting.length, 'record')}.`);
+      const named = (v.packet_kinds as string[] | null) ?? []; const held = await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), named);
+      if (outsider(r)) {
+        const dropped = [...held.kinds].find(([k]) => !named.includes(k)); if (dropped) throw badRequest(`The packet holds ${await kindLabel(ctx, dropped[0])} (${dropped[1]}). Keep it in the list, or leave the record out.`);
+        if (held.unsorted.length && !named.some((k) => !['general_medical', 'health_insurance'].includes(k))) throw badRequest(`${held.unsorted[0]!.label} is restricted. Say what kind of information it holds, or leave it out.`);
+        const refused = await packetProblem(ctx, r, held.all); if (refused) throw badRequest(refused);
+      }
       const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)));
       const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), locked: true, lockReason: `Records request ${r.number}`, text: '' });
-      return { patch: { status: 'ready', packet_id: doc.id, packet_sha256: doc.sha256, some_withheld: items.some((i) => i.state === 'withheld') }, note: `${count(packet.items.length, 'record')}, ${count(packet.pages, 'page')}` };
+      return { patch: { status: 'ready', packet_kinds: held.all, packet_id: doc.id, packet_sha256: doc.sha256, some_withheld: items.some((i) => i.state === 'withheld') }, note: `${count(packet.items.length, 'record')}, ${count(packet.pages, 'page')}` };
     },
   },
   {
@@ -233,7 +259,7 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
   if (v.delivery === 'mail' && m.confidential_address && r.requester === 'member' && m.street && String(v.deliver_to).toLowerCase().includes(String(m.street).toLowerCase()) && !String(m.mailing_street ?? '').toLowerCase().includes(String(m.street).toLowerCase())) throw badRequest('The member’s home address is confidential. Use the mailing address.');
   const items = (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included');
   const disclosure = await disclose(ctx, r, {
-    route: null, on, documentRef: documentId ? `${r.number}, SHA-256 ${r.packet_sha256 ?? ''}`.trim() : String(r.number), categories: categoriesOf(items),
+    route: null, on, documentRef: documentId ? `${r.number}, SHA-256 ${r.packet_sha256 ?? ''}`.trim() : String(r.number), categories: (await packetKinds(ctx, r, items, (r.packet_kinds as string[] | null) ?? [])).all,
     description: items.length ? `${count(items.length, 'record')} released for ${r.number}: ${[...new Set(items.map((i) => i.label.split(' · ')[0]))].join(', ')}` : `Accounting of disclosures for ${r.number}`,
   });
   return { disclosure_id: disclosure };
@@ -242,6 +268,7 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
 async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
   const items = await itemsOf(ctx, r.id);
+  const refused = await packetProblem(ctx, r, (await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), (r.packet_kinds as string[] | null) ?? [])).all); if (refused) throw badRequest(refused);
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
   const shared = await deliver(ctx, r, v, (r.packet_id as string) ?? null);

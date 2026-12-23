@@ -221,6 +221,7 @@ class Builder {
         if (!allowMasked) throw forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`);
         return { sql: `(case when ${columnExpr(field, alias)} is null then null else '•••••' end)`, kind: 'text', label, masked: true };
       }
+      if (field.restrictedBy && !this.options.system && !this.ctx.can('phi.sensitive')) return { sql: `(case when upper(${columnExpr(field, alias)}) = any(${alias}.${field.restrictedBy}) then '•••••' else ${columnExpr(field, alias)} end)`, kind: 'text', label };
       return {
         sql: key === 'id' ? `${alias}.id::text` : columnExpr(field, alias), kind, label, field, ref: field.ref, picklist: field.picklist,
         format: field.type === 'currency' ? 'currency' : field.type === 'percent' ? 'percent' : kind === 'number' ? 'number' : undefined,

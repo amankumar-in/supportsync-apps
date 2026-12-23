@@ -34,6 +34,23 @@ registerDdl(
      task_id uuid, created_by text not null, created_by_name text not null, created_at timestamptz not null, updated_at timestamptz not null)`,
   `alter table portal_todo add column if not exists overdue_task_id uuid`,
   `alter table portal_todo add column if not exists spanish jsonb`,
+  // Whether the member was told by text or email, and why not when they were not.
+  `alter table portal_todo add column if not exists notice jsonb`,
+  // The Episode the to-do belongs to, and the fact a confirm to-do asks about.
+  `alter table portal_todo add column if not exists episode_id uuid`,
+  `alter table portal_todo add column if not exists fact text`,
+  // Phone, email and address the member sent. Nothing reaches the record, and so no plan form, until staff verify it (PORT-088).
+  `create table if not exists portal_change (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, account_id uuid,
+     patch jsonb not null, status text not null default 'pending', reason text, decided_by_name text, decided_at timestamptz, created_at timestamptz not null, updated_at timestamptz not null)`,
+  `create unique index if not exists portal_change_pending_idx on portal_change (agency_id, member_id) where status = 'pending'`,
+  // A file being sent in pieces, so that a dropped connection loses one piece and not the whole photo (PORT-091). Removed once filed, or after two days.
+  `create table if not exists portal_upload (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, todo_id uuid not null, account_id uuid,
+     name text not null, size integer not null, sha256 text not null, received integer not null default 0, created_at timestamptz not null)`,
+  `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
+  // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
+  `alter table portal_todo add column if not exists source_key text`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
   `create table if not exists portal_message (

@@ -28,9 +28,6 @@ async function safely<T>(part: string, fallback: T, work: () => Promise<T>): Pro
   catch (error) { if (error instanceof HttpError) throw error; console.error(`Member website: ${part} is not available`, error); return fallback; }
 }
 
-/** The web page that fills in a form through a link is not built yet, so forms are listed but opened with staff help. */
-export const FORM_PAGE_READY = false;
-
 async function staffNames(agencyId: string, ids: Array<string | null | undefined>): Promise<Map<string, { first: string; name: string; title: string | null }>> {
   const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
   if (!wanted.length) return new Map();
@@ -239,6 +236,12 @@ export async function signVisitConsent(view: View, id: string) {
   return openRequest(view, await startVisitConsent(view, type, view.lang === 'es' ? 'spanish' : 'english'));
 }
 
+/** "Choose what we may text you about": the agency's own texting agreement, signed on the member website. */
+export async function signTextAgreement(view: View) {
+  noPreview(view); if (!view.self) throw neutral();
+  return openRequest(view, await startVisitConsent(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english'));
+}
+
 /** Opens the signing screen for the signed-in signer. The signing module still runs every one of its own checks. */
 export async function openToSign(view: View, signerId: string) {
   noPreview(view);
@@ -246,6 +249,8 @@ export async function openToSign(view: View, signerId: string) {
   await assertAllowed(view, { scope: 'todos' }, 'sign');
   const line = isUuid(signerId) ? (await signerLines(view)).find((l) => l.id === signerId) : undefined;
   if (!line) throw neutral();
+  // A consent or release signed here needs the member's password again for this document (FORM-202).
+  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
@@ -259,7 +264,7 @@ export async function listForms(view: View) {
   return safely('forms', [], async () => {
     const rows = await query<{ id: string; form_name: string; due_date: string | null }>(
       `select id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
-    return rows.map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: FORM_PAGE_READY }));
+    return rows.map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
   });
 }
 
@@ -268,6 +273,15 @@ export async function callMeAboutForm(view: View, id: string) {
   const form = (await listForms(view)).find((f) => f.id === id);
   if (!form) throw neutral();
   await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call');
+  return { ok: true };
+}
+
+/** "Call me instead" on something to sign (PORT-082). The request stays open; a person calls. */
+export async function callMeAboutSign(view: View, id: string) {
+  noPreview(view);
+  const item = (await listToSign(view)).find((s) => s.id === id);
+  if (!item) throw neutral();
+  await followUp(view, `Call the member about signing “${item.title}”`, 'Reason: the member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
   return { ok: true };
 }
 
@@ -309,7 +323,7 @@ export async function downloadDocument(view: View, id: string): Promise<{ name: 
 }
 
 /** A file sent for an upload to-do. Checked like every other upload, fingerprinted, and filed as member reported. */
-export async function storeUpload(view: View, fileName: string, received: Received): Promise<{ name: string; mime: string; size: number; sha256: string; document_id: string | null }> {
+export async function storeUpload(view: View, fileName: string, received: Received, about: { /** The request it answers, in its own words. */ asked?: string | null; episodeId?: string | null } = {}): Promise<{ name: string; mime: string; size: number; sha256: string; document_id: string | null }> {
   const name = cleanName(fileName);
   const { mime } = checkFileType(name, received.head);
   const kept = await keepBlob(view.agency.id, received, mime);
@@ -317,9 +331,10 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
   let documentId: string | null = null;
   if (has(view, 'documents')) {
     try {
-      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id), {
-        name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.`,
-        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }], sensitive: view.member.is_minor_consent,
+      // The document service answers with the new record, so this write may read back what it filed (and only that: nothing here is shown to the member).
+      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id, ['document.view', 'member.view', 'phi.sensitive']), {
+        name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.${about.asked ? ` Request: ${about.asked}` : ''}`,
+        tags: ['member reported', 'member-supplied'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive: view.member.is_minor_consent,
       });
       documentId = doc.id;
     } catch (error) { console.error('Member website: the upload was kept but could not be filed as a document', error); }
@@ -342,7 +357,7 @@ export async function carePlan(view: View) {
         where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and summary_shared_at is not null order by version desc nulls last, created_at desc limit 1`, [view.agency.id, view.member.id]);
     if (!plan) return { available: true, shared: false };
     const goals = await query<{ id: string; goal: string; member_words: string | null; status: string | null; target_date: string | null; progress_pct: number | null }>(
-      `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
+      `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and coalesce(withheld, false) = false order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const actions = await query<{ goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
       `select goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const staff = await staffNames(view.agency.id, actions.map((a) => a.responsible_user_id));

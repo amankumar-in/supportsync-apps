@@ -130,7 +130,7 @@ export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
   start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
 }
-export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null } | { ok: false; reason: NotSent };
+export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null; /** Only "Please call us". */ call_us?: true } | { ok: false; reason: NotSent };
 
 /**
  * Writes one message to a member about an appointment, if they allow it. Nothing is sent.
@@ -169,7 +169,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   if (mostSensitive(member)) {
     // An offer or a "taken" notice makes no sense without its time: staff call instead.
     if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };
-    return { ok: true, channel, to, language: lang, send_after: sendAfter, ...callUsWords(agency.name, lang, channel) };
+    return { ok: true, channel, to, language: lang, send_after: sendAfter, call_us: true, ...callUsWords(agency.name, lang, channel) };
   }
   const settings = schedulingSettings(agency);
   const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
@@ -236,10 +236,14 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
 
+/** Tells the member what became of a booking, a change or a request. Reminders, offers and surveys are ours to start, so the limits hold them. */
+const ANSWERS: MemberMessagePurpose[] = ['created', 'changed', 'cancelled', 'slot_filled', 'request_accepted', 'request_proposed', 'request_declined'];
 /** Writes and queues one message to a member about an appointment, if they allow it. */
 export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: MemberMessagePurpose, options: MemberMessageOptions = {}): Promise<MemberMessageResult> {
   const made = await composeMemberMessage(agency, row, memberId, purpose, options);
   if (!made.ok) return { queued: false, reason: made.reason };
-  await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now() });
+  await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now(),
+    // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.
+    meta: { recheck: true, use: 'appointment', ...(ANSWERS.includes(purpose) ? { answer: true } : {}), person_object: 'member', person_id: memberId, purpose: made.call_us ? 'sensitive' : 'operational', staff_body: made.body, staff_subject: made.subject, from_template: true } });
   return { queued: true, channel: made.channel, send_after: made.send_after };
 }

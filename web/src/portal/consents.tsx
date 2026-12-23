@@ -10,7 +10,7 @@ import { ReadAloud } from '../platform/ReadAloud';
 import { papi, portalDownload, type MyConsent, type MyConsents } from './api';
 import { longDate, usePortal } from './context';
 import { Loading, Trouble } from './pages';
-import { Card } from './parts';
+import { BackLink, Card } from './parts';
 import { say } from './say';
 
 function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () => void }) {
@@ -70,14 +70,14 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
 }
 
 export function ConsentsPage() {
-  const { t, lang } = usePortal(); const queries = useQueryClient(); const navigate = useNavigate();
+  const { t, lang } = usePortal(); const queries = useQueryClient();
   const q = useQuery({ queryKey: ['portal-consents', lang], queryFn: () => papi<MyConsents>(`/api/portal/consents?language=${lang}`) });
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   const done = () => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); };
   return (
     <>
-      <Button type="link" className="pt-back" onClick={() => navigate(-1)}>{t.back}</Button>
+      <BackLink to="/my/settings" label={t.backSettings} />
       <h1 className="pt-hello">{t.consents}</h1>
       {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
       {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}

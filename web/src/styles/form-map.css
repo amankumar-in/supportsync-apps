@@ -1,0 +1,27 @@
+/* The map of a plan's form in the console: boxes over the page, and the panel of one box. The page is white paper in both themes; the boxes are drawn in the page's own points. */
+.fm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-24); margin-bottom: var(--ss-12); }
+.fm-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.fm-key i { width: 12px; height: 12px; border: 1px solid; border-radius: 2px; }
+.fm-scroll { overflow: auto; padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.fm-box { display: block; width: 100%; height: 100%; padding: 0; border: 0.9px solid; border-radius: 1px; cursor: pointer; }
+.fm-box.is-open, .fm-key .is-open { border-color: var(--ss-warn); background: color-mix(in srgb, var(--ss-warn) 24%, transparent); }
+.fm-box.is-record, .fm-key .is-record { border-color: var(--ss-focus); background: color-mix(in srgb, var(--ss-focus) 24%, transparent); }
+.fm-box.is-staff, .fm-key .is-staff { border-color: var(--ss-good); background: color-mix(in srgb, var(--ss-good) 24%, transparent); }
+.fm-box.is-never, .fm-key .is-never { border-color: var(--ant-color-text-tertiary); background: var(--ant-color-fill-secondary); }
+.fm-box.is-at { box-shadow: inset 0 0 0 2px var(--ss-coral); background: var(--ss-coral-soft); }
+/* The page is long: what is worked on stays beside it. */
+@media (min-width: 901px) { .fm-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; } }
+.fm-box:focus-visible { outline: 1.5px solid var(--ss-coral); }
+.fm-list { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; }
+.fm-list button { display: grid; width: 100%; gap: var(--ss-4); padding: var(--ss-8) 0; border: 0; border-bottom: 1px solid var(--ss-line); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.fm-list button:hover b { text-decoration: underline; }
+.fm-list b { font-weight: 600; overflow-wrap: anywhere; }
+.fm-list small { color: var(--ant-color-text-secondary); }
+.fm-panel { display: grid; gap: var(--ss-16); }
+.fm-panel h3 { margin: 0; font-size: var(--ss-text-body); font-weight: 600; overflow-wrap: anywhere; }
+.fm-panel p { margin: 0; }
+.fm-now { display: grid; gap: var(--ss-4); justify-items: start; }
+.fm-guess { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.fm-label { display: grid; gap: var(--ss-4); font-weight: 600; }
+.fm-do { display: flex; justify-content: flex-end; gap: var(--ss-8); }
+@media (max-width: 600px) { .fm-list button { min-height: 44px; } }

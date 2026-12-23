@@ -1,7 +1,7 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
 import { supervisorFor } from '../workforce/supervisor.js';
-import { plainWords } from '../../lib/words.js';
+import { plainWords, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -46,8 +46,8 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
   }
   return createRecord(ctx, 'task', {
-    subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
-    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ?? null,
+    subject: usDays(input.subject).slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
+    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links,
   }, { system: true });
 }
@@ -58,7 +58,7 @@ export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
 
 /** In-app notification. Text must be neutral: no member name and no health detail. */
 export async function notify(ctx: Ctx, userId: string | null | undefined, title: string, body: string, link?: string): Promise<void> {
-  if (!userId || userId === ctx.user.id) return; plainWords('A notification', title, body);
+  if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body);
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
   if (!member.length) return;
   await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);
@@ -79,9 +79,16 @@ export async function taskAssignee(ctx: Ctx, who: string | undefined, authorId: 
 
 // ----- Review queue -----
 export interface ReviewInput { type: string; object: string; record_id: string; summary: string; member_id?: string | null; episode_id?: string | null; reviewer_id?: string | null; due_date?: string | null; checklist?: unknown }
+/** The person the agency named for this kind of review, for the case's program first. Never the author, and nobody who has left. */
+async function namedReviewer(ctx: Ctx, input: ReviewInput): Promise<string | null> {
+  const lines = settingsOf(ctx).reviewers.filter((l) => l.type === input.type && l.user_id !== ctx.user.id); if (!lines.length) return null;
+  const [e] = input.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, input.episode_id]) : [];
+  for (const line of [...lines.filter((l) => l.program_id && l.program_id === e?.program_id), ...lines.filter((l) => !l.program_id)]) if ((await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, line.user_id])).length) return line.user_id;
+  return null;
+}
 /** Puts something in a supervisor's queue. A returned item that is sent again reopens the same item with a new round. */
 export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
-  const reviewer = input.reviewer_id ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
+  const reviewer = input.reviewer_id ?? (await namedReviewer(ctx, input)) ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
   if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
   const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
     `select id, status, round, history from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`,

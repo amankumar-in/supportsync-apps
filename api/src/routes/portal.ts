@@ -19,8 +19,12 @@ import { askRefill, health, newResults } from '../modules/portal/health.js';
 import { myConsents, setElectronic, stopConsent } from '../modules/consents/portal.js';
 import { getProfile, PROFILE_FIELDS, saveProfile, type ProfileInput } from '../modules/portal/profile.js';
 import * as portal from '../modules/portal/service.js';
+import { UPLOAD_CATEGORIES } from '../modules/portal/access.js';
 import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
 import { receiveCard } from '../modules/cards/receive.js';
+import { decideChange } from '../modules/portal/changes.js';
+import { addPiece, finishUpload, startUpload, UPLOAD_PIECE } from '../modules/portal/uploads.js';
+import { staffQueue } from '../modules/portal/queue.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
@@ -37,15 +41,18 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
-  const [todos, toSign, forms, appointments, unread, fresh] = await Promise.all([
+  const [todos, toSign, forms, appointments, unread, fresh, balance] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
     quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),
     quiet(() => portal.unreadMessages(view), 0),
     quiet(() => newResults(view), 0),
+    // What the member owes, for someone who may see bills (PORT-076). The sum itself comes from memberAccount.
+    view.scopes.includes('billing') ? quiet(async () => { const b = await portalBilling(view); return b.available ? b.balance : 0; }, 0) : 0,
   ]);
-  return { todos: todos.open, waiting: todos.waiting, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, unread, newResults: fresh };
+  const visitsToAnswer = appointments.upcoming.filter((a) => a.can_confirm && a.response === 'no_reply').length;
+  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, unread, newResults: fresh, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */
@@ -77,21 +84,34 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/home', async (request) => home(await portal.requireView(request)));
 
   app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
+  app.get<{ Params: { id: string } }>('/api/portal/todos/:id', async (request) => portal.getTodo(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/respond', async (request) => portal.respondTodo(await portal.requireView(request), id.parse(request.params).id,
     z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/call-me', async (request) => portal.callMeTodo(await portal.requireView(request), id.parse(request.params).id));
   // A to-do that asks for a photo or a paper: the file is kept first, then the to-do is answered with it.
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/upload', async (request) => {
     const view = await portal.requireView(request);
+    const todo = id.parse(request.params).id;
+    // Before anything is kept: a to-do this person may not answer, or already answered, takes no file.
+    await portal.assertCanRespond(view, todo);
     if (!request.isMultipart()) throw badRequest('Choose a file to send.');
     const part = await request.file();
     if (!part) throw badRequest('Choose a file to send.');
+    // What kind of paper it is comes as a field ahead of the file.
+    const category = z.enum(UPLOAD_CATEGORIES).catch('other').parse((part.fields.category as { value?: unknown } | undefined)?.value);
     const received = await receive(part.file);
     try {
-      const file = await wired.storeUpload(view, part.filename || 'Upload', received);
-      return await portal.respondTodo(view, id.parse(request.params).id, { file });
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.uploadAbout(view, todo));
+      return await portal.respondTodo(view, todo, { file, category });
     } finally { await discard(received); }
   });
+
+  // The same file in pieces: a dropped connection sends only what is missing.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: UPLOAD_PIECE + 1024 }, (_request, body, done) => done(null, body));
+  app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,
+    z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body)));
+  app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
+  app.post<{ Params: { id: string } }>('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
 
   app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
@@ -122,6 +142,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/again', async (request) => bookAgain(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.put<{ Params: { id: string } }>('/api/portal/groups/:id', async (request) => registerForGroup(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
+  app.post('/api/portal/prefs/texts', async (request) => wired.signTextAgreement(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
     const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
@@ -146,6 +167,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/portal/sign/:id/call-me', async (request) => wired.callMeAboutSign(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/call-me', async (request) => wired.callMeAboutForm(await portal.requireView(request), id.parse(request.params).id));
 
@@ -165,6 +187,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put('/api/portal/prefs', async (request) => portal.savePrefs(await portal.requireView(request), z.object({
     calls_voicemail: z.boolean().optional(), texts: z.boolean().optional(), email: z.boolean().optional(), mail: z.boolean().optional(), quiet_start: z.string().max(8).nullable().optional(), quiet_end: z.string().max(8).nullable().optional(),
     reading_language: z.string().max(40).optional(), spoken_language: z.string().max(40).optional(), lang: z.enum(['en', 'es']).optional(), best_time: z.string().max(200).nullable().optional(),
+    unsafe_to_text: z.boolean().optional(), safe_number: z.string().max(30).nullable().optional(), discreet: z.boolean().optional(), app_language: z.string().max(5).optional(),
   }).passthrough().parse(request.body) as portal.PrefsInput));
 
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
@@ -212,10 +235,24 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant', async (request) => portal.saveGrant(await staff(request, member(request), 'edit'), member(request), await ofMember(request, 'portal_grant', request.params.grant), grant.parse(request.body)));
   app.post<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_grant', request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
+  app.get('/api/members/portal-queue', async (request) => {
+    const ctx = await requireMember(request);
+    if (!ctx.can('member.view')) throw forbidden('Your role cannot see members.');
+    return staffQueue(ctx, z.object({ member: uuid.optional() }).parse(request.query).member ?? null);
+  });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
-    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional() }).parse(request.body);
+    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
     reply.code(201);
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
+  });
+  app.post<{ Params: { id: string; change: string } }>('/api/members/:id/portal/changes/:change/action', async (request) => {
+    const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+    return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
+  });
+  // The file of an upload to-do that could not be filed in Documents, so nobody is ever asked to verify what they cannot see.
+  app.get<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/file', async (request, reply) => {
+    const file = await portal.staffTodoFile(await staff(request, member(request), 'view'), await ofMember(request, 'portal_todo', request.params.todo));
+    return reply.header('content-type', file.mime).header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(file.data);
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);

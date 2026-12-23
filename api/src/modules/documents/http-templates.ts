@@ -33,7 +33,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
     const body = subject.extend({ body: z.string().max(200_000), name: z.string().max(200).optional(), font_size: z.number().min(9).max(18).optional() }).parse(request.body);
-    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, toSubject(body));
+    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, toSubject(body), true);
     return reply.header('content-type', 'application/pdf').header('content-disposition', disposition('Preview.pdf', true)).header('cache-control', 'no-store').send(Buffer.from(pdf));
   });
 
@@ -57,9 +57,9 @@ export async function templateRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/documents/templates/:id/generate', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = subject.extend({ folder_id: z.string().uuid().nullable().optional(), name: z.string().max(160).optional(), sensitive: z.boolean().optional() }).parse(request.body ?? {});
+    const body = subject.extend({ folder_id: z.string().uuid().nullable().optional(), name: z.string().max(160).optional(), sensitive: z.boolean().optional(), without_held: z.boolean().optional() }).parse(request.body ?? {});
     reply.code(201);
-    return generateLetter(ctx, request.params.id, { ...toSubject(body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive });
+    return generateLetter(ctx, request.params.id, { ...toSubject(body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive, withoutHeld: body.without_held });
   });
 
   // ----- PDF forms -----

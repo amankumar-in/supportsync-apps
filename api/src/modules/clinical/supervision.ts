@@ -12,6 +12,7 @@ import { settingsOf, closeReview, notify, sysUpdate, todayOf } from './common.js
 import { consentUpkeep } from './consents.js';
 import { reviewResponse } from './forms.js';
 import { cosignNote, returnNote } from './notes.js';
+import { remindPlanReviews } from './plan-work.js';
 import { referralUpkeep } from './referrals.js';
 import { addDays } from './rules.js';
 
@@ -171,6 +172,6 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
   const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]);
-  const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays);
-  return { ran: true, today, consents, referrals, cosigns };
+  const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); const planReviews = await remindPlanReviews(ctx);
+  return { ran: true, today, consents, referrals, cosigns, planReviews };
 }

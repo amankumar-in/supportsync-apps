@@ -71,7 +71,7 @@ export async function stopMessagesFor(ctx: Ctx, memberId: string, date: string |
 
 // A date of death typed on the member's record does the same as a death recorded as a transition.
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
-  if (object !== 'member' || type !== 'updated' || !changes.date_of_death?.to || changes.date_of_death.from) return;
+  if (object !== 'member' || !(type === 'created' ? record.date_of_death : type === 'updated' && changes.date_of_death?.to && !changes.date_of_death.from)) return;
   await stopMessagesFor(ctx, record.id, toDay(record.date_of_death)); await (await import('../casework/care-rules.js')).closeAfterDeath(ctx, record.id);
 });
 

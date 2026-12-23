@@ -29,7 +29,7 @@ import { StartFormModal } from '../clinical/forms/StartForm';
 import { RecordForm } from '../../platform/RecordForm';
 import type { ActionResult } from './types';
 import { act } from '../cards/data';
-import { NewChargeDrawer } from '../billing/chargeShared';
+import { NewChargeDrawer } from '../billing/ChargeForm';
 import { PaymentModal } from '../billing/MemberPayment';
 import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';

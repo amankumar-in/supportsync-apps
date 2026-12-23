@@ -7,7 +7,8 @@ import { roleTemplates } from '../../platform/default-roles.js';
 export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
-  'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'dv.roster',
+  'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'dv.roster', 'notes.approve_funds',
+  'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -32,6 +33,12 @@ export async function grantModulePermissions(): Promise<void> {
     }
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
   }
+}
+
+/** Working on plan forms once meant finishing and sending them too. A role an agency made keeps what it could do; from then on the agency splits it as it likes. */
+export async function keepPlanFormRoles(): Promise<void> {
+  await query(`update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || array['plan_form.attest', 'plan_form.finalize']) p) from agency a where a.id = r.agency_id and not r.system and 'plan_form.edit' = any(r.permissions) and not coalesce((a.settings->>'planFormRolesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{planFormRolesKept}', 'true'::jsonb) where not coalesce((settings->>'planFormRolesKept')::boolean, false)`);
 }
 
 /** Community Relations works with partners, not with the people they refer: a referral names a member and their needs. Taken off the standard role once per agency. */

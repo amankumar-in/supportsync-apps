@@ -112,7 +112,10 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     expect(view.form.required).toBe(false);
     await expect(closing.close(admin, row.id)).rejects.toThrow(/closes on or after that day/);
     clock.setClockOffset(new Date('2027-03-22T18:00:00Z').getTime() - Date.now());
+    // Forms asked of the member end with the case, like their to-dos.
+    const [asked] = await db.query<{ id: string }>(`insert into o_form_assignment (agency_id, number, name, member_id, episode_id, status, items, owner_id, created_at, updated_at) values ($1, 'FA-ZZ-1', 'ZZTEST forms', $2, $3, 'open', '[]', $4, now(), now()) returning id`, [A, memberId, episodeId, admin.user.id]);
     const done = await closing.close(admin, row.id);
+    expect((await db.query<{ status: string }>(`select status from o_form_assignment where id = $1`, [asked!.id]))[0]!.status).toBe('cancelled');
     expect(done.closing).toMatchObject({ status: 'closed', closed_by_name: 'Avery Admin' });
     expect(done.episode).toMatchObject({ stage: 'closed', closed_on: '2027-03-20', benefit_end: '2027-03-20', closure_reason: '1', closure_approved_by: supervisor.user.id });
     const [ref] = await db.query<{ loop_status: string; loop_status_date: string; reason: string }>(`select loop_status, to_char(loop_status_date, 'YYYY-MM-DD') as loop_status_date, loop_closure_reason as reason from o_referral where agency_id = $1 and member_id = $2`, [A, memberId]);
