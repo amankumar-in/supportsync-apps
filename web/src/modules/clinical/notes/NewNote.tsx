@@ -58,6 +58,8 @@ export function NewNote() {
       const { template_form_id, narrative, ...rest } = values;
       const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''));
       if (template_form_id) body.template_form_id = template_form_id;
+      // The task this note does the work of is completed when the note is signed.
+      if (task.data && (!task.data.member_id || task.data.member_id === body.member_id)) body.from_task_id = task.data.id;
       if (quick) Object.assign(body, { narrative: narrative?.trim() || null, ...(values.encounter_status !== 'completed' ? { billable: false, start_time: undefined, end_time: undefined, duration_minutes: undefined } : {}) });
       const result = await cPost<{ note: NoteRow; templateSkipped?: string | null }>('/notes', body);
       localStorage.setItem(storeKey, JSON.stringify({ ...last, type: values.type, contact_method: values.contact_method ?? last.contact_method, place_of_service: values.place_of_service ?? last.place_of_service, templates: { ...last.templates, ...(values.type && !quick ? { [values.type]: template_form_id ?? '' } : {}) } }));

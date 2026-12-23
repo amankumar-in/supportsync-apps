@@ -154,4 +154,18 @@ describe.skipIf(!url)('task access and links', () => {
     await engine.updateRecord(admin, 'task', task.id, { status: 'done' });
     expect(await waiting()).not.toContain(next.id);
   });
+
+  it('completes a call task when the note written from it is signed, not before, and finds the note of a next step', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const m = await member({ care_manager_id: ana.user.id });
+    const call = await engine.createRecord(admin, 'task', { subject: 'Zztest call back', type: 'call', member_id: m.id, assignee_id: ana.user.id });
+    const step = '6f0d2c1e-2b3a-4a53-9f0e-0d6b6f2f7a11';
+    const note = await engine.createRecord(ana, 'note', { member_id: m.id, type: 'phone_contact', service_date: '2027-03-01', from_task_id: call.id, next_steps: [{ id: step, text: 'Zztest next', kind: 'staff' }] });
+    const status = async () => (await engine.getRecord(admin, 'task', call.id)).status;
+    expect(await status()).toBe('open');
+    await engine.updateRecord(ana, 'note', note.id, { status: 'signed' }, { system: true });
+    await expect.poll(status).toBe('done');
+    const next = await engine.createRecord(admin, 'task', { subject: 'Zztest next', member_id: m.id, assignee_id: ana.user.id, source: 'Note', source_key: `note_step:${step}` }, { system: true });
+    expect(await runAction(ana, 'get_step_note', { task_id: next.id })).toEqual({ note_id: note.id });
+  });
 });

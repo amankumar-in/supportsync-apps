@@ -24,6 +24,7 @@ import { useSize } from '../../ui/size';
 import { Notice } from '../../ui/Page';
 import { searchBox } from '../../ui/Choose';
 import { RecordFiles } from '../documents/files/RecordFiles';
+import { act } from '../documents/api';
 import { CopyTask } from './CopyTask';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
@@ -64,6 +65,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const added = addedFor.id === taskId ? addedFor.labels : [];
   const setAdded = (labels: string[]) => setAddedFor({ id: taskId, labels });
   const blocker = useQuery({ queryKey: ['record', 'task', t?.blocked_by_id ?? null], queryFn: () => api<TaskRow>(`/api/o/task/${t!.blocked_by_id}`), enabled: Boolean(t?.blocked_by_id), retry: false });
+  const fromNote = useQuery({ queryKey: ['tasks', 'step-note', taskId], queryFn: () => act<{ note_id: string | null }>('get_step_note', { task_id: taskId! }), enabled: Boolean(t?.source_key?.startsWith('note_step:')) }).data?.note_id;
   const [checklist, setChecklistState] = useState<ChecklistItem[]>([]);
   useEffect(() => { if (t) { setSubject(t.subject ?? ''); setDescription(t.description ?? ''); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
   const editable = can('task.edit');
@@ -185,6 +187,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Input.TextArea variant="borderless" className="tk-detail-title" value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open that task</Button> },
+            fromNote ? { tone: 'info' as const, title: 'Next step from a note', action: <Link to={`/notes/${fromNote}`}><Button size="small">Open note</Button></Link> } : null,
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
             complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />

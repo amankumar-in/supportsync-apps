@@ -7,12 +7,14 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, deleteRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { closedLink, mayHear } from './access.js';
 import { isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
+
+const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
 
 registerNotificationEvent({ key: 'task.assigned', group: 'Tasks', label: 'A task is assigned to me', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me in a task comment', defaults: { push: true, email: 'daily' } });
@@ -42,6 +44,16 @@ let installed = false;
 export function installTaskEvents(): void {
   if (installed) return;
   installed = true;
+  // A task that calls for a visit or a contact is done when the note written from it is signed, not when it is opened (TASK-014).
+  // An attempt that reached nobody leaves it open, and a workflow step is finished by its workflow.
+  onRecordEvent(async (event) => {
+    const note = event.record;
+    if (event.object !== 'note' || event.type === 'deleted' || !note.from_task_id) return;
+    if (!['signed', 'pending_cosign'].includes(String(note.status)) || !['completed', ''].includes(String(note.encounter_status ?? ''))) return;
+    const [task] = await query<{ status: string; type: string | null; source: string | null }>(`select status, type, source from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [note.from_task_id, event.ctx.agency.id]);
+    if (!task || ['done', 'cancelled'].includes(task.status) || task.source === 'workflow' || !CONTACT_TYPES.includes(String(task.type))) return;
+    await updateRecord(event.ctx, 'task', String(note.from_task_id), { status: 'done' }, { system: true, reason: `Note ${String(note.number)} signed` });
+  });
   onRecordEvent(async (event) => {
     if (event.object !== 'task' || event.type === 'deleted') return;
     const t = event.record;

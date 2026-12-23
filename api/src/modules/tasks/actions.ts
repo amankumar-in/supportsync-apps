@@ -78,3 +78,19 @@ defineAction({
   input: z.object({}),
   run: waitingTasks,
 });
+
+/** The note a next step came from, when this person can open it. */
+async function stepNote(ctx: Ctx, input: { task_id: string }): Promise<{ note_id: string | null }> {
+  const task = await getRecord(ctx, 'task', input.task_id);
+  const step = String(task.source_key ?? '').startsWith('note_step:') ? String(task.source_key).slice('note_step:'.length) : null;
+  if (!step) return { note_id: null };
+  const [note] = await query<{ id: string }>(`select id::text as id from o_note where agency_id = $1 and deleted_at is null and next_steps @> jsonb_build_array(jsonb_build_object('id', $2::text)) limit 1`, [ctx.agency.id, step]);
+  return { note_id: note && await getRecord(ctx, 'note', note.id).catch(ifMissing) ? note.id : null };
+}
+
+defineAction({
+  name: 'get_step_note', title: 'Find the note a task came from', effect: 'read', permission: ['task.view'],
+  description: 'The note whose next step made this task.',
+  input: z.object({ task_id: z.uuid().describe('The task.') }),
+  run: stepNote,
+});
