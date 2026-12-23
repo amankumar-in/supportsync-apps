@@ -65,6 +65,14 @@ export function ageFrom(dob: unknown): number | null {
 }
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');
 
+/** Whether a birth date makes somebody younger than this many years today, on the agency's day. */
+export function youngerThan(born: unknown, years: number): boolean {
+  if (!born) return false;
+  const day = typeof born === 'string' ? born.slice(0, 10) : (born as { format: (f: string) => string }).format('YYYY-MM-DD');
+  const today = agencyToday();
+  return day > `${Number(today.slice(0, 4)) - years}${today.slice(4)}`;
+}
+
 /** Today's date (YYYY-MM-DD) in the agency's time zone: the day the agency's deadlines and "today" checks count from, wherever the person is sitting. */
 export function agencyToday(): string {
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }

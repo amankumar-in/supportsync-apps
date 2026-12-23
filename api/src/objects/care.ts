@@ -134,7 +134,12 @@ defineObject({
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
     ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
-    bool('is_minor_consent', 'Minor consent', { }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
+    bool('is_minor_consent', 'Minor consent', { }),
+    // Facts about a minor, asked only for one. Emancipation: Family Code 7002. The other is not emancipation and covers medical, vision and dental care only: Family Code 6922.
+    pick('emancipated_basis', 'Emancipated by', 'emancipated_basis', { underAge: { field: 'date_of_birth', years: 18 } }), date('emancipated_on', 'Emancipated on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'emancipated_basis', set: true }] }),
+    ref('emancipation_document_id', 'Proof of emancipation', 'document', { underAge: { field: 'date_of_birth', years: 18 } }),
+    bool('lives_apart_self_supporting', '15 or older, lives apart and manages own money', { underAge: { field: 'date_of_birth', years: 18 }, help: 'May consent to own medical, vision and dental care (Family Code 6922). This is not emancipation.' }),
+    date('lives_apart_confirmed_on', 'Confirmed on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'lives_apart_self_supporting', in: [true] }] }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
   ],
   sections: [
@@ -144,7 +149,7 @@ defineObject({
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
-    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent'] },
+    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent', 'emancipated_basis', 'emancipated_on', 'emancipation_document_id', 'lives_apart_self_supporting', 'lives_apart_confirmed_on'] },
     { key: 'team', label: 'Care team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'site_id', 'pcp_organization_id', 'pcp_name', 'portal_enabled', 'portal_invited_on'] },
     { key: 'work', label: 'Employment and school', columns: 3, collapsed: true, fields: ['employment_status', 'employer_name', 'occupation', 'school_name', 'school_grade'] },
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
@@ -176,6 +181,14 @@ defineObject({
         const [tenant] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
+      }
+      // Emancipation and consent to own care are facts about a minor: they are not put on an adult.
+      if (!ctx.system && (next.emancipated_basis && next.emancipated_basis !== existing?.emancipated_basis || next.lives_apart_self_supporting === true && existing?.lives_apart_self_supporting !== true)) {
+        const born = String(next.date_of_birth ?? existing?.date_of_birth ?? '').slice(0, 10); const today = await todayAt(ctx.query, ctx.agencyId);
+        const field = next.emancipated_basis && next.emancipated_basis !== existing?.emancipated_basis ? 'emancipated_basis' : 'lives_apart_self_supporting';
+        if (!born) throw fieldError(field, 'Enter the date of birth first.');
+        if (born <= `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`) throw fieldError(field, 'This member is 18 or older: an adult needs no emancipation or consent of this kind.');
+        if (field === 'lives_apart_self_supporting' && born > `${Number(today.slice(0, 4)) - 15}${today.slice(4)}`) throw fieldError(field, 'This applies from age 15.');
       }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
       // Placing or lifting a hold has a named user (the audit log) and a reason (MEMB-064).
@@ -219,6 +232,7 @@ defineObject({
     bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority verified date'), user('authority_verified_by', 'Verified by'),
+    ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
@@ -226,7 +240,7 @@ defineObject({
     { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'may_discuss'] },
     { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
-    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
+    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
   listColumns: ['first_name', 'last_name', 'relationship', 'phone', 'is_emergency', 'is_guardian', 'may_discuss', 'valid_until'],
 });

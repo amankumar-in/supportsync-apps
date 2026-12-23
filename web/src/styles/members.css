@@ -129,3 +129,4 @@
 .mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
 .cs-corrected strong { text-decoration: line-through; color: var(--ant-color-text-secondary); }
 .cs-team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cs-people { display: grid; gap: 6px; }

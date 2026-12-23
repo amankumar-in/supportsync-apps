@@ -11,10 +11,11 @@ interface Person { user_id: string; name: string; title: string | null; language
 
 export function AssignDialog({ episodeId, member, onClose }: { episodeId: string; member: string; onClose: (changed: boolean) => void }) {
   const { message } = App.useApp(); const { option } = useMeta(); const client = useQueryClient();
-  const q = useQuery({ queryKey: ['care-manager-choices', episodeId], queryFn: () => act<{ people: Person[] }>('list_care_manager_choices', { episode_id: episodeId }) });
+  const q = useQuery({ queryKey: ['care-manager-choices', episodeId], queryFn: () => act<{ people: Person[]; lead: string | null; backup: string | null }>('list_care_manager_choices', { episode_id: episodeId }) });
   const [form] = Form.useForm<{ role: 'lead' | 'backup'; user_id: string; note?: string }>(); const [busy, setBusy] = useState(false);
   const language = (v: string) => option('language', v)?.label ?? v;
-  const words = (p: Person) => [p.name, `${many(p.cases, 'open case')}${p.limit ? ` of ${p.limit}` : ''}`, p.languages.map(language).join(', '), p.in_program ? '' : 'not in this program'].filter(Boolean).join(' · ');
+  const words = (p: Person) => [p.name, `${many(p.cases, 'open case')}${p.limit ? ` of ${p.limit}` : ''}`, p.languages.map(language).join(', '), p.user_id === q.data?.lead ? 'leads now' : p.user_id === q.data?.backup ? 'backup now' : '', p.in_program ? '' : 'not in this program'].filter(Boolean).join(' · ');
+  const choices = (q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program }));
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return;
     setBusy(true);
@@ -28,7 +29,7 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ role: 'lead' }}>
         <Form.Item name="role" label="Role"><Radio.Group options={[{ value: 'lead', label: 'Lead care manager' }, { value: 'backup', label: 'Backup' }]} /></Form.Item>
         <Form.Item name="user_id" label="Person" rules={[{ required: true, message: 'Person is required.' }]}>
-          <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={(q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program }))} />
+          {choices.length > 0 && choices.length <= 8 ? <Radio.Group className="cs-people" options={choices} /> : <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={choices} />}
         </Form.Item>
         <Form.Item name="note" label="Handoff note" extra="Required when the lead changes. The new lead gets it with a task, and the open tasks of the case move to them."><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
       </Form>

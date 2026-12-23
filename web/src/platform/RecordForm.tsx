@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { agencyToday } from '../lib/format';
+import { agencyToday, youngerThan } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
 import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -135,7 +135,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   // The result follows from the stage chosen here, before the server keeps it.
   const stage = def.stageField ? fields.get(def.stageField) : undefined;
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
+  const visible = (field: FieldDef) => (!field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field))) && (!field.underAge || youngerThan(values?.[field.underAge.field], field.underAge.years));
   const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections

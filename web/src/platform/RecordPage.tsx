@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime, youngerThan } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -78,7 +78,8 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
 function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; said?: string[] }) {
   const { can } = useMeta(); const [all, setAll] = useState(false);
   // A link the software made to a record this person's role cannot open is left out.
-  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
+  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined))
+    && (!field.underAge || youngerThan(record[field.underAge.field], field.underAge.years));
   const filled = (f: FieldDef) => { const v = def.kept && record[f.key] === false ? null : record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
   const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))

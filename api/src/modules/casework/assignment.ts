@@ -32,7 +32,7 @@ defineAction({
   name: 'list_care_manager_choices', title: 'List who can lead a case', effect: 'read', permission: ['episode.edit'],
   description: 'Every active staff member with their open cases, languages and whether they work in the program of the case.',
   input: z.object({ episode_id: z.uuid('Episode is required.').describe('The case.') }),
-  run: async (ctx, i) => { const e = await getRecord(ctx, 'episode', i.episode_id); return { people: await candidates(ctx, (e.program_id as string | null) ?? null) }; },
+  run: async (ctx, i) => { const e = await getRecord(ctx, 'episode', i.episode_id); return { people: await candidates(ctx, (e.program_id as string | null) ?? null), lead: (e.care_manager_id as string | null) ?? null, backup: (e.backup_care_manager_id as string | null) ?? null }; },
 });
 
 defineAction({

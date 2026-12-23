@@ -92,7 +92,7 @@ export function Caseload() {
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },
     { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : noDate(c, 'care_plan')) },
     { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
-    ...(can('episode.edit') ? [{ title: '', key: 'assign', render: (_: unknown, c: CaseRow) => <Button size="small" onClick={() => setAssigning(c)}>Reassign</Button> }] : []),
+    ...(can('episode.edit') ? [{ title: '', key: 'assign', fixed: 'right' as const, render: (_: unknown, c: CaseRow) => <Button size="small" onClick={() => setAssigning(c)}>Reassign</Button> }] : []),
   ];
 
   return (
