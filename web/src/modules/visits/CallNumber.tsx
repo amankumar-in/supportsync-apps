@@ -5,8 +5,9 @@ import type { VisitView } from './api';
 
 /** A number the member confirmed in this visit goes first; otherwise the one on file that may be called. */
 export const numberOf = (v: VisitView): string | null => v.checks.callback?.phone ?? v.member?.call.phone ?? null;
-export function CallNumber({ v }: { v: VisitView }) {
-  const phone = numberOf(v); if (!phone) return <span>{v.member?.call.why ?? 'No phone number is on file.'}</span>; const notes = v.member?.call.notes ?? [];
+type Call = { phone: string | null; notes: string[]; why: string | null };
+export function CallNumber({ v, call }: { v?: VisitView; /** A member of a group: their own number. */ call?: Call }) {
+  const of = call ?? v?.member?.call; const phone = call ? call.phone : v ? numberOf(v) : null; if (!phone) return <span>{of?.why ?? 'No phone number is on file.'}</span>; const notes = of?.notes ?? [];
   return <span className="vv-call"><a href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{formatPhone(phone)}</a>{notes.length > 0 && <b>{notes.join(', ')}</b>}</span>;
 }
 

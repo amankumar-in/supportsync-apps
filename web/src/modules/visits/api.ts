@@ -18,7 +18,9 @@ export interface Person { name: string; role: string }
 export interface Said extends Person { agreed: boolean; at?: string; spoken?: boolean }
 /** Recording of a phone or in-person session, with the staff member's own device. */
 export interface Here { id: string; state: 'on' | 'paused'; started_at: string; by: string; consents: Said[] }
+export interface GroupMember { id: string; name: string; /** The name they joined under. */ as: string | null; inside: boolean; came: boolean; minutes: number; consent: 'on_file' | 'waiting' | 'missing'; identity: (Stamp & { identifiers: string[] }) | null; location: (Stamp & { description: string; state: string; atHome?: boolean }) | null; safetyHold: boolean; call: { phone: string | null; notes: string[]; why: string | null }; lastKnownPlace: string | null; attendance: string | null }
 export interface VisitView {
+  /** The members of a group visit, each with their own checks. */ group: { members: GroupMember[]; hidden: number; unknown: Array<{ id: string; name: string; inside: boolean }>; eventRef: string; topic: string; rollCallAt: string | null; session: { id: string; number: string; status: string } | null } | null;
   id: string; place: 'video' | 'phone' | 'in_person'; people: Person[]; byHand: { start: string; minutes: number; phone: string; people: Person[]; byName: string; at: string } | null; here: Here | null;
   status: 'not_started' | 'open' | 'ended'; modality: 'video' | 'audio_only'; locked: boolean; hasPasscode: boolean; startedAt: string | null; endedAt: string | null;
   appointment: { id: string; occurrence: string | null; title: string; start: string; end: string; timeZone: string; status: string; staffId: string | null; staffName: string | null; noteId: string | null };
@@ -62,7 +64,7 @@ export const setModality = (id: string, modality: 'video' | 'audio_only') => api
 export const logFallback = (id: string, what: 'called_callback_number' | 'resent_link' | 'other', note?: string | null) => api<VisitView>(`/api/visits/${id}/fallback`, { json: { what, note: note ?? null } });
 export const setOutcome = (id: string, outcome: string, note?: string | null) => api<VisitView>(`/api/visits/${id}/outcome`, { json: { outcome, note: note ?? null } });
 export const correctLog = (id: string, entryId: number, reason: string, correction: string) => api<VisitView>(`/api/visits/${id}/log/corrections`, { json: { entryId, reason, correction } });
-export const sendInvite = (id: string, channel: 'sms' | 'email') => api<{ sent: boolean; heldUntil: string | null; reasons: string[] }>(`/api/visits/${id}/invite`, { json: { channel } });
+export const sendInvite = (id: string, channel: 'sms' | 'email') => api<{ sent: boolean; heldUntil: string | null; reasons: string[]; /** In a group: how many it went to, and who was left out and why. */ reached?: number; of?: number; missed?: Array<{ name: string; reasons: string[] }> }>(`/api/visits/${id}/invite`, { json: { channel } });
 export const publicInfo = (room: string, guest: string | null) => api<PublicInfo>(`/api/public/visit/${room}${guest ? `?g=${encodeURIComponent(guest)}` : ''}`);
 export const publicJoin = (room: string, body: Record<string, unknown>) => api<Seat>(`/api/public/visit/${room}/join`, { json: body });
 export const saveStaffNotes = (id: string, text: string) => api<{ at: string }>(`/api/visits/${id}/staff-notes`, { json: { text } });

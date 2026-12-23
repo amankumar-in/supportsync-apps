@@ -10,6 +10,7 @@ import { invalidateAgencySetup, picklistOptions } from '../../platform/engine.js
 import { listProcessors } from '../platform-console/processors.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { prerequisites } from './capture.js';
+import * as group from './group.js';
 import * as here from './here.js';
 import * as rec from './recordings.js';
 import * as visits from './service.js';
@@ -25,6 +26,12 @@ const people = z.array(z.object({ name: z.string().trim().min(1, 'Name is requir
 const said = z.array(z.object({ name: z.string().trim().min(1, 'Name is required.').max(80).describe('Name of the person.'), role: z.string().trim().min(1, 'Role is required.').max(60).describe('Role of the person.'), agreed: z.boolean().describe('What this person said.') })).max(12).describe('What each person answered when staff asked aloud. Never enter an answer nobody gave.');
 const askConsent = z.boolean().optional().describe('True when staff ask for spoken telehealth consent as the first thing in the session.');
 
+defineAction({
+  name: 'confirm_group_member', title: 'Confirm member', effect: 'change', permission: ['calendar_event.view'], description: 'In a group visit: records which person in the room a member is, how identity was confirmed, and where the member is now. Only what staff checked themselves.',
+  input: z.object({ visit_id: visit, member_id: z.uuid({ error: 'Member is required.' }).describe('A member on the roster.'), seat_id: z.uuid().nullish().describe('The person in the visit this member is, from group.unknown.'), identifiers: z.array(z.string().max(120)).max(20).describe('What was checked, from the list of the visit.'), place: z.string().trim().max(300).nullish().describe('Where the member is right now.'), state: z.string().trim().max(2).nullish().describe('State, two letters.'), at_home: z.boolean().optional().describe('The member is at home.') }),
+  run: (ctx, i) => group.confirmGroupMember(ctx, i.visit_id, i),
+});
+defineAction({ name: 'start_group_note', title: 'Write group note', effect: 'draft', permission: ['calendar_event.view', 'group_session.create'], description: 'Opens the group session for the notes of a group visit, filled in with attendance and minutes. Attendance is taken first.', input: z.object({ visit_id: visit }), run: (ctx, i) => group.startGroupNote(ctx, i.visit_id) });
 defineAction({ name: 'start_session', title: 'Start session', effect: 'change', permission: ['calendar_event.view'], description: 'Starts a phone or in-person session of an appointment and records who takes part.', input: z.object({ visit_id: visit, people, ask_consent: askConsent }), run: (ctx, i) => visits.startSession(ctx, i.visit_id, i) });
 defineAction({ name: 'set_session_people', title: 'Edit participants', effect: 'change', permission: ['calendar_event.view'], description: 'Changes the list of people in a phone or in-person session. A running recording pauses until a new person has answered.', input: z.object({ visit_id: visit, people }), run: (ctx, i) => visits.setPeople(ctx, i.visit_id, i.people) });
 defineAction({ name: 'end_session', title: 'End session', effect: 'change', permission: ['calendar_event.view'], description: 'Ends a phone or in-person session. The outcome is recorded after it.', input: z.object({ visit_id: visit }), run: (ctx, i) => visits.endSession(ctx, i.visit_id) });

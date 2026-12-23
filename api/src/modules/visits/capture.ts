@@ -4,6 +4,7 @@
 // switches), the kind of session (program, role, note type), the member (safety hold, sensitive records, who may agree) and the consents.
 // Nothing overrides a missing item, and every refusal leaves the way by hand open. Precedents: Abridge and Nuance DAX (consent before
 // capture), Epic (Haiku ambient), Zoom for Healthcare (recording question to everyone). Requirements: docs/requirements, TELE-070 to 094.
+import { membersOn } from './who.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -107,10 +108,10 @@ export interface Session { visit: VisitRow; programId: string | null; noteType: 
 /** What the rules need to know about a session. */
 export async function sessionOf(visit: VisitRow): Promise<Session> {
   const noteId = visit.note_id;
-  const [row] = await query<{ program_id: string | null; note_type: string | null; member_ids: string[] | null }>(
-    `select coalesce(n.program_id, e.program_id, p.program_id) as program_id, n.type as note_type, e.member_ids from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 where e.id = $1 and e.agency_id = $2`,
+  const [row] = await query<{ program_id: string | null; note_type: string | null; member_ids: string[] | null; roster: unknown }>(
+    `select coalesce(n.program_id, e.program_id, p.program_id) as program_id, n.type as note_type, e.member_ids, e.roster from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 where e.id = $1 and e.agency_id = $2`,
     [visit.event_id, visit.agency_id, noteId, visit.episode_id]);
-  const ids = [...new Set([visit.member_id, ...(Array.isArray(row?.member_ids) ? row!.member_ids : [])].filter((x): x is string => Boolean(x)))];
+  const ids = membersOn({ ...row, member_id: visit.member_id });
   const members = ids.length ? await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [visit.agency_id, ids]) : [];
   return { visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: await tagsOf(visit.agency_id, members, visit.episode_id, noteId) };
 }

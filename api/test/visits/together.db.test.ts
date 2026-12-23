@@ -116,6 +116,36 @@ describe.skipIf(!url)('together in a visit', () => {
     expect(times.map((t) => t.role).sort()).toEqual(['host', 'member']); expect(times.find((t) => t.role === 'member')!.seconds).toBeGreaterThanOrEqual(900); expect(times.find((t) => t.role === 'member')!.seconds).toBeLessThan(960); r.host.close();
   });
 
+  it('confirms each member of a group for themselves, holds the group for nobody, and hands attendance to the roll call and the group note', async () => {
+    h.setNow('2027-06-29T17:00:00Z'); const zed = await h.member({ last_name: 'Vega Group' }); const nova = await h.member({ first_name: 'ZZTEST Nova', last_name: 'Quist' }, []); const late = await h.member({ first_name: 'ZZTEST Lou', last_name: 'Late' });
+    const at = new Date('2027-06-29T17:00:00Z'); const event = String((await h.actions.createEvent(h.ana, { title: 'Cooking group', kind: 'appointment', is_group: true, capacity: 5, roster: [zed, nova, late].map((member_id) => ({ member_id, status: 'enrolled' })), staff_id: h.ana.user.id, start_at: at.toISOString(), end_at: new Date(at.getTime() + 45 * 60_000).toISOString(), location_type: 'telehealth' } as never, { override_reason: 'Test' } as never)).event!.id);
+    const { id } = await h.visits.openForEvent(h.ana, event); const [e] = await h.db.query<{ telehealth_room: string }>(`select telehealth_room from o_calendar_event where id = $1`, [event]); const view = () => h.visits.visitView(h.ana, id);
+    // Nova has not consented: the group starts, and it stands on Nova's line only.
+    const host = await h.connect((await h.visits.staffSeat(h.ana, id)).ticket); let v = await view(); expect(v.late).toBe(false); expect(v.group!.members.map((m) => [m.name, m.consent, m.came])).toEqual([['ZZTEST Lou Late', 'on_file', false], ['ZZTEST Nova Quist', 'missing', false], ['ZZTEST Zed Vega Group', 'on_file', false]]);
+    const seats = []; const people = []; for (const name of ['Zed', 'N.']) { const s = await h.visits.publicJoin(e!.telehealth_room, { name }); const c = await h.connect(s.ticket); host.send({ t: 'admit', seat: s.seatId }); await c.until((m) => m.t === 'welcome'); seats.push(s); people.push(c); }
+    expect((await view()).group!.unknown.map((u) => u.name)).toEqual(['Zed', 'N.']); const confirm = (member_id: string, seat_id: string | null, more = {}) => h.run(h.ana, 'confirm_group_member', { visit_id: id, member_id, seat_id, identifiers: v.checks.identity.options.slice(0, 2), ...more } as never);
+    await expect(confirm(await h.member(), seats[0]!.seatId)).rejects.toThrow(/roster/); await expect(confirm(zed, seats[0]!.seatId, { identifiers: [] })).rejects.toThrow(/identi/i); await expect(confirm(zed, seats[0]!.seatId, { place: 'Library' })).rejects.toThrow(/State/);
+    await confirm(zed, seats[0]!.seatId, { place: 'Library, Lompoc', state: 'ca' }); await expect(confirm(nova, seats[0]!.seatId)).rejects.toThrow(/already confirmed/); await confirm(nova, seats[1]!.seatId);
+    v = await view(); expect(v.group!.unknown).toEqual([]); expect(v.group!.members.find((m) => m.id === zed)).toMatchObject({ as: 'Zed', inside: true, location: { description: 'Library, Lompoc', state: 'CA' } });
+    // Zed drops out and comes back under the same name: still Zed.
+    h.setNow('2027-06-29T17:10:00Z'); people[0]!.close(); await expect.poll(async () => (await view()).group!.members.find((m) => m.id === zed)!.inside).toBe(false); const again = await h.visits.publicJoin(e!.telehealth_room, { name: 'Zed' }); const back = await h.connect(again.ticket); host.send({ t: 'admit', seat: again.seatId }); await back.until((m) => m.t === 'welcome');
+    expect((await view()).group).toMatchObject({ unknown: [] });
+    // Somebody who came without consent holds the end, somebody who never came does not.
+    h.setNow('2027-06-29T17:40:00Z'); await expect(h.visits.setOutcome(h.ana, id, { outcome: 'completed' })).rejects.toThrow(/Nova/); await h.consent(nova, 'telehealth_video'); await h.visits.setOutcome(h.ana, id, { outcome: 'completed' });
+    await expect(h.run(h.ana, 'start_group_note', { visit_id: id } as never)).rejects.toThrow(/attendance/); v = await view(); await h.run(h.ana, 'confirm_group_roll_call', { event_id: v.group!.eventRef, topic: 'Soup', started_at: new Date(v.startedAt!).toISOString(), marks: [{ member_id: zed, attendance: 'attended', evidence: 'remote_identity' }, { member_id: nova, attendance: 'left_early' }, { member_id: late, attendance: 'absent' }] } as never);
+    const note = await h.run(h.ana, 'start_group_note', { visit_id: id } as never) as { id: string }; expect(await h.run(h.ana, 'start_group_note', { visit_id: id } as never)).toEqual(note); const row = await h.engine.getRecord(h.admin, 'group_session', note.id) as unknown as { attendees: Array<{ member_id: string; attendance: string; minutes: number | null }> };
+    expect(row.attendees.find((x) => x.member_id === late)).toMatchObject({ attendance: 'absent', minutes: null }); expect(row.attendees.find((x) => x.member_id === zed)!.minutes).toBeGreaterThanOrEqual(39); expect((await view()).group!.session).toMatchObject({ id: note.id }); for (const c of [host, people[1]!, back]) c.close();
+  });
+
+  it('asks a member who joins later about an observer who is already there, and tells only staff about a no', async () => {
+    const r = await h.inRoom(await h.member(), '2027-06-30T16:00:00Z'); const care = await import('../../src/modules/visits/care.js'); await care.inviteStaff(h.ana, r.id, h.ben.user.id, 'observe'); const seat = await h.visits.staffSeat(h.ben, r.id); const ben = await h.connect(seat.ticket);
+    r.host.send({ t: 'admit', seat: seat.seatId }); await r.guest.until((m) => m.t === 'observe' && m.state === 'asking'); r.guest.send({ t: 'observe_answer', seat: seat.seatId, agree: true }); await ben.until((m) => m.t === 'welcome' && m.state === 'admitted');
+    const late = await h.visits.publicJoin(r.room, { name: 'Late L.' }); const lou = await h.connect(late.ticket); r.host.send({ t: 'admit', seat: late.seatId }); expect(await lou.until((m) => m.t === 'observe')).toMatchObject({ state: 'asking', name: 'Ben Cho' });
+    expect(await ben.until((m) => m.t === 'welcome')).toMatchObject({ state: 'waiting' }); await r.guest.until((m) => m.t === 'peer_left' && m.id === seat.seatId);
+    lou.send({ t: 'observe_answer', seat: seat.seatId, agree: false }); await r.host.until((m) => m.t === 'observe' && m.state === 'declined'); await ben.until((m) => m.t === 'message' && /declined/.test(m.text)); expect(r.guest.got.some((m) => m.t === 'observe' && m.state === 'declined')).toBe(false);
+    for (const c of [ben, lou, r.host, r.guest]) c.close();
+  });
+
   it('puts a document to sign on the member’s own screen, only after staff confirmed who they are', async () => {
     const esign = await import('../../src/modules/documents/esign.js'); const m = await h.member(); const r = await h.inRoom(m, '2027-05-18T16:00:00Z');
     const request = await esign.createRequest(h.admin, { memberId: m, name: 'ZZTEST release', text: { title: 'ZZTEST release', body: 'ZZTEST I agree.', footer: 'ZZTEST' }, signers: [{ kind: 'member', name: 'Zztest Vega', member_id: m }] } as never); await esign.sendRequest(h.admin, request.id, { quiet: true });

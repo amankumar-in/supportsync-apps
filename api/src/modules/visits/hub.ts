@@ -295,9 +295,19 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   }
 }
 
+/** Somebody who watches goes back to the waiting room when another member arrives, until that member said yes too. */
+async function askAboutObservers(room: Room, by: Conn, member: Conn, v: VisitRow): Promise<void> {
+  for (const o of admitted(room).filter((x) => x.seat.role === 'staff' && x.seat.guest_role === OBSERVER)) {
+    o.seat = await touchSeat(o.seat.id, { state: 'waiting' }); broadcast(room, { t: 'peer_left', id: o.seat.id }); welcome(room, o, v, ''); send(o, { t: 'message', text: 'Another member joined. You return when they agree to an observer.', from: by.seat.name });
+    room.observing.set(o.seat.id, new Map([[member.seat.id, false]])); await writeLog(v, { kind: 'left', seat: o.seat }); await writeLog(v, { kind: 'observer_asked', seat: member.seat, detail: { observer: o.seat.name } });
+    send(member, { t: 'observe', state: 'asking', seat: o.seat.id, name: o.seat.name }); for (const h of admitted(room).filter((x) => isHost(x.seat))) send(h, { t: 'observe', state: 'waiting', seat: o.seat.id, name: o.seat.name, of: [member.seat.name] });
+  }
+  tellHosts(room);
+}
 async function letIn(room: Room, by: Conn, c: Conn, v: VisitRow): Promise<void> {
   c.seat = await touchSeat(c.seat.id, { state: 'admitted', admitted: true });
   welcome(room, c, v, '');
+  if (c.seat.role === 'member') await askAboutObservers(room, by, c, v);
   broadcastNear(room, c, { t: 'peer_joined', peer: peerOf(c) }, false);
   // Someone new has not agreed to be recorded: recording waits for their answer.
   await askNewcomer(room, v, c);
@@ -407,14 +417,16 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const v = await visit(); const spoken = host && !list.has(conn.seat.id);
       if (m.agree !== true) {
         room.observing.delete(observer.seat.id); await writeLog(v, { kind: 'observer_declined', seat: conn.seat, detail: { observer: observer.seat.name, spoken } });
-        for (const c of admitted(room)) send(c, { t: 'observe', state: 'declined', seat: observer.seat.id, name: observer.seat.name }); send(observer, { t: 'message', text: 'The member did not agree to an observer in this visit.', from: conn.seat.name }); return;
+        
+        // Only staff hear that somebody said no: the other members of a group do not.
+        for (const c of admitted(room).filter((x) => isHost(x.seat) || x.seat.role === 'staff')) send(c, { t: 'observe', state: 'declined', seat: observer.seat.id, name: observer.seat.name }); send(observer, { t: 'message', text: 'An observer was declined in this visit.', from: conn.seat.name }); return;
       }
       if (spoken) for (const id of list.keys()) list.set(id, true); else list.set(conn.seat.id, true);
       await writeLog(v, { kind: 'observer_agreed', seat: conn.seat, detail: { observer: observer.seat.name, spoken } });
       if ([...list].some(([id, yes]) => !yes && room.conns.get(id)?.seat.state === 'admitted')) return;
       room.observing.delete(observer.seat.id);
       await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at, purpose, agreed) values ($1,$2,$3,$4,$5,'observe',$6) on conflict (visit_id, user_id) do update set agreed = excluded.agreed`, [v.id, v.agency_id, observer.seat.user_id, conn.seat.user_id ?? observer.seat.user_id, now(), JSON.stringify({ by: conn.seat.name, spoken, at: now().toISOString() })]);
-      for (const c of admitted(room)) send(c, { t: 'observe', state: 'agreed', seat: observer.seat.id, name: observer.seat.name });
+      for (const c of admitted(room).filter((x) => isHost(x.seat) || x.seat.role === 'staff')) send(c, { t: 'observe', state: 'agreed', seat: observer.seat.id, name: observer.seat.name });
       const h = host ? conn : admitted(room).find((c) => isHost(c.seat)); if (h) await letIn(room, h, observer, v); tellHosts(room);
       return;
     }

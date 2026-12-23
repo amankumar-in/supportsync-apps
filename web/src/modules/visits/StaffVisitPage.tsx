@@ -18,6 +18,7 @@ import { NewDictation, useMyDictations } from './Dictations';
 import { Brief } from './Brief';
 import { Checks, ConsentFirst, openChecks, SpokenConsent } from './Checks';
 import { Invite } from './Invite';
+import { GroupAttendance } from './GroupVisit';
 import { MemberLanguage } from './CallNumber';
 import { LiveVisit, MemberSafety, Notes } from './LiveVisit';
 import { Attendance, logSummary, VisitLog } from './Log';
@@ -33,7 +34,7 @@ import { sendLeftOver } from './sound';
 import { visitStrings } from './strings';
 import type { Tools } from './tools';
 
-const t = visitStrings('en'); type Dialog = 'outcome' | 'start' | 'byHand' | 'dictate' | null;
+const t = visitStrings('en'); type Dialog = 'outcome' | 'start' | 'byHand' | 'dictate' | 'attendance' | null;
 export function StaffVisitPage() { const { id = '' } = useParams(); return <Visit key={id} id={id} />; }
 
 function Visit({ id }: { id: string }) {
@@ -46,7 +47,7 @@ function Visit({ id }: { id: string }) {
   useEffect(() => { void sendLeftOver(id).then((r) => { if (r.sent) refresh(); }); }, [id, refresh]);
   const run = useCallback(async <T,>(work: () => Promise<T>, done?: string): Promise<T | null> => { setBusy(true); try { const result = await work(); if (done) void message.success(done); return result; } catch (e) { void message.error(errorText(e)); return null; } finally { setBusy(false); } }, [message]);
   const recs = useRecordings(v); const ended = v?.status === 'ended'; const held = !v?.outcome || ['completed', 'interrupted'].includes(v.outcome.value);
-  const draft = useQuery({ queryKey: ['visit-draft', id], queryFn: () => getDraft(id), enabled: Boolean(ended && held && v?.can.host && v.member && can('note.create')) }); const setDraft = (d: Draft) => client.setQueryData(['visit-draft', id], (x: typeof draft.data) => (x ? { ...x, draft: d } : x)); const redraft = () => { void client.invalidateQueries({ queryKey: ['visit-draft', id] }); refresh(); };
+  const draft = useQuery({ queryKey: ['visit-draft', id], queryFn: () => getDraft(id), enabled: Boolean(ended && held && v?.can.host && (v.member || v.group) && can('note.create')) }); const setDraft = (d: Draft) => client.setQueryData(['visit-draft', id], (x: typeof draft.data) => (x ? { ...x, draft: d } : x)); const redraft = () => { void client.invalidateQueries({ queryKey: ['visit-draft', id] }); refresh(); };
   const voice = useMyDictations(Boolean(ended && held && v?.can.host && v.member && can('note.create')));
   const words = useLiveLines(v, false); const status = draft.data?.draft?.status;
   // The link of a notification leads to the draft.
@@ -59,17 +60,19 @@ function Visit({ id }: { id: string }) {
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
   const start = async () => { setBusy(true); try { await enter(false); } catch (e) { if (isConsentStop(e)) setFirst({ again: () => enter(true) }); else void message.error(errorText(e)); } finally { setBusy(false); } };
   const writeNote = () => run(() => startVisitNote(v.id)).then((n) => { if (n) navigate(`/notes/${n.id}`); });
+  const groupNote = () => run(() => act<{ id: string }>('start_group_note', { visit_id: v.id })).then((n) => { if (n) navigate(`/notes/groups/${n.id}`); });
   const mayNote = Boolean(v.member && (v.note || can('note.create')) && held); const open = openChecks(v);
   const mayDictate = Boolean(voice.data && !voice.data.stops.length && v.can.host && v.member && !(draft.data?.group));
   const dialogs = (
     <>
+      {ask === 'attendance' && <GroupAttendance v={v} refresh={refresh} onClose={() => setAsk(null)} />}
       {ask === 'dictate' && v.member && <NewDictation visit={{ id: v.id, name: v.member.name }} templates={voice.data?.templates ?? []} onClose={() => setAsk(null)} />}
       {ask === 'outcome' && <Outcome v={v} set={(next) => { set(next); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); }} onClose={() => setAsk(null)} onConsent={() => { const m = v.checks.consent.missing[0]; if (m) setSpoken(m); }} />}
       {ask === 'start' && <StartSession v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}{ask === 'byHand' && <EnterByHand v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}
       {first && <ConsentFirst v={v} askLater={v.place === 'phone' && v.byHand ? 'Save without consent' : 'Start and record consent'} again={first.again} onClose={() => setFirst(null)} onSpoken={setSpoken} />}{spoken && <SpokenConsent v={v} set={set} member={spoken} onClose={() => setSpoken(null)} />}
     </>
   );
-  if (seat && !ended) return <div className="vv-staff-live"><LiveVisit {...tools} seat={seat} media={media} now={now} onSpoken={setSpoken} onDone={() => { setSeat(null); media.stop(); refresh(); setAsk('outcome'); }} />{dialogs}</div>;
+  if (seat && !ended) return <div className="vv-staff-live"><LiveVisit {...tools} seat={seat} media={media} now={now} onSpoken={setSpoken} onBack={() => { setSeat(null); media.stop(); refresh(); }} onDone={() => { setSeat(null); media.stop(); refresh(); if (v.can.host) setAsk('outcome'); }} />{dialogs}</div>;
 
   const state = ended ? (v.outcome ? <Status tone={v.outcome.value === 'completed' ? 'good' : 'none'}>{v.outcome.label}</Status> : <Status tone="warn">Outcome not set</Status>) : v.status === 'open' ? <Status tone="good">In progress</Status> : <Status tone="info">Not started</Status>;
   const menu = [
@@ -77,10 +80,12 @@ function Visit({ id }: { id: string }) {
     ...(v.can.host && v.place === 'phone' && v.status === 'not_started' ? [{ key: 'hand', label: 'Log phone visit', icon: <Icon name="edit" />, onClick: () => setAsk('byHand') }] : []), ...(v.can.host && (v.outcome || !ended) ? [{ key: 'outcome', label: v.outcome ? 'Change outcome' : 'Set outcome', icon: <Icon name="flag" />, onClick: () => setAsk('outcome') }] : []),
   ];
   const noteReady = status === 'ready' || status === 'making' || status === 'failed';
-  const head = <Head title={kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={state} about={<>{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered by hand'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
+  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered by hand'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
 
   // The one next step of a visit that is over. A draft that waits brings its own.
   const next = !ended ? null : !v.outcome ? (v.can.host ? <Lead icon="flag" tone="warn" title="Set outcome" actions={<Button type="primary" onClick={() => setAsk('outcome')}>Set outcome</Button>}>The visit ended without an outcome.</Lead> : null)
+    : v.group && held && v.can.host && !v.group.rollCallAt ? <Lead icon="group" tone="here" title="Take attendance" actions={<Button type="primary" onClick={() => setAsk('attendance')}>Take attendance</Button>}>{v.group.members.filter((m) => m.came).length} of {v.group.members.length} members were in the visit.</Lead>
+    : v.group && held && !noteReady && (v.group.session || can('group_session.create')) ? <Lead icon="note" tone={v.group.session ? 'good' : 'here'} title={v.group.session ? 'Finish the group note' : 'Document the group'} actions={<Button type="primary" loading={busy} onClick={() => void groupNote()}>{v.group.session ? 'Open group note' : 'Write group note'}</Button>}>{v.group.session?.number ?? 'Attendance and minutes are filled in.'}</Lead>
     : !mayNote || noteReady ? null : !v.note ? <Lead icon="note" tone="here" title="Document the visit" actions={<>{mayDictate && <Button icon={<Icon name="mic" />} onClick={() => setAsk('dictate')}>Dictate</Button>}<Button type="primary" loading={busy} onClick={() => void writeNote()}>Write note</Button></>}>{v.staffNotes.text ? 'Your visit notes are included.' : 'The service is documented by a signed note.'}</Lead>
     : v.note.status === 'draft' ? <Lead icon="note" tone="here" title="Finish and sign the note" actions={<Button type="primary" onClick={() => navigate(`/notes/${v.note!.id}`)}>Open note</Button>}>{v.note.number}, {noteStatusLabel(v.note).toLowerCase()}</Lead>
     : <Lead icon="ok" tone="good" title={v.note.status === 'pending_cosign' ? 'Note pending co-signature' : 'The note is signed'} actions={<Button onClick={() => navigate(`/notes/${v.note!.id}`)}>Open note</Button>}>{v.note.number}{v.note.signedAt ? `, ${formatDate(v.note.signedAt)}` : ''}</Lead>;
@@ -89,7 +94,7 @@ function Visit({ id }: { id: string }) {
   const checksFirst = !video && !ended && v.status === 'open';
   const side = (
     <>
-      {!checksFirst && <Side title="Visit checks" extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
+      {!checksFirst && <Side title={v.group ? 'Members' : 'Visit checks'} extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
       {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} onPage /></Side></>}
     </>
   );

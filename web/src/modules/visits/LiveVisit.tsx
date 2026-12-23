@@ -7,12 +7,13 @@ import { api } from '../../lib/api';
 import { formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
-import { Facts, Nothing, Notice, Status } from '../../ui/Page';
+import { Facts, Head, Lead, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { Checks, openChecks } from './Checks';
 import { Invite } from './Invite';
 import { VisitLog } from './Log';
 import { LiveWords, RecordingRows } from './Recordings';
 import { RoomView, type SideTab } from './RoomView';
+import { GroupSafety } from './GroupVisit';
 import { CallNumber, MemberLanguage } from './CallNumber';
 import { logFallback, noteStatusLabel, saveStaffNotes, setModality, startVisitNote, type Seat } from './api';
 import { errorText } from './Ask';
@@ -23,8 +24,8 @@ import { useRoom, type RoomPeer } from './useRoom';
 import type { Tools } from './tools';
 
 const t = visitStrings('en');
-export interface LiveProps extends Tools { seat: Seat; media: LocalMedia; now: number; onDone: () => void; onSpoken: (m: { id: string; name: string }) => void }
-export function LiveVisit({ seat, media, now, onDone, onSpoken, ...tools }: LiveProps) {
+export interface LiveProps extends Tools { seat: Seat; media: LocalMedia; now: number; onDone: () => void; /** Out of the waiting room: nothing to record. */ onBack: () => void; onSpoken: (m: { id: string; name: string }) => void }
+export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools }: LiveProps) {
   const { v, set, refresh, run } = tools; const { message } = App.useApp(); const client = useQueryClient(); const room = useRoom({ ticket: seat.ticket, seatId: seat.seatId, iceServers: seat.iceServers, media, onEnded: onDone });
   const rec = room.recording; const mine = rec.hostSeat === room.me.id && (rec.state === 'on' || rec.state === 'paused') ? rec.id : null; const own = media.stream; const sounds = room.peers.map((p) => p.media?.camera).filter((s): s is MediaStream => Boolean(s));
   const key = [own, ...sounds].flatMap((s) => s?.getAudioTracks().map((x) => x.id) ?? []).join('|');
@@ -50,15 +51,15 @@ export function LiveVisit({ seat, media, now, onDone, onSpoken, ...tools }: Live
 
   const minutes = Math.max(0, Math.floor((now - new Date(v.startedAt ?? now).getTime()) / 60_000)); const endsIn = Math.ceil((new Date(v.appointment.end).getTime() - now) / 60_000);
   const tabs: SideTab[] = [
-    { key: 'checks', label: 'Visit checks', icon: 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
+    { key: 'checks', label: v.group ? 'Members' : 'Visit checks', icon: v.group ? 'person' : 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
     { key: 'invite', label: 'Link and guests', icon: 'link', content: <Invite {...tools} onLocked={(on) => room.actions.tellLocked(on)} /> },
     ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recording and transcript', icon: 'sound' as const, content: <div className="vv-stack"><RecordingRows {...tools} /><LiveWords v={v} live /></div> }] : []), { key: 'log', label: 'Visit log', icon: 'history', content: <VisitLog {...tools} /> },
   ];
   const toPhone = <Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Switched to audio only')}>Continue by phone</Button>; const logCall = <Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button>;
-  const unreachable = (p: RoomPeer) => ({ title: `${p.name} can’t be reached by video`, text: p.role === 'member' ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}{toPhone}</> });
-  if (room.status === 'connecting') return <Skeleton active />;
-  if (room.status === 'waiting') return <Nothing title="In waiting room">The staff on this appointment admit you.</Nothing>;
-  if (room.status === 'removed' || room.status === 'invalid') return <Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} />;
+  const unreachable = (p: RoomPeer) => ({ title: `${p.name} can’t be reached by video`, text: p.role === 'member' ? <>Call <CallNumber v={v} call={v.group?.members.find((m) => m.as === p.name)?.call} /></> : undefined, actions: <>{logCall}{toPhone}</> });
+  if (room.status === 'connecting') return <Page><Skeleton active /></Page>;
+  if (room.status === 'waiting') return <Page><Head title={v.member?.name ?? v.appointment.title} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={<Status tone="info">In waiting room</Status>} /><Lead icon="clock" tone="here" title="The host lets you in" actions={<Button onClick={() => { room.actions.leave(); onBack(); }}>Leave waiting room</Button>}>{room.staffMessages.at(-1)?.text ?? 'If you join as an observer, the member is asked first.'}</Lead></Page>;
+  if (room.status === 'removed' || room.status === 'invalid') return <Page><Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} /></Page>;
   return (
     <RoomView room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
       dropped={room.dropped && { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }}
@@ -74,6 +75,7 @@ async function frameOf(stream: MediaStream): Promise<Blob> {
 
 /** What staff may need in a hurry: the emergency numbers, where the member is, and who to call. Never hidden behind a setting. */
 export function MemberSafety({ v, onPage = false }: Pick<Tools, 'v'> & { /** The page has named the safety hold at its top. */ onPage?: boolean }) {
+  if (v.group) return <GroupSafety v={v} />;
   const m = v.member; const place = v.checks.location ? `${v.checks.location.description}, ${v.checks.location.state}` : null;
   return (
     <div className="vv-stack">

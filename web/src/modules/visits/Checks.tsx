@@ -13,20 +13,23 @@ import { SendConsentButton } from '../consents/SendConsentButton';
 import { useForm1, useForms } from '../consents/data';
 import { Ask, needed, neededText } from './Ask';
 import { saveChecks, type VisitView } from './api';
+import { GroupMembers, openInGroup } from './GroupVisit';
+import { STATES } from './states';
 import type { Tools } from './tools';
 
-const STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'PR', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'];
 const kindWord = (v: VisitView) => (v.checks.consent.type === 'telehealth_audio' ? 'phone' : 'video');
 
 /** How many of the start-of-visit checks are still open. Location and callback are asked only when the member is somewhere else. */
-export const openChecks = (v: VisitView): number => { const c = v.checks; const away = v.place !== 'in_person'; return [away && c.consent.missing.length > 0, c.identity.required > 0 && !c.identity.done, away && !c.location, away && !c.callback].filter(Boolean).length; };
+export const openChecks = (v: VisitView): number => { if (v.group) return openInGroup(v); const c = v.checks; const away = v.place !== 'in_person'; return [away && c.consent.missing.length > 0, c.identity.required > 0 && !c.identity.done, away && !c.location, away && !c.callback].filter(Boolean).length; };
 
 function Check({ done, optional, title, children }: { done: boolean; optional?: boolean; title: string; children: ReactNode }) {
   return <li className={`vv-check${done ? ' is-done' : optional ? '' : ' is-open'}`}><Icon name={done ? 'ok' : 'clock'} label={done ? 'Confirmed' : optional ? 'Optional' : 'Open'} /><div><b>{title}</b>{children}</div></li>;
 }
 const by = (s: { byName: string; at: string }) => <small>{s.byName}, {formatDateTime(s.at)}</small>;
 
-export function Checks({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly?: boolean; onSpoken: (member: { id: string; name: string }) => void }) {
+/** One member's checks, or each member's own in a group. */
+export function Checks(p: Tools & { readOnly?: boolean; onSpoken: (member: { id: string; name: string }) => void }) { return p.v.group ? <GroupMembers {...p} /> : <OneMember {...p} />; }
+function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly?: boolean; onSpoken: (member: { id: string; name: string }) => void }) {
   const { can } = useMeta(); const c = v.checks; const may = v.can.host && !readOnly; const mayAsk = v.can.host; const away = v.place !== 'in_person'; const [picked, setPicked] = useState<string[]>([]); const [form] = Form.useForm();
   const save = (body: Record<string, unknown>) => run(() => saveChecks(v.id, body).then(set)); const spokenAllowed = mayAsk && can('consent.create') && can('signature_request.create');
   return (

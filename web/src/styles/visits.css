@@ -33,6 +33,16 @@ p.vv-late { margin: 0; }
 .vv-check small { color: var(--ss-none); }
 .vv-check .ant-form-item { margin-bottom: var(--ss-8); }
 .vv-check-more { display: grid; gap: var(--ss-8); justify-items: start; }
+.vv-group { list-style: none; margin: 0; padding: 0; display: grid; }
+.vv-group > li { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: flex-start; justify-content: space-between; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.vv-group > li:first-child { padding-top: 0; }
+.vv-group-who { flex: 1 1 160px; min-width: 0; display: grid; gap: var(--ss-4); justify-items: start; }
+.vv-group-who small, .vv-marks small { color: var(--ss-none); font-size: var(--ss-text-small); }
+.vv-group-who small.vv-late { color: var(--ss-bad); }
+.vv-marks { display: grid; gap: var(--ss-12); margin-bottom: var(--ss-16); }
+.vv-marks > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 180px); gap: var(--ss-12); align-items: center; }
+.vv-marks > div > div:first-child { display: grid; min-width: 0; }
+.vv-marks .ant-form-item { margin: 0; }
 .vv-pair { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: var(--ss-8); }
 .vv-phone.ant-input { flex: 0 1 160px; }
 .vv-emergency { display: grid; gap: var(--ss-4); padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-bad-bg); }
