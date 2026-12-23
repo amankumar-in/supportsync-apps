@@ -52,6 +52,7 @@ export function HomePage({ me }: { me: Me }) {
   return (
     <>
       <h1 className="pt-hello">{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
+      {me.welcome_text && <p className="pt-notice">{me.welcome_text}</p>}
       <h2 className="pt-section">{t.todo}</h2>
       {count === 0 && <p className="pt-done"><Icon name="ok" size={24} /> {t.todoNone}</p>}
       {count > 0 && (

@@ -1131,7 +1131,7 @@
 {"method":"POST","path":"/api/portal/helpers/ask"},
 {"method":"GET","path":"/api/portal/home"},
 {"method":"GET","path":"/api/portal/invite/:token"},
-{"method":"POST","path":"/api/portal/invite/:token","body":{"type":"object","properties":{"password":{"type":"string","maxLength":200},"email":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]},"date_of_birth":{"anyOf":[{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},{"type":"null"}]},"lang":{"type":"string","enum":["en","es"]},"spoken_language":{"anyOf":[{"type":"string","pattern":"^[a-z_]{2,40}$"},{"type":"null"}]},"accept_terms":{"type":"boolean"}}}},
+{"method":"POST","path":"/api/portal/invite/:token","body":{"type":"object","properties":{"password":{"type":"string","maxLength":200},"email":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]},"date_of_birth":{"anyOf":[{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},{"type":"null"}]},"lang":{"type":"string","enum":["en","es"]},"spoken_language":{"anyOf":[{"type":"string","pattern":"^[a-z_]{2,40}$"},{"type":"null"}]},"code":{"anyOf":[{"type":"string","maxLength":20},{"type":"null"}]},"accept_terms":{"type":"boolean"}}}},
 {"method":"POST","path":"/api/portal/invite/:token/call-me"},
 {"method":"GET","path":"/api/portal/me"},
 {"method":"GET","path":"/api/portal/messages"},

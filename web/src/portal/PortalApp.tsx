@@ -9,6 +9,7 @@ import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Sel
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { buildTheme } from '../theme';
 import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
@@ -37,6 +38,13 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false, refe
 
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
+
+/** The agency's own color once someone is signed in, with the website's large sizes kept. */
+function Branded({ color, children }: { color?: string | null; children: ReactNode }) {
+  if (!color) return <>{children}</>;
+  const brand = buildTheme(color, false, false);
+  return <ConfigProvider theme={{ ...brand, token: { ...brand.token, ...LARGE.token } }}>{children}</ConfigProvider>;
+}
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { t, setLang, lang } = usePortal();
@@ -143,6 +151,7 @@ function SignedIn() {
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
   if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
+    <Branded color={data.agency?.color}>
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
@@ -168,6 +177,7 @@ function SignedIn() {
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>
     </Shell>
+    </Branded>
   );
 }
 

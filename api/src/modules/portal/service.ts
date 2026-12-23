@@ -71,6 +71,8 @@ export interface PortalSettings {
   /** Members may ask for a medication refill. */
   refills: boolean;
   response_time_text_es: string;
+  /** The agency’s own words of welcome, on the member’s first page. */
+  welcome_text?: string; welcome_text_es?: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
@@ -302,6 +304,8 @@ export async function describeMe(request: FastifyRequest) {
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     // A newer version of the terms than the one this person accepted is shown again (PORT-022).
     terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
+    // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
+    welcome_text: (view.lang === 'es' ? view.settings.welcome_text_es : view.settings.welcome_text) || null,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: await (await import('../billing/portal-billing.js')).memberSeesBills(view),
