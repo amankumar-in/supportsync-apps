@@ -397,7 +397,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
     // Tries to book; returns the authorization warnings (none means it would save).
     const check = async (event: Record<string, unknown>) => {
-      const error = await actions.createEvent(admin, { ...base, ...event }).then((r) => { void actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
+      const error = await actions.createEvent(admin, { ...base, ...event }).then(async (r) => { await actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
       return ((error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization');
     };
     expect(await check({ start_at: at(15, 8), end_at: at(15, 9) })).toHaveLength(0);

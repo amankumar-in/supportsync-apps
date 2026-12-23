@@ -8,6 +8,7 @@ export type RecordAction = (typeof recordActions)[number];
 export const specialPermissions = [
   { key: 'phi.sensitive', group: 'Privacy', label: 'See sensitive information (full SSN, restricted notes, substance use and minor-consent records)' },
   { key: 'phi.break_glass', group: 'Privacy', label: 'Emergency access: open a member outside the caseload after giving a reason, or review its use' },
+  { key: 'offline.use', group: 'Privacy', label: 'Work offline: keep a visit, and what is written during it, encrypted on their own device' },
   { key: 'document.purge', group: 'Documents', label: 'Delete documents in Trash permanently' },
   { key: 'plan_form.attest', group: 'Documents', label: 'Tick and attest populations of focus and exclusions (referrals and plan forms)' },
   { key: 'plan_form.finalize', group: 'Documents', label: 'Finalize plan forms and record what was sent to the plan' },

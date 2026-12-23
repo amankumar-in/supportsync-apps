@@ -17,8 +17,8 @@ const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edi
 
 /** Work the law keeps for licensed people. No role has it by being senior: an agency gives it to the staff who hold the license. */
 const LICENSED: string[] = ['meds.inject', 'orders.sign', 'rx.prescribe'];
-/** Taking a session recording or its words out of the app is off for every role until an agency decides otherwise. */
-const OFF_BY_DEFAULT: string[] = ['recordings.download', 'recordings.share', 'transcripts.export'];
+/** Taking a session recording or its words out of the app, and keeping member information on a device, is off for every role until an agency decides otherwise. */
+const OFF_BY_DEFAULT: string[] = ['recordings.download', 'recordings.share', 'transcripts.export', 'offline.use'];
 /** Never held by a trainee, whatever is ticked for the role. */
 export const NEVER_TRAINEE = OFF_BY_DEFAULT;
 
