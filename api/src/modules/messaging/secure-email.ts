@@ -23,7 +23,7 @@ export function newSecureEmail(input: SecureInput, agencyName: string, zone: str
   const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: zone }).format(expires);
   return {
     token, expires,
-    outside: { subject: `${agencyName} sent you a secure email`, body: `${agencyName} sent you a secure email.\n\nOpen it here: ${publicBaseUrl()}/secure/${token}\n\nYou need a password. We give it to you separately, not by email. The link ends on ${day}.` },
+    outside: { subject: `${agencyName} sent you a secure email`, body: `${agencyName} sent you a secure email.\n\nOpen it here: ${publicBaseUrl()}/secure/${token}\n\nYou need a password. We give it to you separately, not by email. The link ends on ${day}.\n\n--\n${agencyName}` },
   };
 }
 

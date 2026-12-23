@@ -321,7 +321,7 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+        body: quiet ? quiet.body : `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To choose your password, open this link:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
       });
       emailed = true;
     }

@@ -23,7 +23,7 @@ export function buttonWords(before: string): { text: string; label: string } {
   if (!lead.endsWith(':') || label.length > 36 || /^(you have|you can|tiene|puede)\b|[,“”]/i.test(words)) return { text: line.replace(/\s*:$/, '.'), label: open };
   return { text: rest, label };
 }
-const button = (url: string, label: string, color: string, spanish: boolean) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td bgcolor="${color}" style="border-radius:6px;background:${color}"><a href="${esc(url)}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none">${esc(label)}</a></td></tr></table>`
+const button = (url: string, label: string, color: string, spanish: boolean) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td bgcolor="${color}" style="border-radius:6px;background:${color}"><a class="ss-btn" href="${esc(url)}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none">${esc(label)}</a></td></tr></table>`
   // The address itself stands under the button, for a reader whose program shows no buttons or who wants to see where it goes.
   + `<p class="ss-quiet" style="margin:0 0 16px;font-size:13px;color:#4f5d73">${spanish ? 'O copie esta dirección:' : 'Or copy this address:'}<br><a href="${esc(url)}" style="color:${color};word-break:break-all">${esc(url)}</a></p>`;
 
@@ -42,7 +42,7 @@ export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'add
   const line = own && foot ? headLine(agency) : ''; const small = [...foot.split('\n').slice(0, 1), line, ...foot.split('\n').slice(1)].filter((l) => l.trim());
   const tiny = (l: string) => { const f = firstAddress(l); return f && mine(f.url) ? `${esc(f.before)}${anchor(f.url, SPANISH.test(l) ? 'esta página' : 'this page', color)}${esc(f.after)}` : linked(l, color); };
   // Outlook reads only the width written on the table; other programs shrink it on a phone. Programs that follow the reader's dark setting get the dark colors.
-  const dark = '<style>@media (prefers-color-scheme: dark){.ss-page{background:#14181f !important}.ss-ink{color:#eef2f8 !important}.ss-quiet{color:#aab6c8 !important}a{color:#8ab4ff}}</style>';
+  const dark = '<style>@media (prefers-color-scheme: dark){.ss-page{background:#14181f !important}.ss-ink{color:#eef2f8 !important}.ss-quiet{color:#aab6c8 !important}a{color:#8ab4ff !important}.ss-btn{color:#ffffff !important}}</style>';
   return `<!doctype html><html lang="${spanish ? 'es' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">${dark}</head><body class="ss-page" style="margin:0;padding:0;background:#ffffff">`
     + `<table role="presentation" class="ss-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"><tr><td align="center" style="padding:24px 16px"><!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]--><table role="presentation" class="ss-ink" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;${FONT};font-size:16px;line-height:1.5;color:#1c2a3d;text-align:left">`
     + `<tr><td style="padding:0 0 16px;border-bottom:2px solid ${color}">${head}</td></tr><tr><td style="padding:24px 0 8px">${paragraphs}</td></tr>`
