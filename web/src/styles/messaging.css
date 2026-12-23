@@ -371,3 +371,16 @@
 .msg-record-main { display: grid; min-width: 0; flex: 1 1 16rem; }
 
 .msg-figures-title.ant-typography { font-size: var(--ant-font-size-lg); margin-top: var(--ant-margin-lg); }
+
+/* The choices of the email editor, drawn in received and sent mail. The same words as the server keeps (rich-text.ts). */
+.msg-align-center { text-align: center; }
+.msg-align-right { text-align: right; }
+.msg-color-crimson { color: var(--ant-color-error-text); }
+.msg-color-navy { color: var(--ant-color-info-text); }
+.msg-color-darkgreen { color: var(--ant-color-success-text); }
+.msg-color-dimgray { color: var(--ant-color-text-secondary); }
+.msg-font-serif { font-family: serif; }
+.msg-font-monospace { font-family: monospace; }
+.msg-size-small { font-size: var(--ant-font-size-sm); }
+.msg-size-large { font-size: var(--ant-font-size-lg); }
+.msg-size-x-large { font-size: var(--ant-font-size-xl); }

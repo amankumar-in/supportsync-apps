@@ -35,6 +35,7 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
   ];
   return (
     <div className="msg-attachments">
+      {m.attachments.length > 1 && <Button size="small" type="link" onClick={() => m.attachments.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = fileUrl(f.id); a.download = f.name; a.click(); }, i * 300))}>Download all</Button>}
       {m.attachments.map((f) => (
         <span key={f.id} className="msg-attachment">
           <button type="button" className="msg-attachment-open" onClick={() => { if (viewable(f)) setShown(f); else window.open(fileUrl(f.id), '_blank', 'noreferrer'); }}><Icon name={f.mime?.startsWith('image/') ? 'camera' : 'file'} /><span className="msg-attachment-name">{f.name}</span><span className="msg-quiet">{fileSize(f.size)}</span></button>
