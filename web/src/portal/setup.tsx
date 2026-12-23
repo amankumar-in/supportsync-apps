@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useBrand } from '../lib/brand';
 import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
@@ -13,11 +14,11 @@ import { LANGUAGE_NAMES, type Lang } from './strings';
 /** Every page before sign-in says whose website it is and has Leave quickly, like the pages after it. */
 export function Frame({ title, intro, children, agency }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null }) {
   const { lang, setLang, t } = usePortal(); const hint = agencyHint.get();
-  const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency;
+  const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency; useBrand(face ? face.color : asked.data ? null : undefined);
   useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
     <div className="pt-gate">
-      <header className="pt-head"><div className="pt-head-in"><div className="pt-face">{face?.logo && <img src={face.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{face?.name ?? (asked.isLoading ? '' : t.appName)}</strong></div></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
+      <header className="pt-head"><div className="pt-head-in"><div className="pt-face">{face?.logo && <span className="ss-own-logo"><img src={face.logo} alt="" className="pt-logo" /></span>}<div className="pt-brand"><strong>{face?.name ?? (asked.isLoading ? '' : t.appName)}</strong></div></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
       <div className="pt-gate-card">
         <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
         <Typography.Title level={2}>{title}</Typography.Title>

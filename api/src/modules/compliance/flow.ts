@@ -13,6 +13,7 @@ import { textToPdf } from '../documents/pdf.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
 export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
@@ -107,7 +108,7 @@ export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: 
 
 /** A letter a named person wrote or approved, filed with the item and never on the member's chart. */
 export async function fileLetter(ctx: Ctx, object: string, r: RecordRow, title: string, body: string): Promise<string> {
-  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, footer: String(r.number ?? '') });
+  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number ?? '') });
   const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${String(r.number ?? '')} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object, recordId: r.id }], text: body });
   return doc.id;
 }

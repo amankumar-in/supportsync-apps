@@ -18,6 +18,7 @@ import { writeCcda } from './ccda-write.js';
 import { collect, labeller, senderOf, SEND_KINDS } from './collect.js';
 import { bundleOf, provenanceOf, resourcesOf, type OutOptions } from './fhir.js';
 import { KIND_LABELS, VITALS_OUT, words, type Entry, type Kind, type Summary } from './model.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export type OutFormat = 'ccda' | 'fhir' | 'pdf';
 export const keyOf = (e: Entry) => `${e.kind}:${e.id}`;
@@ -77,7 +78,7 @@ export function summaryText(s: Summary, kinds: Kind[], label: (list: string, val
 
 export async function render(ctx: Ctx, memberId: string, summary: Summary, kinds: Kind[], format: OutFormat, base: string, range: { from: string | null; to: string } ): Promise<{ data: Buffer; mime: string; ext: string }> {
   const label = await labeller(ctx.agency.id); const sender = senderOf(ctx); const at = now();
-  if (format === 'pdf') return { data: Buffer.from(await textToPdf({ title: summary.title, agencyName: sender.name, body: summaryText(summary, kinds, label, sender) })), mime: 'application/pdf', ext: 'pdf' };
+  if (format === 'pdf') return { data: Buffer.from(await textToPdf({ title: summary.title, agencyName: sender.name, letterhead: await letterheadOf(ctx.agency), body: summaryText(summary, kinds, label, sender) })), mime: 'application/pdf', ext: 'pdf' };
   if (format === 'ccda') return { data: Buffer.from(writeCcda(summary, new Set(kinds), { documentId: randomUUID(), at, sender, author: ctx.user.id === 'system' ? null : { name: ctx.user.name }, labels: label, from: range.from, to: range.to }), 'utf8'), mime: 'application/xml', ext: 'xml' };
   const o: OutOptions = { base, memberId, sender, labels: label, at, notice: summary.notice }; const all = resourcesOf(summary, o);
   return { data: Buffer.from(JSON.stringify(bundleOf('collection', [...all, provenanceOf(all, o, randomUUID())], o), null, 2), 'utf8'), mime: 'application/fhir+json', ext: 'json' };

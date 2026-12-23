@@ -14,6 +14,7 @@ import { formSets } from '../planforms/maps.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
@@ -46,7 +47,7 @@ export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' 
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
-  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
   return { pdf, text: merged.text, missing: merged.missing, held };
 }
 

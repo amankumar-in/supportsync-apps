@@ -18,6 +18,7 @@ import { addBusinessDays, addMonths } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { appliesTo, capacityProblem, dueDate, extraRule, LAW, RULES, updateWindow, type ExtraRule, type FosterSettings, type Rule } from './rules.js';
 import { fosterSettings, supervisorFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export const HOME = 'foster_home';
 export type FosterStep = Step<FosterSettings>;
@@ -143,7 +144,7 @@ async function certificate(ctx: Ctx, r: Record<string, unknown> & { id: string }
   const body = ['# Certificate of approval', '', `Foster family agency: ${s.license_name ?? ctx.agency.name}`, `License number: ${s.license_number ?? ''}`, '', `Resource family: ${people.map((p) => p.name).join(' and ') || r.name}`, `Address: ${[r.street, r.unit, r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')}`,
     `Approval date: ${us(r.approved_on)}`, ...(why === 'Approval' ? [] : [`${why} date: ${us(agencyToday(ctx))}`]), `Capacity: ${r.capacity}`, `Conditions: ${r.conditions || 'None'}`, `Approved for a specific child: ${r.specific_child ? 'Yes' : 'No'}`, '', 'This approval cannot be transferred to another person or address.', '', 'Agency representative: ______________________________   Date: ______________'].join('\n');
   const title = 'Certificate of approval';
-  const pdf = await textToPdf({ title, body, agencyName: ctx.agency.name, footer: `${r.number}` });
+  const pdf = await textToPdf({ title, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: `${r.number}` });
   await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${r.number} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object: HOME, recordId: r.id }], text: body });
 }
 

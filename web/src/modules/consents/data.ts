@@ -30,6 +30,6 @@ export const LANGUAGE_NAME: Record<FormLanguage, string> = { english: 'English',
 export const STATUS_TAG: Record<WordingStatus, { label: string; color: string }> = { missing: { label: 'No translation', color: 'default' }, draft: { label: 'Not approved', color: 'gold' }, changed: { label: 'Changed since approval', color: 'orange' }, approved: { label: 'Approved', color: 'green' } };
 /** The fields a consent form may print. */
 export const CONSENT_FIELDS: Group[] = [
-  { key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }, { path: 'agency.address', label: 'Full address' }] },
+  { key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }, { path: 'agency.address', label: 'Full address' }, { path: 'agency.mailing_address', label: 'Mailing address' }, { path: 'agency.fax', label: 'Fax' }, { path: 'agency.website', label: 'Website' }] },
   { key: 'member', label: 'Member', fields: [{ path: 'member.full_name', label: 'Full name' }, { path: 'member.date_of_birth | date', label: 'Date of birth' }] },
 ];

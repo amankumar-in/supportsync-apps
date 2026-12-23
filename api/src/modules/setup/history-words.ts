@@ -9,6 +9,7 @@ import { wordsOf, type ChangeLine } from '../../platform/readable.js';
 import { getObject, getPicklist } from '../../platform/registry.js';
 import { sameState, type SetupState } from '../../platform/setup-history.js';
 import type { PicklistOption, SectionDef } from '../../platform/types.js';
+import { type Address, addressLine } from './brand.js';
 import { listName } from './picklists.js';
 
 type Bag = Record<string, unknown>;
@@ -78,7 +79,9 @@ async function roleLines(before: Bag | null, after: Bag | null): Promise<ChangeL
   const [a, b] = [(before?.permissions ?? []) as string[], (after?.permissions ?? []) as string[]]; const added = b.filter((p) => !a.includes(p)); const removed = a.filter((p) => !b.includes(p)); const out = plainLines(before && { name: before.name, description: before.description }, after && { name: after.name, description: after.description });
   if (before?.record_access !== after?.record_access) out.push({ field: 'record_access', label: 'Record access', from: access(before?.record_access), to: access(after?.record_access) }); if (added.length || removed.length) out.push({ field: 'permissions', label: 'Permissions', from: null, to: null, inside: [...added.map((p) => `Added: ${name(p)}`), ...removed.map((p) => `Removed: ${name(p)}`)] }); return out;
 }
-const AGENCY: Record<string, string> = { name: 'Name', legal_name: 'Legal name', npi: 'NPI', tax_id: 'Tax ID', timezone: 'Time zone', phone: 'Phone', address: 'Address', branding: 'Branding', settings: 'Settings' };
+const AGENCY: Record<string, string> = { name: 'Name', legal_name: 'Legal name', npi: 'NPI', tax_id: 'Tax ID', timezone: 'Time zone', phone: 'Phone', fax: 'Fax', website: 'Website', address_line: 'Address', mailing_line: 'Mailing address', appName: 'Name in the menu', logoUrl: 'Logo', primaryColor: 'Brand color', printLogo: 'Logo on paper', printHeader: 'Line under the name', printFooter: 'Footer on paper' };
+/** The profile as one level, so that each line names one thing. A logo is a picture: the history says that it changed. */
+const flatAgency = (s: Bag | null): Bag | null => { if (!s) return null; const { branding, settings, address, ...rest } = s; const { contact, ...other } = (settings ?? {}) as Bag; const { mailing, ...reach } = (contact ?? {}) as Bag; return { ...rest, ...(address === undefined ? {} : { address_line: addressLine(address as Address) }), ...(isBag(branding) ? branding : {}), ...reach, ...(mailing === undefined ? {} : { mailing_line: addressLine(mailing as Address) }), ...other }; };
 
 /** The change of one setup item in words. */
 export async function changeWords(ctx: Ctx, kind: string, item: string, before: SetupState, after: SetupState): Promise<ChangeLine[]> {
@@ -86,7 +89,8 @@ export async function changeWords(ctx: Ctx, kind: string, item: string, before: 
   if (['field', 'record_layout', 'record_type'].includes(kind) && !getObject(kind === 'field' ? item.slice(0, item.indexOf('.')) : item)) return plainLines(before, after);
   if (kind === 'field') return fieldLines(ctx, item, before, after); if (kind === 'record_layout') return layoutLines(ctx, item, before, after); if (kind === 'record_type') return typeLines(ctx, item, before, after); if (kind === 'picklist') return listLines(item, before, after); if (kind === 'role') return roleLines(before, after);
   if (kind === 'team') { const ids = [before?.lead_user_id, after?.lead_user_id].filter(Boolean); const who = new Map((ids.length ? await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [ids]) : []).map((u) => [u.id, u.name])); const out = plainLines(before, after); return out.map((l) => (l.field === 'lead_user_id' ? { ...l, label: 'Lead', from: who.get(String(before?.lead_user_id)) ?? null, to: who.get(String(after?.lead_user_id)) ?? null } : l)); }
-  return plainLines(before, after, (k) => (kind === 'agency' ? AGENCY[k] : undefined) ?? wordsOf(k));
+  if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (l.field === 'logoUrl' ? { ...l, from: l.from ? 'Earlier logo' : null, to: l.to ? 'New logo' : null } : l));
+  return plainLines(before, after);
 }
 /** One short line for the list. */
 export const lineWords = (l: ChangeLine): string => (l.inside?.length ? (l.inside.length > 1 ? `${l.label}: ${l.inside[0]}, ${l.inside.length - 1} more` : `${l.label}: ${l.inside[0]}`) : `${l.label}: ${l.from ?? 'empty'} to ${l.to ?? 'empty'}`);

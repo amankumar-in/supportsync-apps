@@ -25,6 +25,7 @@ import { longDay } from './grievances.js';
 import { buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { LAW, recordsClock } from './rules.js';
 import { officerFor, settingsFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 const O = 'records_request';
 const works = (r: RecordRow, ctx: Ctx) => manages(ctx) || r.assigned_to === ctx.user.id;
@@ -289,7 +290,7 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
   const m = await memberOf(ctx, r);
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
   const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n${leaveOutTpo ? 'Not listed: disclosures for treatment, payment and health care operations, to you, or that you authorized.\n' : ''}\n${rows.length ? rows.map((d) => `## ${at(d.disclosed_at)} · ${d.recipient_name}\n${d.recipient_address ? `Address: ${d.recipient_address}\n` : ''}Purpose: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}\nInformation: ${(d.categories ?? []).map((k) => label(kinds, k)).join(', ')}\nDescription: ${d.description}\nLegal basis: ${d.basis_detail || d.legal_basis.replace(/_/g, ' ')}`).join('\n\n') : 'No disclosures in this period.'}`;
-  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
+  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
   return { doc, listed: rows.length, suspended };
 }
 

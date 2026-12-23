@@ -15,6 +15,7 @@ import { textToPdf } from '../documents/pdf.js';
 import { addMonths } from '../workflow/calendar.js';
 import { day, type FosterStep } from './homes.js';
 import { amountFor, daysIn, monthOf, pickRate, placementDays, type RateRow } from './rules.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export const STATEMENT = 'foster_statement';
 export type Kind = 'county' | 'family';
@@ -89,7 +90,7 @@ async function file(ctx: Ctx, r: RecordRow): Promise<void> {
   const title = r.kind === 'county' ? 'Placement statement' : 'Resource family payment statement';
   const body = [`# ${title}`, '', `Number: ${r.number}`, `${r.kind === 'county' ? 'To' : 'Payee'}: ${r.kind === 'county' ? payer.name : payer.payee_name || payer.name}`, `Period: ${us(day(r.period_from)!)} to ${us(day(r.period_to)!)}`, '',
     ...lines.map((l) => `- ${l.adjustment ? `Adjustment for ${l.month}: ` : ''}${l.placement}${r.kind === 'county' && l.case_number ? `, case ${l.case_number}` : ''}, ${us(l.from)} to ${us(l.to)}, ${count(l.days, 'day')}${l.rate_amount === null ? '' : ` at ${usd(l.rate_amount)} per ${l.unit}`}: ${usd(l.amount)}`), '', `Total: ${usd(Number(r.total))}`].join('\n');
-  await createDocumentFromBuffer(ctx, await textToPdf({ title, body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `${title} ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object: STATEMENT, recordId: r.id }], text: body });
+  await createDocumentFromBuffer(ctx, await textToPdf({ title, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `${title} ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object: STATEMENT, recordId: r.id }], text: body });
 }
 
 const past = { max: 0 } as const; const can = (_r: RecordRow, ctx: Ctx) => ctx.can('foster.pay');

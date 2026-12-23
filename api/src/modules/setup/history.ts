@@ -99,6 +99,12 @@ defineAction({
   input: z.object({ kind: z.string().max(60).describe('Kind of setup, from list_setup_changes.'), item: z.string().max(200).describe('The item, from list_setup_changes.'), older: z.number().int().min(0).describe('Number of the older version. 0 is the state before the first change.'), newer: z.number().int().min(1).describe('Number of the newer version.') }),
   run: async (ctx, i) => {
     if (!ctx.can(permissionOfKind(i.kind))) throw notFound('Version'); const rows = await query<{ number: number; before: SetupState; after: SetupState }>(`select number, before, after from setup_change where agency_id = $1 and kind = $2 and item = $3 and number = any($4)`, [ctx.agency.id, i.kind, i.item, [Math.max(i.older, 1), i.newer]]);
+    // A version of the agency profile holds only the parts that changed: the whole state at a number is worked out from all of them.
+    if (i.kind === 'agency') {
+      const all = await query<{ number: number; before: SetupState; after: SetupState }>(`select number, before, after from setup_change where agency_id = $1 and kind = $2 and item = $3 order by number`, [ctx.agency.id, i.kind, i.item]); if (!all.some((r) => r.number === i.newer) || (i.older > 0 && !all.some((r) => r.number === i.older))) throw notFound('Version');
+      type Bag = Record<string, unknown>; const join = (a: Bag, b: SetupState): Bag => ({ ...a, ...(b ?? {}), settings: { ...((a.settings ?? {}) as Bag), ...((b?.settings ?? {}) as Bag) } }); const first = all.reduceRight<Bag>((state, r) => join(state, r.before), {}); const whole = (n: number) => all.filter((r) => r.number <= n).reduce<Bag>((state, r) => join(state, r.after), first);
+      return { lines: await changeWords(ctx, i.kind, i.item, whole(i.older), whole(i.newer)) };
+    }
     const at = (n: number) => { const r = rows.find((x) => x.number === Math.max(n, 1)); if (!r) throw notFound('Version'); return n === 0 ? r.before : r.after; }; return { lines: await changeWords(ctx, i.kind, i.item, at(i.older), at(i.newer)) };
   },
 });

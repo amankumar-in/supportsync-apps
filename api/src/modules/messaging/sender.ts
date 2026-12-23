@@ -12,6 +12,7 @@ import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { adapterFor, simulators } from './adapters.js';
 import { recount, tickBroadcasts } from './broadcast.js';
+import { emailHtml } from './email-html.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
@@ -116,7 +117,9 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const adapter = held ? simulators[channel] : adapterFor(channel);
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  // Setup steps come from SupportSync itself, so they carry no agency's logo.
+  const from = channel === 'email' && row.kind !== 'onboarding' ? await loadAgency(row.agency_id) : null; const html = from ? emailHtml(from, body, publicApiUrl()) : null;
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, html, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);

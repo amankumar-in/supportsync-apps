@@ -8,6 +8,7 @@ import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
+import { BrandContext } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
 import './console/staff';
@@ -117,6 +118,7 @@ export function App() {
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+      <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
         <RouteBoundary whole>
@@ -157,6 +159,7 @@ export function App() {
         </RouteBoundary>
       </AntApp>
       </DarkContext>
+      </BrandContext>
     </ConfigProvider>
   );
 }

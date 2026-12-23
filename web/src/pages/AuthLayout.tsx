@@ -1,17 +1,28 @@
+import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import mapUrl from '../assets/brand/central-coast.svg';
+import { api } from '../lib/api';
+import { useBrand } from '../lib/brand';
 import { BrandLogo } from '../shell/Brand';
 
 const YEAR = new Date().getFullYear();
 
+/** The agency whose sign-in page this is: named in the address, or the one this browser opened last. It is a name only; it opens nothing. */
+const KEY = 'supportsync.signInAgency';
+export function useSignInAgency() {
+  const asked = useSearchParams()[0].get('agency'); const slug = asked ?? localStorage.getItem(KEY);
+  return useQuery({ queryKey: ['sign-in-face', slug], enabled: Boolean(slug), staleTime: Infinity, retry: false, queryFn: async () => { const { agency } = await api<{ agency: { name: string; logo: string | null; color: string | null } | null }>(`/api/public/sign-in-face?agency=${encodeURIComponent(slug!)}`); if (agency) localStorage.setItem(KEY, slug!); return agency; } }).data ?? null;
+}
+
 /** The shared frame for sign-in, forgot password and reset password: form on the left, Central Coast map on the right. */
 export function AuthLayout({ children }: { children: ReactNode }) {
+  const agency = useSignInAgency(); useBrand(agency ? agency.color : null);
   return (
     <div className="ss-auth">
       <main className="ss-auth-main">
         <Link to="/sign-in" className="ss-auth-logo" aria-label="SupportSync sign in"><BrandLogo tone="auto" className="ss-auth-logo-img" /></Link>
-        <div className="ss-auth-form-wrap">{children}</div>
+        <div className="ss-auth-form-wrap">{agency && <div className="ss-auth-agency">{agency.logo ? <span className="ss-own-logo"><img src={agency.logo} alt={agency.name} /></span> : <strong>{agency.name}</strong>}</div>}{children}</div>
         <footer className="ss-auth-footer">
           <nav aria-label="About SupportSync" className="ss-auth-links">
             <Link to="/security">Security</Link>

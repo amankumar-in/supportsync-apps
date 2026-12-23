@@ -33,29 +33,39 @@ import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
 import '../modules/setup/picklist-actions.js';
+import '../modules/setup/agency-actions.js';
+import { keepLogo, logoFile } from '../modules/setup/brand.js';
+import { limitTries } from '../lib/tries.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
 
 export async function setupRoutes(app: FastifyInstance) {
   // ----- Agency -----
+  // The facts, the logo and the letterhead are changed with the action save_agency_profile. This route changes settings only.
   app.patch('/api/setup/agency', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.agency');
-    const body = z.object({
-      name: z.string().min(2).max(120).optional(), legalName: z.string().max(200).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
-      taxId: z.string().regex(/^\d{9}$/, 'Enter a 9-digit tax ID.').nullable().optional(), timezone: z.string().max(60).optional(), phone: z.string().max(30).nullable().optional(),
-      address: z.record(z.string(), z.string()).nullable().optional(),
-      branding: z.object({ primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), logoUrl: z.string().max(500).optional(), appName: z.string().max(40).optional(), printLogo: z.boolean().optional(), printHeader: z.string().max(200, 'Use 200 characters or fewer.').optional(), printFooter: z.string().max(300, 'Use 300 characters or fewer.').optional() }).optional(),
-      settings: z.record(z.string(), z.unknown()).optional(),
-    }).parse(request.body);
-    if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }
+    const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant']) if (body.settings) delete body.settings[key];
-    const { legalName, taxId, branding, ...rest } = body;
-    await applyAgency(ctx, 'profile', { ...rest, ...(legalName === undefined ? {} : { legal_name: legalName }), ...(taxId === undefined ? {} : { tax_id: taxId }), ...(branding ? { branding: { ...ctx.agency.branding, ...branding } } : {}) }, { source: 'change' });
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
+  });
+  app.post('/api/setup/agency/logo', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); return keepLogo(ctx.agency.id, data);
+  });
+  // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
+  app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
+    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.png$/.exec(request.params.file)?.[1]; const data = sha ? await logoFile(sha) : null; if (!data) throw notFound('Picture');
+    return reply.header('content-type', 'image/png').header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data);
+  });
+  // Whose sign-in page this is. The name alone, and the same answer for a name nobody has.
+  app.get<{ Querystring: { agency?: string } }>('/api/public/sign-in-face', async (request) => {
+    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await query<{ name: string; branding: { logoUrl?: string; primaryColor?: string } }>(`select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
+    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, color: a.branding?.primaryColor || null } : null };
   });
 
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".

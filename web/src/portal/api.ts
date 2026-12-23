@@ -49,7 +49,7 @@ export async function portalFile(path: string): Promise<{ url: string; type: str
 }
 
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
-export interface Face { slug: string; name: string; phone: string | null; logo: string | null; quick_exit_url: string }
+export interface Face { slug: string; name: string; phone: string | null; logo: string | null; color: string | null; quick_exit_url: string }
 const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
 // Remembered while the page stays open: signing in moves to an address that no longer names the agency. Kept on the device only once the agency is known.
 let named = ofAddress();

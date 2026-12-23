@@ -19,6 +19,7 @@ import { fold, pens } from './record.js';
 import { nextOrderDate, type MedSettings } from './rules.js';
 import { mayDo, medSettings } from './settings.js';
 import { rgb } from 'pdf-lib';
+import { letterheadOf } from '../setup/brand.js';
 
 export const ORDER = 'clinical_order';
 export type OrderStep = Step<MedSettings>;
@@ -174,7 +175,7 @@ export async function requisition(ctx: Ctx, id: string): Promise<{ bytes: Uint8A
     '## Ordering provider', ...lines(['Name', r.ordering_name], ['NPI', provider?.npi], ['Order date', us(r.ordered_on)], ['Signed electronically', r.signed_at ? `${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.signed_at)))}` : null]), ...(r.signed_at ? [] : ['Signature: ______________________________________']), '',
     ...(r.collected_at ? ['## Collection', ...lines(['Collected', new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.collected_at)))], ['Specimen', r.specimen]), ''] : []),
     '## Send results to', ...lines(['Agency', ctx.agency.name], ['Phone', ctx.agency.phone])].join('\n');
-  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
+  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
   await createDocumentFromBuffer(ctx, bytes, { name, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), memberId: m.id, sensitive: r.sensitive === true, links: [{ object: ORDER, recordId: id }], text: body });
   return { bytes, name };
 }

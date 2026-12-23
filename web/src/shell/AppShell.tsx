@@ -185,8 +185,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const own = meta.agency.branding;
   const brand = {
     to: '/', label: `${brandName} home`,
-    full: <>{own.logoUrl && <img src={own.logoUrl} alt="" />}{own.appName || own.logoUrl ? <span>{brandName}</span> : <BrandLogo tone="auto" />}</>,
-    mark: own.logoUrl ? <img src={own.logoUrl} alt="" /> : <BrandMark />,
+    full: own.logoUrl ? <><span className="ss-own-logo"><img src={own.logoUrl} alt={own.appName ? '' : meta.agency.name} /></span>{own.appName && <span>{own.appName}</span>}</> : own.appName ? <span>{own.appName}</span> : <BrandLogo tone="auto" />,
+    mark: own.logoUrl ? <span className="ss-own-logo"><img src={own.logoUrl} alt="" /></span> : <BrandMark />,
     place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : <div><span>{meta.agency.name}</span></div>,
   };
 

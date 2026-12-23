@@ -6,6 +6,7 @@ import {
   type PDFFont, type PDFPage,
 } from 'pdf-lib';
 import { badRequest } from '../../lib/errors.js';
+import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
 
 const LETTER: [number, number] = [612, 792];
@@ -48,6 +49,8 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 export interface LetterOptions {
   title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
+  /** The head and foot of the agency's paper. Without it the page starts with its text. */
+  letterhead?: Letterhead;
   /** One labelled signature line (with a date box) is drawn after the text for each entry. */
   signatureLines?: string[];
   /** Questions the signer answers on the page: each is printed with one box per answer, after the text. */
@@ -84,7 +87,9 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
   const size = Math.min(Math.max(options.fontSize ?? 11, 9), 18);
   const width = LETTER[0] - MARGIN * 2;
   let page = doc.addPage(LETTER);
-  let y = LETTER[1] - MARGIN;
+  const pen = { regular, bold, safe, edge: MARGIN, width };
+  let y = options.letterhead ? await drawHead(doc, page, options.letterhead, pen, LETTER[1] - 40) : LETTER[1] - MARGIN;
+  const foot = footLines(options.letterhead, pen);
   const newPage = () => { page = doc.addPage(LETTER); y = LETTER[1] - MARGIN; };
   const draw = (line: string, font: PDFFont, fontSize: number, indent = 0) => {
     if (y - fontSize < MARGIN + 18) newPage();
@@ -157,6 +162,7 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
   const pages = doc.getPages();
   if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
+    drawFoot(p, foot, pen, 36);
     p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
   return { bytes: await doc.save(), anchors, answers };

@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../env.js';
 
 export interface OutboundMessage {
-  id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; from?: string | null;
+  id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; /** The same words with the agency's logo and color. */ html?: string | null; from?: string | null;
   attachments?: Array<{ filename: string; content_type?: string; content: string }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }
 export interface DeliveryResult { ok: boolean; providerId: string | null; status: 'sent' | 'delivered' | 'failed'; error: string | null; retry: boolean; simulated: boolean }
@@ -72,7 +72,7 @@ export const resendAdapter: DeliveryAdapter = {
       response = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': message.id },
         body: JSON.stringify({
-          from: message.from || env.MAIL_FROM, to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.headers ? { headers: message.headers } : {}),
+          from: message.from || env.MAIL_FROM, to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.html ? { html: message.html } : {}), ...(message.headers ? { headers: message.headers } : {}),
           ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content, 'utf8').toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
         }),
         signal: AbortSignal.timeout(20_000),

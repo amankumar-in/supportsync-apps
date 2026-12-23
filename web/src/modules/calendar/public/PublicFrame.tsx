@@ -8,7 +8,7 @@ export function PublicFrame({ agency, own, tools, embedded, lang, children }: { 
   return (
     <div className={embedded ? 'calb calb-embedded' : 'calb'} lang={lang}>
       <header className="calb-head">
-        {!embedded && (own ? <BrandLogo tone="auto" className="calb-logo" /> : agency.branding?.logoUrl ? <span className="calb-logo"><img src={agency.branding.logoUrl} alt={agency.name} /></span> : <strong className="calb-name">{agency.name}</strong>)}
+        {!embedded && (own ? <BrandLogo tone="auto" className="calb-logo" /> : agency.branding?.logoUrl ? <span className="calb-logo ss-own-logo"><img src={agency.branding.logoUrl} alt={agency.name} /></span> : <strong className="calb-name">{agency.name}</strong>)}
         {tools && <div className="calb-tools">{tools}</div>}
       </header>
       <main>{children}</main>

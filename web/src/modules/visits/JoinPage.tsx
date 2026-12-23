@@ -32,7 +32,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
   const other = lang === 'es' ? 'en' : 'es';
   return (
     <div className={`vv-public${wide ? ' is-wide' : ''}`} lang={lang}>
-      <header>{info?.logoUrl ? <img src={info.logoUrl} alt={info.agency} /> : <strong>{info?.agency ?? t.title}</strong>}<div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
+      <header>{info?.logoUrl ? <span className="ss-own-logo"><img src={info.logoUrl} alt={info.agency} /></span> : <strong>{info?.agency ?? t.title}</strong>}<div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
     </div>
   );
 }

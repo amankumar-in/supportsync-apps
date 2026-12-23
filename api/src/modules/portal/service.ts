@@ -790,7 +790,7 @@ export async function faceOf(slug: string | null) {
   const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
-const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
+const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
