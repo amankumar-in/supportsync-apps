@@ -1,4 +1,4 @@
-// Appointment requests from booking pages and the member app, in one queue: accept, propose another time, or decline.
+// Appointment requests from booking pages and the member website, in one queue: accept, propose another time, or decline.
 // Precedent: the appointment request inbox in Epic MyChart and athenaOne's patient self-scheduling requests.
 import { MoreOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -61,7 +61,7 @@ export function AppointmentRequests() {
             </Space>) },
           { title: 'Reason', key: 'r', render: (_, r: AppointmentRequest) => r.reason ?? r.event?._labels?.appointment_type_id ?? '' },
           { title: 'Staff', key: 's', render: (_, r: AppointmentRequest) => r.event?._labels?.staff_id ?? '' },
-          { title: 'Source', key: 'o', render: (_, r: AppointmentRequest) => (r.source === 'member_app' ? 'Member app' : 'Booking page') },
+          { title: 'Source', key: 'o', render: (_, r: AppointmentRequest) => (r.source === 'member_app' ? 'Member website' : 'Booking page') },
           { title: 'Received', key: 'b', render: (_, r: AppointmentRequest) => shortDate(dayOf(r.requested_at, tz)), sorter: (a: AppointmentRequest, b: AppointmentRequest) => a.requested_at.localeCompare(b.requested_at) },
           ...(mayAnswer ? [{ title: '', key: 'a', width: 330, render: (_: unknown, r: AppointmentRequest) => (
             <Space size={4} onClick={(e) => e.stopPropagation()}>

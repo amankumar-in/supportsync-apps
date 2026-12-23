@@ -49,7 +49,7 @@ export function VisitJoinPage() {
   const info = q.data;
 
   useEffect(() => { document.title = t.title; document.documentElement.lang = lang; }, [lang, t.title]);
-  // A seat taken earlier on this device (from the member app, or before a reload): straight to the device check.
+  // A seat taken earlier on this device (from the member website, or before a reload): straight to the device check.
   useEffect(() => { if (resume && info?.state === 'open' && step === 'details') setStep('check'); }, [info?.state, resume, step]);
 
   const join = useCallback(async () => {

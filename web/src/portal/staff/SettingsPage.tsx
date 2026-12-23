@@ -1,4 +1,4 @@
-// Admin › Member app: what members see, the words above the message box, and how invitations work. Precedent: Epic MyChart
+// Admin › Member website: what members see, the words above the message box, and how invitations work. Precedent: Epic MyChart
 // administration and the portal settings of SimplePractice.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Checkbox, Form, Input, InputNumber, Tag, Typography } from 'antd';
@@ -15,12 +15,12 @@ export function MemberAppSettingsPage() {
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member app settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Member app</Typography.Title></header>
+      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Member website</Typography.Title></header>
       <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
       <Form layout="vertical" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)}>
         <Card title="What members see" className="pa-card">

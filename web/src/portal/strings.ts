@@ -1,4 +1,4 @@
-// The member app's words, in English and Spanish. Short, plain sentences: many readers use a phone and a second language.
+// The member website's words, in English and Spanish. Short, plain sentences: many readers use a phone and a second language.
 export type Lang = 'en' | 'es';
 
 const en = {

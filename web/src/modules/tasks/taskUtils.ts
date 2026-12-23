@@ -45,7 +45,7 @@ export function compareTasks(a: TaskRow, b: TaskRow): number {
 /** Where a task came from, in words. Empty for tasks a person added. */
 const SOURCE_NAMES: Record<string, string> = {
   workflow: 'Workflow', automation: 'Automation rule', approval: 'Approval', calendar: 'Calendar', eligibility: 'Eligibility', cosign: 'Co-signature', co_signature: 'Co-signature',
-  transition: 'Transition of care', billing: 'Billing', portal: 'Member app', member_app: 'Member app', 'plan data files': 'Health plan file', exchange: 'Health plan file', clinical: 'Clinical', documents: 'Documents',
+  transition: 'Transition of care', billing: 'Billing', portal: 'Member website', member_app: 'Member website', 'plan data files': 'Health plan file', exchange: 'Health plan file', clinical: 'Clinical', documents: 'Documents',
 };
 export function sourceLabel(source: string | null | undefined): string | null {
   if (!source) return null;

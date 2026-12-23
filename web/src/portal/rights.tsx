@@ -1,4 +1,4 @@
-// The member's rights in the member app: see or copy records, ask for a review of what was left out, file a grievance
+// The member's rights in the member website: see or copy records, ask for a review of what was left out, file a grievance
 // and appeal its result. Precedent: MyChart's record request, and the grievance form on health plan member sites.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Radio, Select, Tag } from 'antd';

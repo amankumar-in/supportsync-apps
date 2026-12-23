@@ -202,6 +202,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
+  const sub = searchParams.get('sub'); const layout = layoutFor(object);
+  const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
     title: `Delete this ${def.label.toLowerCase()}?`, content: 'An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true },
     onOk: async () => {
@@ -259,7 +261,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       {extra.banner}
       <Columns side={(
         <>
-          {highlightFields.length > 0 && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} /></Side>}
+          {/* A fact stands once: the Details tab already lists these. */}
+          {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} /></Side>}
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>

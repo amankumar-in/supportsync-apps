@@ -60,8 +60,7 @@
   "width": 21
  },
  "src/styles/assistant.css": {
-  "size": 12,
-  "width": 4
+  "width": 3
  },
  "src/styles/billing.css": {
   "size": 49,
@@ -194,10 +193,7 @@
   "width": 1
  },
  "src/styles/portal.css": {
-  "size": 24,
-  "color": 28,
-  "width": 7,
-  "capitals": 1
+  "width": 4
  },
  "src/styles/quality.css": {
   "size": 4,

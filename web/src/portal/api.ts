@@ -1,4 +1,4 @@
-// The member app talks only to /api/portal. It never sends an agency header: the server works out whose app this is
+// The member website talks only to /api/portal. It never sends an agency header: the server works out whose app this is
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
 

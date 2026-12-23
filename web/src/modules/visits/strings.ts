@@ -79,5 +79,5 @@ const es: VisitStrings = {
 
 export const visitStrings = (lang: Lang): VisitStrings => (lang === 'es' ? es : en);
 const carried = (): Lang | null => { try { const l = sessionStorage.getItem('supportsync.visit.lang'); return l === 'en' || l === 'es' ? l : null; } catch { return null; } };
-/** The language carried from the member app, or the browser's. */
+/** The language carried from the member website, or the browser's. */
 export const firstLang = (): Lang => carried() ?? (typeof navigator !== 'undefined' && /^es\b/i.test(navigator.language) ? 'es' : 'en');

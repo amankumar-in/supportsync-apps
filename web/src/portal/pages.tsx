@@ -1,4 +1,4 @@
-// The member app's screens: home (things to do first), messages, appointments, documents, care plan, and settings.
+// The member website's screens: home (things to do first), messages, appointments, documents, care plan, and settings.
 import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
@@ -11,6 +11,7 @@ import { say } from './say';
 import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Doc, type FormItem, type Helper, type Home, type Me, type Message, type Prefs, type Todo, type ToSign } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { LANGUAGE_NAMES } from './strings';
+import { formatPhone } from '../lib/format';
 
 
 export function Loading() { return <Card><Skeleton active paragraph={{ rows: 3 }} title={false} /></Card>; }
@@ -250,7 +251,7 @@ export function AppointmentsPage() {
       <h1 className="pt-hello">{t.appointments}</h1>
       <h2 className="pt-section">{t.upcoming}</h2>
       {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.map((a) => <VisitCard key={a.id} a={a} onDone={() => void q.refetch()} />)}
-      {choices.data && (choices.data.on || choices.data.groups.length > 0) && <div className="pt-actions"><Link to="/my/appointments/book"><Button type="primary" size="large" block>{t.bookVisit}</Button></Link></div>}
+      {choices.data && (choices.data.on || choices.data.groups.length > 0) && <div className="pt-actions"><Link to="/my/appointments/book"><Button size="large" block>{t.bookVisit}</Button></Link></div>}
       {q.data.available && <AskForVisit />}
       {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>)}</>}
     </>
@@ -349,8 +350,8 @@ export function CarePlanPage() {
       {team.data && (team.data.office || team.data.people.length > 0) && (
         <Card title={t.yourTeam}>
           <ul className="pt-list">
-            {team.data.people.map((person) => <li key={person.name}><span className="pt-list-main"><strong>{person.name}</strong><span className="pt-meta">{[person.lead ? t.lead : null, person.role].filter(Boolean).join(' · ')}</span></span>{person.phone && <a className="pt-link" href={`tel:${person.phone}`}><PhoneOutlined /> {person.phone}</a>}</li>)}
-            {team.data.office && <li><span className="pt-list-main"><strong>{team.data.office.name}</strong><span className="pt-meta">{t.office}</span></span>{team.data.office.phone && <a className="pt-link" href={`tel:${team.data.office.phone}`}><PhoneOutlined /> {team.data.office.phone}</a>}</li>}
+            {team.data.people.map((person) => <li key={person.name}><span className="pt-list-main"><strong>{person.name}</strong><span className="pt-meta">{[person.lead ? t.lead : null, person.role].filter(Boolean).join(' · ')}</span></span>{person.phone && <a className="pt-link" href={`tel:${person.phone}`}><PhoneOutlined /> {formatPhone(person.phone)}</a>}</li>)}
+            {team.data.office && <li><span className="pt-list-main"><strong>{team.data.office.name}</strong><span className="pt-meta">{t.office}</span></span>{team.data.office.phone && <a className="pt-link" href={`tel:${team.data.office.phone}`}><PhoneOutlined /> {formatPhone(team.data.office.phone)}</a>}</li>}
           </ul>
         </Card>
       )}
