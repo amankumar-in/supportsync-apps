@@ -17,12 +17,17 @@ describe.skipIf(!url)('referral inbox', () => {
   let intakeUser: Ctx;
   let other: Ctx;
   let supervisorId = '';
+  let hospital: { id: string };
+  let act: (name: string, input: Record<string, unknown>) => Promise<any>;
   let program: { id: string };
   let payer: { id: string };
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(os.tmpdir(), 'zztest-intake-')) });
     await import('../../src/objects/index.js');
+    const { allActions } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/intake/criteria.js');
+    act = async (name, input) => { const a = allActions().find((x) => x.name === name)!; return a.run(intakeUser, a.input.parse(input)); };
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
     clock = await import('../../src/lib/clock.js');
@@ -46,13 +51,14 @@ describe.skipIf(!url)('referral inbox', () => {
     supervisorId = (await person('Sam Supervisor', 'supervisor')).user.id;
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     program = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    hospital = await engine.createRecord(intakeUser, 'organization', { name: 'ZZTEST General Hospital' }, { system: true });
     payer = await engine.createRecord(intakeUser, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
   });
   afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
 
   const hospitalReferral = (extra: Record<string, unknown> = {}) => engine.createRecord(intakeUser, 'referral', {
     direction: 'in', status: 'new', program_id: program.id, payer_id: payer.id, origin: 'hospital', received_at: '2027-03-01T15:00:00Z',
-    person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', owner_id: null, ...extra,
+    person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', arrived_by: 'Fax', referral_type: 'community', referrer_relationship: 'Discharge planner', source_organization_id: hospital.id, owner_id: null, ...extra,
   }, { system: true });
 
   it('gives a new referral an owner and a backup on arrival, and shows its age, missing elements and counts beside each view', async () => {
@@ -142,6 +148,40 @@ describe.skipIf(!url)('referral inbox', () => {
     await intake.escalateUnopened();
     expect((await db.query(`select 1 from notification where agency_id = $1 and event = 'referral.not_opened'`, [intakeUser.agency.id])).length).toBe(before);
   });
+  it('keeps the date of each status, and reminds the owner once when it has stood too long', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Sal', person_last_name: 'Zztestreyes' });
+    expect((await engine.getRecord(intakeUser, 'referral', r.id)).status_date).toBeTruthy();
+    await db.query(`update o_referral set status_date = status_date - 40 where id = $1`, [r.id]);
+    const mine = () => db.query(`select 1 from notification where agency_id = $1 and event = 'referral.status_stale' and link = $2`, [intakeUser.agency.id, `/referrals/${r.id}`]);
+    await intake.escalateUnopened(); await intake.escalateUnopened();
+    expect((await mine()).length).toBe(1);
+  });
+
+  it('ticks the checklist in the person’s name, works out each population and locks it', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Tia', person_last_name: 'Zztestvega', person_dob: '1980-01-01' });
+    const tick = (item: string) => act('tick_referral_criterion', { referral_id: r.id, item, ticked: true });
+    await tick('3A.A');
+    expect((await tick('3A.B')).tables[0]).toMatchObject({ result: 'meets' });
+    expect((await engine.getRecord(intakeUser, 'referral', r.id)).populations_met).toEqual(['homeless_adult']);
+    await act('answer_other_program', { referral_id: r.id, program: 'T5.B', answer: 'yes' });
+    expect((await db.query(`select 1 from o_task where referral_id = $1 and source_key = $2`, [r.id, `referral:${r.id}:overlap:T5.B`])).length).toBe(1);
+    await act('lock_referral_checklist', { referral_id: r.id });
+    await expect(tick('3B.A')).rejects.toThrow(/locked/);
+    expect(await act('start_referral_review', { referral_id: r.id })).toMatchObject({ locked: null, reviews: 1 });
+  });
+
+  it('keeps an email in the intake mailbox unchanged until a person keys it, and refuses a personal mailbox', async () => {
+    await import('../../src/modules/intake/mailbox.js');
+    const eml = Buffer.from('From: ZZTEST Desk <desk@example.test>\r\nSubject: Referral\r\nMessage-ID: <zz1@example.test>\r\n\r\nPlease see this person.\r\n');
+    const file = eml.toString('base64');
+    const { id } = await act('add_intake_email', { file });
+    expect(await act('add_intake_email', { file })).toMatchObject({ id, added: false });
+    expect(await act('get_intake_email', { message_id: id })).toMatchObject({ subject: 'Referral', original: file });
+    await expect(act('settle_intake_email', { message_id: id })).rejects.toThrow(/Say why/);
+    await act('settle_intake_email', { message_id: id, reason: 'Not about a referral' });
+    expect((await act('list_intake_emails', {})).emails).toEqual([]);
+  });
+
   it('keeps the original referral document on the referral, and on the member once the referral is linked', async () => {
     const files = await import('../../src/modules/documents/files.js');
     const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02', person_phone: '8055550181' });

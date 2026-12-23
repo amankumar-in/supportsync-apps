@@ -40,6 +40,7 @@ describe.skipIf(!url)('case engine', () => {
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Delgado', date_of_birth: '1980-02-02' }, { system: true });
     expect(member.status).toBe('prospect');
     const referral = await engine.createRecord(admin, 'referral', {
+      arrived_by: 'Phone', referral_type: 'community', referrer_relationship: 'Nurse', source_organization_id: (await engine.createRecord(admin, 'organization', { name: 'ZZTEST Referring Clinic' }, { system: true })).id,
       member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'new', direction: 'in', received_at: '2027-03-01T17:00:00Z', origin: 'hospital',
       // The DHCS referral elements: a referral is accepted only with them on file.
       person_first_name: 'Zztest', person_last_name: 'Delgado', person_dob: '1980-02-02', person_cin: '90000001D', person_phone: '8055550111', person_language: 'english',

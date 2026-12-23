@@ -1,9 +1,12 @@
+import { z } from 'zod';
+import { defineAction } from '../../platform/actions.js';
 // The shared referral inbox (research CM-S03, CM-010; flow steps a_inbox, b_ident, b_elem, b_assign in
 // docs/ehr-flow.md). Every entry route (the plan's member file, a portal, a hospital, a call) ends here as one
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
-import { agencyToday } from '../../lib/agency-date.js';
+import { splitAddress } from '../../lib/address.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -14,36 +17,40 @@ import { createRecord, getRecord, listRecords, updateRecord } from '../../platfo
 import { maySaveBeyond } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
-import { openCoverage } from '../billing/lines.js';
+import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 export { missingElements };
 
-export type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
-const OPEN = ['new', 'in_review', 'waiting'];
+export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
+// A status the agency adds is open work until it is one of the three decisions.
+const CLOSED = ['converted', 'declined', 'duplicate'];
+const isOpen = (status: unknown) => !CLOSED.includes(String(status));
 
-export interface IntakeSettings { notOpenedHours: number | null }
+export interface IntakeSettings { notOpenedHours: number | null; staleDays: number }
 export const intakeSettings = (ctx: Pick<Ctx, 'agency'>): IntakeSettings => {
   const raw = (ctx.agency.settings as { intake?: Partial<IntakeSettings> } | null)?.intake ?? {};
   const hours = Number(raw.notOpenedHours);
   // The research leaves the time to the agency; until it sets one, one working day is used and the screen says so.
-  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24 };
+  const days = Number(raw.staleDays);
+  // How long a status may stand before its owner is reminded is the agency's choice; a month is a default no plan has confirmed.
+  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24, staleDays: Number.isFinite(days) && days > 0 ? days : 30 };
 };
 
 /** Other open referrals or members that look like the same person (same CIN, or same last name and birth date). */
 async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>>> {
   const out = new Map<string, Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>>();
-  const open = rows.filter((r) => OPEN.includes(String(r.status)));
+  const open = rows.filter((r) => isOpen(r.status));
   if (!open.length) return out;
   const cins = open.map((r) => String(r.person_cin ?? '').toUpperCase()).filter(Boolean);
   const keys = open.filter((r) => r.person_last_name && r.person_dob).map((r) => `${String(r.person_last_name).toLowerCase()}|${String(r.person_dob).slice(0, 10)}`);
   const [refs, members] = await Promise.all([
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null; member_id: string | null }>(
       `select id, number, person_first_name as first, person_last_name as last, upper(person_cin) as cin, to_char(person_dob, 'YYYY-MM-DD') as dob, member_id from o_referral
-        where agency_id = $1 and deleted_at is null and status = any($2::text[]) and (upper(person_cin) = any($3::text[]) or lower(person_last_name) || '|' || to_char(person_dob, 'YYYY-MM-DD') = any($4::text[]))`,
-      [ctx.agency.id, OPEN, cins, keys]),
+        where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and (upper(person_cin) = any($3::text[]) or lower(person_last_name) || '|' || to_char(person_dob, 'YYYY-MM-DD') = any($4::text[]))`,
+      [ctx.agency.id, CLOSED, cins, keys]),
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null }>(
       `select id, number, first_name as first, last_name as last, upper(cin) as cin, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
         where agency_id = $1 and deleted_at is null and (upper(cin) = any($2::text[]) or lower(last_name) || '|' || to_char(date_of_birth, 'YYYY-MM-DD') = any($3::text[]))`,
@@ -78,14 +85,16 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   const filters = [{ field: 'direction', op: 'ne' as const, value: 'out' }, ...(input.programId ? [{ field: 'program_id', op: 'eq' as const, value: input.programId }] : [])];
   const { records } = await listRecords(ctx, 'referral', { q: input.q, filters, pageSize: 5000, sort: [{ field: 'received_at', dir: 'desc' }] });
   const dupes = await duplicateMap(ctx, records);
+  const sources = new Map((await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and id = any($2::uuid[])`,
+    [ctx.agency.id, records.map((r) => r.source_organization_id).filter(Boolean)])).map((o) => [o.id, o.name]));
   const today = agencyToday(ctx);
   const rows = records.map((r) => {
-    const open = OPEN.includes(String(r.status));
+    const open = isOpen(r.status);
     const ageHours = hoursSince(r.received_at);
     const ackLate = open && !r.acknowledged_at && Boolean(r.acknowledge_by) && String(r.acknowledge_by).slice(0, 10) < today;
     const notOpened = open && !r.opened_at && settings.notOpenedHours !== null && ageHours > settings.notOpenedHours;
     return {
-      id: String(r.id), number: r.number, status: r.status, urgency: r.urgency, origin: r.origin, program_id: r.program_id, payer_id: r.payer_id,
+      id: String(r.id), number: r.number, status: r.status, urgency: r.urgency, origin: r.origin, program_id: r.program_id, payer_id: r.payer_id, source_name: sources.get(String(r.source_organization_id)) ?? null,
       name: [r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not given', dob: r.person_dob ?? null, member_id: r.member_id ?? null,
       received_at: r.received_at, age_hours: Math.round(ageHours), owner_id: r.owner_id ?? null, backup_owner_id: r.backup_owner_id ?? null,
       acknowledge_by: r.acknowledge_by ?? null, acknowledged_at: r.acknowledged_at ?? null, decision_due: r.decision_due ?? null, opened_at: r.opened_at ?? null,
@@ -94,13 +103,14 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   });
   const me = ctx.user.id;
   const inView: Record<View, (r: (typeof rows)[number]) => boolean> = {
-    new: (r) => OPEN.includes(String(r.status)) && !r.owner_id,
-    mine: (r) => OPEN.includes(String(r.status)) && r.owner_id === me,
-    backup: (r) => OPEN.includes(String(r.status)) && r.backup_owner_id === me,
+    open: (r) => isOpen(r.status),
+    new: (r) => isOpen(r.status) && !r.owner_id,
+    mine: (r) => isOpen(r.status) && r.owner_id === me,
+    backup: (r) => isOpen(r.status) && r.backup_owner_id === me,
     waiting: (r) => r.status === 'waiting',
-    duplicates: (r) => OPEN.includes(String(r.status)) && r.duplicates.length > 0,
+    duplicates: (r) => isOpen(r.status) && r.duplicates.length > 0,
     late: (r) => r.late,
-    decided: (r) => !OPEN.includes(String(r.status)),
+    decided: (r) => !isOpen(r.status),
     all: () => true,
   };
   const counts = Object.fromEntries((Object.keys(inView) as View[]).map((v) => [v, rows.filter(inView[v]).length])) as Record<View, number>;
@@ -119,7 +129,7 @@ async function log(ctx: Ctx, referral: RecordRow, summary: string) {
 
 export async function claim(ctx: Ctx, id: string) {
   const r = await referralFor(ctx, id);
-  if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
+  if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   if (r.owner_id && r.owner_id !== ctx.user.id) throw conflict('Someone else already owns this referral. Ask them, or a supervisor can reassign it.');
   const at = now().toISOString();
   return updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id, status: r.status === 'new' ? 'in_review' : r.status, acknowledged_at: r.acknowledged_at ?? at, opened_at: r.opened_at ?? at }, { reason: 'Claimed from the referral inbox' });
@@ -140,13 +150,13 @@ export async function assign(ctx: Ctx, id: string, input: { ownerId?: string | n
 }
 
 export async function markOpened(ctx: Ctx, referral: RecordRow) {
-  if (referral.opened_at || !OPEN.includes(String(referral.status)) || !ctx.can('referral.edit')) return;
+  if (referral.opened_at || !isOpen(referral.status) || !ctx.can('referral.edit')) return;
   await query(`update o_referral set opened_at = $2 where id = $1 and opened_at is null`, [referral.id, now()]);
 }
 
 export async function markDuplicate(ctx: Ctx, id: string, input: { ofReferralId?: string | null; memberId?: string | null; note?: string | null }) {
   const r = await referralFor(ctx, id);
-  if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
+  if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   if (!input.ofReferralId && !input.memberId) throw badRequest('Choose the referral or member this one repeats.');
   if (input.ofReferralId === id) throw badRequest('A referral cannot duplicate itself.');
   if (input.ofReferralId) await getRecord(ctx, 'referral', input.ofReferralId);
@@ -162,12 +172,12 @@ export async function markDuplicate(ctx: Ctx, id: string, input: { ofReferralId?
 /** Asks for missing information: the referral waits, and a task to follow up goes to its owner. */
 export async function requestInformation(ctx: Ctx, id: string, input: { what: string; dueDate?: string | null }) {
   const r = await referralFor(ctx, id);
-  if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
+  if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   const what = input.what.trim();
   if (!what) throw badRequest('Say what is missing.');
   const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: r.owner_id ?? ctx.user.id, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
   await createRecord(ctx, 'task', {
-    subject: `Get missing referral information: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
+    subject: `Get missing referral information${r.referrer_name ? ` from ${String(r.referrer_name)}` : ''}: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
     assignee_id: r.owner_id ?? ctx.user.id, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral waiting on information' });
@@ -191,7 +201,7 @@ export interface AcceptInput {
 }
 export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   const r = await referralFor(ctx, id);
-  if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
+  if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   const missing = missingElements(r);
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
   if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
@@ -219,7 +229,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
 
 export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
   const r = await referralFor(ctx, id);
-  if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
+  if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   if (!input.reason.trim()) throw badRequest('Say why the referral is declined. The referrer and the plan are told the reason.');
   return updateRecord(ctx, 'referral', id, { status: 'declined', decline_reason: input.reason.trim(), acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: 'Declined from the referral inbox' });
 }
@@ -229,8 +239,8 @@ export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
 export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): Promise<void> {
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
-  const [street, city, zip] = String(r.person_address ?? '').split(',').map((x) => x.trim());
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', street], ['city', city], ['zip', /^\d{5}/.test(zip ?? '') ? zip!.slice(0, 5) : null]];
+  const at = splitAddress(r.person_address);
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.
@@ -253,9 +263,10 @@ export interface MemberMatch {
 export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch[]> {
   if (r.member_id || !ctx.can('member.view')) return [];
   const found = await memberCandidates(ctx, { first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin, phone: r.person_phone });
-  if (!found.length) return [];
+  const differs = new Set(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []);
+  if (!found.length || found.every((f) => differs.has(f.id))) return [];
   const rows = await query<{ id: string; number: string; first_name: string | null; last_name: string | null; dob: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null }>(
-    `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id)]);
+    `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id).filter((x) => !differs.has(x))]);
   const by = new Map(rows.map((m) => [m.id, m]));
   const flat = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
@@ -270,12 +281,19 @@ export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch
   });
 }
 
+/** The member's plan, once the plan has verified it; the referral's plan is taken from there (MEMB-089). */
+async function verifiedPlan(ctx: Ctx, memberId: string): Promise<string | null> {
+  const cover = await resolveCoverage(ctx, memberId, agencyToday(ctx));
+  return cover?.plan_verified_on ? String(cover.payer_id) : null;
+}
+
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
     await getRecord(ctx, 'member', input.memberId, { system: maySaveBeyond(ctx, 'referral') });
     await carryToMember(ctx, r, input.memberId);
-    return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
+    const planId = await verifiedPlan(ctx, input.memberId);
+    return updateRecord(ctx, 'referral', id, { ...(planId ? { payer_id: planId } : {}), member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
   }
   if (!input.create) throw badRequest('Choose a member or create one.');
   if (!r.person_first_name || !r.person_last_name || !r.person_dob) throw badRequest('A member needs a first name, last name and date of birth. Record them on the referral first.');
@@ -312,6 +330,7 @@ export async function detail(ctx: Ctx, id: string) {
   const norm = (v: unknown) => { const t = String(v ?? '').trim().toLowerCase(); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : t.replace(/[^a-z0-9]/g, ''); };
   const conflicts = member ? pairs.filter(([a, b]) => r[a] && member[b] && norm(r[a]) !== norm(member[b])).map(([a, b, label]) => ({ field: a, memberField: b, label, referral: r[a], member: member[b] })) : [];
   return {
+    planVerified: member ? (await verifiedPlan(ctx, String(member.id))) === r.payer_id : null,
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
@@ -325,12 +344,20 @@ export async function escalateUnopened(): Promise<number> {
   const agencies = await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status <> 'suspended'`);
   let sent = 0;
   for (const agency of agencies) await inAgency(agency.id, async () => {
-    const hours = intakeSettings({ agency } as unknown as Ctx).notOpenedHours;
+    const { notOpenedHours: hours, staleDays } = intakeSettings({ agency } as unknown as Ctx);
+    const stale = await query<{ id: string; owner_id: string | null }>(
+      `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and status_reminded_at is null and owner_id is not null
+          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, agency_day($1, received_at)) <= agency_day($1, $3::timestamptz) - $4::int returning id, owner_id`,
+      [agency.id, CLOSED, now(), staleDays]);
+    for (const r of stale) {
+      await notify(agency.id, r.owner_id!, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });
+      sent++;
+    }
     if (!hours) return;
     const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null }>(
-      `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and opened_at is null and escalated_at is null
+      `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and opened_at is null and escalated_at is null
           and coalesce(direction, 'in') <> 'out' and received_at < $3::timestamptz - ($4 || ' hours')::interval returning id, backup_owner_id, owner_id`,
-      [agency.id, OPEN, now(), String(hours)]);
+      [agency.id, CLOSED, now(), String(hours)]);
     if (!late.length) return;
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [agency.id]);
     for (const r of late) {
@@ -343,3 +370,21 @@ export async function escalateUnopened(): Promise<number> {
   });
   return sent;
 }
+
+// "Different person" is remembered, so the pair is not offered again; "not sure" keeps both and asks a supervisor to decide (MEMB-108, 109).
+defineAction({
+  name: 'answer_referral_match', title: 'Answer a possible match on a referral', effect: 'change', permission: ['referral.edit'],
+  description: 'Records that a member offered as a match is a different person, or that you are not sure and a supervisor should decide.',
+  input: z.object({ referral_id: z.uuid().describe('The referral.'), member_id: z.uuid().describe('The member offered as a match.'), answer: z.enum(['different', 'not_sure']).describe('Your answer.') }),
+  run: async (ctx, i) => {
+    const r = await referralFor(ctx, i.referral_id);
+    if (i.answer === 'different') {
+      const ids = [...new Set([...(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []), i.member_id])];
+      await updateRecord(ctx, 'referral', r.id, { not_same_ids: ids }, { system: true, reason: 'Marked as a different person' });
+      return { answered: i.answer };
+    }
+    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [ctx.agency.id]);
+    await createRecord(ctx, 'task', { subject: `Decide whether referral ${String(r.number)} is a person already on file`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
+    return { answered: i.answer };
+  },
+});

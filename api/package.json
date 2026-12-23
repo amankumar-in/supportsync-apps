@@ -37,6 +37,7 @@
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
+    "postal-mime": "^4.3.0",
     "sharp": "^0.35.6",
     "ssh2-sftp-client": "^13.0.1",
     "tesseract.js": "^7.0.0",

@@ -83,6 +83,7 @@ list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spo
 // ----- Referrals, episodes, outreach -----
 list('referral_direction', 'Direction', [c('in', 'Received'), c('out', 'Sent')], true);
 list('referral_origin', 'Origin', ['Plan assignment file', 'Plan portal', 'Hospital', 'Provider', 'Community partner', 'County', 'Self or family', 'Staff identified', 'Other']);
+list('referral_arrival', 'How the referral arrived', ['Paper', 'Phone', 'Fax', 'In person', 'Email', 'Web form', 'Electronic file']);
 list('referral_urgency', 'Type', [c('routine', 'Routine'), c('expedited', 'Expedited', 'red')], true);
 list('referral_status', 'Referral status', [c('new', 'New', 'blue'), c('in_review', 'In review', 'gold'), c('waiting', 'Pending information', 'orange'), c('converted', 'Accepted', 'green', true), c('declined', 'Declined by agency', 'default', true), c('duplicate', 'Duplicate', 'default', true)]);
 list('ecm_population', 'ECM population of focus', [

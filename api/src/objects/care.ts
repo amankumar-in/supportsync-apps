@@ -393,25 +393,31 @@ defineObject({
   nameTemplate: '{number} {person_last_name} {person_first_name}',
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
-    pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
+    date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
+    pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
     datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
     pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
-    text('referrer_name', 'Referrer name'), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
+    text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
-    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
+    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
+    // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
+    json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility ticks', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
+    json('criteria_history', 'Earlier reviews', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
+    multi('populations_met', 'Populations met on the checklist', 'ecm_population', { readOnly: true }),
+    text('preferred_provider', 'ECM provider the member prefers'), pick('referrer_recommends_self', 'Referrer recommends itself as ECM provider', 'yes_no_unsure'),
     pick('member_aware', 'Member aware', 'yes_no_unsure'), pick('guardian_consent', 'Guardian consent', 'yes_no_unsure'),
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmation date', { readOnly: true }), text('identity_confirmed_how', 'Identity confirmation method', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decision date', { readOnly: true }), text('decline_reason', 'Decline reason', { visibleWhen: { field: 'status', in: ['declined'] } }),
     ref('episode_id', 'Episode', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
     pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('loop_status_date', 'Referral status date', { readOnly: true }), pick('loop_closure_reason', 'Closure reason', 'referral_loop_closure', { readOnly: true }), text('plan_reference', 'Plan reference'),
-    pick('referral_type', 'Referral type', 'referral_type'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
+    pick('referral_type', 'Referral type', 'referral_type'), pick('arrived_by', 'How it arrived', 'referral_arrival'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
-    { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_address', 'person_language', 'member_aware', 'guardian_consent'] },
-    { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
+    { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
+    { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
     { key: 'loop', label: 'Referral status', columns: 3, fields: ['referral_type', 'referrer_kind', 'needs_authorization', 're_referral_of_id', 'loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
@@ -448,6 +454,15 @@ defineObject({
         if (!merged.member_id) throw badRequest('The referral cannot be accepted until it is linked to a member. Use “Accept and open the case” on the referral, which creates or finds the member.');
       }
       if (status === 'declined' && !(next.decline_reason ?? existing?.decline_reason)) throw badRequest('Say why the referral is declined.');
+      // Every referral says since when it has had its status (SCRM-068); a stale one is measured from here (SCRM-069).
+      if (!existing || status !== existing.status) { next.status_date = dayIn(await zoneOf(ctx.query, ctx.agencyId), at); next.status_reminded_at = null; }
+      // A member the plan assigned, keyed by hand or from its file, is "Identified by the plan" (EXCH-082).
+      if ((next.origin ?? existing?.origin) === 'plan_assignment_file' && !(next.referral_type ?? existing?.referral_type)) next.referral_type = 'plan';
+      // An unknown phone is stored as the state standard asks (MEMB-085).
+      if (next.person_phone_unknown === true && !(next.person_phone ?? existing?.person_phone)) next.person_phone = '0000000000';
+      if (next.person_phone_unknown === false && existing?.person_phone === '0000000000' && next.person_phone === undefined) next.person_phone = null;
+      // The date of the decision has this one writer.
+      if (['converted', 'declined', 'duplicate'].includes(String(status)) && status !== existing?.status && !next.decided_at && !existing?.decided_at) next.decided_at = at.toISOString();
       const received = new Date(String(next.received_at ?? existing?.received_at ?? at.toISOString()));
       if (next.decided_at && new Date(String(next.decided_at)).getTime() < received.getTime()) next.decided_at = received.toISOString();
     },

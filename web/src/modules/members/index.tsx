@@ -6,6 +6,7 @@ import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, Authoriza
 import { CaseOverview } from './CaseOverview';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
+import { MemberNotice } from './MemberNotice';
 import { useNextStep } from './next-step';
 import { MayTell, RelationshipsTab } from './RelationshipsTab';
 import { TimelineTab } from './TimelineTab';
@@ -30,7 +31,7 @@ const SAID = (r: Record<string, unknown>) => ['number', 'member_id', 'payer_id',
 registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={record} /> }));
 registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));
+registerRecordExtras('member', (record, def) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.
