@@ -330,7 +330,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
             ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
-  const more = <MoreActions items={items}>{!noCreate && !embedded && listActionFor(object)}</MoreActions>;
+  // A list that is a tab of its own page keeps its actions; a list inside one record does not.
+  const more = <MoreActions items={items}>{!noCreate && !(embedded && fixedFilters) && listActionFor(object)}</MoreActions>;
   // Inside a record the solid button belongs to the record.
   const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
   const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
@@ -392,7 +393,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={create || undefined} />
+        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
       ) : (

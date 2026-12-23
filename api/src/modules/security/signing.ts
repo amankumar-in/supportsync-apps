@@ -24,7 +24,8 @@ registerDdl(
 export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
 /** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
 export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row']);
-const checked = (url: string | undefined) => SIGNING_ROUTES.has(url ?? '') || RELEASE_ROUTES.has(url ?? '');
+/** Deleting a draft asks who is there too (CLIN-081). */
+const checked = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return SIGNING_ROUTES.has(url) || RELEASE_ROUTES.has(url) || (url === '/api/actions/:name' && (request.params as { name?: string }).name === 'delete_draft_note'); };
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
@@ -54,7 +55,7 @@ const used = new WeakMap<FastifyRequest, { userId: string; session: string; at: 
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
-    const release = RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request.routeOptions.url)) return;
+    const release = RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request)) return;
     const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off' && !release) return;
     // Returning work to its author signs nothing.
     if ((request.body as { decision?: string } | null)?.decision === 'returned') return;

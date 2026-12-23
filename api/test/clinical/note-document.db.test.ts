@@ -29,7 +29,7 @@ describe.skipIf(!url)('a note written as a page', () => {
     await expect(notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [{ type: 'image' }] }] })).rejects.toMatchObject({ statusCode: 400 }); await expect(run(ana, 'save_document_words', { object: 'note', record_id: n.id, tab: 'window-ana-1', parts: [{ object: 'note', id: n.id, field: 'narrative', was: '', doc: [p('x')] }] })).rejects.toMatchObject({ statusCode: 400 });
   });
   it('moves the words into the first section of a template that is chosen later', async () => {
-    await notes.noteTemplatesFor(ana); const [form] = await db.query<{ id: string }>(`select id from o_form_definition where agency_id = $1 and key = 'note_soap'`, [ana.agency.id]); const n = await start(); await notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [p('She is tired.', [{ type: 'bold' }])] }] });
+    await import('../../src/modules/clinical/note-actions.js'); await run(ana, 'approve_shipped_templates', {}); const [form] = await db.query<{ id: string }>(`select id from o_form_definition where agency_id = $1 and key = 'note_soap'`, [ana.agency.id]); const n = await start(); await notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [p('She is tired.', [{ type: 'bold' }])] }] });
     await notes.saveDraft(ana, n.id, { template_form_id: form!.id }); const v = await view(n.id); const [key] = Object.keys(v.note.content); expect(v.note.content[key!]).toBe('She is tired.'); expect(v.words.parts[`note:${n.id}:content.${key}`][0].content[0].marks).toEqual([{ type: 'bold' }]);
   });
   it('signs the form too: a comment does not disturb it, a change to the kept form does', async () => {

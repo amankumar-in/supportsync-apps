@@ -1,133 +1,150 @@
-// Start a note: choose the member, episode, type, template and date. "quick" is the short phone path.
-import { CopyOutlined, FormOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Input, InputNumber, Radio, Select, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+// Starting a note: member, episode, type, template, date, place and authorization, filled from where it was started and from
+// what the person chose last time. "quick" is the short path for a phone. Precedent: Epic's Haiku quick note.
+import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { ApiError } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useRecord } from '../../../lib/records';
-import { DateInput, LookupInput, PicklistInput } from '../../../platform/FieldInput';
-import { cPost, errorText, useMemberEpisodes, useToday } from '../api';
-import { PageHead, memberPath } from '../shared';
-import { useNoteTemplates, type NoteRow } from './data';
-import { Field } from './EditorParts';
+import { useRecord, useRecords } from '../../../lib/records';
+import { DateInput, LookupInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
+import { searchBox } from '../../../ui/Choose';
+import { Head, MoreActions, Nothing, Notice, Page } from '../../../ui/Page';
+import { cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useToday, type FormRow } from '../api';
+import { memberPath } from '../shared';
+import type { NoteRow } from './data';
+import '../../../styles/notes.css';
+
+interface Last { type?: string; contact_method?: string; place_of_service?: string; templates?: Record<string, string> }
+const lastOf = (key: string): Last => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Last; } catch { return {}; } };
+
+interface Values {
+  member_id?: string; episode_id?: string | null; type?: string; service_date?: string; template_form_id?: string; contact_method?: string | null; place_of_service?: string | null;
+  authorization_id?: string | null; encounter_status?: string; narrative?: string; start_time?: string | null; end_time?: string | null; duration_minutes?: number | null;
+}
 
 export function NewNote() {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const { can, option } = useMeta();
-  const { message } = App.useApp();
-  const today = useToday();
-  const quick = params.get('quick');
-  const attempt = quick === 'attempt';
-  const [memberId, setMemberId] = useState<string | null>(params.get('member'));
-  const [episodeId, setEpisodeId] = useState<string | null>(params.get('episode'));
-  const [type, setType] = useState<string | null>(params.get('type') ?? (attempt ? 'outreach' : quick ? 'phone_contact' : null));
-  const [templateId, setTemplateId] = useState<string | null>(params.get('template'));
-  const [serviceDate, setServiceDate] = useState<string | null>(today);
-  const [method, setMethod] = useState<string | null>(attempt ? 'phone' : null);
-  const [outcome, setOutcome] = useState<string>(attempt ? 'attempted' : 'completed');
-  const [text, setText] = useState('');
-  const [minutes, setMinutes] = useState<number | null>(null);
-  const [busy, setBusy] = useState<'new' | 'copy' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const member = useRecord('member', memberId ?? undefined);
-  const episodes = useMemberEpisodes(memberId ?? undefined);
-  const templates = useNoteTemplates();
-  const openEpisodes = useMemo(() => (episodes.data ?? []).filter((e) => !e.closed_on), [episodes.data]);
+  const [params] = useSearchParams(); const navigate = useNavigate(); const { can, option, meta } = useMeta(); const { message } = App.useApp(); const today = useToday();
+  const quick = params.get('quick'); const attempt = quick === 'attempt';
+  const storeKey = `supportsync.note.last.${meta.user.id}`; const [last] = useState(() => lastOf(storeKey));
+  // A task carries its member and case with it.
+  const task = useRecord('task', params.get('task') ?? undefined);
+  const [form] = Form.useForm<Values>();
+  const memberId = Form.useWatch('member_id', form); const type = Form.useWatch('type', form); const episodeId = Form.useWatch('episode_id', form); const outcome = Form.useWatch('encounter_status', form);
+  const member = useRecord('member', memberId);
+  const episodes = useMemberEpisodes(memberId);
+  const open = (episodes.data ?? []).filter((e) => !e.closed_on);
+  const programId = String(episodes.data?.find((e) => e.id === episodeId)?.program_id ?? '');
+  const templates = useClinical<{ forms: FormRow[]; default_template_id: string | null }>(['note-templates', type ?? '', programId], !quick && type ? `/note-templates?noteType=${encodeURIComponent(type)}${programId ? `&programId=${programId}` : ''}` : null);
+  const authorizations = useRecords('authorization', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }, { field: 'status', op: 'in', value: ['approved', 'partial'] }], pageSize: 20 }, Boolean(episodeId) && !quick && can('authorization.view'));
+  const settings = useClinicalSettings();
+  const [busy, setBusy] = useState<'new' | 'copy' | null>(null); const [problem, setProblem] = useState<string | null>(null); const started = useRef(false);
 
-  // The member's open episode is chosen for them; a note belongs to one episode.
+  useEffect(() => { if (task.data) form.setFieldsValue({ member_id: (task.data.member_id as string) ?? form.getFieldValue('member_id'), episode_id: (task.data.episode_id as string) ?? undefined }); }, [task.data, form]);
+  // The member's open episode is filled in when there is one.
   useEffect(() => {
-    if (!episodes.data) return;
-    if (episodeId && episodes.data.some((e) => e.id === episodeId)) return;
-    setEpisodeId(openEpisodes[0]?.id ?? null);
-  }, [episodes.data, openEpisodes, episodeId]);
-
-  const templateOptions = useMemo(() => {
-    const forms = templates.data?.forms ?? [];
-    const fits = (types: string[] | null) => Boolean(type && types?.includes(type));
-    return [...forms].sort((a, b) => Number(fits(b.note_types)) - Number(fits(a.note_types)) || a.name.localeCompare(b.name))
-      .map((f) => ({ value: f.id, label: f.name, description: f.description, suggested: fits(f.note_types) }));
-  }, [templates.data, type]);
-  // When the type has its own template, offer it first; the person can still change it.
+    if (!episodes.data) return; const now = form.getFieldValue('episode_id') as string | undefined;
+    if (!now || !episodes.data.some((e) => e.id === now)) form.setFieldsValue({ episode_id: open[0]?.id });
+  }, [episodes.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The template: the one asked for, then the type's own, then the one used last for this type.
   useEffect(() => {
-    if (quick || params.get('template')) return;
-    const suggested = templateOptions.find((t) => t.suggested);
-    setTemplateId(suggested?.value ?? null);
-  }, [type, templateOptions, quick, params]);
+    if (!templates.data) return; const offered = (id: string | null | undefined) => (id && templates.data.forms.some((f) => f.id === id) ? id : undefined);
+    form.setFieldsValue({ template_form_id: offered(params.get('template')) ?? offered(templates.data.default_template_id) ?? offered(last.templates?.[type ?? '']) ?? '' });
+  }, [templates.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!can('note.create')) return <div className="ss-page"><Alert type="warning" showIcon title="Your role can’t write notes." /></div>;
-
-  const ready = Boolean(memberId && type && serviceDate && (!quick || method));
-  const create = async () => {
-    setBusy('new'); setError(null);
+  const create = async (values: Values) => {
+    setBusy('new'); setProblem(null);
     try {
-      const body: Record<string, unknown> = { member_id: memberId, episode_id: episodeId, type, service_date: serviceDate };
-      if (templateId && !quick) body.template_form_id = templateId;
-      if (quick) Object.assign(body, { contact_method: method, encounter_status: outcome, narrative: text.trim() || null, duration_minutes: minutes, ...(outcome !== 'completed' ? { billable: false } : {}) });
-      const result = await cPost<{ note: NoteRow }>('/notes', body);
-      if (quick) message.success('Draft saved');
+      const { template_form_id, narrative, ...rest } = values;
+      const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+      if (template_form_id) body.template_form_id = template_form_id;
+      if (quick) Object.assign(body, { narrative: narrative?.trim() || null, ...(values.encounter_status !== 'completed' ? { billable: false, start_time: undefined, end_time: undefined, duration_minutes: undefined } : {}) });
+      const result = await cPost<{ note: NoteRow; templateSkipped?: string | null }>('/notes', body);
+      localStorage.setItem(storeKey, JSON.stringify({ ...last, type: values.type, contact_method: values.contact_method ?? last.contact_method, place_of_service: values.place_of_service ?? last.place_of_service, templates: { ...last.templates, ...(values.type && !quick ? { [values.type]: template_form_id ?? '' } : {}) } }));
+      if (result.templateSkipped) void message.warning(result.templateSkipped);
+      if (quick) void message.success('Draft saved');
       navigate(`/notes/${result.note.id}`, { replace: true });
-    } catch (e) { setError(errorText(e, 'Could not create the note.')); } finally { setBusy(null); }
+    } catch (e) {
+      const field = e instanceof ApiError ? e.fields[0]?.path : undefined;
+      if (field && field in values) form.setFields([{ name: field as keyof Values, errors: [errorText(e)] }]); else setProblem(errorText(e, 'Could not create the note.'));
+    } finally { setBusy(null); }
   };
   const copyForward = async () => {
-    setBusy('copy'); setError(null);
+    setBusy('copy'); setProblem(null);
     try {
-      const result = await cPost<{ note: NoteRow; copied: string[]; from: { number: string } }>('/notes/copy-forward', { memberId, serviceDate: serviceDate ?? undefined });
-      message.info(`Copied from note ${result.from.number}`);
-      navigate(`/notes/${result.note.id}`, { replace: true });
-    } catch (e) { setError(errorText(e, 'Could not copy the earlier note.')); } finally { setBusy(null); }
+      const result = await cPost<{ note: NoteRow; from: { number: string } }>('/notes/copy-forward', { memberId, serviceDate: form.getFieldValue('service_date') });
+      void message.info(`Copied from note ${result.from.number}`); navigate(`/notes/${result.note.id}`, { replace: true });
+    } catch (e) { setProblem(errorText(e, 'Could not copy the earlier note.')); } finally { setBusy(null); }
   };
-  const back = memberId && params.get('member') ? memberPath(memberId) : '/notes';
-  const title = attempt ? 'Log outreach attempt' : quick ? 'Quick note' : 'New note';
 
+  const initial: Values = {
+    member_id: params.get('member') ?? undefined, episode_id: params.get('episode') ?? undefined, type: params.get('type') ?? (attempt ? 'outreach' : quick ? last.type ?? 'phone_contact' : last.type), service_date: today,
+    contact_method: attempt ? 'phone' : params.get('method') ?? last.contact_method, place_of_service: quick ? undefined : last.place_of_service, encounter_status: attempt ? 'attempted' : 'completed', template_form_id: '',
+  };
+  // Where the agency skips the start screen, a note whose member and type are known opens at once (CLIN-015).
+  const skip = Boolean(settings.data && (settings.data.settings as unknown as { skipNoteStartScreen?: boolean }).skipNoteStartScreen && !quick && params.get('member') && params.get('type'));
+  useEffect(() => {
+    if (!skip || started.current || !episodes.data || !can('note.create')) return;
+    started.current = true; void create({ ...initial, episode_id: params.get('episode') ?? open[0]?.id, template_form_id: undefined, contact_method: undefined, place_of_service: undefined });
+  }, [skip, episodes.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const from = params.get('member'); const back = { to: from ? memberPath(from) : '/notes', label: from ? 'Member' : 'Notes' };
+  const title = attempt ? 'Log outreach attempt' : quick ? 'Quick note' : 'New note';
+  if (!can('note.create')) return <Page><Head title={title} back={back} /><Nothing title="Access denied">Your role does not write notes. An administrator can give access.</Nothing></Page>;
+  if (skip && !problem) return <Page><Head title={title} back={back} /><Skeleton active /></Page>;
+  const episodeLabel = (e: NonNullable<typeof episodes.data>[number]) => `${e._labels?.program_id ?? 'Program'} · ${e._name ?? 'Episode'} · ${option('episode_stage', e.stage)?.label ?? ''}${e.closed_on ? ' (closed)' : ''}`;
+  const offered = templates.data?.forms ?? [];
   return (
-    <div className="ss-page cln-new">
-      <PageHead title={title} kind="Notes" back={back} />
-      <Card className="cl-card cln-new-card">
-        <div className="cl-stack">
-          <Field label="Member" id="cln-new-member" required>
-            <LookupInput key={`${memberId}-${member.data?._name ?? ''}`} id="cln-new-member" object="member" value={memberId ?? undefined} initialLabel={member.data?._name ?? undefined} onChange={(v) => { setMemberId(v ?? null); setEpisodeId(null); }} />
-          </Field>
-          {memberId && (
-            <Field label="Episode" id="cln-new-episode" hint={episodes.data && !episodes.data.length ? 'No episode. The note is saved to the member.' : undefined}>
-              <Select
-                id="cln-new-episode" className="ss-full" allowClear loading={episodes.isLoading} value={episodeId ?? undefined} onChange={(v) => setEpisodeId(v ?? null)} placeholder="No episode"
-                options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? 'Episode'} · ${e._labels?.program_id ?? 'Program'} · ${option('episode_stage', e.stage)?.label ?? String(e.stage ?? '')}${e.closed_on ? ' (closed)' : ''}` }))}
-              />
-            </Field>
-          )}
-          <div className="cln-grid">
-            <Field label="Note type" id="cln-new-type" required><PicklistInput id="cln-new-type" picklist="note_type" value={type ?? undefined} onChange={(v) => setType((v as string) ?? null)} /></Field>
-            <Field label="Date of service" id="cln-new-date" required><DateInput id="cln-new-date" value={serviceDate ?? undefined} onChange={setServiceDate} /></Field>
-          </div>
-          {quick ? (
-            <>
-              <Field label="Contact method" id="cln-new-method" required><PicklistInput id="cln-new-method" picklist="outreach_method" value={method ?? undefined} onChange={(v) => setMethod((v as string) ?? null)} /></Field>
-              <div className="cln-field">
-                <span className="cln-field-label" id="cln-new-outcome-l">Encounter status</span>
-                <Radio.Group aria-labelledby="cln-new-outcome-l" className="cl-choices cl-form-touch" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-                  {[['completed', 'Completed'], ['attempted', 'Attempted'], ['no_show', 'No-show'], ['cancelled', 'Canceled']].map(([value, label]) => <Radio key={value} value={value} className="cl-choice">{label}</Radio>)}
-                </Radio.Group>
-              </div>
-              <Field label="Narrative" id="cln-new-text"><Input.TextArea id="cln-new-text" autoSize={{ minRows: 3, maxRows: 10 }} value={text} onChange={(e) => setText(e.target.value)}  /></Field>
-              {outcome === 'completed' && <Field label="Duration (minutes)" id="cln-new-minutes"><InputNumber id="cln-new-minutes" className="cln-minutes" min={0} max={1440} inputMode="numeric" value={minutes} onChange={setMinutes} /></Field>}
-            </>
-          ) : (
-            <div className="cln-field">
-              <span className="cln-field-label" id="cln-new-template-l">Template</span>
-              <Radio.Group aria-labelledby="cln-new-template-l" className="cln-templates" value={templateId ?? ''} onChange={(e) => setTemplateId(e.target.value || null)}>
-                <Radio value="" className="cl-choice"><span className="cln-template"><strong>No template</strong><span className="cl-muted">Narrative, member response, and plan</span></span></Radio>
-                {templateOptions.map((t) => <Radio key={t.value} value={t.value} className="cl-choice"><span className="cln-template"><strong>{t.label}</strong>{t.suggested && <Typography.Text type="success" className="cl-small">Suggested</Typography.Text>}<span className="cl-muted">{t.description}</span></span></Radio>)}
-              </Radio.Group>
-            </div>
-          )}
-          {error && <Alert type="error" showIcon title={error} />}
-          <div className="cln-new-actions">
-            <Button type="primary" size="large" icon={<FormOutlined />} loading={busy === 'new'} disabled={!ready || busy === 'copy'} onClick={() => void create()}>{quick ? 'Save draft' : 'Create note'}</Button>
-            {!quick && <Button size="large" icon={<CopyOutlined />} loading={busy === 'copy'} disabled={!memberId || busy === 'new'} onClick={() => void copyForward()}>Copy last note</Button>}
-          </div>
+    <Page>
+      <Head title={title} back={back} actions={(
+        <>
+          {!quick && <MoreActions items={[{ key: 'copy', label: 'Copy last note', disabled: !memberId || busy !== null, onClick: () => void copyForward() }]} />}
+          <Button type="primary" loading={busy === 'new'} disabled={busy === 'copy'} onClick={() => form.submit()}>{quick ? 'Save draft' : 'Create note'}</Button>
+        </>
+      )} />
+      <Form<Values> form={form} layout="vertical" className="nt-form" initialValues={initial} onFinish={(v) => void create(v)} scrollToFirstError>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]} extra={member.data?.date_of_birth ? `Born ${formatDate(member.data.date_of_birth)}` : undefined}>
+          <LookupInput key={member.data?._name ?? ''} object="member" initialLabel={member.data?._name ?? undefined} onPick={() => form.setFieldsValue({ episode_id: undefined })} />
+        </Form.Item>
+        {Boolean(memberId && episodes.data?.length) && (
+          <Form.Item name="episode_id" label="Episode" rules={[{ required: open.length > 0, message: 'Episode is required.' }]}>
+            <Select allowClear={!open.length} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: episodeLabel(e) }))} />
+          </Form.Item>
+        )}
+        <div className="nt-pair">
+          <Form.Item name="type" label="Note type" rules={[{ required: true, message: 'Note type is required.' }]}><PicklistInput picklist="note_type" /></Form.Item>
+          <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="contact_method" label="Contact method" rules={[{ required: Boolean(quick), message: 'Contact method is required.' }]}><PicklistInput picklist="outreach_method" /></Form.Item>
+          {!quick && <Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>}
         </div>
-      </Card>
-    </div>
+        {quick ? (
+          <>
+            <Form.Item name="encounter_status" label="Encounter status" rules={[{ required: true }]}><Select options={[{ value: 'completed', label: 'Completed' }, { value: 'attempted', label: 'Attempted' }, { value: 'no_show', label: 'No-show' }, { value: 'cancelled', label: 'Canceled' }]} /></Form.Item>
+            <Form.Item name="narrative" label="Narrative"><Input.TextArea autoSize={{ minRows: 4, maxRows: 12 }} /></Form.Item>
+            {outcome === 'completed' && (
+              <div className="nt-pair">
+                <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
+                <Form.Item name="end_time" label="End time"><TimeInput /></Form.Item>
+                <Form.Item name="duration_minutes" label="Duration (minutes)"><InputNumber className="ss-full" min={0} max={1440} inputMode="numeric" /></Form.Item>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {type && (
+              <Form.Item name="template_form_id" label="Template" extra={templates.data && !offered.length ? (can('setup.customize') ? <a href="/notes/settings?tab=templates">No approved template. Approve templates</a> : 'No approved template') : undefined}>
+                <Select showSearch={searchBox(offered.length + 1)} loading={templates.isLoading} options={[{ value: '', label: 'No template' }, ...offered.map((f) => ({ value: f.id, label: f.name }))]} />
+              </Form.Item>
+            )}
+            {Boolean(authorizations.data?.records.length) && (
+              <Form.Item name="authorization_id" label="Authorization">
+                <Select allowClear placeholder="Chosen by date of service" options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
+              </Form.Item>
+            )}
+          </>
+        )}
+      </Form>
+    </Page>
   );
 }
