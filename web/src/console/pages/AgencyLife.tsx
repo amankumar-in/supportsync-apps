@@ -1,8 +1,7 @@
-// One agency's setup copies and its closing. Precedents: Salesforce sandboxes (create, refresh, deploy) and Google Workspace's end of a
+// One agency's setup and its closing. Precedents: Salesforce packages and Google Workspace's end of a
 // subscription, where the last export comes before the account goes.
-import { Alert, App, Button, Card, Checkbox, Collapse, Form, Input, Modal, Select, Space, Steps, Switch, Typography } from 'antd';
+import { Alert, Button, Card, Collapse, Form, Input, Modal, Select, Space, Steps, Switch, Typography } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { useConsole } from '../api';
@@ -12,29 +11,23 @@ import { useSave } from '../useSave';
 import { InstallDialog, InstallTable, type Install } from './PacksPage';
 import { Facts, Fold, Section, Status as Tag } from '../../ui/Page';
 
-interface Copies { copies: Array<{ id: string; name: string; status: string; refreshed_at: string; refreshed_by_name: string }>; copy_of: { id: string; name: string } | null; kind: string; nightly: boolean; staff: Array<{ value: string; label: string }> }
+interface Copies { copy_of: { id: string; name: string } | null; kind: string; nightly: boolean }
 interface Setup { sections: Array<{ key: string; label: string; count: number }>; installs: Install[]; not_copied: Array<[string, string]> }
-const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
 
 export function SetupTab({ id, name, agencies }: { id: string; name: string; agencies: Array<{ id: string; name: string; status: string }> }) {
-  const base = `/api/console/agencies/${id}`; const copies = useConsole<Copies>(['agency', id, 'copies'], `${base}/copies`); const setup = useConsole<Setup>(['agency', id, 'setup'], `${base}/setup`); const { save, busy, problem, clear } = useSave(); const navigate = useNavigate(); const { modal } = App.useApp(); const [open, setOpen] = useState<'copy' | 'to' | 'refresh' | null>(null); const [install, setInstall] = useState<{ pack: { id: string; name: string }; version: number; to: string } | null>(null); const [form] = Form.useForm();
+  const base = `/api/console/agencies/${id}`; const copies = useConsole<Copies>(['agency', id, 'copies'], `${base}/copies`); const setup = useConsole<Setup>(['agency', id, 'setup'], `${base}/setup`); const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState<'to' | null>(null); const [install, setInstall] = useState<{ pack: { id: string; name: string }; version: number; to: string } | null>(null); const [form] = Form.useForm();
   const start = (x: typeof open) => { clear(); form.resetFields(); setOpen(x); };
   const send = async (to: string) => { const r = await save<{ pack: { id: string; name: string }; version: number }>('/api/console/packs/export', 'POST', { agencyId: id, sections: (setup.data?.sections ?? []).filter((s) => s.count).map((s) => s.key), name: `Setup of ${name}` }, ''); if (r) { setOpen(null); setInstall({ pack: r.pack, version: r.version, to }); } };
-  const make = async (v: Record<string, unknown>) => { const r = await save<{ id: string }>(`${base}/copies`, 'POST', { ...v, endsOn: v.endsOn || null, staff: v.staff ?? [] }, 'Test copy created'); if (r) { setOpen(null); navigate(`/console/agencies/${r.id}`); } };
-  const refresh = async (v: { records?: boolean }) => { const r = await save<{ applied: number; skipped: Array<{ label: string; reason: string }> }>(`${base}/refresh`, 'POST', { records: v.records === true }, 'Refreshed'); if (!r) return; setOpen(null); if (r.skipped.length) modal.info({ title: 'Not refreshed', content: r.skipped.map((s) => <div key={s.label}>{s.label}: {s.reason}</div>) }); };
   return (
     <QueryState query={copies}>{(c) => <>
       {!open && <Problem error={problem} />}
-      <Section title="Setup" extra={<Space wrap>{c.copy_of && <Button size="small" onClick={() => start('refresh')}>Refresh from {c.copy_of.name}</Button>}<Button size="small" type="primary" disabled={!setup.data?.sections.some((s) => s.count)} onClick={() => start('to')}>Copy to another agency</Button></Space>}>
+      <Section title="Setup" extra={<Button size="small" type="primary" disabled={!setup.data?.sections.some((s) => s.count)} onClick={() => start('to')}>Copy to another agency</Button>}>
         {c.copy_of && <Typography.Paragraph>Test copy of <a href={`/console/agencies/${c.copy_of.id}`}>{c.copy_of.name}</a></Typography.Paragraph>}<QueryState query={setup}>{(s) => <Has sections={s.sections} />}</QueryState>{setup.data && <Collapse size="small" className="ss-gap-top" items={[{ key: 'n', label: 'Not copied', children: setup.data.not_copied.map(([what, why]) => <div key={what}><strong>{what}</strong>: {why}</div>) }]} />}
         {['demo', 'trial', 'practice'].includes(c.kind) && <div className="ss-gap-top"><Space><Switch size="small" loading={busy} checked={c.nightly} onChange={(on) => void save(`${base}/nightly-reset`, 'PUT', { on }, on ? 'Nightly reset on' : 'Nightly reset off')} aria-label="Reset fictional records every night" />Reset fictional records every night</Space></div>}
       </Section>
-      {!c.copy_of && <Section title="Test copies" extra={<Button size="small" onClick={() => start('copy')}>New test copy</Button>}><DataTable<Copies['copies'][number]> rowKey="id" size="small" pagination={false} opens={{ to: (x) => `/console/agencies/${x.id}?tab=setup` }} dataSource={c.copies} locale={{ emptyText: 'No test copies' }} columns={[{ title: 'Agency', render: (_, x) => <strong>{x.name}</strong> }, { title: 'Last refresh', render: (_, x) => `${formatDateTime(x.refreshed_at)}, ${x.refreshed_by_name}` }]} /></Section>}
       <Section title="Installed packs"><InstallTable rows={setup.data?.installs ?? []} /></Section>
       <Modal open={open === 'to'} title="Copy setup to another agency" okText="Compare" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><Form form={form} layout="vertical" onFinish={(v) => void send((v as { to: string }).to)}><Form.Item name="to" label="Agency" rules={need('Agency')}><Select showSearch={{ optionFilterProp: 'label' }} options={agencies.filter((a) => a.id !== id && a.status === 'active').map((a) => ({ value: a.id, label: a.name }))} /></Form.Item></Form></Modal>
-      <Modal open={open === 'copy'} title="New test copy" okText="Create" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><Form form={form} layout="vertical" initialValues={{ name: `${name} test`, slug: slugOf(`${name} test`) }} onValuesChange={(v: { name?: string }) => { if (v.name !== undefined) form.setFieldValue('slug', slugOf(v.name)); }} onFinish={(v) => void make(v)}>
-        <Form.Item name="name" label="Name" rules={need('Name')}><Input maxLength={120} /></Form.Item><Form.Item name="slug" label="Web address name" rules={need('Web address name')}><Input maxLength={60} /></Form.Item><Form.Item name="staff" label="Staff who can sign in to it"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={c.staff} /></Form.Item><Form.Item name="endsOn" label="Ends"><DayInput /></Form.Item><Typography.Text type="secondary">Holds the setup and fictional members. Nothing is ever sent from it.</Typography.Text></Form></Modal>
-      <Modal open={open === 'refresh'} title={`Refresh from ${c.copy_of?.name ?? ''}`} okText="Refresh" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><Typography.Paragraph>Items changed here go back to the setup of {c.copy_of?.name}. Items that exist only here stay.</Typography.Paragraph><Form form={form} onFinish={(v) => void refresh(v as { records?: boolean })}><Form.Item name="records" valuePropName="checked"><Checkbox>Reset fictional records too</Checkbox></Form.Item></Form></Modal>
       {install && <InstallDialog pack={install.pack} version={install.version} agencies={[]} only={install.to} onClose={() => setInstall(null)} />}
     </>}</QueryState>
   );

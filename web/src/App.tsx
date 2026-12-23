@@ -16,6 +16,7 @@ import './portal/staff';
 import './modules/assistant';
 import './modules/guidance';
 
+import { NOTICES } from './ui/Notices';
 import { IdleGuard } from './lib/IdleGuard';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
@@ -118,7 +119,7 @@ export function App() {
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
       <DarkContext value={dark}>
-      <AntApp className="ss-app">
+      <AntApp className="ss-app" notification={NOTICES}>
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>

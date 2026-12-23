@@ -26,6 +26,10 @@ export interface ListView { id: string; name: string; config: import('../lib/typ
 const listViews = new Map<string, ListView[]>();
 export function registerListViews(object: string, views: ListView[]) { listViews.set(object, [...(listViews.get(object) ?? []), ...views]); }
 export const listViewsFor = (object: string): ListView[] => listViews.get(object) ?? [];
+/** Adds an action for the records chosen in the list of one record type, beside Change owner. `done` clears the choice. Without data.bulk_edit the rows can be chosen when this is there. */
+const bulkActions = new Map<string, (chosen: { ids: string[]; done: () => void }) => ReactNode>();
+export function registerBulkAction(object: string, fn: (chosen: { ids: string[]; done: () => void }) => ReactNode) { bulkActions.set(object, fn); }
+export const bulkActionFor = (object: string) => bulkActions.get(object);
 /** Stands under the list of one record type: something true of the whole list that no row can say. */
 const listFeet = new Map<string, () => ReactNode>();
 export function registerListFoot(object: string, foot: () => ReactNode) { listFeet.set(object, foot); }

@@ -1,5 +1,6 @@
 // Test copies: an agency's own setup with fictional records, where it can try a change to fields, layouts or workflows and then carry it over.
 // Only configuration travels, both ways, as a pack that is compared first. Precedent: Salesforce developer sandboxes (create, refresh, deploy).
+// Not offered on a screen or by a route (decision of the owner, Dec 23, 2026): only the reset of demo, trial and practice agencies is in use.
 import { query } from '../../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
