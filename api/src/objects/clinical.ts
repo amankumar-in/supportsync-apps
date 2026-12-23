@@ -258,7 +258,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'form_assignment', label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
+  key: 'form_assignment', taggable: true, unsealed: ['source_key'], label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
     pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
@@ -321,7 +321,7 @@ async function parentPlanGuard(ctx: HookContext, next: Record<string, unknown>, 
 }
 
 defineObject({
-  key: 'care_plan', label: 'Care plan', plural: 'Care plans', group: 'clinical', icon: 'profile', numberPrefix: 'CP', phi: true, stageField: 'status', dateField: 'review_due',
+  key: 'care_plan', taggable: true, unsealed: ['lineage_id'], label: 'Care plan', plural: 'Care plans', group: 'clinical', icon: 'profile', numberPrefix: 'CP', phi: true, stageField: 'status', dateField: 'review_due',
   description: 'Care plan',
   nameTemplate: '{number} v{version}',
   fields: [
@@ -368,7 +368,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_goal', label: 'Goal', plural: 'Goals', group: 'clinical', icon: 'aim', hidden: true, phi: true, stageField: 'status', dateField: 'target_date',
+  key: 'care_plan_goal', taggable: true, unsealed: ['lineage_id'], label: 'Goal', plural: 'Goals', group: 'clinical', icon: 'aim', hidden: true, phi: true, stageField: 'status', dateField: 'target_date',
   description: 'Care plan goal',
   nameField: 'goal',
   fields: [
@@ -404,7 +404,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_intervention', label: 'Action', plural: 'Actions', group: 'clinical', icon: 'check-circle', hidden: true, phi: true, stageField: 'status', dateField: 'due_date',
+  key: 'care_plan_intervention', taggable: true, unsealed: ['lineage_id'], label: 'Action', plural: 'Actions', group: 'clinical', icon: 'check-circle', hidden: true, phi: true, stageField: 'status', dateField: 'due_date',
   description: 'Care plan intervention',
   nameField: 'description',
   fields: [
@@ -448,7 +448,7 @@ async function agencyToday(ctx: HookContext): Promise<string> {
 }
 
 defineObject({
-  key: 'care_team_member', label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
+  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
   description: 'Care team',
   nameField: 'name',
   fields: [
@@ -484,7 +484,7 @@ defineObject({
 
 // Money spent for one member as part of the plan (a deposit, a bus pass). One person asks, another approves, and only then can it be marked paid.
 defineObject({
-  key: 'flex_fund', label: 'Flexible funds entry', plural: 'Flexible funds', group: 'clinical', icon: 'dollar', hidden: true, phi: true, numberPrefix: 'FF', stageField: 'status', dateField: 'requested_on', noClone: true,
+  key: 'flex_fund', taggable: true, noTagsFrom: ['receipt_id'], label: 'Flexible funds entry', plural: 'Flexible funds', group: 'clinical', icon: 'dollar', hidden: true, phi: true, numberPrefix: 'FF', stageField: 'status', dateField: 'requested_on', noClone: true,
   description: 'Flexible funds', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { required: true }), ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal'),
@@ -698,7 +698,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_event', label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
+  key: 'transition_event', taggable: true, label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
   description: 'Transitions of care',
   nameTemplate: '{number} {facility}',
   fields: [
@@ -754,7 +754,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'pregnancy', label: 'Pregnancy', plural: 'Pregnancies', group: 'clinical', icon: 'heart', numberPrefix: 'PG', phi: true, dateField: 'due_date', route: '/clinical/pregnancies',
+  key: 'pregnancy', taggable: true, label: 'Pregnancy', plural: 'Pregnancies', group: 'clinical', icon: 'heart', numberPrefix: 'PG', phi: true, dateField: 'due_date', route: '/clinical/pregnancies',
   description: 'Pregnancy and postpartum support',
   nameTemplate: '{number}',
   fields: [
@@ -784,7 +784,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_contact', label: 'Transition contact', plural: 'Transition contacts', group: 'clinical', icon: 'phone', phi: true, hidden: true, dateField: 'happened_on',
+  key: 'transition_contact', taggable: true, noTagsFrom: ['note_id'], label: 'Transition contact', plural: 'Transition contacts', group: 'clinical', icon: 'phone', phi: true, hidden: true, dateField: 'happened_on',
   description: 'Contacts and provider visits after a transition or a pregnancy',
   nameTemplate: '{purpose} {happened_on}',
   fields: [

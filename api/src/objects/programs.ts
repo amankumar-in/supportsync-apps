@@ -73,7 +73,7 @@ defineObject({
 
 /** Work given under one service of a case: what was delivered, not what was planned. Its note makes the charge. */
 defineObject({
-  key: 'service_delivery', label: 'Service delivery', plural: 'Service deliveries', group: 'care', icon: 'carry-out', numberPrefix: 'SD', phi: true, hidden: true, dateField: 'delivered_on',
+  key: 'service_delivery', taggable: true, noTagsFrom: ['note_id', 'document_id'], unsealed: ['household_ids'], label: 'Service delivery', plural: 'Service deliveries', group: 'care', icon: 'carry-out', numberPrefix: 'SD', phi: true, hidden: true, dateField: 'delivered_on',
   description: 'Community Supports and other delivered services',
   nameTemplate: '{number}',
   fields: [
@@ -88,7 +88,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_transfer', label: 'Program transfer', plural: 'Program transfers', group: 'care', icon: 'swap', numberPrefix: 'XFR', phi: true, hidden: true,
+  key: 'care_transfer', taggable: true, label: 'Program transfer', plural: 'Program transfers', group: 'care', icon: 'swap', numberPrefix: 'XFR', phi: true, hidden: true,
   description: 'Transfers between Enhanced Care Management and Complex Care Management',
   nameTemplate: '{number}',
   fields: [
@@ -100,7 +100,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'custody_stay', label: 'Custody stay', plural: 'Custody stays', group: 'care', icon: 'lock', numberPrefix: 'CUS', phi: true, hidden: true, dateField: 'expected_release_on',
+  key: 'custody_stay', taggable: true, label: 'Custody stay', plural: 'Custody stays', group: 'care', icon: 'lock', numberPrefix: 'CUS', phi: true, hidden: true, dateField: 'expected_release_on',
   description: 'Time in custody and release planning',
   nameTemplate: '{number}',
   fields: [
@@ -157,7 +157,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'remediation_item', label: 'Remediation item', plural: 'Remediation items', group: 'care', icon: 'tool', numberPrefix: 'RM', phi: true, hidden: true,
+  key: 'remediation_item', taggable: true, label: 'Remediation item', plural: 'Remediation items', group: 'care', icon: 'tool', numberPrefix: 'RM', phi: true, hidden: true,
   description: 'Approved asthma remediation, item by item',
   nameTemplate: '{item}',
   fields: [

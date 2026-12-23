@@ -28,6 +28,7 @@ import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
 import { isFilled, RecordDetails } from './RecordDetails';
 import { RecordForm } from './RecordForm';
+import { OrRestricted } from '../modules/security/RestrictedRecords';
 
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
@@ -109,12 +110,12 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   if (error || !record) {
     const status = error instanceof ApiError ? error.status : 500;
     return (
-      <Result
+      <OrRestricted object={object} id={id} status={error}><Result
         status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
         title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
         subTitle={status === 404 ? MAY_BE_DELETED : status === 403 ? askAdmin : error instanceof Error ? error.message : undefined}
         extra={<>{status !== 403 && status !== 404 && <Button type="primary" onClick={() => void refetch()}>Try again</Button>}<Link to={listPath(def)}><Button type={status === 403 || status === 404 ? 'primary' : 'default'}>Back to {def.plural.toLowerCase()}</Button></Link></>}
-      />
+      /></OrRestricted>
     );
   }
 

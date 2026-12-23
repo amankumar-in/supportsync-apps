@@ -17,6 +17,7 @@ import { allFolders, assertChangeable, assertFileLevel, createDocument, createDo
 import { refuseKept } from '../compliance/keeping.js';
 import { librarySettings } from './library-settings.js';
 import { blobPath, readBlob } from './storage.js';
+import { openTags } from '../../db/scope.js';
 
 const need = (ctx: Ctx, permission: string, words: string) => { if (!ctx.can(permission)) throw forbidden(`Your role does not allow you to ${words}.`); };
 const linksOf = async (ctx: Ctx, id: string) => (await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where agency_id = $1 and document_id = $2`, [ctx.agency.id, id])).map((l) => ({ object: l.object, recordId: l.record_id }));
@@ -117,7 +118,7 @@ export async function purgeDocument(ctx: Ctx, id: string): Promise<void> {
   const days = librarySettings(ctx.agency).trash_days;
   const free = new Date(new Date(doc.deleted_at).getTime() + days * 86400_000);
   if (free > now()) throw badRequest(`This document stays in Trash for ${days} days. It can be deleted permanently from ${free.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' })}.`);
-  const used = await query(`select 1 from o_signature_request where agency_id = $1 and (document_id = $2 or signed_document_id = $2) union all select 1 from o_document_send where agency_id = $1 and document_id = $2 limit 1`, [ctx.agency.id, id]);
+  const used = await openTags('keeping', () => query(`select 1 from o_signature_request where agency_id = $1 and (document_id = $2 or signed_document_id = $2) union all select 1 from o_document_send where agency_id = $1 and document_id = $2 limit 1`, [ctx.agency.id, id]));
   if (used.length) throw badRequest('This document was sent or signed, so it stays on file.');
   const hashes = await query<{ sha256: string }>(`select sha256 from doc_version where agency_id = $1 and document_id = $2 union select sha256 from o_document where id = $2 and agency_id = $1`, [ctx.agency.id, id]);
   for (const table of ['doc_version', 'doc_link', 'doc_text', 'doc_shortcut', 'doc_lock', 'doc_comment', 'doc_intake', 'doc_ocr']) await query(`delete from ${table} where agency_id = $1 and document_id = $2`, [ctx.agency.id, id]);

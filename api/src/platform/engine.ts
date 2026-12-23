@@ -198,7 +198,13 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
 
 /** The column with a program, which beside a member is empty for whoever may not read its name (platform/program-name.ts). */
-export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+/** The links to a case of a type with words about it (`withCase`). The database gives a restricted case only to whoever opened it, so a link that leads to nothing keeps its words closed. */
+const caseLinks = (object: { fields: FieldDef[] }) => (['episode_id', 'referral_id'] as const).filter((k) => object.fields.some((f) => f.key === k && !f.custom)).map((k) => [k, k === 'episode_id' ? 'o_episode' : 'o_referral'] as const);
+async function closedCases(agencyId: string, object: { fields: FieldDef[] }, rows: Array<Record<string, unknown>>): Promise<Set<string>> {
+  const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
+  const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
+}
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
@@ -549,7 +555,9 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const userIds = new Set<string>();
   const out: RecordRow[] = [];
   const coded = !system && !seesCodes(ctx) && object.fields.some((f) => f.withProgram) && rows.some((r) => r.program_id) ? await taggedPrograms(ctx.agency.id) : null;
+  const kept = !system && object.fields.some((f) => f.withCase) ? await closedCases(ctx.agency.id, object, rows) : null;
   for (const row of rows) {
+    const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
     const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=')));
@@ -561,7 +569,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
-      if (told && field.withProgram && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
+      if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
@@ -1063,6 +1071,10 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     // The same for what says as much as its name: a form that never had it sends it back empty.
     if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
       if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only someone who opened the restricted records, or billing, can change it.`); delete next[field.key];
+    }
+    const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
+    if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
+      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);

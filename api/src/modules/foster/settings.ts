@@ -7,6 +7,7 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord } from '../../platform/engine.js';
 import { DEFAULTS, settingsProblem, type FosterSettings } from './rules.js';
+import { openTags } from '../../db/scope.js';
 
 export const resolveFoster = (settings: unknown): FosterSettings => ({ ...DEFAULTS, ...(((settings as { foster?: Partial<FosterSettings> } | null)?.foster) ?? {}) });
 export async function fosterSettings(agencyId: string): Promise<FosterSettings> {
@@ -42,7 +43,7 @@ export async function turnOn(ctx: Ctx, input: { license_number: string; license_
 }
 export async function turnOff(ctx: Ctx): Promise<FosterSettings> {
   admin(ctx);
-  const [open] = await query<{ n: number }>(`select count(*)::int as n from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed')`, [ctx.agency.id]);
+  const [open] = await openTags('capacity', () => query<{ n: number }>(`select count(*)::int as n from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed')`, [ctx.agency.id]));
   if (open!.n) throw badRequest('End every placement before you turn foster care off.');
   const next = { ...(await fosterSettings(ctx.agency.id)), on: false };
   await write(ctx.agency.id, next); await log(ctx, 'Foster care turned off'); return next;

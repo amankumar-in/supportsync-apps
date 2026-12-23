@@ -31,6 +31,8 @@ export interface FieldDef {
   restrictedBy?: string;
   /** Says as much as the name of the program (a procedure code, a diagnosis, a reason). Beside a restricted program it is empty for everyone but billing and whoever opened the member's restricted records. */
   withProgram?: boolean;
+  /** Words about the case a record belongs to, on a type that stays readable when the case is restricted (a task): empty for whoever did not open the case (`episode_id` or `referral_id`). */
+  withCase?: boolean;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */

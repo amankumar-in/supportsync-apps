@@ -1,6 +1,7 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { PROGRAM_FUNCTIONS } from './program-name.js';
+import { RESTRICTED_CARE } from './restricted-care.js';
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
 import { ownerPool } from '../db/owner.js';
@@ -112,6 +113,7 @@ async function makeTables(): Promise<void> {
     const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
     await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);
   }
+  if ((await query<{ n: number }>(`select count(*)::int as n from pg_attribute where attrelid in (to_regclass('public.o_episode'), to_regclass('public.o_care_team_member')) and attname = 'sensitive_tags' and not attisdropped`))[0]!.n === 2) await alone(RESTRICTED_CARE);
   // A tool that loads only some modules has only their tables; the test of tagged records checks that the whole server has them all.
   const there = async (table: string) => (await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [table]))[0]!.t !== null;
   for (const [table, c] of Object.entries(TAG_CHILDREN)) {

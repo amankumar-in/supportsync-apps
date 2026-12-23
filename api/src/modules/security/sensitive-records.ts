@@ -37,14 +37,14 @@ const TAG = z.enum(TAG_KEYS as [SensitiveTag, ...SensitiveTag[]]);
 /** The tags of this member that this person could open. Empty for everybody else, who must not learn that there is something. */
 const within = async (ctx: Ctx, memberId: string): Promise<SensitiveTag[]> => { const may = await approvedTags(ctx); if (!may.length) return []; const has = await tagsOfMember(ctx.agency.id, memberId, taggable().map((o) => tableOf(o))); return may.filter((t) => has.includes(t)); };
 /** What is opened: everything restricted on a member, or one record by itself, such as a referral of somebody who is no member yet. */
-interface Subject { memberId: string | null; object: string | null; recordId: string | null; tags: SensitiveTag[] }
+interface Subject { /** Whom a single record is about: its records are opened together, through the member. */ of?: string | null; memberId: string | null; object: string | null; recordId: string | null; tags: SensitiveTag[] }
 const ABOUT = { member_id: z.uuid('Member is required.').optional().describe('The member. Leave out for one record.'), object: z.string().max(60).optional().describe('For one record: its kind, such as referral.'), record_id: z.uuid().optional().describe('For one record: its id.') };
 /** Checks that the person may reach the member or the record at all. A record without a tag, or with one they may not open, answers as if there was nothing. */
 async function subjectOf(ctx: Ctx, i: { member_id?: string; object?: string; record_id?: string }): Promise<Subject> {
   if (i.member_id) { await getRecord(ctx, 'member', i.member_id); return { memberId: i.member_id, object: null, recordId: null, tags: await within(ctx, i.member_id) }; }
   if (!i.object || !i.record_id) throw badRequest('Choose a member or a record.'); const may = await approvedTags(ctx);
   const [r] = may.length ? await closedRecords(ctx, i.object, [i.record_id]) : []; const has = (r?.sensitive_tags as SensitiveTag[] | undefined) ?? [];
-  return { memberId: null, object: i.object, recordId: i.record_id, tags: has.every((t) => may.includes(t)) ? has : [] };
+  return { of: (r?.member_id as string | null | undefined) ?? null, memberId: null, object: i.object, recordId: i.record_id, tags: has.every((t) => may.includes(t)) ? has : [] };
 }
 const logAbout = (ctx: Ctx, action: string, s: { member_id?: string | null; object?: string | null; record_id?: string | null }, summary: string, reason: string | null = null, restricted = false) =>
   audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: s.object ?? 'member', recordId: s.record_id ?? s.member_id!, summary, reason, restricted, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -56,7 +56,7 @@ defineAction({
   input: z.object(ABOUT),
   run: async (ctx, i) => {
     if (assistantScope()) return { present: false }; const s = await subjectOf(ctx, i); if (!s.tags.length) return { present: false };
-    const open = await running(ctx, s); return { present: true, idle_minutes: IDLE_MINUTES, opening: open && { id: open.id, ends_at: endsAt(open) } };
+    const open = await running(ctx, s); return { present: true, ...(s.of ? { member_id: s.of } : {}), idle_minutes: IDLE_MINUTES, opening: open && { id: open.id, ends_at: endsAt(open) } };
   },
 });
 

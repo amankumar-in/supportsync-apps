@@ -22,6 +22,7 @@ import { Prepare } from './Prepare';
 import { KIND_LABEL, ROLE_LABEL, type LinkResult, type RequestDetail, type Signer } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
+import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
 const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
   : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
@@ -265,7 +266,7 @@ export function SignRequestPage() {
   const changed = () => { void client.invalidateQueries({ queryKey: ['esign-inbox'] }); void refetch().then(() => setVersion((v) => v + 1)); };
   useEffect(() => { setVersion(0); setCorrecting(false); }, [id]);
   if (isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
-  if (error || !data) return <Page><Nothing title="Signature request could not be opened" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, 'It was removed, or your role can’t view it.')}</Nothing></Page>;
+  if (error || !data) return <OrRestricted object="signature_request" id={id} status={error}><Page><Nothing title="Signature request could not be opened" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, 'It was removed, or your role can’t view it.')}</Nothing></Page></OrRestricted>;
   const editable = data.request.status === 'draft' && (can('signature_request.edit') || can('signature_request.create'));
   if (editable) return <Prepare key={`${id}:${version}`} detail={data} onChanged={changed} />;
   if (correcting) return <Prepare key={`${id}:fix`} detail={data} correcting onChanged={changed} onClose={() => setCorrecting(false)} />;

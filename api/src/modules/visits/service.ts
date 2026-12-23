@@ -278,7 +278,7 @@ export async function consentMissing(agency: AgencyRow, visit: VisitRow): Promis
 /** Telehealth consent forms already with the member for their signature. */
 const waitingConsent = async (agencyId: string, memberId: string) => {
   const { allForms } = await import('../consents/forms.js'); const keys = (await allForms(agencyId)).filter((f) => ['telehealth_video', 'telehealth_audio'].includes(f.consent_type) || f.questions.some((q) => String(q.consent_type ?? '').startsWith('telehealth_'))).map((f) => f.key);
-  return query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and payload->>'form_key' = any($3::text[]) and status in ('sent', 'viewed', 'partly_signed')`, [agencyId, memberId, keys]);
+  return query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and keys->>'form_key' = any($3::text[]) and status in ('sent', 'viewed', 'partly_signed')`, [agencyId, memberId, keys]);
 };
 const isGroupVisit = async (visit: VisitRow) => (await query<{ is_group: boolean | null }>(`select is_group from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, visit.agency_id]))[0]?.is_group === true;
 /** How many identifiers this appointment's program asks for. */

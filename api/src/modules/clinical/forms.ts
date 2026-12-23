@@ -6,7 +6,7 @@ import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -813,12 +813,12 @@ export async function byToken(given: string): Promise<{ row: FillRow; def: FormD
     const link = await linkRow(token);
     if (link?.kind !== 'assignment') throw notFound('Form');
     expires = link.expires_at;
-    rows = await query<FillRow>(`select r.* from o_form_assignment a, jsonb_array_elements(a.items) with ordinality i(item, n) join o_form_response r on r.id = (i.item->>'response_id')::uuid
-      where a.id = $1 and a.agency_id = $2 and a.status <> 'cancelled' and a.deleted_at is null and i.n = $3 and r.agency_id = $2 and r.deleted_at is null`, [link.target_id, link.agency_id, item + 1]);
+    const [a] = await query<{ items: Array<{ response_id?: string }> }>(`select items from o_form_assignment where id = $1 and agency_id = $2 and status <> 'cancelled' and deleted_at is null`, [link.target_id, link.agency_id]); const response = a?.items[item]?.response_id;
+    rows = response ? await query<FillRow>(`select * from o_form_response where id = $1 and agency_id = $2 and deleted_at is null`, [response, link.agency_id]) : [];
   }
   const row = rows[0];
   if (!row) throw notFound('Form');
-  enterAgency(row.agency_id);
+  enterAgency(row.agency_id); enterTagsBy('own link');
   if ((item === null && row.link_used_at) || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
   if (new Date((expires ?? row.link_expires_at) as string).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
   return { row, def: await openVersion(row) };

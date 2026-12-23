@@ -68,15 +68,15 @@ async function childTreatment(ctx: Ctx, member: RecordRow, today: string): Promi
 export async function consentOptions(ctx: Ctx, memberId: string) {
   assertCan(ctx, 'consent.view');
   const member = await getRecord(ctx, 'member', memberId); const today = todayOf(ctx); const draftOk = draftAllowed(ctx.agency, member as Record<string, unknown>);
-  const [forms, { signers, safetyHold, memberOnly }, agreement, waiting, episodes] = await Promise.all([
+  const [forms, { signers, safetyHold, memberOnly }, agreement, asked, episodes] = await Promise.all([
     allForms(ctx.agency.id), suggestSigners(ctx, memberId), agreementOf(ctx.agency, memberId),
-    query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean; recipient: string | null; own_part2: boolean }>(
-      `select r.id, r.number, r.title, r.document_id, r.payload->>'form_key' as form_key, coalesce((r.payload->>'own_part2')::boolean, false) as own_part2, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed, r.payload->'release'->>'recipient_name' as recipient
+    query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean; own_part2: boolean; payload: { release?: { recipient_name?: string | null } | null } | null }>(
+      `select r.id, r.number, r.title, r.document_id, r.keys->>'form_key' as form_key, coalesce((r.keys->>'own_part2')::boolean, false) as own_part2, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed, r.payload
          from o_signature_request r join lateral (select * from sig_signer x where x.request_id = r.id and x.status not in ('signed','declined') order by x.position, x.created_at limit 1) s on true
-        where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.payload->>'kind' = 'consent_form' order by r.sent_at, (r.payload->>'packet_position')::int`, [ctx.agency.id, memberId]),
+        where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.keys->>'kind' = 'consent_form' order by r.sent_at, (r.keys->>'packet_position')::int`, [ctx.agency.id, memberId]),
     query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
   ]);
-  const list = settingsOf(ctx).consentChecklist; const out = [];
+  const waiting = asked.map(({ payload, ...r }) => ({ ...r, recipient: payload?.release?.recipient_name ?? null })); const list = settingsOf(ctx).consentChecklist; const out = [];
   for (const form of forms) {
     if (form.key === 'ascmi_revocation' || !form.active || form.consent_type === 'electronic_records') continue;
     const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];

@@ -9,18 +9,19 @@ import { serviceOfCase } from './services.js';
 import { CONTRACTED } from './services-list.js';
 import { POST_HOSPITAL_ENDS } from './deliveries.js';
 import { ruleFor } from './rules.js';
+import { openTags } from '../../db/scope.js';
 
 type Row = Record<string, any>; const MEDICARE_CARE = ['99490', '99491', '99437', '99439', '99487', '99489', 'G0556', 'G0557', 'G0558'];
 const day = (v: unknown) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
 
 export async function programLimits(ctx: Ctx, line: Row, programType: string | null): Promise<Limit[] | null> {
   const out: Limit[] = [...((await benefitLimits(ctx, line, programType)) ?? [])]; const hold = (code: string, message: string) => out.push({ code, level: 'hold', message }); const on = day(line.service_date);
-  const [e] = line.episode_id ? await query<Row>(`select * from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]) : [];
+  const [e] = line.episode_id ? await openTags('billing', () => query<Row>(`select * from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id])) : [];
   if (e && programType && CONTRACTED.includes(programType) && !line.is_outreach) { const a = await serviceOfCase(query, ctx.agency.id, e, on); if (!a.ok) hold('service_contract', `A contract record is needed for this service: ${a.why}.`); }
   if (e?.service_key === 'post_hospital_housing' && on >= POST_HOSPITAL_ENDS) hold('post_hospital_ended', 'Short-Term Post-Hospitalization Housing has no service dates from January 1, 2027.');
   // Community Supports is billed for what was delivered, with its evidence, never from a plan or a canceled delivery (PROG-142).
   if (programType === 'cs' && e && !line.is_outreach) {
-    const [d] = await query<Row>(`select number, outcome, quantity::float as quantity from o_service_delivery where agency_id = $1 and episode_id = $2 and deleted_at is null and (note_id = $3::uuid or $4::date between delivered_on and coalesce(delivered_to, delivered_on)) order by (note_id = $3::uuid) desc nulls last, (outcome in ('delivered', 'partial')) desc limit 1`, [ctx.agency.id, e.id, line.note_id ?? null, on]);
+    const [d] = await openTags('billing', () => query<Row>(`select number, outcome, quantity::float as quantity from o_service_delivery where agency_id = $1 and episode_id = $2 and deleted_at is null and (note_id = $3::uuid or $4::date between delivered_on and coalesce(delivered_to, delivered_on)) order by (note_id = $3::uuid) desc nulls last, (outcome in ('delivered', 'partial')) desc limit 1`, [ctx.agency.id, e.id, line.note_id ?? null, on]));
     if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} was not made, so there is nothing to bill.`);
   }
   if (programType === 'reentry' || programType === 'prerelease') { const rule = await ruleFor(query, ctx.agency.id, line, 'reentry_billing', on); if (!(rule?.value === 'yes' && rule.confirmed)) hold('reentry_unconfirmed', 'Reentry bundle limits and modifiers are not confirmed against the state manual.'); }

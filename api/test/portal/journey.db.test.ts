@@ -484,7 +484,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', `/api/portal/appointments/${video}/visit`, { ...member, 'x-language': 'es' }, {})).json().message).toMatch(/Lea y firme el consentimiento/);
     const first = (await call('POST', `/api/portal/appointments/${video}/consent`, member, {})).json() as { path: string };
     expect(first.path).toMatch(/^\/my\/sign\//);
-    const open = () => db.query(`select 1 from o_signature_request where member_id = $1 and status in ('sent','viewed') and payload->>'form_key' is not null`, [memberId]);
+    const open = () => db.query(`select 1 from o_signature_request where member_id = $1 and status in ('sent','viewed') and keys->>'form_key' is not null`, [memberId]);
     const waiting = (await open()).length; await call('POST', `/api/portal/appointments/${video}/consent`, member, {}); expect(await open()).toHaveLength(waiting);
     const seat = (await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json();
     expect(seat).toMatchObject({ role: 'member', name: 'Mila Zztestportal' });

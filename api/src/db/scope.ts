@@ -37,6 +37,7 @@ export const TAG_WAYS = {
   'ai check': 'Whether a session belongs to a tagged case, so that no AI hears or writes it; the answer is neutral (modules/visits/capture.ts)',
   messages: 'A reply, a STOP or a delivery report from outside reaches a tagged conversation too; whoever sent it learns nothing of it',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
+  capacity: 'A bed in a home, a child’s dates and a worker’s load count whoever they are for; the answer is a number, a date or the number of a placement',
   calendar: 'Time is taken whoever it is taken by, and a room or a colleague must not be booked twice. What a person sees of a tagged appointment that they did not open is its time, staff and room',
   'own link': 'Somebody who holds the link to their own appointment or class confirms, moves or cancels it, or joins its video visit. The pages never say what it is for',
   export: 'The agency’s own complete export, which holds tagged records apart',

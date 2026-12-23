@@ -75,6 +75,9 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   // Nor its codes and reasons, for whoever does not bill. Without the record at hand the line says only that they changed.
   const coded = seesCodes(ctx) ? [] : entries.filter((e) => Object.keys(e.changes ?? {}).some((k) => types.get(e.object ?? '')?.fieldMap.get(k)?.withProgram)); const told = new Set<string>();
   if (coded.length) for (const kind of new Set(coded.map((e) => e.object!))) for (const r of await query<{ id: string }>(`select t.id from ${tableOf(types.get(kind)!)} t where t.agency_id = $1 and t.id::text = any($2::text[]) and (t.program_id is null or ${programIdSql('t.program_id', 't.member_id')} is not null)`, [ctx.agency.id, coded.flatMap((e) => (e.object === kind && e.record_id ? [e.record_id] : []))])) told.add(r.id);
+  // Nor the words of a task about its case, when the case is restricted and was not opened.
+  const about = entries.filter((e) => e.record_id && Object.keys(e.changes ?? {}).some((k) => types.get(e.object ?? '')?.fieldMap.get(k)?.withCase)); const quiet = new Set<string>();
+  if (about.length) for (const r of await query<{ id: string }>(`select t.id from o_task t where t.agency_id = $1 and t.id::text = any($2::text[]) and ((t.episode_id is not null and not exists (select 1 from o_episode e where e.id = t.episode_id)) or (t.referral_id is not null and not exists (select 1 from o_referral r where r.id = t.referral_id)))`, [ctx.agency.id, about.map((e) => e.record_id)])) quiet.add(r.id);
   const zone = ctx.agency.timezone;
   const say = (f: FieldDef | undefined, ref: string | null, v: unknown, aboutMember = false): string | null => {
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
@@ -90,7 +93,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   };
   return rows.map((list, i) => list.map(({ key, f, from, to, ref }): ChangeLine => {
     const aboutMember = types.get(entries[i]!.object ?? '')?.fieldMap.has('member_id') === true;
-    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id)))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
+    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id))) || (f?.withCase && (!entries[i]!.record_id || quiet.has(String(entries[i]!.record_id))))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
     if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to, zone) };
     return { field: key, label, from: say(f, ref, from, aboutMember), to: say(f, ref, to, aboutMember) };

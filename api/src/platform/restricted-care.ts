@@ -1,0 +1,11 @@
+// Who works on a restricted case may open its member, before they opened the case itself: without the member there would be no page on which to give the reason. The rows of such a case are closed to every
+// question (db/isolation.ts), so who works on one stands in a small table beside them: the member, the person and the last day, and nothing about the case. The database keeps it in step, whoever writes.
+const line = (name: string, table: string, people: string, ends: string, alive: string) => `create or replace function ${name}() returns trigger language plpgsql as $f$ begin
+    delete from public.restricted_care where record_id = coalesce(new.id, old.id); if tg_op = 'DELETE' then return null; end if;
+    if new.sensitive_tags is not null and new.member_id is not null and ${alive} then insert into public.restricted_care (agency_id, record_id, member_id, user_id, end_date) select new.agency_id, new.id, new.member_id, u, ${ends} from (select distinct u from unnest(array[${people}]) x(u) where u is not null) y on conflict do nothing; end if; return null; end $f$;
+  drop trigger if exists ${name} on ${table}; create trigger ${name} after insert or delete or update on ${table} for each row execute function ${name}();`;
+export const RESTRICTED_CARE = `create table if not exists restricted_care (agency_id uuid not null references agency(id) on delete cascade, record_id uuid not null, member_id uuid not null, user_id text not null, end_date date, primary key (record_id, user_id));
+  create index if not exists restricted_care_user_idx on restricted_care (agency_id, user_id);
+  ${line('restricted_care_case', 'o_episode', 'new.care_manager_id, new.backup_care_manager_id, new.supervisor_id', 'null', 'new.deleted_at is null')}
+  ${line('restricted_care_team', 'o_care_team_member', 'new.user_id', 'new.end_date', 'new.deleted_at is null and coalesce(new.active, true)')}
+  insert into restricted_care (agency_id, record_id, member_id, user_id) select distinct e.agency_id, e.id, e.member_id, u from o_episode e, unnest(array[e.care_manager_id, e.backup_care_manager_id, e.supervisor_id]) x(u) where e.sensitive_tags is not null and e.deleted_at is null and e.member_id is not null and u is not null on conflict do nothing;`;

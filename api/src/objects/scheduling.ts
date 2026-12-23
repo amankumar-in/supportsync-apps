@@ -371,7 +371,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'waitlist_entry', label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
+  key: 'waitlist_entry', taggable: true, label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
   description: 'Appointment waitlist',
   nameTemplate: '{status}',
   fields: [
@@ -394,7 +394,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'recall', label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
+  key: 'recall', taggable: true, label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
   description: 'Follow-up recalls',
   nameTemplate: '{reason}',
   fields: [
@@ -410,7 +410,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'appointment_request', label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
+  key: 'appointment_request', taggable: true, label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
@@ -452,7 +452,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'visit_feedback', label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
+  key: 'visit_feedback', taggable: true, label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
   description: 'Ratings and comments after a visit',
   nameTemplate: '{rating}',
   fields: [

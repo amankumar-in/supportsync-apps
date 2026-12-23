@@ -15,7 +15,7 @@ import { Head, Lead, Page, Side } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/security.css';
 
-interface Present { present: boolean; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
+interface Present { present: boolean; member_id?: string; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
 interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
 const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
 /** Where the opened records are, and where the person stands once they are closed. */
@@ -35,15 +35,22 @@ export function RestrictedEntry({ memberId }: { memberId: string }) {
   );
 }
 
+/** The page of a record that could not be read. Whoever is approved for its tags gets the step that opens it, together with the member's other restricted records;
+ *  everybody else reads what stands there for a record that does not exist. A page of a taggable kind puts it around its "not found". */
+export function OrRestricted({ object, id, status, children }: { object: string; id: string | undefined; status: unknown; children: ReactNode }) {
+  const { object: objectOf } = useMeta(); const def = objectOf(object); const closed = Boolean(id && def?.fields.some((f) => f.key === 'sensitive_tags') && status instanceof ApiError && [403, 404].includes(status.status));
+  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : <>{children}</>;
+}
+
 /** The page of one restricted record before it is opened. `other` stands there for everybody else: the same words as for a record that does not exist. */
-export function RestrictedRecord({ object, id, title, back, other }: { object: string; id: string; title: string; back: { to: string; label: string }; other: ReactNode }) {
-  const about = { object, record_id: id }; const q = usePresent(about); const [asking, setAsking] = useState(false);
+export function RestrictedRecord({ object, id, title, back, other, whole }: { object: string; id: string; title: string; back?: { to: string; label: string }; other: ReactNode; whole?: boolean }) {
+  const one = { object, record_id: id }; const q = usePresent(one); const about: About = whole && q.data?.member_id ? { member_id: q.data.member_id } : one; const client = useQueryClient(); const [asking, setAsking] = useState(false);
   if (q.isLoading) return <Page><Skeleton active /></Page>; if (!q.data?.present) return <>{other}</>;
   return (
     <Page>
       <Head title={title} back={back} />
       <Lead icon="lock" title="Give a reason to open it" actions={<Button type="primary" onClick={() => setAsking(true)}>Open record</Button>} />
-      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={whole ? () => void client.invalidateQueries() : undefined} />}
     </Page>
   );
 }
