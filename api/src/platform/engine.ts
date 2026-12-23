@@ -29,9 +29,20 @@ export interface ObjectConfig {
   hiddenFields?: string[];
   requiredFields?: string[];
   sections?: SectionDef[];
+  /** The agency's own fields that its page layout leaves out on purpose. One that stands in neither was added after the layout. */
+  offPage?: string[];
   listColumns?: string[];
   /** Settings on a field of the product (its default, an example, which choices go with another answer). */
   fieldSettings?: Record<string, Partial<Pick<FieldDef, (typeof STANDARD_SETTINGS)[number]>>>;
+}
+
+/** Adds what a layout does not name: an own field that is newer than the layout, and a field that the agency needs filled in. Each goes to its section, or to “Additional information”. */
+export function placeRest(sections: SectionDef[], own: Array<{ key: string; section: string | null; config: Record<string, unknown> }>, offPage: string[] = [], needed: Array<{ key: string }> = [], standard: SectionDef[] = []): SectionDef[] {
+  const placed = new Set(sections.flatMap((s) => s.fields)); const left = new Set(offPage);
+  const add = [...own.filter((c) => !placed.has(c.key) && (!left.has(c.key) || Boolean(c.config.required))).map((c) => ({ key: c.key, section: c.section })), ...needed.filter((f) => !placed.has(f.key)).map((f) => ({ key: f.key, section: standard.find((s) => s.fields.includes(f.key))?.key ?? null }))];
+  if (!add.length) return sections;
+  const to = (x: { section: string | null }) => (sections.some((s) => s.key === x.section) ? x.section! : 'additional'); const next = sections.map((s) => ({ ...s, fields: [...s.fields, ...add.filter((x) => to(x) === s.key).map((x) => x.key)] }));
+  const rest = add.filter((x) => to(x) === 'additional'); return rest.length && !sections.some((s) => s.key === 'additional') ? [...next, { key: 'additional', label: 'Additional information', columns: 2, fields: rest.map((x) => x.key) }] : next;
 }
 
 export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
@@ -43,11 +54,19 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
 const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]> }>();
 export const invalidateAgencySetup = (agencyId: string) => cache.delete(agencyId);
 
+export interface CustomFieldRow { object: string; key: string; label: string; type: FieldDef['type']; config: Record<string, unknown>; section: string | null; position: number }
+/** The setup as it would be with other custom fields, for a check before a change. It is not kept. */
+export const triedSetup = (agencyId: string, change: (rows: CustomFieldRow[]) => CustomFieldRow[] = (rows) => rows) => buildSetup(agencyId, change);
 async function loadAgencySetup(agencyId: string) {
   const hit = cache.get(agencyId);
   if (hit) return hit;
-  const [customFields, overrides, picklistOverrides, agencies] = await Promise.all([
-    query<{ object: string; key: string; label: string; type: FieldDef['type']; config: Record<string, unknown>; section: string | null; position: number }>(
+  const setup = await buildSetup(agencyId);
+  cache.set(agencyId, setup);
+  return setup;
+}
+async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) => CustomFieldRow[]) {
+  const [stored, overrides, picklistOverrides, agencies] = await Promise.all([
+    query<CustomFieldRow>(
       `select object, key, label, type, config, section, position from custom_field where agency_id = $1 and active order by position, created_at`,
       [agencyId],
     ),
@@ -56,6 +75,7 @@ async function loadAgencySetup(agencyId: string) {
     query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]),
   ]);
 
+  const customFields = change ? change(stored) : stored;
   const picklists = new Map<string, PicklistOption[]>();
   for (const list of allPicklists()) picklists.set(list.key, list.options);
   // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
@@ -80,14 +100,7 @@ async function loadAgencySetup(agencyId: string) {
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
     let sections = (config.sections ?? def.sections).map((s) => ({ ...s, fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
-    // Custom fields not placed on the layout yet land in their chosen section or an "Additional information" section.
-    const placed = new Set(sections.flatMap((s) => s.fields));
-    const unplaced = custom.filter((c) => known.has(c.key) && !placed.has(c.key));
-    if (unplaced.length) {
-      sections = sections.map((s) => ({ ...s, fields: [...s.fields, ...unplaced.filter((c) => c.section === s.key).map((c) => c.key)] }));
-      const rest = unplaced.filter((c) => !sections.some((s) => s.key === c.section));
-      if (rest.length) sections.push({ key: 'additional', label: 'Additional information', columns: 2, fields: rest.map((c) => c.key) });
-    }
+    sections = placeRest(sections, custom.filter((c) => known.has(c.key)), config.offPage, visibleFields.filter((f) => !f.custom && !f.readOnly && required.has(f.key) && !off.has(f.key)), def.sections);
     const { hooks: _hooks, ...plain } = def;
     objects.set(def.key, {
       ...plain,
@@ -105,9 +118,7 @@ async function loadAgencySetup(agencyId: string) {
   const inline = { params: [], p: (v: unknown): string => (Array.isArray(v) ? (v.length ? `array[${v.map((x) => sqlText(String(x))).join(',')}]` : `'{}'`) : v === null || v === undefined ? 'null' : sqlText(v instanceof Date ? v.toISOString() : String(v))) } as Sql;
   const nobody = { agency: { id: agencyId, timezone: agencies[0]?.timezone ?? 'America/Los_Angeles' }, user: { id: '' } } as unknown as Ctx;
   linkComputed(objects, (list) => picklists.get(list) ?? [], (o, f, alias) => filterSql(o, f, inline, nobody, alias));
-  const setup = { objects, picklists };
-  cache.set(agencyId, setup);
-  return setup;
+  return { objects, picklists };
 }
 
 export async function resolveObject(agencyId: string, key: string): Promise<ResolvedObject> {

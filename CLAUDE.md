@@ -306,6 +306,8 @@ longer than its English one: look at each member screen in Spanish at 390 pixels
 
 ## Agencies shape it
 Labels, fields, drop-down values, layouts, stages, workflows, forms, message templates and roles are configuration.
+A change of setup is written with `recordSetupChange` (`platform/setup-history.ts`: item, before, after; secrets are left out by itself), and `registerSetupItem` lets it be put back. A place that uses a record
+field by its key (a rule, a report, a template) names itself with `registerFieldUses` (`modules/setup/field-uses.ts`), so that a field in use is not deleted.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
 
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.
