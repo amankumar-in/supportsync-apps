@@ -71,7 +71,7 @@ export function FormLibraryPage() {
                   <Dropdown trigger={['click']} menu={{ items: [
                     ...(f.license_status === 'not_recorded' ? [] : [{ key: 'copy', icon: <CopyOutlined />, label: 'Clone' }]),
                     ...(f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', icon: <SafetyCertificateOutlined />, label: 'Confirm license' }] : []),
-                    ...(f.wording_pending ? [{ key: 'wording', label: 'Load licensed wording' }] : []),
+                    ...(f.wording_pending && f.locked_content ? [{ key: 'wording', label: 'Load licensed wording' }] : []),
                     { key: 'retire', icon: <StopOutlined />, label: f.status === 'retired' ? 'Reactivate' : 'Retire', danger: f.status !== 'retired' },
                   ], onClick: ({ key }) => { if (key === 'copy') { setCopyFrom(f); setNewOpen(true); } else if (key === 'license') setLicense(f); else if (key === 'wording') setWording(f); else if (key === 'retire') retire(f, f.status !== 'retired'); } }}>
                     <Button size="small">More</Button>

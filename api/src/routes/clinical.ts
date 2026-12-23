@@ -21,6 +21,7 @@ import * as careplans from '../modules/clinical/careplans.js';
 import { settingsOf } from '../modules/clinical/common.js';
 import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
+import '../modules/clinical/measures.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
 import * as transitions from '../modules/clinical/transitions.js';

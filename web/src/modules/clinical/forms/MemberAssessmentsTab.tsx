@@ -32,6 +32,8 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
   const source = useQuery({ queryKey: ['assessment-source', memberId], queryFn: () => getAssessmentSource({ memberId }), enabled: Boolean(memberId) });
   const planIsAssessment = source.data?.source === 'plan';
+  const planForm = useQuery({ queryKey: ['records', 'plan_form', 'assessment', memberId], queryFn: () => listRecords('plan_form', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'form_kind', op: 'eq', value: 'assessment' }, { field: 'status', op: 'not_in', value: ['superseded', 'cancelled'] }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }), enabled: Boolean(memberId) && planIsAssessment && can('plan_form.view') });
+  const latest = planForm.data?.records[0];
   const rows = useMemo(() => ((q.data?.records ?? []) as unknown as ResponseRow[]).filter((r) => category === 'all' || r.category === category), [q.data, category]);
   const latestByTool = useMemo(() => {
     const map = new Map<string, ResponseRow>();
@@ -44,7 +46,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     <div className="cl-member-forms">
       {planIsAssessment && source.data?.episodeId && (
         <div className="cl-plan-assessment">
-          <Alert type="info" showIcon title={`${source.data.planName} comprehensive assessment`} description={source.data.done ? `Completed: ${source.data.done.number}` : undefined} />
+          <Alert type="info" showIcon title={`${source.data.planName} comprehensive assessment`} description={latest ? `Clinical approval: ${latest.review_status === 'approved' ? 'Approved' : latest.review_status === 'pending' ? 'Pending review' : latest.review_status === 'returned' ? 'Returned' : 'Not submitted'} · Billing readiness: ${latest.billing_status === 'ready' ? 'Ready' : latest.billing_status === 'not_ready' ? 'Not ready' : 'Not reviewed'} · Plan acceptance: ${latest.rejected_at ? 'Rejected by the plan' : latest.acknowledged_at ? 'Received by the plan' : latest.sent_at ? 'Submitted, no answer recorded' : 'Not submitted'}` : source.data.done ? `Completed: ${source.data.done.number}` : undefined} />
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
@@ -59,11 +61,6 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           ))}
         </div>
       )}
-      <MeasuresCard memberId={memberId} />
-      <NeedsCard memberId={memberId} />
-      <RiskCard memberId={memberId} />
-      <ReassessmentCard memberId={memberId} />
-      <TransitionCard memberId={memberId} />
       <Space wrap className="cl-toolbar">
         <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
         <span className="ss-toolbar-spacer" />
@@ -79,6 +76,13 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4}><Tag>{({ draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' } as Record<string, string>)[r.status] ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}</Space> },
         ]}
       />
+      <div className="ss-gap-top">
+        <NeedsCard memberId={memberId} />
+        <ReassessmentCard memberId={memberId} />
+        <MeasuresCard memberId={memberId} />
+        <TransitionCard memberId={memberId} />
+        <RiskCard memberId={memberId} />
+      </div>
       {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
     </div>
   );

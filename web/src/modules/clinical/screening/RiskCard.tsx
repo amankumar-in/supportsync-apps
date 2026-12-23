@@ -14,16 +14,16 @@ export function RiskCard({ memberId }: { memberId: string }) {
   if (!can('risk_level.view')) return null;
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   const current = q.data?.current;
+  // A formula that is not set up is said once, where it is set up.
+  if (!current) return null;
   return (
     <Card size="small" title="Risk level" className="ss-gap-bottom">
-      {!q.data ? null : !current ? <Typography.Text type="secondary">Not confirmed: no formula is set up</Typography.Text> : (
-        <>
+      <>
           <Space wrap><Tag>{current.level}</Tag><Typography.Text>{current.total} {current.total === 1 ? 'point' : 'points'}</Typography.Text></Space>
           {current.inputs.map((i) => <div key={i.label} className="cl-score-row"><span>{i.label}: {i.value}</span><span className="ss-num">{i.points}</span></div>)}
           <Typography.Paragraph type="secondary" className="cl-muted">{current.formula}</Typography.Paragraph>
-          {q.data.history.length > 1 && <Timeline items={q.data.history.slice(0, 8).map((h) => ({ content: `${formatDate(h.computed_on)} · ${h.level} (${h.total})` }))} />}
-        </>
-      )}
+          {(q.data?.history.length ?? 0) > 1 && <Timeline items={q.data!.history.slice(0, 8).map((h) => ({ content: `${formatDate(h.computed_on)} · ${h.level} (${h.total})` }))} />}
+      </>
     </Card>
   );
 }
