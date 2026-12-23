@@ -7,6 +7,7 @@
 //   - manual    A person uploads the file on the payer's portal and records it.
 // Envelope IDs (ISA06/ISA08/GS02/GS03, qualifiers, ISA15) come from the connection. Nothing leaves without a person
 // asking for it, and every file is kept with its SHA-256 so the same file is never sent twice.
+import { sendGate } from '../platform-console/send-gate.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -89,6 +90,8 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
   const seen = await query<{ id: string }>(`select id from edi_transfer where agency_id = $1 and sha256 = $2 and direction = 'out' and ok`, [ctx.agency.id, sha256]);
   if (seen.length) return { ok: false, route: p.route, reference: null, message: 'This exact file was already sent. It was not sent again.' };
   let result: SendResult;
+  // A route a person carries by hand is not a sending of ours.
+  if (p.route !== 'manual') { const gate = await sendGate(ctx.agency, { what: ['837p', '837i', '276'].includes(transaction) ? 'claims' : transaction === '270' ? 'eligibility' : transaction === '278' ? 'authorizations' : 'plan_files', payerId }); if (gate.go !== 'real') return { ok: false, route: p.route, reference: null, message: gate.message ?? 'Nothing was sent.' }; }
   switch (p.route) {
     case 'sftp': case 'availity': {
       try {
