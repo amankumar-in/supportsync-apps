@@ -41,7 +41,7 @@ export function ForecastPage() {
   const money = (key: 'commit' | 'best_case' | 'pipeline', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Row) => formatDollars(r[key]) });
   return (
     <Page>
-      <Head title="Forecast" actions={f.may_add.length > 0 && by === 'owner' && <Select aria-label="Set quota for" placeholder="Set quota for" value={null} showSearch={searchBox(f.may_add.length)} popupMatchSelectWidth={false} options={f.may_add.map((p) => ({ value: p.id, label: p.name }))} onChange={(id: string | null) => { const p = f.may_add.find((x) => x.id === id); if (p) setPerson({ ...add([], p.name, null), user_id: p.id, may_manage: true }); }} />} />
+      <Head title="Forecast" actions={f.may_add.length > 0 && by === 'owner' && <Select aria-label="Set quota" placeholder="Set quota for" value={null} showSearch={searchBox(f.may_add.length)} popupMatchSelectWidth={false} options={f.may_add.map((p) => ({ value: p.id, label: p.name }))} onChange={(id: string | null) => { const p = f.may_add.find((x) => x.id === id); if (p) setPerson({ ...add([], p.name, null), user_id: p.id, may_manage: true }); }} />} />
       <Notice of={[
         f.past_close_date > 0 && { tone: 'warn', title: `${f.past_close_date} open ${f.past_close_date === 1 ? 'opportunity is' : 'opportunities are'} past the close date`, action: <Link to="/o/opportunity?view=overdue">Update close dates</Link> },
         f.no_close_date > 0 && { tone: 'info', title: `${f.no_close_date} open ${f.no_close_date === 1 ? 'opportunity has' : 'opportunities have'} no close date and ${f.no_close_date === 1 ? 'is' : 'are'} not counted`, action: <Link to="/o/opportunity?view=undated">Add close dates</Link> },

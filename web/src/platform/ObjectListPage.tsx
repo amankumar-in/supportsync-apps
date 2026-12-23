@@ -5,7 +5,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, bulkActionFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
@@ -365,6 +365,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
       <b>{selected.length} selected</b>
       {object === 'member' && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {bulkActionFor(object)?.({ ids: selected, done: () => setSelected([]) })}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="swap" />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="edit" />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
       {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<Icon name="trash" />} onClick={() => confirmDelete(selected)}>Delete</Button>}
@@ -402,7 +403,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
-          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
+          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member' && !bulkActionFor(object)) ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
