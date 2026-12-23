@@ -1,7 +1,7 @@
 // Files that go to a payer with a claim (medical records, an explanation of benefits, a consent form). The claim names each one with its control number
 // (PWK in an electronic claim), and a person sends the file the payer's way and records it with proof. The electronic attachment (X12 275) is not connected.
 import { z } from 'zod';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';

@@ -3,7 +3,7 @@
 // finishes by hand when the payer changes to electronic meanwhile; the next ones go the new way. What the payer answers to a claim sent by
 // hand (its claim number, or the claim returned unprocessed) is recorded here and leads to the same follow-up as an electronic answer.
 import { z } from 'zod';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';

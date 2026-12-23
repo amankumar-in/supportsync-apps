@@ -64,7 +64,7 @@ export interface Remittance extends RecordRow {
   deposit_date: string | null; deposit_amount: number | null; deposit_reference: string | null; claims_paid: number | null; provider_adjustment_total: number | null; interest: number | null; provider_adjustments: ProviderAdjustment[] | null;
   balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null;
 }
-export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
+export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hidden: number; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }

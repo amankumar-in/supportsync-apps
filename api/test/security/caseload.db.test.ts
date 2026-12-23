@@ -16,7 +16,9 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-case-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Caseload Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
     // The front desk is a role an agency makes itself: its own work only, and it books for everyone.
     const [desk] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'front_desk', 'Front Desk', 'own', permissions || array['scheduling.manage_others'] from role where id = $1 returning id`, [agency.roles.trainee]);
-    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id]] as const) {
+    // A biller of one team or caseload, also an agency's own role: everything a billing specialist may do, for their own members.
+    const [part] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'part_biller', 'Part Biller', 'own', permissions || array['reports.view', 'billing.approve', 'billing.write_off'] from role where id = $1 returning id`, [agency.roles.billing_specialist]);
+    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id], ['part', 'Pat Vale', part!.id]] as const) {
       const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: role!, name: `ZZTEST ${name}`, email, password: PASS });
       const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.9.0.${++n}`, origin: 'http://localhost:5173' }, payload: { email, password: PASS } }); people[key] = { id, cookie: r.cookies.map((c) => `${c.name}=${c.value}`).join('; ') }; expect(people[key]!.cookie).toContain('session');
     }
@@ -79,6 +81,51 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const who of ['ana', 'desk']) expect((await call(who, 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
     await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]);
   });
+  it('keeps every billing list, and every billing record asked for by its ID, to the caseload', async () => {
+    const admin = people.admin!.id; const day = '2026-01-02'; const theirs: Record<string, string> = {}; const own: Record<string, string> = {}; const NEAR = 'Ownbilled';
+    expect((await call('admin', 'PUT', '/api/billing/member-billing/settings', { on: true, classes: ['self_pay'] })).s).toBe(200);
+    const near = (await engine.createRecord(sys, 'member', { first_name: 'ZZTEST', last_name: NEAR, date_of_birth: '1970-02-03', care_manager_id: people.part!.id, status: 'active' }, { system: true })).id;
+    const batch = (await engine.createRecord(sys, 'billing_batch', { payer_id: ids.payer, file_name: 'zztest-837P.txt', file_content: MARK, owner_id: people.part!.id }, { system: true, skipHooks: true })).id;
+    const remittance = (await engine.createRecord(sys, 'remittance', { payer_id: ids.payer, total_paid: 20, payment_date: day, owner_id: people.part!.id }, { system: true, skipHooks: true })).id;
+    const deposit = (await engine.createRecord(sys, 'payment_batch', { name: 'ZZTEST mail', status: 'open', deposit_date: day, control_total: 20, owner_id: people.part!.id }, { system: true, skipHooks: true })).id;
+    for (const [made, member] of [[theirs, ids.member!], [own, near]] as const) {
+      const add = async (object: string, data: Record<string, unknown>) => { made[object] = (await engine.createRecord(sys, object, { ...(object === 'claim_submission' ? {} : { member_id: member }), owner_id: admin, ...data }, { system: true, skipHooks: true })).id; };
+      await add('service_line', { payer_id: ids.payer, program_id: ids.program, status: 'held', hold_reason: 'other', units: 1, charge: 10, service_date: day, service_code: 'G9012', rendering_user_id: people.part!.id, self_pay: true, patient_responsibility: 10, balance: 10 });
+      const held = made.service_line!; await add('service_line', { payer_id: ids.payer, program_id: ids.program, status: 'non_billable', units: 1, service_date: day, service_code: 'G9012', non_billable_reason: 'ZZTEST', non_billable_by: admin, non_billable_at: '2026-01-05T18:00:00Z' }); made.not_billable = made.service_line!; made.service_line = held;
+      await add('service_line', { payer_id: ids.payer, status: 'member_bill', units: 1, charge: 10, balance: 10, service_date: day, service_code: 'G9012' }); made.member_bill = made.service_line!; made.service_line = held;
+      await add('note', { type: 'care_coordination', status: 'signed', billable: false, author_id: admin, service_date: day }); await db.query(`update o_note set billable = true where id = $1`, [made.note]); await add('billing_transaction', { type: 'member_credit', status: 'posted', amount: 5, posted_on: day }); await add('authorization', { payer_id: ids.payer, program_id: ids.program, service_code: 'G9012', units_authorized: 10, status: 'approved', start_date: day });
+      await add('claim', { payer_id: ids.payer, status: 'draft', total_charge: 10, service_from: day, service_to: day }); await add('claim_submission', { claim_id: made.claim, batch_record_id: batch });
+      await add('member_receipt', { amount: 5, method: 'cash', received_on: day, received_by: admin, status: 'issued' }); await add('member_statement', { statement_date: day, balance: 10, status: 'ready', content: { mail_note: MARK } });
+      await add('processor_transaction', { amount: 5, amount_due: 5, status: 'succeeded', source: 'staff', started_at: '2026-01-02T18:00:00Z' }); await add('remittance_line', { remittance_id: remittance, claim_id: made.claim, service_line_id: held, paid: 10 });
+      await add('work_item', { claim_id: made.claim, type: 'denial', status: 'open', received_on: day }); await add('payment_batch_item', { batch_id: deposit, amount: 10, kind: 'member', method: 'check', payment_date: day });
+    }
+    const act = (name: string, input: unknown = {}) => ['POST', `/api/actions/${name}`, input] as const; const get = (path: string) => ['GET', `/api/billing/${path}`] as const;
+    // One line for each list: the way it is asked, and where the rows are in the answer.
+    const lists: Array<[string, readonly [string, string, unknown?], (b: any) => any[]]> = [
+      ['unbilled charges', get('reports/unbilled'), (b) => b.charges], ['signed notes without a charge', get('reports/unbilled'), (b) => b.signedNotesWithoutCharge], ['authorization use', get('reports/authorization-utilization'), (b) => b.rows],
+      ['receipts', get('receipts'), (b) => b.receipts], ['statements', get('statements'), (b) => b.statements], ['payment log', get('payments/log'), (b) => b.transactions], ['member accounts', get('member-accounts'), (b) => b.accounts],
+      ['open balances', act('list_open_balances'), (b) => b.balances], ['missing charges', act('get_missing_charges', { from: '2025-12-01', to: '2026-01-31' }), (b) => b.notes], ['not billable decisions', act('get_not_billable_decisions', { month: '2026-01' }), (b) => b.decisions],
+      ['services of a staff member', act('get_staff_service_review', { month: '2026-01', user_id: people.part!.id }), (b) => b.services], ['claims of a batch', get(`batches/${batch}`), (b) => b.claims], ['lines of a remittance', get(`remittances/${remittance}`), (b) => b.lines],
+    ];
+    const wrong: string[] = []; const idsIn = (list: any[]) => new Set(list.flatMap((r) => [r.id, r.member_id, r.claim_id].filter(Boolean)));
+    for (const [name, [method, path, body], rowsOf] of lists) {
+      const all = await call('billing', method, path, body); const some = await call('part', method, path, body); if (all.s !== 200 || some.s !== 200) { wrong.push(`${name}: ${all.s} ${some.s} ${(all.s === 200 ? some : all).text.slice(0, 160)}`); continue; }
+      const full = idsIn(rowsOf(all.b)); const seen = idsIn(rowsOf(some.b)); const has = (set: Set<string>, side: Record<string, string>, member: string) => [member, ...Object.values(side)].some((x) => set.has(x));
+      if (!has(full, theirs, ids.member!) || !has(full, own, near)) wrong.push(`${name}: a biller who sees every member misses one`);
+      if (has(seen, theirs, ids.member!) || some.text.includes(MARK)) wrong.push(`${name}: shows a member outside the caseload`); if (!has(seen, own, near)) wrong.push(`${name}: misses the person's own member`);
+    }
+    // A payment batch and a remittance belong to the agency: the other lines are counted or stand there without a name.
+    expect((await call('part', 'GET', `/api/billing/remittances/${remittance}`)).b.hidden).toBe(1); expect((await call('part', ...act('get_payment_batch', { batch_id: deposit }))).b.items.map((i: any) => i.member_name).sort()).toEqual(['Restricted', `ZZTEST ${NEAR}`]);
+    // By its ID, in the address or in what is sent: not found for the others, and the same request reaches the person's own.
+    const byId: Array<[string, (side: Record<string, string>, member: string) => readonly [string, string, unknown?]]> = [
+      ['charge', (x) => ['POST', `/api/billing/charges/${x.service_line}/recheck`, {}]], ['claim', (x) => get(`claims/${x.claim}`)], ['member account', (_x, m) => get(`member-accounts/${m}`)], ['member balance', (_x, m) => get(`members/${m}/balance`)], ['superbill', (_x, m) => get(`member-accounts/${m}/superbill?from=${day}&to=${day}`)],
+      ['statement', (x) => get(`statements/${x.member_statement}`)], ['receipt', (x) => get(`receipts/${x.member_receipt}/text`)], ['follow-up item', (x) => get(`follow-up/${x.work_item}/work`)], ['receipt for a member', (_x, m) => ['POST', '/api/billing/receipts', { member_id: m, amount: 1, method: 'check', reference: '1' }]],
+      ['hold on a charge', (x) => act('hold_charge', { charge_id: x.service_line, reason: 'other' })], ['history of a claim', (x) => act('get_claim_history', { claim_id: x.claim })], ['services of the same day', (x) => act('get_same_day_services', { charge_id: x.service_line })],
+    ];
+    for (const [name, ask] of byId) { const no = await call('part', ...ask(theirs, ids.member!)); if (no.s !== 404) wrong.push(`${name}: ${no.s} for a member outside the caseload`); const yes = await call('part', ...ask(own, near)); if (yes.s === 404 || yes.s >= 500) wrong.push(`${name}: ${yes.s} for the person's own member ${yes.text.slice(0, 160)}`); }
+    for (const path of [`batches/${batch}/file`, `payer-files/batch/${batch}`]) { if ((await call('part', ...get(path))).s !== 403) wrong.push(`${path}: a whole file for a part of the members`); if ((await call('billing', ...get(path))).s !== 200) wrong.push(`${path}: closed to a biller who sees every member`); }
+    expect(wrong).toEqual([]);
+  }, 60_000);
   it('does not give away a masked value through a filter, a sort order or a total', async () => {
     const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
     for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
@@ -89,7 +136,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     await list.register((await import('@fastify/websocket')).default as any); await list.register((await import('@fastify/multipart')).default as any); await list.register((await import('../../src/platform/routes.js')).platformRoutes); await list.register((await import('../../src/routes/index.js')).moduleRoutes); await list.close(); expect(routes.length).toBeGreaterThan(300);
     const told: string[] = []; const broken: string[] = []; const asked = new Set<string>(); let answered = 0; const objects = Object.keys(ids);
     const ask = async (who: string, method: string, path: string, name: string, body?: unknown) => { if (asked.has(`${who} ${path}${JSON.stringify(body)}`)) return; asked.add(`${who} ${path}${JSON.stringify(body)}`); const r = await call(who, method, path, body); if (r.s < 300) answered += 1; if (r.s >= 500) broken.push(`${name}: ${r.b?.message ?? r.s}`); if (r.text.includes(MARK)) told.push(`${who}: ${name}`); };
-    for (const who of ['ana', 'trainee', 'outreach']) {
+    for (const who of ['ana', 'trainee', 'outreach', 'part']) {
       const jobs: Array<() => Promise<void>> = [];
       for (const [, route] of routes) { if (/^\/api\/(console|public|portal|auth)\b|stream|events\/live/.test(route)) continue;
         for (const object of route.includes(':object') ? objects : ['']) for (const id of route.includes(':') ? (object ? [ids[object]!] : /members?\/:|:memberId/.test(route) ? [ids.member!] : objects.map((o) => ids[o]!)) : [''])

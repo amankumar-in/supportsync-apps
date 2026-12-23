@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { createSecondaryClaim, recomputeClaim } from './claims.js';
 import { whyNotMemberBillable } from './member-billing.js';

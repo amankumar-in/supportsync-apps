@@ -14,7 +14,7 @@ import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
-import { assertCan, requireMember } from '../lib/context.js';
+import { assertCan, requireMember as signedIn } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
@@ -22,6 +22,7 @@ import { withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
+import { mineOf, requestIsMine, wholeFile } from '../modules/billing/access.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { describe999Error, parse277CA, parse999 } from '../modules/billing/edi-acks.js';
@@ -57,6 +58,8 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD
 const reason = z.string().trim().min(3, 'Say why, in a few words.').max(500);
 const adjustment = z.object({ group: z.enum(['CO', 'PR', 'OA', 'PI', 'CR']), reason: z.string().min(1).max(5), amount: z.number() });
 
+/** Who asks, and that the records the request names are in their caseload (modules/billing/access.ts). */
+const requireMember = async (request: FastifyRequest): Promise<Ctx> => { const ctx = await signedIn(request); await requestIsMine(ctx, request); return ctx; };
 const member = async (request: FastifyRequest, ...permissions: string[]): Promise<Ctx> => {
   const ctx = await requireMember(request);
   for (const p of permissions) assertCan(ctx, p);
@@ -96,7 +99,9 @@ export async function billingRoutes(app: FastifyInstance) {
               l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
          from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
         where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]);
-    return { fixes: rows };
+    // A fix stays with its owner when the member moves to someone else. The name does not.
+    const open = await mineOf(ctx, 'member', [...new Set(rows.map((r) => r.member_id).filter((m): m is string => Boolean(m)))]);
+    return { fixes: rows.map((r) => (r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r)) };
   });
 
   /** The codes to offer when someone records a service: for Community Supports, only the contracted service's rows. */
@@ -717,7 +722,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/batches/:id/file', async (request, reply) => {
     const ctx = await member(request, 'billing.submit');
     const batch = await get(ctx, 'billing_batch', params(request));
-    if (!batch.file_content) throw badRequest('This batch has no file.');
+    wholeFile(ctx); if (!batch.file_content) throw badRequest('This batch has no file.');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${batch.file_name}"`).header('X-File-SHA256', String(batch.file_sha256)).send(batch.file_content);
   });
@@ -778,9 +783,9 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/remittances/:id', async (request) => {
     const ctx = await member(request, 'remittance.view');
     const { raw_835: _raw, ...remittance } = await get(ctx, 'remittance', params(request));
-    const all = await rows(ctx, 'remittance_line', 't.remittance_id = $2', [remittance.id], 'order by t.created_at asc');
+    const every = await rows(ctx, 'remittance_line', 't.remittance_id = $2', [remittance.id], 'order by t.created_at asc'); const open = await mineOf(ctx, 'remittance_line', every.map((l) => String(l.id))); const all = every.filter((l) => open.has(String(l.id)));
     const describe = (l: Row) => ({ ...l, adjustments: ((l.adjustments ?? []) as Row[]).map((a) => ({ ...a, meaning: ref.carcText(String(a.reason)), groupMeaning: ref.groupCodes[String(a.group)] ?? null })), remarks: String(l.remark_codes ?? '').split(/\s+/).filter(Boolean).map((code) => ({ code, meaning: ref.rarcText(code) })), claimStatusMeaning: ref.CLP_STATUS[String(l.claim_status_code)] ?? null });
-    return { remittance, hasFile: Boolean(_raw), lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
+    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/remittances/:id/post', async (request) => {
