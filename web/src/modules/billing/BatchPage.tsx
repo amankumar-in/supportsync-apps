@@ -43,7 +43,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
   const claimOf = new Map(((claimRows.data?.records ?? []) as Claim[]).map((c) => [c.id, c]));
   const transport = settings.data?.transports.find((t) => t.key === (batch.transport ?? 'download'));
   const byHand = (batch.transport ?? 'download') === 'download';
-  const unsent = batch.status === 'prepared' || batch.status === 'failed';
+  const unsent = ['prepared', 'failed', 'stopped'].includes(String(batch.status));
 
   const loadFile = async () => {
     setBusy('file');
@@ -84,6 +84,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.batches}>Batches</Link> }, { title: batch.number }]} />
       {batch.usage_indicator !== 'Production' && (batch.status === 'prepared' || batch.status === 'test_sent') && <Alert type="warning" showIcon className="ss-gap-bottom" title="Test file (ISA15 = T)" description="Sending records a test only. The claims stay approved until an administrator switches to production in Billing setup, under Connections." />}
       {batch.status === 'prepared' && !byHand && transport && !transport.ok && <Alert type="warning" showIcon className="ss-gap-bottom" title={transport.message} />}
+      {['stopped', 'simulated'].includes(String(batch.status)) && <Alert type="warning" showIcon className="ss-gap-bottom" title={batch.status === 'simulated' ? 'Simulated, not sent' : 'Stopped, not sent'} description={batch.error} />}
       {batch.status === 'failed' && <Alert type="error" showIcon className="ss-gap-bottom" title="Batch failed" description={batch.error} />}
       {batch.status === 'transmitted' && <Alert type="info" showIcon className="ss-gap-bottom" title="Awaiting 999 acknowledgment" />}
       {results && <Alert type={results.every((r) => r.ok) ? 'success' : 'warning'} showIcon closable onClose={() => setResults(null)} className="ss-gap-bottom" title="Send results" description={<ul className="bl-plain-list">{results.map((r) => <li key={r.file}><span className="bl-code">{r.file}</span>: {r.message}</li>)}</ul>} />}
