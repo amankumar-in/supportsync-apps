@@ -15,7 +15,7 @@ import type { FieldDef } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { sha256Of } from '../documents/storage.js';
 import { parseCsv, readTable, type Table } from '../exchange/table.js';
-import { guessFields, guessValue, norm, profile, type Profile } from './detect.js';
+import { guessFields, guessValue, norm, profile, sureMatch, type Profile } from './detect.js';
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
 
@@ -239,9 +239,9 @@ async function repeated(w: Work): Promise<void> {
   for (const h of hits) await query(`update import_row set state = $3, issues = issues || $4::jsonb where batch_id = $1 and n = $2`, [b.id, h.n, h.state, JSON.stringify([h.issue])]);
 }
 /** The row beside one existing record: which fields an update would change. */
-export async function compareRow(ctx: Ctx, id: string, n: number, recordId: string): Promise<{ changed: string[]; problems: string[] }> {
+export async function compareRow(ctx: Ctx, id: string, n: number, recordId: string): Promise<{ changed: string[]; problems: string[]; sure: boolean }> {
   const b = await loadBatch(ctx, id); const [r] = await query<Row>(`select * from import_row where batch_id = $1 and n = $2`, [b.id, n]); if (!r || !r.candidates.some((c) => c.id === recordId)) throw notFound('Row'); const w = await workOf(b, ctx); if (!w) throw forbidden();
-  const p = await planRow(w, { ...r, decision: { do: 'update', id: recordId } }); return { changed: p.changed, problems: p.issues.map((i) => i.message) };
+  const p = await planRow(w, { ...r, decision: { do: 'update', id: recordId } }); return { changed: p.changed, problems: p.issues.map((i) => i.message), sure: sureMatch(r.candidates.find((c) => c.id === recordId)!.reasons, p.data, await recordOf(ctx, w.type, recordId)) };
 }
 
 // ---------- Decisions on rows ----------
@@ -267,8 +267,8 @@ export async function decideRows(ctx: Ctx, id: string, input: { rows: number[] |
     if (input.decision === 'none') { next.push({ ...r, decision: null }); continue; }
     if (input.decision === 'create' && r.issues.some((i) => /already has this value/.test(i.message))) { left++; continue; }
     const target = input.decision === 'update' ? input.record_id ?? r.candidates[0]?.id ?? null : null; if (input.decision === 'update' && (!target || !r.candidates.some((c) => c.id === target))) { left++; continue; }
-    // Two people with one name and birth date can be two people. Several rows at once are never joined on that alone.
-    if (input.decision === 'update' && type.key === 'member' && !input.record_id && !(r.candidates[0]!.reasons.some((x) => /^Same (Medi-Cal|Medicare|Social)/.test(x)))) { left++; continue; }
+    // Several rows at once are joined only where the match is sure. For the others a person names the record.
+    if (input.decision === 'update' && !input.record_id && !(await compareRow(ctx, b.id, r.n, target!).then((c) => c.sure, () => false))) { left++; continue; }
     next.push({ ...r, decision: { do: input.decision, id: target } });
   }
   if (!next.length) throw badRequest(input.decision === 'create' ? 'A record with the same unique number exists, so a second one cannot be added.' : 'Choose the record for each of these rows.');

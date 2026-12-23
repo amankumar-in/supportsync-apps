@@ -113,3 +113,18 @@ export function profile(values: string[]): Profile {
   const type: Profile['type'] = !filled.length ? 'empty' : all(isDate) ? 'date' : all((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) ? 'email' : all((v) => /^\+?1?[\s.(-]*\d{3}[\s.)-]*\d{3}[\s.-]*\d{4}$/.test(v)) ? 'phone' : all((v) => /^(y|n|yes|no|true|false)$/i.test(v)) ? 'yes_no' : all((v) => /^-?\$?[\d,]+(\.\d+)?$/.test(v)) ? 'number' : 'text';
   return { filled: filled.length, distinct: seen.size, type, samples: [...seen].slice(0, 3), dates: type === 'date' ? dateOrderOf(filled) : null };
 }
+
+// ---------- Is it the same record? ----------
+
+const PEOPLE = [['first_name', 'last_name', 'date_of_birth'], ['person_first_name', 'person_last_name', 'person_dob']] as const;
+/** Whether a match is strong enough to offer "update" first. Families share emails and phones, and two people can share a name and
+ *  a birth date. An ID number is enough unless the name or birth date clearly disagrees; an email only together with the name. */
+export function sureMatch(reasons: string[], row: Record<string, unknown>, record: Record<string, unknown>): boolean {
+  const named = reasons.some((r) => /name/i.test(r)); const id = reasons.some((r) => /^same /i.test(r) && !/name|email|phone/i.test(r)); const email = reasons.some((r) => /^same email/i.test(r));
+  if (!id) return email && named;
+  const text = (v: unknown) => norm(String(v ?? '')); const [first, , dob] = PEOPLE.find(([k]) => k in record) ?? [null, null, null];
+  if (!first) { const [a, b] = [text(row.name), text(record.name)]; return named || !a || !b || a.startsWith(b) || b.startsWith(a); }
+  if (row[dob] && record[dob] && String(row[dob]).slice(0, 10) !== String(record[dob]).slice(0, 10)) return false;
+  // A last name can change with a marriage. Another first name is another person, unless it is a short form of the same one.
+  const [a, b] = [text(row[first]), text(record[first])]; return !a || !b || a.slice(0, 3) === b.slice(0, 3) && (a.startsWith(b) || b.startsWith(a) || named);
+}
