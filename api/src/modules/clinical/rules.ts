@@ -577,6 +577,8 @@ export function diffCarePlans(before: PlanSnapshot, after: PlanSnapshot): PlanDi
 
 /** What must be true before a care plan is sent for approval. */
 /** `areas`: the program asks for every one of the state's areas (ECM); a plan of another program has goals only. */
+/** Words that say an area has no need. That is an answer about the area, never a goal. "No longer needs a walker" is a goal. */
+export const saysNoNeed = (text: unknown): boolean => /^(there (is|are) )?(no|none)( (known|current|identified|unmet|additional|new)| [\p{L}-]+( [\p{L}-]+){0,3}?)? needs?( (was|were|is|are|has been|have been))?( (identified|found|reported|noted|known))?( (at this time|now|currently|today))?[.\s]*$|^(none|n\/a|not applicable|no goals?|no_need)[.\s]*$/iu.test(String(text ?? '').trim());
 /** A goal named in a sentence: cut after a whole word. The page finds the goal again by this name. */
 export const shortGoal = (goal: unknown): string => { const g = String(goal ?? '').trim(); return g.length <= 60 ? g : `${g.slice(0, 60).replace(/\s+\S*$/, '')}…`; };
 export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[] {

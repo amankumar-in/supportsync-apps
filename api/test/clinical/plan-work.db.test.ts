@@ -27,6 +27,12 @@ describe.skipIf(!url)('the work of a care plan', () => {
     await expect(plans.submitCarePlan(ana, planId)).rejects.toThrow(/choose at least one ECM core service/); await engine.updateRecord(ana, 'care_plan_goal', goalId, { core_services: ['coordination'] });
     expect((await plans.getCarePlan(ana, planId)).problems).toEqual([]);
   });
+  it('takes no goal that says there is no need, and repairs drafts that have one', async () => {
+    await expect(engine.createRecord(ana, 'care_plan_goal', { care_plan_id: planId, member_id: member.id, domain: 'dementia', goal: 'No need identified.' })).rejects.toThrow(/An area without a need has no goal/); await expect(engine.updateRecord(ana, 'care_plan', planId, { domains: { dementia: 'She forgets names' } })).rejects.toThrow(/only be marked/);
+    expect((await engine.updateRecord(ana, 'care_plan', planId, { domains: { ...(await plans.getCarePlan(ana, planId)).plan.domains as object, dementia: 'No need identified' } })).domains).toMatchObject({ dementia: 'no_need' });
+    const [g] = await q(`insert into o_care_plan_goal (id, agency_id, care_plan_id, member_id, domain, goal, status, custom, created_at, updated_at) select gen_random_uuid(), agency_id, id, member_id, 'dementia', 'No need identified.', 'not_started', '{}', now(), now() from o_care_plan where id = $1 returning id`, [planId]); await q(`update o_care_plan set domains = domains || '{"dementia": "No need identified"}' where id = $1`, [planId]);
+    expect(await plans.markAreasWithoutNeed()).toBeGreaterThan(0); const v = await plans.getCarePlan(ana, planId); expect(v.goals.map((x) => x.id)).not.toContain(g.id); expect(v.domainCoverage.find((d) => d.key === 'dementia')!.state).toBe('no_need'); expect(v.problems).toEqual([]);
+  });
   it('sends the plan to the person the agency named for the program, else to the supervisor', async () => {
     (ana.agency.settings as any).clinical.reviewers = [{ type: 'care_plan', program_id: null, user_id: ana.user.id }]; // the author never reviews their own work
     await plans.submitCarePlan(ana, planId); expect((await q(`select reviewer_id from o_care_plan where id = $1`, [planId]))[0].reviewer_id).toBe(sup.user.id); (ana.agency.settings as any).clinical.reviewers = [];
