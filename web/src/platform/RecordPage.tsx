@@ -248,10 +248,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
-                ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+                ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
               {!own && extra.actions}
@@ -268,7 +268,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>
-        {def.stageField && <StagePath def={def} record={record} canEdit={canEdit} />}
+        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
         <GroupedTabs
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}

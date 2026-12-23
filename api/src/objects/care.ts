@@ -521,7 +521,7 @@ defineObject({
     text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider'), ref('coverage_id', 'Coverage', 'coverage'),
-    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
+    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
@@ -533,8 +533,8 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
-    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'approved_provider', 'coverage_id'] },
-    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'coverage_ended_on', 'notes'] },
+    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'approved_provider', 'coverage_id', 'alert_percent', 'alert_units_left'] },
+    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
   related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
@@ -544,6 +544,8 @@ defineObject({
       // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.
       const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
       if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
+      // An approval says where it was seen, and has the plan's number or its notice behind it (ELIG-164).
+      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw badRequest('Enter the evidence source, and the plan’s number or its notice.');
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
@@ -554,6 +556,10 @@ defineObject({
         const before = Number(existing?.units_used_prior ?? 0);
         next.units_used = Math.round((Number(existing?.units_used ?? 0) - before + prior) * 100) / 100;
       }
+    },
+    beforeDelete: async (ctx, existing) => {
+      const [used] = await ctx.query(`select 1 from o_service_line where authorization_id = $1 and deleted_at is null union all select 1 from o_note where authorization_id = $1 and deleted_at is null union all select 1 from o_plan_form where authorization_id = $1 and deleted_at is null limit 1`, [existing.id]);
+      if (used || String(existing.status) !== 'draft') throw badRequest('This authorization cannot be deleted. Withdraw it with a reason instead.');
     },
   },
 });

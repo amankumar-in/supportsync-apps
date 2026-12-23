@@ -1,7 +1,7 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
 import { lazy } from 'react';
 import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
-import { AuthorizationStanding } from './AuthorizationsPage';
+import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseOverview } from './CaseOverview';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
@@ -20,7 +20,7 @@ registerModule({ routes: [
 
 registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
-registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
+registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
 registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <StickyNotes memberId={record.id} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
 

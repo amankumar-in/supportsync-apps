@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { UserInput } from '../../platform/FieldInput';
+import { Notice } from '../../ui/Page';
 
 export interface Renewal {
   due: boolean; ends_on: string | null; alert_days: number[]; unit_percent?: number; draft_id: string | null;
@@ -29,8 +30,6 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [reviewer, setReviewer] = useState<string | null>(null);
-  const [days, setDays] = useState<string[]>(renewal.alert_days.map(String));
-  const [percent, setPercent] = useState(renewal.unit_percent ?? 80);
   const open = (next: Dialog) => { setProblem(null); setNote(''); setDialog(next); };
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setProblem(null);
@@ -53,7 +52,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
       {renewal.ends_on && !renewal.lapse && (
         <p className="cs-auth-clock">
           Ends <strong>{formatDate(renewal.ends_on)}</strong>. Reminders: {renewal.alert_days.join(', ')} days before.
-          {can('setup.agency') && <> <Button type="link" size="small" onClick={() => { setDays(renewal.alert_days.map(String)); open('days'); }}>Change</Button></>}
+          {can('setup.agency') && <> <Button type="link" size="small" onClick={() => { open('days'); }}>Change</Button></>}
         </p>
       )}
 
@@ -129,11 +128,22 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
         <Form layout="vertical"><Form.Item label="Comments" required><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
       </Modal>
 
-      <Modal open={dialog === 'days'} title="Expiration reminders" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api('/api/casework/authorization-alert-days', { method: 'PUT', json: { days: days.map(Number).filter((n) => Number.isInteger(n) && n > 0), unitPercent: percent } }), 'Saved')}>
-        {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form layout="vertical"><Form.Item label="Days before end date"><Select mode="tags" value={days} onChange={(v) => setDays(v.filter((x) => /^\d{1,3}$/.test(x)))} tokenSeparators={[',', ' ']} options={['60', '45', '30', '14', '10', '7', '3'].map((d) => ({ value: d, label: d }))} /></Form.Item><Form.Item label="Warn when units used reach"><InputNumber min={50} max={100} precision={0} suffix="%" value={percent} onChange={(v) => setPercent(v ?? 80)} /></Form.Item></Form>
-      </Modal>
+      {dialog === 'days' && <AuthorizationReminders days={renewal.alert_days} percent={renewal.unit_percent ?? 80} onClose={() => { setDialog(null); onChanged(); }} />}
     </div>
+  );
+}
+
+/** When people hear that an authorization ends or runs out of units. The agency's own choice, said so. */
+export function AuthorizationReminders({ days, percent, onClose }: { days: number[]; percent: number; onClose: () => void }) {
+  const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const save = async (v: { days: string[]; percent: number }) => { setBusy(true); setProblem(null); try { await api('/api/casework/authorization-alert-days', { method: 'PUT', json: { days: v.days.map(Number).filter((n) => Number.isInteger(n) && n > 0), unitPercent: v.percent } }); void message.success('Reminders saved'); void client.invalidateQueries(); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'The reminders were not saved.'); } finally { setBusy(false); } };
+  return (
+    <Modal open title="Reminders" okText="Save reminders" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ days: days.map(String), percent }} onFinish={(v) => void save(v as { days: string[]; percent: number })}>
+        <Form.Item name="days" label="Days before an authorization ends" extra="Your agency’s own reminders. They are not deadlines of the plan or DHCS." rules={[{ required: true, message: 'Enter at least one number of days.' }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffixIcon={null} /></Form.Item>
+        <Form.Item name="percent" label="Warn when units used reach" rules={[{ required: true, message: 'Percent is required.' }]}><InputNumber min={50} max={100} precision={0} suffix="%" className="ss-full" /></Form.Item>
+      </Form>
+    </Modal>
   );
 }

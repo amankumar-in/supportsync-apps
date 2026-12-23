@@ -7,7 +7,7 @@ export interface ModuleRoute { path: string; element: LazyExoticComponent<Compon
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
 /** What a record type puts in its own head: a picture, the line under the name, and its actions. `buttons` stand on the page (the last one is the
  *  main one); with a head of its own, every other action of the record goes into the menu, Edit included. */
-export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode }
+export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'> }
 type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef, can: (permission: string) => boolean) => RecordExtras;
 const recordExtras = new Map<string, ExtrasFn[]>();
 /** Adds buttons, banners or tabs to the record page of one record type ("*" for every type). */
