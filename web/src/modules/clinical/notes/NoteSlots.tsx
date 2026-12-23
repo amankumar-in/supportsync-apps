@@ -10,7 +10,7 @@ import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Facts } from '../../../ui/Page';
+import { Facts, Status } from '../../../ui/Page';
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { FormRenderer } from '../FormRenderer';
 import { tr, type FormDefinition, type FormEvaluation, type FormField } from '../forms-eval';
@@ -54,7 +54,7 @@ function GoalLine({ link, text, goal }: { link: GoalLink; text: string; goal?: G
   return (
     <div className="nt-line">
       <div className="nt-row">
-        <span className="nt-what">{text}</span>
+        <span className="nt-what">{text}{edit && goal?.plan_status && goal.plan_status !== 'active' && <Status tone="warn">Plan not approved</Status>}</span>
         <span className="nt-cell"><span className="pl-cell-name">Progress</span><Chip label="Progress on this goal" on={edit} open={pct} onOpen={setPct} content={<><Slider min={0} max={100} step={5} value={value ?? now} onChange={(v) => change({ progress_pct: v })} aria-label="Progress in percent" /><InputNumber min={0} max={100} suffix="%" value={value} onChange={(v) => change({ progress_pct: v })} aria-label="Progress in percent" /></>}>{value === null ? <span className="pl-none">{now ? `${now}%, no change` : 'Not set'}</span> : `${value}%`}</Chip></span>
         <span className="nt-cell"><span className="pl-cell-name">Status</span><Chip label="Goal status" on={edit} menu={(picklist('goal_status')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => change({ status: o.value }) }))}>{link.status ? label('goal_status', link.status) : <span className="pl-none">{goal ? `${label('goal_status', goal.status)}, no change` : 'No change'}</span>}</Chip></span>
         <More label={`More for ${text}`} items={edit ? [...(!link.progress_note && !saying ? [{ key: 'n', label: 'Add a progress note', onClick: () => setSaying(true) }] : []), { key: 'x', label: 'Take off this note', danger: true, onClick: () => set({ goal_links: (note.goal_links ?? []).filter((l) => l.goal_id !== link.goal_id) }) }] : []} />
@@ -127,7 +127,7 @@ function Fields({ keys }: { keys: string[] }) {
 }
 function Visit() {
   const { note } = useTools(); const f = note.visit_facts; const at = f?.checks?.location;
-  return <Facts items={[['Visit', <Link key="v" to={`/visits/${note.visit_id}`}>Open visit</Link>], ['By', f?.modality === 'audio_only' ? 'Audio only' : 'Video'], f?.attendees?.length ? ['Who was there', f.attendees.map((a) => `${a.name} (${a.role})`).join(', ')] : null, at ? ['Member location', `${[at.description, at.state].filter(Boolean).join(', ')}${at.at_home ? ', at home' : ''}`] : null, f?.checks?.identity?.length ? ['Identity checked by', f.checks.identity.join(', ')] : null, f?.checks?.consent ? ['Telehealth consent', f.checks.consent] : null]} />;
+  return <Facts items={[['Visit', <Link key="v" to={`/visits/${note.visit_id}`}>Open visit</Link>], ['By', f?.modality === 'audio_only' ? 'Audio only' : 'Video'], f?.attendees?.length ? ['Participants', f.attendees.map((a) => `${a.name} (${a.role})`).join(', ')] : null, at ? ['Member location', `${[at.description, at.state].filter(Boolean).join(', ')}${at.at_home ? ', at home' : ''}`] : null, f?.checks?.identity?.length ? ['Identity checked by', f.checks.identity.join(', ')] : null, f?.checks?.consent ? ['Telehealth consent', f.checks.consent] : null]} />;
 }
 
 function SlotBody({ kind, id, editor }: { kind: string; id: string; editor: Core }): ReactNode {

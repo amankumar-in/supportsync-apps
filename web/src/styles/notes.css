@@ -1,0 +1,17 @@
+/* Notes lists, the start screen and note settings. Tables, heads and notices come from the shared parts. */
+.nt-name { display: grid; min-width: 0; }
+.nt-name > span { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.nt-name > .nt-comment { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ss-ink); }
+.nt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.nt-bar > .nt-search { width: var(--ss-card); max-width: 100%; }
+.nt-more-filters { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: calc(100vw - var(--ss-48) - var(--ss-16)); }
+.nt-form { max-width: var(--ss-panel-wide); }
+.nt-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--ss-side), 100%), 1fr)); gap: 0 var(--ss-16); }
+.nt-text { white-space: pre-wrap; }
+.nt-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 600px) {
+  .nt-bar > .nt-search, .nt-bar > .ant-select { width: 100%; }
+}
+.nt-core { margin-bottom: var(--ss-16); }
+.nt-h { margin: var(--ss-24) 0 var(--ss-12); font-size: var(--ss-text-section); font-weight: 650; }
+.nt-h:first-child { margin-top: 0; }

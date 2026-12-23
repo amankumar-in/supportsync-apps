@@ -296,6 +296,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ss-line); }
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: 40px; }
 .ant-table-wrapper .ant-table-container { border-radius: 0; }
+/* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
+:is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
 .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 

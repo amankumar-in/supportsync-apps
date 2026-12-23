@@ -16,6 +16,7 @@ import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -687,6 +688,11 @@ defineObject({
     ref('corrects_id', 'Corrects note', 'note', { readOnly: true }), text('correction_reason', 'Reason for correction', { readOnly: true, maxLength: 500 }), ref('superseded_by_id', 'Corrected by', 'note', { readOnly: true }),
     text('error_reason', 'Entered in error', { readOnly: true, maxLength: 500 }), datetime('error_at', 'Marked in error on', { readOnly: true }), user('error_by', 'Marked in error by', { readOnly: true }),
     datetime('autosaved_at', 'Autosaved date', { readOnly: true }), num('draft_version', 'Draft version', { readOnly: true }),
+    // Rules of note types and after signing (modules/clinical/note-rules.ts).
+    multi('interventions', 'Interventions used', 'clinical_intervention'), multi('responses', 'Response', 'member_response_type'), ref('funding_source_id', 'Funding source', 'funding_source'),
+    { key: 'billing_diagnosis_codes', label: 'Billing diagnosis codes', type: 'tags', readOnly: true }, { key: 'social_need_codes', label: 'Social need codes', type: 'tags', readOnly: true },
+    datetime('coded_at', 'Coded on', { readOnly: true }), user('coded_by', 'Coded by', { readOnly: true }), datetime('units_confirmed_at', 'Units confirmed on', { readOnly: true }), user('units_confirmed_by', 'Units confirmed by', { readOnly: true }),
+    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }), pick('portal_withheld_reason', 'Not shared because', 'note_withhold_reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },
@@ -701,6 +707,8 @@ defineObject({
   hooks: {
     beforeDelete: (_ctx, existing) => {
       if (['signed', 'amended', 'pending_cosign', 'superseded', 'entered_in_error', 'closed_unsigned'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Correct it, or mark it as entered in error.');
+      // A draft is deleted by its author or a supervisor, with a reason (delete_draft_note, CLIN-081).
+      throw badRequest('Delete a draft from the note page and give the reason.');
     },
     beforeSave: async (ctx, next, existing) => {
       // Episode, program, authorization and codes come from what the case already holds (drafts only).
@@ -713,6 +721,7 @@ defineObject({
         if (touched.length) throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
       }
       if (!system && (!existing || existing.status === 'draft')) await stampNoteTiming(ctx, next, existing);
+      if (!system) await guardDraft(ctx, next, existing);
       const start = (next.start_time ?? existing?.start_time) as string | undefined;
       const end = (next.end_time ?? existing?.end_time) as string | undefined;
       if (start && end) {
