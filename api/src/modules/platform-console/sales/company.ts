@@ -26,11 +26,11 @@ const NEW = 'new_agency'; const EXISTING = 'existing_agency';
 const SYS = { system: true } as const;
 
 export const COMPANY_STAGES: PicklistOption[] = [
-  { value: 'ag_new', label: 'New', color: 'default', pipelines: [NEW] }, { value: 'ag_qualified', label: 'Qualified', color: 'blue', pipelines: [NEW] },
-  { value: 'demo_booked', label: 'Demo booked', color: 'cyan', pipelines: [NEW] }, { value: 'demo_held', label: 'Demo held', color: 'geekblue', pipelines: [NEW] },
-  { value: 'ag_trial', label: 'Trial or demo', color: 'purple', pipelines: [NEW] },
-  { value: 'change_open', label: 'Open', color: 'default', pipelines: [EXISTING] },
-  { value: 'proposal_sent', label: 'Proposal sent', color: 'gold', pipelines: [NEW, EXISTING] }, { value: 'contract_baa', label: 'Contract and BAA', color: 'orange', pipelines: [NEW, EXISTING] },
+  { value: 'ag_new', label: 'New', color: 'default', pipelines: [NEW], probability: 5, forecast: 'pipeline' }, { value: 'ag_qualified', label: 'Qualified', color: 'blue', pipelines: [NEW], probability: 15, forecast: 'pipeline' },
+  { value: 'demo_booked', label: 'Demo booked', color: 'cyan', pipelines: [NEW], probability: 25, forecast: 'pipeline' }, { value: 'demo_held', label: 'Demo held', color: 'geekblue', pipelines: [NEW], probability: 40, forecast: 'pipeline' },
+  { value: 'ag_trial', label: 'Trial or demo', color: 'purple', pipelines: [NEW], probability: 50, forecast: 'best_case' },
+  { value: 'change_open', label: 'Open', color: 'default', pipelines: [EXISTING], probability: 50, forecast: 'pipeline' },
+  { value: 'proposal_sent', label: 'Proposal sent', color: 'gold', pipelines: [NEW, EXISTING], probability: 60, forecast: 'best_case' }, { value: 'contract_baa', label: 'Contract and BAA', color: 'orange', pipelines: [NEW, EXISTING], probability: 85, forecast: 'commit' },
 ];
 const option = (label: string) => ({ value: label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''), label, active: true });
 export const VISITOR_KINDS = ['Community care agency', 'Health plan, county or provider group', 'Consultant or technology partner', 'Member or family looking for care'];
@@ -166,13 +166,13 @@ setVisitorHandler({
     // Someone who books goes on with their earlier lead, also a closed one. A question from someone whose lead is closed is a new lead, so that somebody answers it.
     let known = d.leadId ?? (await knownPerson(ctx, 'lead', who, { business: true, closedToo: booked }));
     // A sale that has ended keeps the lead it came from.
-    if (known && !d.leadId && (await query(`select 1 from o_lead l join o_opportunity o on o.id = l.converted_opportunity_id where l.id = $1 and o.stage in ('won','lost')`, [known])).length) known = null;
+    if (known && !d.leadId && (await query(`select 1 from o_lead l join o_opportunity o on o.id = l.converted_opportunity_id where l.id = $1 and o.result in ('won', 'lost')`, [known])).length) known = null;
     const notes = d.labelled.filter((a) => answerValues(a.value).length).map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`);
     const campaign = Object.entries(d.campaign).map(([k, v]) => `${k.replace('utm_', '')}: ${v}`).join(', ');
     const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
     const { leadId } = await takeInquiry(ctx, {
       leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
-      facts: { ...who, ...agreed, company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
+      facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
     });
     if (!booked) return leadId;
 
@@ -187,7 +187,7 @@ setVisitorHandler({
       const patch = await onlyMissing(contact, { ...who, ...agreed, organization_id: organizationId });
       if (Object.keys(patch).length) await updateRecord(ctx, 'contact', contact.id, patch, SYS);
     }
-    const [open] = await query<{ id: string; stage: string; custom: Record<string, unknown> }>(`select id, stage, custom from o_opportunity where agency_id = $1 and organization_id = $2 and pipeline = $3 and deleted_at is null and stage not in ('won','lost') order by created_at desc limit 1`, [agencyId, organizationId, NEW]);
+    const [open] = await query<{ id: string; stage: string; custom: Record<string, unknown> }>(`select id, stage, custom from o_opportunity where agency_id = $1 and organization_id = $2 and pipeline = $3 and deleted_at is null and result = 'open' order by created_at desc limit 1`, [agencyId, organizationId, NEW]);
     const found = discoveryFrom(d.answers);
     let opportunityId = open?.id;
     if (open) {
@@ -228,7 +228,7 @@ export function missingToWin(get: (key: string) => unknown): string[] {
 }
 
 onOpportunitySave(async (ctx, next, existing) => {
-  if (next.stage !== 'won' || existing?.stage === 'won') return;
+  if (next.result !== 'won' || existing?.result === 'won') return;
   const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
   const pipeline = next.pipeline ?? existing?.pipeline;
   if (!agency || !isCompany(agency) || pipeline !== NEW) return;
@@ -238,7 +238,7 @@ onOpportunitySave(async (ctx, next, existing) => {
 
 onRecordEvent(async ({ type, object, record, changes, ctx }) => {
   if (type !== 'updated' || !isCompany(ctx.agency)) return;
-  if (object === 'opportunity' && changes.stage?.to === 'won' && record.pipeline === NEW) await openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name });
+  if (object === 'opportunity' && changes.result?.to === 'won' && record.pipeline === NEW) await openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name });
   if (object === 'calendar_event' && changes.status && record.opportunity_id) {
     const id = String(record.opportunity_id);
     const [opp] = await query<{ stage: string; name: string }>(`select stage, name from o_opportunity where id = $1 and deleted_at is null`, [id]);

@@ -302,8 +302,10 @@ defineObject({
   key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
+  // About a member, or about a lead who may become one: then it goes along when the lead is converted.
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.'); } },
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
+    ref('member_id', 'Member', 'member'), ref('lead_id', 'Lead', 'lead', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
     date('service_date', 'Date of service', { required: true }), text('service_type', 'Service type code', { default: '30' }),
     text('status', 'Result', { readOnly: true }), text('method', 'Check method', { readOnly: true }),
     bool('active', 'Coverage active', { readOnly: true }), text('plan_name', 'Plan', { readOnly: true }), date('coverage_start', 'Coverage start', { readOnly: true }), date('coverage_end', 'Coverage end', { readOnly: true }),
@@ -704,10 +706,11 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Queue name', { required: true, searchable: true }), area('description', 'Description'), json('member_ids', 'Members'),
+    user('backup_user_id', 'Backup owner'), num('accept_hours', 'Accept within (hours)', { min: 0, max: 720 }),
     pick('color', 'Color', 'tag_color'), bool('active', 'Active', { default: true }),
   ],
-  sections: [{ key: 'main', label: 'Queue', columns: 2, fields: ['name', 'color', 'active', 'description'] }],
-  listColumns: ['name', 'active', 'description'],
+  sections: [{ key: 'main', label: 'Queue', columns: 2, fields: ['name', 'owner_id', 'backup_user_id', 'accept_hours', 'color', 'active', 'description'] }],
+  listColumns: ['name', 'owner_id', 'active', 'description'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
 
@@ -764,6 +767,12 @@ defineObject({
       const type = String(next.type !== undefined ? next.type : existing?.type ?? '');
       const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
       if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
+      // Someone who asked not to be contacted is not called either.
+      const [callsLead, callsContact] = ['lead_id', 'contact_id'].map((k) => next[k] ?? existing?.[k] ?? null);
+      if (type === 'call' && (callsLead || callsContact) && (!existing || next.type !== undefined || next.lead_id !== undefined || next.contact_id !== undefined)) {
+        const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
+        if (no) throw badRequest('This person is marked “Do not contact”. No call can be planned.');
+      }
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
