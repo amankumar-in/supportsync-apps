@@ -946,7 +946,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
+  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
   nameTemplate: '{number} {recipient_name}',
   fields: [

@@ -295,7 +295,7 @@ defineObject({
 
 // ----- Refused disclosures -----
 defineObject({
-  key: 'disclosure_refusal', label: 'Refused disclosure', plural: 'Refused disclosures', group: 'compliance', icon: 'stop', hidden: true, kept: true, route: '/compliance/disclosures', phi: true, dateField: 'tried_at', description: 'Tries to share information that the sharing check stopped',
+  key: 'disclosure_refusal', label: 'Refused disclosure', plural: 'Refused disclosures', group: 'compliance', icon: 'stop', hidden: true, addOnly: true, kept: true, route: '/compliance/disclosures', phi: true, dateField: 'tried_at', description: 'Tries to share information that the sharing check stopped',
   nameTemplate: '{place} {recipient_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('recipient_name', 'Recipient', { readOnly: true, searchable: true }), multi('categories', 'Information categories', 'disclosure_category', { readOnly: true }), pick('purpose', 'Purpose', 'disclosure_purpose', { readOnly: true }),

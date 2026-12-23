@@ -14,7 +14,7 @@ const STANDS = /status|stage|state$|outcome|decision|result/;
 
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
 export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
-  const { option, personName } = useMeta();
+  const { option, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
@@ -34,7 +34,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
       const label = record._labels?.[field.key] ?? 'Record';
-      return field.ref ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
+      return field.ref && can(`${field.ref}.view`) ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
     }
     case 'user': {
       const name = record._labels?.[field.key] ?? personName(value);

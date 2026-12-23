@@ -13,11 +13,11 @@ registerRecordExtras('member', (record) => ({
 // Payers: how eligibility questions reach this payer, and a way to test it.
 registerRecordExtras('payer', (record) => ({
   actions: <SendTestCheckButton payer={record} />,
-  tabs: [{ key: 'eligibility', label: 'Eligibility connection', children: <PayerEligibilityTab payer={record} /> }],
+  tabs: [{ key: 'eligibility', label: 'Eligibility connection', ownWork: true, children: <PayerEligibilityTab payer={record} /> }],
 }));
 
 registerModule({
   // The leading slash matches the route named on the eligibility record types, so the menu shows one entry.
-  routes: [{ path: '/eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }, { path: '/eligibility/changes/:id', element: lazy(() => import('./Changes').then((m) => ({ default: m.CoverageChangePage }))) }],
+  routes: [{ path: '/o/eligibility_check/:id', element: lazy(() => import('./CheckLink')) }, { path: '/eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }, { path: '/eligibility/changes/:id', element: lazy(() => import('./Changes').then((m) => ({ default: m.CoverageChangePage }))) }],
   nav: [{ key: 'eligibility', label: 'Eligibility', path: '/eligibility', group: 'billing', permission: 'eligibility_check.view', order: 20 }],
 });
