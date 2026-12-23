@@ -5,7 +5,15 @@ A page stands here only when it and everything that opens on it follow `docs/des
 
 | Page | Finished | Opened (web, phone) | Notes |
 | --- | --- | --- | --- |
+| `/eligibility` (Check, Coverage changes, Many members, All checks) | 2026-12-23 | web 7, 4, 9, 12; phone 7, 4, 9, 11 | Answers for active, not active, not found, by hand, corrected; dark looked at for the check and one check. |
+| `/o/member/:id?tab=eligibility` | 2026-12-23 | web 20, phone 20 | Coverage only; the other panels on it belong to the member record |
+| `/o/payer/:id?tab=eligibility` | 2026-12-23 | web 9, phone 6 | |
+| `/authorizations` | 2026-12-23 | web 2, phone 2 | |
+| `/o/authorization/:id` | 2026-12-23 | web 5, phone 5 | Dark looked at |
+| `/eligibility/changes/:id` | 2026-12-23 | web 1, phone 1 | Dark looked at |
+| `/o/program/:id` (tabs Rules, Services, Capacity) | 2026-12-23 | 2026-12-23 | With the rule panel and its past, the service panel (new and existing), Set capacity for the program and a site |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
+| `/notes/:id` (draft with and without a template, returned, waiting for co-signature, signed, amended) | 2026-12-23 | 26 on phone, the same on web, and 30 steps by hand in both themes | The filed PDF has the same look. AI answers were tried with made-up ones, because no key is on this computer. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
 | Charges `/billing/charges` with its tabs, charge panel, correction, entry, step dialogs | 2026-12-23 | 16, 21 | tabs To approve, Ready, On hold, Missing, Filing deadline, On claim, Finished, Not billable, All |
@@ -22,12 +30,27 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Documents (`/documents`, list, grid, Unfiled, Trash) | Dec 23, 2026 | Filter, New, row menus, Share, Details, dialogs, preview, page tools, scan (web, phone; dark on web) | Files list, folders, and sharing |
 | Admin, Document settings (`/admin/documents`) | Dec 23, 2026 | Drop-downs and category panel (web, phone) | |
 | Document templates (`/documents/templates` and one template) | Dec 23, 2026 | New template, field menu, PDF field mapping (web, phone list) | Template editor seen on web only |
-| `/forms` (Due, Assigned), `/forms/packets` | 2026-12-23 | Menus, assign panel, start dialog, new and edit packet (web, phone; light, dark) | Time points and Forms tabs not looked at |
+| `/forms` (Due, Assigned, Time points), `/forms/packets` | 2026-12-23 | Menus, assign panel, start dialog, new and edit packet; a packet saved with time points (web, phone; light, dark) | Forms tab not looked at |
 | `/forms/responses`, one form’s responses and summary | 2026-12-23 | Drop-downs, Filter, export menu, columns, calendar (web, phone; light, dark) | |
-| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR (web, phone) | Print view looked at in light only |
-| `/setup/forms` and the form builder | 2026-12-23 | Menus, new form, form settings, question library, import, publish, field panels, all six tabs (web, phone) | Scoring, Logic, and Versions seen with no rules or one version |
-| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
-| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
-| Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
+| One completed or draft form, and its print view | 2026-12-23 | Check answers, comment, correct, history, send with QR, delete, signed copy; restricted answer as two roles (web) | The check dialog and History show raw values |
+| `/setup/forms` and the form builder | 2026-12-23 | All six tabs with real rules and two versions; dragging, question library, templates; date limit and check; second-person approval; import CSV, XLSX, PDF (web, phone) | |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | Every question kind to a typed signature; offline and back; files; wrong dates, expired, closed, already sent; hand-over list and return (web, phone, dark) | Access code not used; recording audio only as a file |
+| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | Signed in, opened, carried answers marked, sent (phone; web and dark earlier) | |
+| Member, Care, Assessments | 2026-12-23 | Assigned by hand, by booking and by time point; three groups (web light, phone dark) | |
 
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
+| `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
+| `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
+| `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
+| `/compliance/disclosures` (Disclosures, Refused), one entry (`/o/disclosure/:id`), Member > Documents > Consents and disclosures: the disclosures part | 2026-12-23 | Log disclosure, discard question, Correct entry, Leave out of accounting, Request accounting, menu (web light, phone dark) | The consent parts of the member tab are the consents area’s |
+| `/notes` (My drafts, To co-sign, All notes, By author, To code, Psychotherapy) | 2026-12-23 | Menus, Filter, favorite picks, drop-downs, psychotherapy and coding panels (web, phone; dark by hand) | Release printing not opened |
+| `/notes/new`, quick note | 2026-12-23 | Menu, drop-downs, calendar (web, phone) | Dark not looked at |
+| `/notes/settings` (General, Note types, Templates, Staff co-signature) | 2026-12-23 | Menus, new rule panel, drop-downs (web, phone; dark on Templates) | Assign panel and co-signature dialog not opened. The rule panel's pickers show a search box from the shared RecordForm |
+| Member, Care, Notes | 2026-12-23 | Looked at on web and phone | |
+| `/forms/responses/:id`: in progress, completed, returned, member-reported, carried answers, waiting for signature, correcting, stopped screening (changes the two builder rows on a completed or draft form) | 2026-12-23 | by hand in the browser: correct and save, delete, PDF, comment, confirm carried answers, send link with QR, open request and sign in person, answers given, referral offer, attach to referral, destination contact, verify answers; web, phone, dark | Level of care and the override save need a signed-in clinician and were not saved. Returned was looked at with a changed server answer. The signing password dialog was not opened. |
+| `/forms`, Due and Forms tabs (adds to the builder row) | 2026-12-23 | looked at on web and phone | Reassessments and plan reviews need the new server answer for their owner. |
+| `/setup/screening`, all four tabs | 2026-12-23 | screening, destinations and risk level by hand; web, phone, dark | The pickers for a flag or an answer were looked at with a sample server answer. Assessment templates tab not looked at. |
+| Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
+| Lab result trend dialog | 2026-12-23 | web, phone, dark | |
+| `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |

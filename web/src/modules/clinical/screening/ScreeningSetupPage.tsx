@@ -1,0 +1,167 @@
+// Admin setup for screening and assessment: what the agency decides for itself. Nothing here has a value until someone writes it. A risk formula counts flags and
+// answers that are picked by name; what is stored is the flag, or form.question=answer, as the server reads it. Precedent: Epic's rule builder (pick the
+// question and the answer, never its code).
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Form, Input, InputNumber, Modal, Select, Tabs, type FormInstance } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
+import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { listRecords, useInvalidateRecords } from '../../../lib/records';
+import type { RecordRow } from '../../../lib/types';
+import { DataTable } from '../../../platform/DataTable';
+import { FieldValue } from '../../../platform/FieldValue';
+import { RecordForm } from '../../../platform/RecordForm';
+import { searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Head, Page, Status } from '../../../ui/Page';
+import { act } from '../../cards/data';
+import { cPatch, errorText, useClinical, useClinicalSettings, useRefreshClinical, type ClinicalSettings } from '../api';
+import { Loadable } from '../shared';
+import '../../../styles/assessment.css';
+
+interface Named { key: string; name: string }
+interface SetupView {
+  roles: Named[]; instruments: Named[];
+  forms?: Array<Named & { questions: Array<{ key: string; label: string; options: Array<{ value: string; label: string }> }> }>;
+  flags?: Array<{ flag: string; label: string; forms: string[] }>;
+}
+type Formula = NonNullable<ClinicalSettings['riskFormula']>;
+const KINDS = [{ value: 'ed_visits', label: 'Emergency visits in 12 months' }, { value: 'admissions', label: 'Hospital stays in 12 months' }, { value: 'flag', label: 'Flag on a completed form' }, { value: 'answer', label: 'Answer on a completed form' }];
+const TABS = [{ key: 'screening', label: 'Screening' }, { key: 'templates', label: 'Assessment templates' }, { key: 'destinations', label: 'Destination contacts' }, { key: 'risk', label: 'Risk level' }];
+
+export function ScreeningSetupPage() {
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'screening';
+  const { can } = useMeta();
+  const settings = useClinicalSettings();
+  const setup = useClinical<SetupView>(['screening-setup'], '/screening-setup');
+  const [screening] = Form.useForm<ClinicalSettings>(); const [risk] = Form.useForm<Formula>();
+  const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false);
+  const { message } = App.useApp(); const refresh = useRefreshClinical();
+  const save = async (patch: Partial<ClinicalSettings>) => { setSaving(true); try { await cPatch('/settings', patch); refresh(); void message.success('Settings saved'); } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); } };
+  const action: ReactNode = tab === 'screening' || tab === 'risk'
+    ? can('setup.customize') && <Button type="primary" loading={saving} disabled={!settings.data || !setup.data} onClick={() => (tab === 'risk' ? risk : screening).submit()}>{tab === 'risk' ? 'Save formula' : 'Save settings'}</Button>
+    : can(`${tab === 'templates' ? 'assessment_template' : 'destination_contact'}.create`) && <Button type="primary" onClick={() => setAdding(true)}>{tab === 'templates' ? 'Add template' : 'Add contact'}</Button>;
+  return (
+    <Page>
+      <Head title="Screening and assessment" actions={action || undefined} />
+      <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams({ tab: key }, { replace: true }); }} items={TABS} />
+      {tab === 'templates' ? <Records object="assessment_template" adding={adding} onAdded={() => setAdding(false)} empty="No assessment templates" columns={[['program_id', 'Program'], ['form_id', 'Assessment form'], ['reassess_months', 'Reassessment (months)'], ['source_label', 'Schedule source']]} />
+        : tab === 'destinations' ? <Destinations adding={adding} onAdded={() => setAdding(false)} />
+          : <Loadable query={settings}>{(s) => <Loadable query={setup}>{(d) => (tab === 'risk' ? <Risk form={risk} settings={s.settings} setup={d} onSave={save} /> : <Screening form={screening} settings={s.settings} setup={d} onSave={save} />)}</Loadable>}</Loadable>}
+    </Page>
+  );
+}
+
+function Screening({ form, settings, setup, onSave }: { form: FormInstance<ClinicalSettings>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
+  const { meta, can } = useMeta();
+  const roles = setup.roles.map((r) => ({ value: r.key, label: r.name }));
+  return (
+    <Form form={form} className="rs-setup" layout="vertical" disabled={!can('setup.customize')} initialValues={settings} onFinish={(v: ClinicalSettings) => onSave({ crisisProtocol: v.crisisProtocol ?? '', flagTaskRoles: Object.fromEntries(Object.entries(v.flagTaskRoles ?? {}).filter(([, role]) => role)), under21AssessmentReminderDays: v.under21AssessmentReminderDays ?? null, assessmentFormDeciderId: v.assessmentFormDeciderId || null })}>
+      <Form.Item name="crisisProtocol" label="Crisis protocol" extra="Shown when a screening stops for an emergency."><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
+      <Form.Item name="under21AssessmentReminderDays" label="Reminder for a member under 21 (days after the authorization decision)" extra="A reminder, not a deadline."><InputNumber min={1} max={365} precision={0} /></Form.Item>
+      <Form.Item name="assessmentFormDeciderId" label="Who decides the form when a member turns 21"><Select allowClear showSearch={searchBox(meta.people.length)} placeholder="Supervisor" options={meta.people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+      <h2>Role for a flagged answer</h2>
+      <DataTable<Named> rowKey="key" size="small" opens={null} pagination={false} dataSource={setup.instruments} locale={{ emptyText: 'No screening tools' }}
+        columns={[
+          { title: 'Tool', key: 't', render: (_, i) => <strong>{i.name}</strong> },
+          { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="As the form says" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
+        ]} />
+    </Form>
+  );
+}
+
+/** What a flag or answer input counts, picked by name. The value is the flag, or `form.question=answer`. */
+function Match({ kind, value, onChange, setup }: { kind: 'flag' | 'answer'; value?: string | null; onChange?: (value: string | undefined) => void; setup: SetupView }) {
+  const parts = /^([a-z0-9_]+)\.([a-z0-9_]+)=(.*)$/.exec(value ?? '');
+  const [formKey, setFormKey] = useState(parts?.[1]); const [question, setQuestion] = useState(parts?.[2]);
+  const flags = setup.flags ?? []; const forms = setup.forms ?? [];
+  // What was saved before stays readable, also when its form is no longer published.
+  const kept = (list: Array<{ value: string; label: string }>, held: string | undefined) => (held && !list.some((o) => o.value === held) ? [...list, { value: held, label: `${held} (not in a published form)` }] : list);
+  if (kind === 'flag') {
+    const options = kept(flags.map((f) => ({ value: f.flag, label: `${f.label} (${f.forms.join(', ')})` })), value ?? undefined);
+    return <Select showSearch={searchBox(options.length)} placeholder="Select flag" aria-label="Flag" popupMatchSelectWidth={false} value={value || undefined} onChange={onChange} options={options} />;
+  }
+  const form = forms.find((f) => f.key === formKey); const q = form?.questions.find((x) => x.key === question); const answer = parts && parts[2] === question ? parts[3] : undefined;
+  return (
+    <div className="rs-match">
+      <Select showSearch={searchBox(forms.length)} placeholder="Select form" aria-label="Form" popupMatchSelectWidth={false} value={formKey} onChange={(v) => { setFormKey(v); setQuestion(undefined); onChange?.(undefined); }} options={kept(forms.map((f) => ({ value: f.key, label: f.name })), formKey)} />
+      <Select showSearch={searchBox(form?.questions.length ?? 0)} placeholder="Select question" aria-label="Question" popupMatchSelectWidth={false} disabled={!formKey} value={question} onChange={(v) => { setQuestion(v); onChange?.(undefined); }} options={kept((form?.questions ?? []).map((x) => ({ value: x.key, label: x.label })), question)} />
+      <Select placeholder="Select answer" aria-label="Answer" popupMatchSelectWidth={false} disabled={!question} value={answer} onChange={(v) => onChange?.(`${formKey}.${question}=${v}`)} options={kept(q?.options ?? [], answer)} />
+    </div>
+  );
+}
+
+function Risk({ form, settings, setup, onSave }: { form: FormInstance<Formula>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
+  const { can } = useMeta(); const may = can('setup.customize');
+  return (
+    <Form form={form} className="rs-setup is-wide" layout="vertical" disabled={!may} initialValues={settings.riskFormula ?? { inputs: [], levels: [] }} onFinish={(v: Formula) => onSave({ riskFormula: v.inputs?.length && v.levels?.length ? v : null })}>
+      {!settings.riskFormula && <p className="rs-quiet">Not confirmed: no formula is set up, so no risk level is computed.</p>}
+      <h2>Inputs</h2>
+      <Form.List name="inputs">{(fields, { add, remove }) => <>
+        {fields.map((f) => (
+          <div key={f.key} className="rs-row is-input">
+            <Form.Item name={[f.name, 'label']} label="Input" rules={[{ required: true, message: 'Input is required.' }]}><Input maxLength={120} /></Form.Item>
+            <Form.Item name={[f.name, 'kind']} label="Source" rules={[{ required: true, message: 'Source is required.' }]}><Select options={KINDS} onChange={() => form.setFieldValue(['inputs', f.name, 'match'], undefined)} /></Form.Item>
+            <Form.Item noStyle shouldUpdate={(a: Formula, b: Formula) => a.inputs?.[f.name]?.kind !== b.inputs?.[f.name]?.kind}>{() => {
+              const kind = form.getFieldValue(['inputs', f.name, 'kind']) as string | undefined;
+              return kind === 'flag' || kind === 'answer'
+                ? <Form.Item key={kind} className="rs-counts" name={[f.name, 'match']} label={kind === 'flag' ? 'Flag' : 'Form, question, and answer'} rules={[{ required: true, message: `${kind === 'flag' ? 'Flag' : 'Answer'} is required.` }]}><Match kind={kind} setup={setup} /></Form.Item>
+                : <span className="rs-counts" />;
+            }}</Form.Item>
+            <Form.Item name={[f.name, 'points']} label="Points" rules={[{ required: true, message: 'Points is required.' }]}><InputNumber min={-100} max={100} precision={0} /></Form.Item>
+            {may && <Button type="text" aria-label="Remove input" icon={<Icon name="close" />} onClick={() => remove(f.name)} />}
+          </div>
+        ))}
+        {may && <Button icon={<Icon name="plus" />} onClick={() => add({ points: 1 })}>Add input</Button>}
+      </>}</Form.List>
+      <h2>Levels</h2>
+      <Form.List name="levels">{(fields, { add, remove }) => <>
+        {fields.map((f) => (
+          <div key={f.key} className="rs-row is-level">
+            <Form.Item name={[f.name, 'label']} label="Level" rules={[{ required: true, message: 'Level is required.' }]}><Input maxLength={60} /></Form.Item>
+            <Form.Item name={[f.name, 'min']} label="From points" rules={[{ required: true, message: 'From points is required.' }]}><InputNumber precision={0} /></Form.Item>
+            {may && <Button type="text" aria-label="Remove level" icon={<Icon name="close" />} onClick={() => remove(f.name)} />}
+          </div>
+        ))}
+        {may && <Button icon={<Icon name="plus" />} onClick={() => add()}>Add level</Button>}
+      </>}</Form.List>
+    </Form>
+  );
+}
+
+function Records({ object, adding, onAdded, empty, columns, extra }: { object: string; adding: boolean; onAdded: () => void; empty: string; columns: Array<[string, string]>; extra?: (row: RecordRow) => ReactNode }) {
+  const { can, field } = useMeta();
+  const [editing, setEditing] = useState<RecordRow | null>(null);
+  const q = useQuery({ queryKey: ['records', object, 'setup'], queryFn: () => listRecords(object, { pageSize: 100 }) });
+  // A value reads as it does on its record: the list's label, the name of what it points to, a phone number.
+  const shown = (r: RecordRow, key: string) => { const known = field(object, key); return r[key] === null || r[key] === undefined || r[key] === '' ? '' : known ? <FieldValue field={known} record={r} compact /> : String(r[key]); };
+  const close = () => { setEditing(null); onAdded(); };
+  return (
+    <>
+      <DataTable opens={can(`${object}.edit`) ? { run: (r: RecordRow) => setEditing(r) } : null} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: empty }}
+        columns={[...columns.map(([key, title], i) => ({ title, key, render: (_: unknown, r: RecordRow) => (i === 0 ? <strong>{shown(r, key)}</strong> : shown(r, key)) })), ...(extra ? [{ title: 'Verification', key: 'verify', render: (_: unknown, r: RecordRow) => extra(r) }] : [])]} />
+      {(editing || adding) && <RecordForm object={object} open record={editing ?? undefined} onClose={close} onSaved={() => { close(); void q.refetch(); }} />}
+    </>
+  );
+}
+
+function Destinations({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
+  const { can } = useMeta();
+  const { message } = App.useApp();
+  const invalidate = useInvalidateRecords();
+  const [verifying, setVerifying] = useState<string | null>(null);
+  const [source, setSource] = useState('');
+  const verify = async () => { try { await act('mark_destination_contact_verified', { contact_id: verifying, source }); invalidate('destination_contact'); setVerifying(null); void message.success('Contact verified'); } catch (e) { void message.error(errorText(e)); } };
+  return (
+    <>
+      <Records object="destination_contact" adding={adding} onAdded={onAdded} empty="No destination contacts" columns={[['name', 'Plan name'], ['kind', 'Delivery system'], ['phone', 'Phone'], ['fax', 'Fax']]}
+        extra={(r) => (r.verified_on ? <Status tone="good">Verified {formatDate(String(r.verified_on))}</Status> : can('destination_contact.edit') ? <Button size="small" onClick={() => { setSource(''); setVerifying(r.id); }}>Verify</Button> : <Status tone="warn">Not verified</Status>)} />
+      <Modal open={Boolean(verifying)} title="Verify contact" okText="Verify contact" okButtonProps={{ disabled: source.trim().length < 3 }} onCancel={() => setVerifying(null)} onOk={() => void verify()} destroyOnHidden>
+        <label htmlFor="rs-source">Verification source</label>
+        <Input id="rs-source" value={source} onChange={(e) => setSource(e.target.value)} maxLength={250} />
+      </Modal>
+    </>
+  );
+}

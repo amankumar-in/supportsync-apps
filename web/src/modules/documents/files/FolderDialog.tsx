@@ -24,9 +24,9 @@ export function FolderDialog({ folder, parentId, onClose, onSaved }: { folder?: 
   return (
     <Modal open title={folder ? 'Edit folder' : 'New folder'} okText={folder ? 'Save' : 'Create folder'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
-      <Form form={form} layout="vertical" requiredMark={false} onFinish={(values) => void save(values)} initialValues={{ name: folder?.name ?? '', color: folder?.color ?? 'gray', description: folder?.description ?? '' }}>
+      <Form form={form} layout="vertical" onFinish={(values) => void save(values)} initialValues={{ name: folder?.name ?? '', color: folder?.color ?? 'gray', description: folder?.description ?? '' }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
-        <Form.Item name="color" label="Color"><Select options={FOLDER_COLORS} /></Form.Item>
+        <Form.Item name="color" required label="Color"><Select options={FOLDER_COLORS} /></Form.Item>
         <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
       </Form>
     </Modal>

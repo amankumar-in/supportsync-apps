@@ -45,6 +45,32 @@ describe.skipIf(!url)('programs and health plans', () => {
     });
   });
 
+  describe('the program page', () => {
+    it('keeps what a rule was, for each plan, with who changed it', async () => {
+      const set = (value: string, more: Record<string, unknown> = {}) => act('set_program_rule', { program_id: id.ccm, payer_id: id.other, rule_key: 'outreach_attempts', value, ...more }); const from = addDays(today, -20);
+      await set('4', { effective_from: from }); await set('4', { confirmed: true, source_document: 'ZZTEST Manual' }); let h = await act('show_program_rule_history', { program_id: id.ccm, payer_id: id.other, rule_key: 'outreach_attempts' });
+      // A confirmation of the same value does not start a new one.
+      expect(h.values).toMatchObject([{ value: '4 attempts', confirmed: true, from, to: null }]); expect(h.changes.map((c: any) => c.what)).toEqual(['Confirmed', 'Set to 4 attempts']); expect(h.changes[0].by).toBe('Avery Admin');
+      await set('6', { effective_from: from }); await set('7', { effective_from: today }); h = await act('show_program_rule_history', { program_id: id.ccm, payer_id: id.other, rule_key: 'outreach_attempts' });
+      expect(h.values.map((v: any) => [v.value, v.from, v.to])).toEqual([['7 attempts', today, null], ['6 attempts', from, addDays(today, -1)]]); expect(h.changes.some((c: any) => c.what.startsWith('Changed from 4 attempts to 6 attempts'))).toBe(true);
+      expect((await act('show_program_rule_history', { program_id: id.ccm, rule_key: 'outreach_attempts' })).values).toEqual([]); const view = await act('show_program_rules', { program_id: id.ccm, payer_id: id.other }); expect(view.plans.find((p: any) => p.id === id.other)).toMatchObject({ own: 1 });
+    });
+    it('counts places by program, site and person, and warns before one too many without stopping it', async () => {
+      const { capacityWarnings } = await import('../../src/modules/programs/capacity.js'); const p = await make('program', { name: 'ZZTEST Small', type: 'other', capacity: 3, reserved_slots: 1, caseload_target: 2 }, false); id.small = p.id; const site = await make('site', { name: 'ZZTEST North', member_capacity: 1 }, false); const show = () => act('show_program_capacity', { program_id: p.id });
+      const a = await caseIn('small', { stage: 'enrolled', site_id: site.id }); expect((await show()).places).toEqual({ active: 1, pending: 0, reserved: 1, capacity: 3, open: 1 }); expect(await capacityWarnings(db.query as any, ctx.agency.id, { program_id: p.id })).toEqual([]);
+      await caseIn('small', { stage: 'closing', care_manager_id: null }); const waiting = await caseIn('small', { site_id: site.id }); await caseIn('small', { stage: 'closed' }); const d = await show();
+      expect(d.places).toEqual({ active: 2, pending: 1, reserved: 1, capacity: 3, open: 0 }); expect(d.unassigned).toHaveLength(1); expect(d.sites.find((s: any) => s.id === site.id)).toMatchObject({ active: 1, pending: 1, whole: { active: 1, capacity: 1, open: 0 } }); expect(d.sites.find((s: any) => s.id === null)).toMatchObject({ active: 1, pending: 0 });
+      const me = d.people.find((x: any) => x.user_id === ctx.user.id); expect(me).toMatchObject({ here: 2, limit: 2, own_limit: false }); expect(me.open).toBe(2 - me.all);
+      expect(await capacityWarnings(db.query as any, ctx.agency.id, waiting)).toEqual(['ZZTEST Small has no open place: 2 active and 1 reserved, with a capacity of 3.', 'ZZTEST North has no open place: 1 active, with a capacity of 1.']);
+      const { nextStep } = await import('../../src/modules/casework/next-step.js'); await make('eligibility_check', { member_id: waiting.member_id, payer_id: id.plan, active: true, run_at: `${today}T18:00:00Z`, service_date: today }, false);
+      const step = await nextStep(ctx, waiting, today, { assessment: { state: 'none', planName: null }, plan: { state: 'none' }, last: null } as any); expect(step).toMatchObject({ key: 'enroll', tone: 'warn', detail: expect.stringContaining('no open place') });
+      await engine.updateRecord(ctx, 'program', p.id, { capacity: null }); await engine.updateRecord(ctx, 'site', site.id, { member_capacity: null }); expect(await nextStep(ctx, waiting, today, { assessment: { state: 'none', planName: null }, plan: { state: 'none' }, last: null } as any)).toMatchObject({ key: 'enroll', tone: 'good' }); expect(a.stage).toBe('enrolled');
+    });
+    it('lists the services with the contract behind each', async () => {
+      const p = await act('show_program_services', { program_id: id.cs }); expect(p).toMatchObject({ contracted: true }); expect(p.choices.length).toBeGreaterThan(10); expect((await act('show_program_services', { program_id: id.ecm })).choices).toEqual([]);
+    });
+  });
+
   describe('contracted services', () => {
     it('refers out what no contract names, and never takes the plan’s list for a contract', async () => {
       await make('program_service', { service: 'housing_navigation', payer_id: id.plan, mode: 'referral_only', offer: 'offered', offer_text: 'Yes', offer_source: 'ZZTEST election list', offer_date: '2026-10-01' }); const { serviceAnswer } = await import('../../src/modules/programs/services.js');
@@ -56,7 +82,7 @@ describe.skipIf(!url)('programs and health plans', () => {
     it('blocks an authorization without the contract, asks for the units, and keeps the Community Supports standing in step', async () => {
       const e = await caseIn('cs', { service_key: 'respite' }); await expect(make('authorization', { member_id: e.member_id, episode_id: e.id, payer_id: id.plan, program_id: id.cs, status: 'draft' })).rejects.toThrow(/contract record is needed/);
       const ok = await caseIn('cs', { service_key: 'housing_navigation' }); const a = await make('authorization', { member_id: ok.member_id, episode_id: ok.id, payer_id: id.plan, program_id: id.cs, status: 'draft', type: 'community_supports' });
-      await expect(engine.updateRecord(ctx, 'authorization', a.id, { status: 'approved', decision_on: today })).rejects.toThrow(/Units approved/); const m = await person(); const fresh = await make('episode', { member_id: m.id, program_id: id.cs, payer_id: id.plan, service_key: 'housing_navigation', stage: 'referral' }); expect(fresh.cs_status).toBe('pending');
+      await expect(engine.updateRecord(ctx, 'authorization', a.id, { status: 'approved', decision_on: today, evidence_source: 'portal', plan_reference: 'ZZ-1' })).rejects.toThrow(/Units approved/); const m = await person(); const fresh = await make('episode', { member_id: m.id, program_id: id.cs, payer_id: id.plan, service_key: 'housing_navigation', stage: 'referral' }); expect(fresh.cs_status).toBe('pending');
       await expect(make('episode', { member_id: m.id, program_id: id.ecm, payer_id: id.plan, service_key: 'housing_navigation', stage: 'referral' })).rejects.toThrow(/another program/);
     });
     it('a delivery says what was given with its evidence; a canceled one leaves the need open without units', async () => {

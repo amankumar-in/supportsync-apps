@@ -14,7 +14,7 @@ const STANDS = /status|stage|state$|outcome|decision|result/;
 
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
 export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
-  const { option, personName } = useMeta();
+  const { option, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
@@ -34,7 +34,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
       const label = record._labels?.[field.key] ?? 'Record';
-      return field.ref ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
+      return field.ref && can(`${field.ref}.view`) ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
     }
     case 'user': {
       const name = record._labels?.[field.key] ?? personName(value);
@@ -59,6 +59,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
     case 'json':
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
+      // Files or items kept with a name are read as names.
+      if (Array.isArray(value) && value.length > 0 && value.every((x) => typeof (x as { name?: unknown } | null)?.name === 'string')) return <>{(value as Array<{ name: string }>).map((x) => x.name).join(', ')}</>;
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.

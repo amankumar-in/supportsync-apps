@@ -1,4 +1,5 @@
 // Every question a plan form asks: finish it, what was sent, what the plan said, and what a reviewer or supervisor decides. One dialog is open at a time; each says what happens.
+import { Part2Notice } from '../clinical/consents/Part2Notice';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Checkbox, Form, Input, Modal, Radio, Select } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -27,7 +28,7 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
     const s = (k: string) => (typeof x[k] === 'string' && (x[k] as string).trim() ? (x[k] as string).trim() : null); const file = (k: string) => (x[k] as ProofFile | undefined)?.id ?? null; const id = v.id; setBusy(true); setProblem(null);
     try {
       if (kind === 'finalize') onDone(await finalizeForm(id, { statement: x.statement === true, signedDocumentId: file('signed') ?? (upload ? signedHere?.documentId ?? null : null), signedHow: s('signedHow'), signerName: s('signerName'), signerCredential: s('signerCredential'), signedOn: s('signedOn'), acceptMissing: x.acceptMissing === true || (v.form.consent ? true : undefined), consent: v.form.consent ? { signedOn: s('signedOn')!, signers: (x.signers as string[]) ?? [], signerName: s('signerName') ?? '', signerRelationship: s('signerRelationship'), legalRepAuthority: x.legalRepAuthority === true, byHand: x.byHand as Record<string, string> } : undefined }), v.form.consent ? 'Form finalized and consent recorded' : 'Form finalized');
-      else if (kind === 'send') onDone(await sendForm(id, { via: String(x.via), reference: s('reference'), sentAt: s('sentAt'), proofDocumentId: file('proof'), portalUser: s('portalUser'), categories: (x.categories as string[]) ?? [], editionReason: s('editionReason') }), 'Submission recorded');
+      else if (kind === 'send') onDone(await sendForm(id, { via: String(x.via), reference: s('reference'), sentAt: s('sentAt'), proofDocumentId: file('proof'), portalUser: s('portalUser'), categories: (x.categories as string[]) ?? [], part2Notice: x.part2 === true, editionReason: s('editionReason') }), 'Submission recorded');
       else if (kind === 'receipt') onDone(await acknowledgeForm(id, { reference: s('reference')!, at: s('at') }), 'Receipt recorded');
       else if (kind === 'answer') onDone(await act('record_plan_form_answer', { form_id: id, answer: x.answer, on: x.on, reference: s('reference'), note: s('note') }), 'Answer recorded');
       else if (kind === 'correct') { const r = await correctForm(id, s('reason')!); onDone(null, 'Correction started', `/plan-forms/${r.id}`); }
@@ -44,7 +45,7 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
   return (
     <Modal open title={title} okText={ok} okButtonProps={{ danger: kind === 'cancel' }} cancelText={kind === 'cancel' ? 'Keep draft' : 'Cancel'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} width={kind === 'finalize' ? 640 : 480} destroyOnHidden>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
-      <Form form={form} layout="vertical" preserve={false} requiredMark={false} onFinish={(x) => void save(x as Record<string, unknown>)} initialValues={{ via: v.exception?.via ?? v.route?.via ?? 'portal', sentAt: dayjs().toISOString(), at: dayjs().toISOString(), on: agencyToday(), portalUser: users.length === 1 ? users[0] : undefined, signedOn: signedHere?.signedOn ?? undefined, signerName: signedHere?.signers ?? undefined, signedHow: 'Signed on paper; scanned copy attached' }}>
+      <Form form={form} layout="vertical" preserve={false} onFinish={(x) => void save(x as Record<string, unknown>)} initialValues={{ via: v.exception?.via ?? v.route?.via ?? 'portal', sentAt: dayjs().toISOString(), at: dayjs().toISOString(), on: agencyToday(), portalUser: users.length === 1 ? users[0] : undefined, signedOn: signedHere?.signedOn ?? undefined, signerName: signedHere?.signers ?? undefined, signedHow: 'Signed on paper; scanned copy attached' }}>
         {kind === 'finalize' && <>
           <p>A final form cannot be changed. A correction makes version {v.version + 1}.</p>
           {upload && (signedHere ? <p>Signed electronically by {signedHere.signers}. That copy is used.</p> : <Form.Item name="signed" label={v.form.hasSignature ? 'Signed copy' : `${plan}’s form, completed`} rules={[{ required: true, message: `${v.form.hasSignature ? 'Signed copy' : 'Completed form'} is required.` }]}><FileField object="plan_form" record={v.id} /></Form.Item>)}
@@ -67,6 +68,7 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
           <Form.Item name="sentAt" label="Date and time sent" rules={pick('Date and time sent')}><DateInput showTime disabledDate={notLater} /></Form.Item>
           <ProofFields object="plan_form" record={v.id} />
           {v.member && <Form.Item name="categories" label="It also holds"><Checkbox.Group options={[{ value: 'mental_health', label: 'Mental health information' }, { value: 'sud_part2', label: 'Substance use treatment records (42 CFR Part 2)' }, { value: 'hiv', label: 'HIV test results' }]} /></Form.Item>}
+          {v.member && <Form.Item noStyle dependencies={['categories']}>{({ getFieldValue }) => ((getFieldValue('categories') as string[] | undefined)?.includes('sud_part2') ? <Form.Item name="part2" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page goes with the form.'))) }]}><Part2Notice memberId={v.member!.id} recipientName={plan} purpose="care_coordination" /></Form.Item> : null)}</Form.Item>}
           {v.newer && !v.newer.sameFile && <Form.Item name="editionReason" label="Why the earlier edition is sent" rules={need('Reason')}><Input.TextArea rows={2} maxLength={500} /></Form.Item>}
         </>}
         {kind === 'receipt' && <><Form.Item name="reference" label="Confirmation number, or who confirmed it" rules={need('Confirmation')}><Input maxLength={200} /></Form.Item><Form.Item name="at" label="Received" rules={pick('Date')}><DateInput showTime disabledDate={notLater} /></Form.Item></>}

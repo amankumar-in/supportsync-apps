@@ -124,13 +124,14 @@ export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
       columns.push({ column, profile: p, map, words, ask_date_order: Boolean(dates?.ambiguous && !main?.date_order), mixed_dates: Boolean(dates?.mixed), example: dates?.example ?? null });
     }
   }
+  for (const x of type.fields) if (x.required && x.picklist && !options[x.key] && !b.mapping.some((m) => m.field === x.key)) options[x.key] = (await reader.options(x.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return { batch, type: { key: type.key, label: type.label, plural: type.plural, fields: type.fields, canUpdate: type.canUpdate, matchFields: type.matchFields }, columns, options, problems: problemsOf(b, type, columns) };
 }
 /** What still stops the check, in the order of the screen. */
 function problemsOf(b: Batch, type: ImportType, columns: ColumnView[]): string[] {
   const out: string[] = []; const mapped = new Set(b.mapping.map((m) => m.field).filter(Boolean));
   if (!mapped.size) out.push('No column is matched to a field.');
-  if (b.mode !== 'update') { const missing = type.fields.filter((x) => x.required && x.default === undefined && !mapped.has(x.key)); if (missing.length) out.push(`Required: ${missing.map((x) => x.label).join(', ')}.`); }
+  if (b.mode !== 'update') { const missing = type.fields.filter((x) => x.required && x.default === undefined && !mapped.has(x.key) && !b.options.same?.[x.key]); if (missing.length) out.push(`Required: ${missing.map((x) => x.label).join(', ')}.`); }
   if (b.mode !== 'create') { if (!b.match_field) out.push('Match by is required.'); else if (!mapped.has(b.match_field)) out.push(`${type.matchFields.find((m) => m.key === b.match_field)?.label ?? 'The match field'} is not matched to a column.`); }
   for (const c of columns) { if (c.ask_date_order) out.push(`Date format is required for “${c.column}”.`); if (c.mixed_dates && !c.map[0]?.date_order) out.push(`“${c.column}” holds dates written both month first and day first.`); }
   return out;
@@ -146,6 +147,7 @@ export async function setColumns(ctx: Ctx, id: string, input: { mapping?: Column
     const rows = (await query<{ raw: string[] }>(`select raw from import_row where batch_id = $1 order by n`, [b.id])).map((r) => r.raw); const reader = new RowReader(ctx, new Map(), []);
     mapping = await Promise.all(mapping.map((m) => fillColumn(reader, type, m, rows.map((r) => cellOf({ ...m, fallback: null }, (c) => r[b.headers.indexOf(c)] ?? '')))));
   }
+  for (const [k, v] of Object.entries(input.options?.same ?? {})) { const f = type.fields.find((x) => x.key === k); if (!f?.picklist) throw badRequest(`“${k}” cannot be set for every row.`); if (!(await new RowReader(ctx, new Map(), []).options(f.picklist)).some((o) => o.value === v && o.active !== false)) throw badRequest(`${f.label}: choose a value of the list.`); }
   if (mode !== 'create' && !type.canUpdate) throw badRequest(`${type.plural} can only be added by an import.`); if (match && !type.matchFields.some((m) => m.key === match)) throw badRequest('Match by: choose a field that is unique.');
   const [saved] = await query<Batch>(`update import_batch set mapping = $2, mode = $3, match_field = $4, options = options || $5::jsonb, status = 'matching', counts = '{}' where id = $1 returning *`, [b.id, JSON.stringify(mapping ?? b.mapping), mode, mode === 'create' ? null : match, JSON.stringify(input.options ?? {})]); return saved!;
 }
@@ -174,7 +176,7 @@ const cellReader = (b: Batch, r: Row) => (column: string) => r.fixes[column] ?? 
 
 /** Works out what one row would do. Nothing is kept: the check is a save that is taken back. */
 export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'issues' | 'candidates' | 'record_id' | 'changed'> & { data: Record<string, unknown> }> {
-  const { ctx, b, type } = w; const cell = cellReader(b, r); const { data, issues } = await w.reader.read(cell); const fail = (state: RowState = 'error') => ({ state, issues, candidates: [] as Candidate[], record_id: null, changed: [], data });
+  const { ctx, b, type } = w; const cell = cellReader(b, r); const { data, issues } = await w.reader.read(cell); if (b.mode !== 'update') for (const [k, v] of Object.entries(b.options.same ?? {})) if (data[k] === undefined || data[k] === null || data[k] === '') data[k] = v; const fail = (state: RowState = 'error') => ({ state, issues, candidates: [] as Candidate[], record_id: null, changed: [], data });
   if (r.decision?.do === 'skip') return fail('skip');
   if (b.mapping.every((m) => !m.field || !cellOf({ ...m, fallback: null }, cell))) { issues.push({ field: null, column: null, message: 'The row is empty.', level: 'error' }); return fail(); }
   let id: string | null = null;
@@ -340,7 +342,8 @@ async function keptBecause(b: Batch, r: Row): Promise<string | null> {
 async function undoRow(ctx: Ctx, b: Batch, r: Row): Promise<void> {
   const reason = `Undo of import ${b.number}`; let why = await keptBecause(b, r);
   if (!why) try {
-    if (r.state === 'created') await deleteRecord(ctx, b.object, r.record_id!, { system: true, reason });
+    // Undoing an import takes back its draft notes too; a signed one stays (the note's own hook refuses it).
+    if (r.state === 'created') await deleteRecord(ctx, b.object, r.record_id!, { system: true, reason, skipHooks: b.object === 'note' && (await query(`select 1 from o_note where id = $1 and agency_id = $2 and status = 'draft'`, [r.record_id, ctx.agency.id])).length > 0 });
     else { const current = await beforeOf(b, r.record_id!, r.changed); const back = Object.fromEntries(r.changed.filter((k) => JSON.stringify(current[k] ?? null) === JSON.stringify(r.saved?.[k] ?? null)).map((k) => [k, r.before?.[k] ?? null])); if (Object.keys(back).length) await updateRecord(ctx, b.object, r.record_id!, { ...back, [Symbol.for('supportsync.system_write')]: true }, { system: true, quiet: true, reason }); }
   } catch (e) { why = e instanceof HttpError ? e.message : 'It could not be undone.'; }
   await query(`update import_row set state = $3, issues = $4 where batch_id = $1 and n = $2`, [b.id, r.n, why ? 'kept' : 'undone', JSON.stringify(why ? [{ field: null, column: null, message: why, level: 'warning' }] : [])]);

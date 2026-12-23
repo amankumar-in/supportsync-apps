@@ -1,15 +1,11 @@
-.bf-card { border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; background: var(--ant-color-bg-container); padding: 16px; display: grid; gap: 12px; margin-bottom: 16px; }
-.bf-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.bf-head .ant-typography { margin: 0; }
+.bf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); }
 .bf-meters { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
 .bf-meters li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-content: start; }
 .bf-meters .ant-progress, .bf-meters .ant-typography { grid-column: 1 / -1; }
 .bf-over { color: var(--ant-color-error); }
 .bf-proof { list-style: none; margin: 0; padding: 0; }
 .bf-proof li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
-.bf-tag { margin-inline-start: 8px; }
 .bf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; }
-.bf-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .bf-plan { margin: 0; display: grid; gap: 12px; }
 .bf-plan dt { color: var(--ant-color-text-secondary); }
 .bf-plan dd { margin: 0; white-space: pre-wrap; }

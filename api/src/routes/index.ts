@@ -8,11 +8,22 @@ import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
 import '../modules/programs/index.js';
 import { installFollowUps } from '../modules/crm/follow-ups.js';
+import { installPartners } from '../modules/crm/partners.js';
+import { installLeadQueues } from '../modules/crm/queues.js';
+import '../modules/crm/stage-facts.js';
+import '../modules/crm/forecast.js';
+import '../modules/crm/message-timeline.js';
+import { installHiddenDuplicates } from '../modules/crm/convert.js';
+import { installScoring } from '../modules/crm/scoring.js';
 
 onActivityLogged(touchLastContact);
 installCasework();
 installContactLog();
 installFollowUps();
+installLeadQueues();
+installPartners();
+installScoring();
+installHiddenDuplicates();
 
 /** Routes with their own logic, beyond the generic record routes. */
 export async function moduleRoutes(app: FastifyInstance) {
@@ -29,7 +40,7 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./documents.js')).documentRoutes);
   await app.register((await import('./console.js')).consoleRoutes);
   await app.register((await import('./portal.js')).portalRoutes);
-  await app.register((await import('./compliance.js')).complianceRoutes); await app.register((await import('./foster.js')).fosterRoutes); await app.register((await import('./meds.js')).medRoutes); await app.register((await import('./workforce.js')).workforceRoutes); await app.register((await import('./time.js')).timeRoutes);
+  await app.register((await import('./compliance.js')).complianceRoutes); await app.register((await import('./foster.js')).fosterRoutes); await app.register((await import('./meds.js')).medRoutes); await app.register((await import('./rx.js')).rxRoutes); await app.register((await import('./workforce.js')).workforceRoutes); await app.register((await import('./time.js')).timeRoutes);
   await app.register((await import('./exchange.js')).exchangeRoutes);
   await app.register((await import('./tasks.js')).taskRoutes);
   await app.register((await import('./intake.js')).intakeRoutes);

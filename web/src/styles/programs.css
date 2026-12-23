@@ -1,0 +1,21 @@
+/* A program's page: rules by plan, contracted services, capacity. */
+.pr-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.pr-quiet { color: var(--ant-color-text-secondary); }
+.pr-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--ss-16); }
+.pr-filters > .ant-select { flex: 0 1 280px; }
+.pr-bar { display: flex; justify-content: flex-end; margin-bottom: var(--ss-16); }
+.pr-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--ss-16); }
+.pr-lead { margin: 0 0 var(--ss-16); }
+.pr-foot { display: flex; gap: 8px; }
+.pr-foot > span { flex: 1; }
+.pr-past { margin: 0; padding: 0; list-style: none; }
+.pr-past > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--ss-16); padding: 8px 0; border-bottom: 1px solid var(--ss-line); }
+.pr-past span, .pr-past small { color: var(--ant-color-text-secondary); }
+.pr-past small { grid-column: 1 / -1; font-size: var(--ss-text-small); }
+@media (max-width: 600px) {
+  .pr-pair { grid-template-columns: minmax(0, 1fr); }
+  .pr-filters > .ant-select { flex: 1 1 100%; }
+  .pr-foot > .ant-btn { flex: 1; }
+  .pr-foot > span:empty { display: none; }
+  .pr-past > li { grid-template-columns: minmax(0, 1fr); }
+}

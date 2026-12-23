@@ -13,12 +13,12 @@ import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone, formatTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 export interface ContactContext {
-  member: { id: string; name: string; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
-  cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'grant' | 'consent' | 'none' } | null }>;
+  member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
+  cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' } | null }>;
   episode: null | { id: string; number: string; stage: string; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
@@ -95,12 +95,12 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   if (d) {
     const phones = [[d.member.phone, d.member.phone_no_calls], [d.member.phone_alt, d.member.phone_alt_no_calls]].filter(([p]) => p);
     if (phones.length && phones.every(([, no]) => no)) unavailable.phone = 'Phone: marked do not call.';
-    if (!d.member.ok_text) unavailable.text = d.member.ok_text === false ? 'Text: the member said no.' : 'Text: not asked yet.';
-    if (!d.member.ok_email) unavailable.email = d.member.ok_email === false ? 'Email: the member said no.' : 'Email: not asked yet.';
+    if (d.member.text_gap) unavailable.text = d.member.ok_text === null ? 'Text: not asked yet.' : d.member.text_gap;
+    if (d.member.email_gap) unavailable.email = d.member.ok_email === null ? 'Email: not asked yet.' : d.member.email_gap;
   }
   // What the chosen method and outcome would go against, in the words the server uses. Only a contact that already took place gets this far.
   const voicemailGap = Boolean(d && chosenMethod === 'phone' && !d.member.ok_voicemail);
-  const gapWhy = chosenMethod === 'text' && unavailable.text ? 'The member has not agreed to texting.' : chosenMethod === 'email' && unavailable.email ? 'The member has not agreed to email.'
+  const gapWhy = chosenMethod === 'text' && d?.member.text_gap ? d.member.text_gap : chosenMethod === 'email' && d?.member.email_gap ? d.member.email_gap
     : chosenMethod === 'phone' && unavailable.phone ? 'The member’s phone numbers are marked do not call.' : voicemailGap && outcome === 'left_message' ? 'The member has not agreed to voicemail.' : null;
   const gap = happened && gapWhy ? { why: gapWhy, counts: gapWhy.endsWith('voicemail.') } : null;
   const cannot = Object.keys(unavailable).length > 0 || voicemailGap;
@@ -124,11 +124,11 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
             </dl>
-            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_text, 'Texting OK', 'No texting', 'Texting: not asked')}{flag(d.member.ok_email, 'Email OK', 'No email', 'Email: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
+            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
             {d.helpers.length > 0 && (
               <>
                 <Typography.Title level={5}>Family and helpers</Typography.Title>
-                <ul className="cs-contact-list">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_be_told?.basis === 'none' ? 'danger' : 'secondary'}>{h.may_be_told?.words ?? 'Do not share.'}</Typography.Text></li>)}</ul>
+                <ul className="cs-contact-list">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_be_told?.basis === 'none' || h.may_be_told?.basis === 'waiting' ? 'danger' : 'secondary'}>{h.may_be_told?.words ?? 'Do not share.'}</Typography.Text></li>)}</ul>
               </>
             )}
             <Typography.Title level={5}>Outreach attempts{d.episode && ['referral', 'outreach'].includes(d.episode.stage) ? `: ${d.episode.attempts}${d.episode.required ? ` of ${d.episode.required}` : ''} attempts, ${d.episode.in_person} in person` : ''}</Typography.Title>
@@ -192,7 +192,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               )}
               <div className="cs-contact-row">
                 <Form.Item name="contactUsed" label="Contact used"><AutoComplete options={numbers} placeholder="Select or enter" allowClear /></Form.Item>
-                <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+                <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
               <Form.Item name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
             </Form>

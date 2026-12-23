@@ -16,7 +16,7 @@ import {
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
 import { faxAdapter } from './fax.js';
-import { getDocument, logAccess } from './files.js';
+import { getDocument, logAccess, mayName } from './files.js';
 import { disposition } from './http-files.js';
 import { internal } from './internal.js';
 import { readBlob } from './storage.js';
@@ -38,14 +38,20 @@ const field = z.object({
   required: z.boolean().optional(), label: z.string().max(300).nullable().optional(), choice: z.string().max(1000).nullable().optional(), name: z.string().max(40).nullable().optional(), props: props.nullable().optional(),
 });
 
-// A small guard against guessing on the public signing routes: at most 60 calls a minute from one address.
+// Guards on the public signing routes. Each link has its own allowance, so that many people signing from one office address do not
+// stop each other (ten signers at once make some 150 calls); the address keeps a much higher ceiling against guessing and flooding.
+const PER_LINK = 60;
+const PER_ADDRESS = 900;
 const hits = new Map<string, { count: number; reset: number }>();
-function throttle(request: FastifyRequest) {
-  const key = request.ip;
-  const at = Date.now();
+function count(key: string, most: number, at: number) {
   const entry = hits.get(key);
   if (!entry || entry.reset < at) { hits.set(key, { count: 1, reset: at + 60_000 }); if (hits.size > 5000) for (const [k, v] of hits) if (v.reset < at) hits.delete(k); return; }
-  if (++entry.count > 60) throw new HttpError(429, 'too_many', 'Too many tries. Wait a minute and try again.');
+  if (++entry.count > most) throw new HttpError(429, 'too_many', 'Too many tries. Wait a minute and try again.');
+}
+function throttle(request: FastifyRequest) {
+  const at = Date.now(); const { token } = request.params as { token?: string };
+  count(`a:${request.ip}`, PER_ADDRESS, at);
+  if (token) count(`l:${token}`, PER_LINK, at);
 }
 const agent = (request: FastifyRequest) => String(request.headers['user-agent'] ?? '');
 
@@ -88,7 +94,7 @@ export async function esignRoutes(app: FastifyInstance) {
     return requestDetail(ctx, request.params.id);
   });
 
-  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/send', async (request) => sendRequest(await requireMember(request), request.params.id));
+  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/send', async (request) => sendRequest(await requireMember(request), request.params.id, z.object({ paper: z.boolean().optional() }).parse(request.body ?? {})));
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/remind', async (request) => remind(await requireMember(request), request.params.id));
   app.get<{ Params: { id: string } }>('/api/esign/requests/:id/verify', async (request) => verifyRequest(await requireMember(request), request.params.id));
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/void', async (request) => {
@@ -243,7 +249,7 @@ export async function esignRoutes(app: FastifyInstance) {
     if (request.query.route) add('s.route = ?', request.query.route);
     if (request.query.member) add('s.member_id = ?', request.query.member);
     if (request.query.q?.trim()) add(`(s.destination ilike ? or s.number ilike $${params.length + 1} or s.ack_reference ilike $${params.length + 1} or d.name ilike $${params.length + 1})`, `%${request.query.q.trim()}%`);
-    if (!ctx.can('phi.sensitive')) where.push('coalesce(d.sensitive, false) = false');
+    where.push(mayName(ctx, (v) => { params.push(v); return `$${params.length}`; }));
     if (ctx.role.record_access !== 'all') add('(s.owner_id = ? or s.sent_by = $' + (params.length + 1) + ')', ctx.user.id);
     const sends = await query(
       `select s.id, s.number, s.document_id, d.name as document_name, d.version as current_version, s.document_version, s.file_sha256, s.member_id, s.destination, s.destination_detail, s.route, s.status, s.sent_by, s.sent_at,

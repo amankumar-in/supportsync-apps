@@ -2,13 +2,15 @@
 import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
 import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
-import { AuthorizationStanding } from './AuthorizationsPage';
+import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseOverview } from './CaseOverview';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
 import { useNextStep } from './next-step';
+import { MayTell, RelationshipsTab } from './RelationshipsTab';
 import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
+import '../../styles/relationships.css';
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
@@ -21,11 +23,14 @@ registerModule({ routes: [
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
-registerListColumn('member', { title: 'Next step', useValues: useNextStep });
+registerListColumn('member', { title: 'Next step', wide: true, useValues: useNextStep });
 
-registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
+/** What the head, the sentence under it and the unit counts have said. Without an approval those counts are not there. */
+const SAID = (r: Record<string, unknown>) => ['number', 'member_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference', 'units_used', ...(r.status === 'denied' ? ['denial_reason', 'decision_on'] : []), ...(['approved', 'partial', 'expired'].includes(String(r.status)) ? ['start_date', 'end_date', 'units_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'amount_authorized'] : [])];
+registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={record} /> }));
+registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
+registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.
@@ -36,5 +41,5 @@ registerRecordLayout('member', [
   { key: 'documents', label: 'Documents', tabs: ['rel-document-member_id', 'chart-consents', 'prior-records'] },
   { key: 'messages', label: 'Messages', tabs: ['messages'] },
   { key: 'billing', label: 'Billing', tabs: ['billing'] },
-  { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'rel-member_contact-member_id', 'rel-member_address-member_id', 'rel-member_contact-linked_member_id', 'member-app', 'compliance', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },
+  { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'relationships', 'rel-member_address-member_id', 'member-app', 'compliance', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },
 ]);

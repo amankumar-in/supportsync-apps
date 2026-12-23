@@ -1,5 +1,6 @@
 // The member's own side: download the record, connect and disconnect apps, and give someone a one-time code that opens a
 // summary. Precedent: MyChart (Download my record, Linked Apps, Share Everywhere).
+import { writeDisclosure } from '../compliance/disclosures.js';
 import { randomInt } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -83,7 +84,7 @@ export async function openCode(agency: AgencyRow, input: { code: string; date_of
   const [row] = await query<{ id: string; member_id: string; shared_with: string }>(`update share_code set opened_at = $3, opened_by = $4, view_hash = $5, view_expires_at = $6 where agency_id = $1 and code_hash = $2 and opened_at is null and cancelled_at is null and expires_at > $3 returning id, member_id, shared_with`, [agency.id, codeHash(agency.id, input.code, input.date_of_birth), at, by, hashOf(token), until]); if (!row) throw wrong();
   tries.delete(key); const ctx = systemCtxFor(agency);
   // The member asked for this one disclosure themselves; it goes on the list the member can ask for.
-  await sysCreate(ctx, 'disclosure', sys({ member_id: row.member_id, recipient_name: by, purpose: 'member_request', categories: [...new Set(['general_medical', ...(await forCode(agency, row.member_id)).entries.map((e) => e.category)])], description: 'Health summary opened with a one-time code the member made', route: null, legal_basis: 'member_request', basis_detail: `The member made the code for ${row.shared_with}.`, out_of_state: false }));
+  await writeDisclosure(ctx, { memberId: row.member_id, recipientName: by, purpose: 'member_request', categories: [...new Set(['general_medical', ...(await forCode(agency, row.member_id)).entries.map((e) => e.category).filter((x) => x && x !== 'unsorted').map(String)])], description: 'Health summary opened with a one-time code the member made', route: 'member_website', legalBasis: 'member_request', basisDetail: `The member made the code for ${row.shared_with}.` });
   await logEvent({ agencyId: agency.id, memberId: row.member_id, actorKind: 'system', actorName: by, action: 'share_code_opened' }); return { token, expires_at: until };
 }
 async function openedView(agency: AgencyRow, token: string) { const [row] = await query<{ member_id: string; view_expires_at: Date }>(`select member_id, view_expires_at from share_code where agency_id = $1 and view_hash = $2 and view_expires_at > $3`, [agency.id, hashOf(token), now()]); if (!row) throw new HttpError(410, 'expired', 'This page has closed. Ask the member for a new code.'); return row; }

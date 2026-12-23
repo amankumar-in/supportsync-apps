@@ -1,0 +1,13 @@
+/* The relationship map: the member, a line down, and a branch for each group. Tokens only. */
+.rm-actions { display: flex; gap: var(--ss-8); }
+.rm-map { display: grid; justify-items: start; padding-top: var(--ss-12); }
+.rm-center { border: 1px solid var(--ant-color-primary); border-radius: var(--ant-border-radius); padding: var(--ss-8) var(--ss-12); font-weight: 600; }
+.rm-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); justify-self: stretch; margin-left: var(--ss-12); border-left: 1px solid var(--ant-color-border); padding-left: var(--ss-12); padding-top: var(--ss-12); }
+.rm-branch h3 { font-size: var(--ant-font-size); color: var(--ant-color-text-secondary); margin: 0 0 var(--ss-8); }
+.rm-branch ul { list-style: none; margin: 0 0 var(--ss-12); padding: 0; display: grid; gap: var(--ss-12); }
+.rm-branch li { display: grid; gap: var(--ss-4); position: relative; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); padding: var(--ss-8) var(--ss-12); margin-left: var(--ss-12); }
+.rm-branch li::before { content: ''; position: absolute; left: calc(-1 * var(--ss-12) - 1px); top: var(--ss-24); width: var(--ss-12); border-top: 1px solid var(--ant-color-border); }
+.rm-head, .rm-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
+.rm-head > a { font-weight: 600; }
+.rm-rel, .rm-line { color: var(--ant-color-text-secondary); }
+.rm-line.rm-stop { color: var(--ant-color-error); }

@@ -21,7 +21,11 @@ registerDdl(
 );
 
 /** Every route that puts a staff member's signature on a record. */
-export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend']);
+export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
+/** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
+export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row']);
+/** Deleting a draft asks who is there too (CLIN-081). */
+const checked = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return SIGNING_ROUTES.has(url) || RELEASE_ROUTES.has(url) || (url === '/api/actions/:name' && (request.params as { name?: string }).name === 'delete_draft_note'); };
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
@@ -51,16 +55,16 @@ const used = new WeakMap<FastifyRequest, { userId: string; session: string; at: 
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '')) return;
-    const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off') return;
+    const release = RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request)) return;
+    const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off' && !release) return;
     // Returning work to its author signs nothing.
     if ((request.body as { decision?: string } | null)?.decision === 'returned') return;
-    const session = await sessionOf(request); const minutes = signingCheck === 'each' ? ONE_SIGNATURE_MINUTES : signingMinutes;
-    // The check is used up before the signature, in one step, so that two signatures sent at the same moment can't share it.
-    const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each';
+    const session = await sessionOf(request); const minutes = signingCheck === 'each' || release ? ONE_SIGNATURE_MINUTES : signingMinutes;
+    // The check is used up before the signature, in one step, so that two signatures sent at the same moment can't share it. A file that names people always uses up its own.
+    const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each' || release;
     const [ok] = await query<{ at: Date }>(each ? `delete from signing_ok where user_id = $1 and session_id = $2 and at >= $3 returning at` : `select at from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [ctx.user.id, session, from]);
     if (ok && each) used.set(request, { userId: ctx.user.id, session: session!, at: ok.at });
-    if (!ok) throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to sign.');
+    if (!ok) throw new HttpError(403, 'identity_needed', release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
   });
   // A signature that was refused gives the check back, so the person fixes the note and does not type twice. Its time stays the same, and a newer check wins.
   app.addHook('onResponse', async (request, reply) => {

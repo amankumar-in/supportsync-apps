@@ -29,3 +29,8 @@ export function fieldError(path: string, message: string): HttpError {
   (error as HttpError & { fields?: Array<{ path: string; message: string }> }).fields = [{ path, message }];
   return error;
 }
+
+/** The same for several fields at once, under one sentence. */
+export function fieldErrors(message: string, fields: Array<{ path: string; message: string }>): HttpError {
+  return Object.assign(new HttpError(400, 'invalid_input', message), { fields });
+}

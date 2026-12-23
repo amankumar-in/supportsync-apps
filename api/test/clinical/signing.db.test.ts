@@ -10,7 +10,7 @@ describe.skipIf(!url)('signing notes', () => {
   const make = (object: string, v: Record<string, unknown>) => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string) => engine.getRecord(sys, object, id, { system: true });
   const act = (who: string, name: string, input: unknown) => request(who, 'POST', `/api/actions/${name}`, input); const check = (who: string, secret: string) => request(who, 'POST', '/api/security/signing/check', { secret });
   const own = async (o: string, v: Record<string, unknown>) => (await import('../../src/modules/clinical/common.js')).sysCreate(sys, o, v); const charge = (v: Record<string, unknown>) => own('service_line', v);
-  const draft = (who = 'ana', v: Record<string, unknown> = {}) => make('note', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: DAY, start_time: '10:00', duration_minutes: 30, contact_method: 'phone', place_of_service: '12', narrative: 'ZZTEST talked about housing', core_services: ['outreach'], status: 'draft', author_id: people[who]!.id, billable: false, ...v });
+  const draft = (who = 'ana', v: Record<string, unknown> = {}) => make('note', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: DAY, start_time: '10:00', end_time: '10:30', duration_minutes: 30, contact_method: 'phone', place_of_service: '12', narrative: 'ZZTEST talked about housing', core_services: ['outreach'], status: 'draft', author_id: people[who]!.id, billable: false, ...v });
   const sign = (who: string, id: string) => request(who, 'POST', `/api/clinical/notes/${id}/sign`, {});
   const signed = async (v: Record<string, unknown> = {}) => { const x = await draft('ana', v); expect((await check('ana', PASS)).s).toBe(200); const r = await sign('ana', x.id); expect(r.b).toMatchObject({ note: { status: 'signed' } }); return x.id; };
 
@@ -19,7 +19,7 @@ describe.skipIf(!url)('signing notes', () => {
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); const { syncObjectTables } = await import('../../src/platform/ddl.js'); await syncObjectTables(); app = await (await import('../../src/app.js')).buildApp({ logger: false }); await syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-sign-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Signing Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
-    for (const [key, name, role] of [['admin', 'Avery Quill', 'agency_admin'], ['ana', 'Ana Ortiz', 'care_manager'], ['ben', 'Ben Cho', 'care_manager'], ['sol', 'Sol Reyes', 'supervisor'], ['tam', 'Tam Lee', 'trainee'], ['bo', 'Bo Lind', 'billing_specialist']] as const) { const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name, email, password: PASS }); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.8.0.${++n}` }, payload: { email, password: PASS } }); people[key] = { id, cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') }; }
+    for (const [key, name, role] of [['admin', 'Avery Quill', 'agency_admin'], ['ana', 'Ana Ortiz', 'care_manager'], ['ben', 'Ben Cho', 'care_manager'], ['sol', 'Sol Reyes', 'supervisor'], ['tam', 'Tam Lee', 'trainee'], ['bo', 'Bo Lind', 'billing_specialist'], ['pru', 'Pru Vance', 'privacy_officer']] as const) { const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name, email, password: PASS }); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.8.0.${++n}` }, payload: { email, password: PASS } }); people[key] = { id, cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') }; }
     sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
     const program = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); member = await make('member', { first_name: 'ZZTEST', last_name: 'Signer', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, status: 'active' }); episode = await make('episode', { member_id: member.id, program_id: program.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id });
   }, 120_000);
@@ -40,6 +40,15 @@ describe.skipIf(!url)('signing notes', () => {
     const notes = await Promise.all([draft(), draft(), draft()]); expect((await check('ana', PASS)).s).toBe(200); const answers = await Promise.all(notes.map((x) => sign('ana', x.id))); expect(answers.map((r) => r.s).sort()).toEqual([200, 403, 403]);
     expect((await Promise.all(notes.map((x) => read('note', x.id)))).filter((x) => x.status === 'signed')).toHaveLength(1);
     const guesses = await Promise.all(Array.from({ length: 12 }, (_, i) => check('sol', `no-${i}`))); expect(guesses.filter((r) => r.s === 400).length).toBeLessThanOrEqual(5); expect((await check('sol', PASS)).b.code).toBe('signing_locked'); await db.query(`delete from signing_try where user_id = $1`, [people.sol!.id]);
+  });
+
+  it('a download that names people uses up its own check, whatever the agency chose for signatures', async () => {
+    await make('payer', { name: 'ZZTEST Download Plan', type: 'medi_cal_mcp', status: 'active' }); const pi = await own('privacy_incident', { category: 'other', what_happened: 'ZZTEST letter', stage: 'reported', privacy_officer_id: people.pru!.id }); await (await import('../../src/modules/compliance/affected.js')).addAffected(sys, pi.id, [member.id], 'chosen');
+    const download = () => app.inject({ method: 'POST', url: `/api/compliance/privacy/${pi.id}/affected/report`, headers: { cookie: people.pru!.cookie, 'x-agency-id': agencyId }, payload: {} }).then((r) => r.statusCode);
+    for (const signingCheck of ['off', 'minutes', 'each']) {
+      expect((await request('admin', 'PUT', '/api/admin/security', { signingCheck, signingMinutes: 15 })).s).toBe(200);
+      expect(await download()).toBe(403); expect((await check('pru', PASS)).s).toBe(200); expect((await Promise.all([download(), download()])).sort()).toEqual([200, 403]); expect(await download()).toBe(403);
+    }
   });
 
   it('locks signing after five wrong entries, not the account', async () => {

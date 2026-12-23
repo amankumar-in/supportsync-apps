@@ -9,7 +9,7 @@ import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Nothing, Section } from '../../../ui/Page';
+import { Facts, Section } from '../../../ui/Page';
 import { errorText, type FormDetail, type FormRow } from '../api';
 import { allFields, logicReport, type Condition, type FormDefinition, type FormField, type FormSection } from '../forms-eval';
 import { ConditionEditor } from './pieces';
@@ -91,11 +91,13 @@ export function LogicMap({ def, onSelect }: { def: FormDefinition; onSelect: (ke
   const go = (key: string) => (fields.has(key) ? <button type="button" className="clb-map-name" onClick={() => onSelect(key)}>{name(key)}</button> : <span>{name(key)}</span>);
   const WORD = { shows: 'shows', requires: 'requires', locks: 'locks or sets', choices: 'filters choices of', skips: 'jumps to', ends: 'ends at' };
   const keep = def.settings?.keepHidden;
+  // With no rules at all the tab says so once, below.
+  if (!report.links.length && !report.unreachable.length && !report.loops.length) return null;
   return (
     <Section title="Logic map" count={report.links.length}>
       {report.unreachable.map((u) => <div key={u.key} className="clb-map-bad"><Icon name="warning" />{go(u.key)} is never shown: {u.why}.</div>)}
       {report.loops.map((loop, i) => <div key={i} className="clb-map-bad"><Icon name="warning" />These depend on each other in a circle: {loop.map((k) => name(k)).join(' → ')}</div>)}
-      {report.links.length ? <ul className="clb-map">{report.links.map((l, i) => <li key={i}>{go(l.from)} <span className="clb-map-kind">{WORD[l.kind]}</span> {go(l.to)}</li>)}</ul> : <Nothing title="No branches" />}
+      {report.links.length ? <ul className="clb-map">{report.links.map((l, i) => <li key={i}>{go(l.from)} <span className="clb-map-kind">{WORD[l.kind]}</span> {go(l.to)}</li>)}</ul> : null}
       <Facts items={[['Hidden answers', keep ? 'Kept' : 'Cleared when sent']]} />
     </Section>
   );

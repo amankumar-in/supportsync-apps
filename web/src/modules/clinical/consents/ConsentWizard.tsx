@@ -196,7 +196,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         <div className="cl-stack">
           <Alert type="info" showIcon title={`${typeLabel}: declined`} description="Information that requires this consent will not be shared." />
           <Form layout="vertical">
-            <Form.Item label="Date"><Typography.Text>{formatDate(today)}</Typography.Text></Form.Item>
+            <Form.Item required label="Date"><Typography.Text>{formatDate(today)}</Typography.Text></Form.Item>
             <Form.Item label="Comments" htmlFor="clc-decline-note"><Input.TextArea id="clc-decline-note" rows={3} maxLength={2000} value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} /></Form.Item>
           </Form>
           {problems.length > 0 && <Alert type="error" showIcon title="Not saved" description={<ul className="clc-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}
@@ -233,7 +233,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                   </>
                 )}
                 {(episodes.data?.length ?? 0) > 1 && (
-                  <Form.Item label="Episode" htmlFor="clc-consent-episode">
+                  <Form.Item required label="Episode" htmlFor="clc-consent-episode">
                     <Select id="clc-consent-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} />
                   </Form.Item>
                 )}
@@ -283,7 +283,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 )}
                 {!ascmi && (
                   <div className="clc-form-grid">
-                    <Form.Item label={'Expiration date'} htmlFor="clc-consent-expires"><DateInput id="clc-consent-expires" value={draft.expires_on ?? undefined} onChange={(v) => set({ expires_on: v })} /></Form.Item>
+                    <Form.Item label={'Expiration date'} required={draft.type === 'release_of_information' && !draft.expiry_event?.trim()} htmlFor="clc-consent-expires"><DateInput id="clc-consent-expires" value={draft.expires_on ?? undefined} onChange={(v) => set({ expires_on: v })} /></Form.Item>
                     <Form.Item label="Expiration event" htmlFor="clc-consent-event"><Input id="clc-consent-event" maxLength={200} value={draft.expiry_event} onChange={(e) => set({ expiry_event: e.target.value })} /></Form.Item>
                   </div>
                 )}
