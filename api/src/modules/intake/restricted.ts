@@ -42,7 +42,7 @@ export async function checkRecordTag(ctx: HookContext, next: Values, existing: V
 /** Whether a referral has a tag. Asked where the answer itself is not shown. */
 export const isRestricted = async (agencyId: string, id: string): Promise<boolean> => (await openTags('follow-up', () => query(`select 1 from o_referral where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agencyId, id]))).length > 0;
 const quietSubject = (number: unknown) => `Open restricted referral ${String(number)}`;
-const tagged = async (ctx: HookContext, id: unknown) => (typeof id === 'string' && id ? (await openTags('follow-up', () => ctx.query<{ number: string; tags: string[]; owner_id: string | null }>(`select number, sensitive_tags as tags, owner_id from o_referral where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agencyId, id])))[0] : undefined);
+const tagged = async (ctx: HookContext, id: unknown) => (typeof id === 'string' && id ? (await openTags('follow-up', () => ctx.query<{ number: string; tags: string[]; owner_id: string | null; backup_owner_id: string | null }>(`select number, sensitive_tags as tags, owner_id, backup_owner_id from o_referral where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agencyId, id])))[0] : undefined);
 /** A task is on lists, in reminders and in emails. About a tagged referral it says only which one to open; what was to be done stands on the referral's own timeline, closed like the rest of it. */
 export async function quietTask(ctx: HookContext, next: Values, existing: Values | null): Promise<void> {
   const id = next.referral_id !== undefined ? next.referral_id : existing?.referral_id; const r = await tagged(ctx, id); if (!r) return;
@@ -52,7 +52,10 @@ export async function quietTask(ctx: HookContext, next: Values, existing: Values
     [ctx.agencyId, id, `Task: ${said[0] || words}`.slice(0, 300), said[1] || null, now(), ctx.userId]));
   Object.assign(next, { subject: words, description: null, description_rich: null, member_id: null, episode_id: null });
   // Work goes to somebody who can open it: whoever has the referral, or the privacy officer, who then approves a person.
-  if (typeof next.assignee_id !== 'string' && existing) return; const today = await todayAt(ctx.query, ctx.agencyId); const may = await approvedStaff(ctx.agencyId, r.tags, today);
+  const may = await approvedStaff(ctx.agencyId, r.tags, await todayAt(ctx.query, ctx.agencyId));
+  // The one who stands in is approved as well: the referral's own backup, or nobody.
+  if (!existing || next.backup_assignee_id !== undefined) { if (typeof next.backup_assignee_id !== 'string' || !may.has(next.backup_assignee_id)) next.backup_assignee_id = r.backup_owner_id && may.has(r.backup_owner_id) && r.backup_owner_id !== next.assignee_id ? r.backup_owner_id : null; }
+  if (typeof next.assignee_id !== 'string' && existing) return;
   if (typeof next.assignee_id === 'string' && may.has(next.assignee_id)) return; if (existing && !ctx.system) throw fieldError('assignee_id', 'Assigned to: this person is not approved for this restricted referral.');
   next.assignee_id = (r.owner_id && may.has(r.owner_id) ? r.owner_id : null) ?? (await (await import('../compliance/settings.js')).officerFor(ctx.agencyId)) ?? next.assignee_id;
   if (typeof next.assignee_id === 'string') next.owner_id = next.assignee_id;

@@ -2,7 +2,7 @@
 import type { FieldDef } from '../../src/platform/types.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string): Promise<{ all: Record<string, string[]>; failed: string[] }> {
+export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string | ((object: string) => string)): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
   const all: Record<string, string[]> = {}; const failed: string[] = []; const today = new Date().toISOString(); const FORMATS: Record<string, string> = { npi: '1234567893' };
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
@@ -11,7 +11,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
     if (f.type === 'user') return by; if (f.type === 'date') return today.slice(0, 10); if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
     if (f.type === 'number' || f.type === 'currency' || f.type === 'percent') return Math.max(1, f.min ?? 1); if (f.type === 'boolean') return undefined;
     if (f.type === 'picklist' || f.type === 'multipicklist') { const first = picklistFor(f.picklist!)?.[0]?.value; return f.type === 'picklist' ? first : first ? [first] : undefined; }
-    if (['text', 'textarea', 'richtext'].includes(f.type) && !f.format) return `${ofMember(object) ? mark : 'ZZTEST'} ${f.key}`.slice(0, f.maxLength ?? 200); return FORMATS[f.format ?? ''];
+    if (['text', 'textarea', 'richtext'].includes(f.type) && !f.format) return `${ofMember(object) ? (typeof mark === 'string' ? mark : mark(object)) : 'ZZTEST'} ${f.key}`.slice(0, f.maxLength ?? 200); return FORMATS[f.format ?? ''];
   };
   const make = async (object: string, more: Record<string, unknown>, depth: number, every = false) => {
     const data: Record<string, unknown> = {}; for (const f of getObject(object).fields as FieldDef[]) {
@@ -41,7 +41,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   for (const { t, cols } of own) {
     const fill = cols.flatMap(({ n, k, must }): Array<[string, unknown]> => {
       if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];
-      if (!must) return []; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${mark} ${n}`]]; });
+      if (!must) return []; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${typeof mark === 'string' ? mark : 'ZZTEST'} ${n}`]]; });
     await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, fill.map(([, v]) => v)).then(([row]) => { const id = (row as { id?: unknown } | undefined)?.id; if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) known[t] ??= id; }).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
     if (t === 'video_visit' && known.video_visit) known.visit = known.video_visit; // The tables of a visit come after it.
   }

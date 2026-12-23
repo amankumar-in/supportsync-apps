@@ -4,7 +4,7 @@
 import { fieldError } from '../../platform/actions.js';
 import { closedLink } from './access.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -53,7 +53,7 @@ const CARE = ['member_id', 'assignee_id', 'backup_assignee_id', 'due_date', 'que
 
 /** Who stands in on a task about a member: the case's backup, the person's supervisor, the case's supervisor or care manager, then a supervisor. Never the person it is assigned to, and never one who cannot open what the task is about. */
 export async function backupFor(q: Query, agencyId: string, t: { assignee: unknown; episode_id?: unknown; member_id?: unknown; links?: Record<string, unknown> }): Promise<string | null> {
-  const found = await q<{ user_id: string }>(
+  const found = await openTags('follow-up', () => q<{ user_id: string }>(
     `select p.user_id from (
         select 1 as n, e.backup_care_manager_id as user_id from o_episode e where e.agency_id = $1 and e.id = $3::uuid
         union all select 2, e.backup_care_manager_id from o_episode e where e.agency_id = $1 and e.member_id = $4::uuid and e.deleted_at is null and e.stage <> 'closed'
@@ -64,7 +64,7 @@ export async function backupFor(q: Query, agencyId: string, t: { assignee: unkno
         union all select 6, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'supervisor'
         union all select 7, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'agency_admin') p
       join membership s on s.agency_id = $1 and s.user_id = p.user_id and s.status = 'active' where p.user_id is distinct from $2::text order by p.n, p.user_id limit 12`,
-    [agencyId, t.assignee ?? null, t.episode_id ?? null, t.member_id ?? null]);
+    [agencyId, t.assignee ?? null, t.episode_id ?? null, t.member_id ?? null]));
   for (const person of found) if (!(await closedLink(agencyId, person.user_id, t.links ?? { member_id: t.member_id, episode_id: t.episode_id }))) return person.user_id;
   return null;
 }
