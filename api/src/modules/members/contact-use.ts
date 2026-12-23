@@ -51,6 +51,8 @@ export const NO_CONSENT = 'no_contact_consent';
  * counts: whether it still counts as an outreach attempt (a call that was allowed, where only the message left was not).
  */
 export function consentGap(member: Fields, method: unknown, outcome: unknown): { why: string; counts: boolean } | null {
+  // “Unsafe to text” is one mark on the member. Sending asks the same one (messaging/rules.ts).
+  if (method === 'text' && member.unsafe_to_text === true) return { why: 'The member is marked “Unsafe to text”.', counts: false };
   if (method === 'text' && member.ok_text !== true) return { why: 'The member has not agreed to texting.', counts: false };
   if (method === 'email' && member.ok_email !== true) return { why: 'The member has not agreed to email.', counts: false };
   if (method !== 'phone') return null;

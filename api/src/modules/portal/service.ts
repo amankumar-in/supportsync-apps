@@ -921,7 +921,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
     }),
     todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
     episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
-      .map((e) => ({ ...e, sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
+      .map((e) => ({ ...e, label: [e.number, e.program].filter(Boolean).join(' · '), open: e.stage !== 'closed', sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
     change: await pendingChange(ctx.agency.id, memberId),
     todo_notice: await noticePreview(ctx, memberId, member.written_language),

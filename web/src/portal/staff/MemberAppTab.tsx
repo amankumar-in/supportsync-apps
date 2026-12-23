@@ -26,7 +26,7 @@ interface Overview {
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; may_be_told: { words: string; basis: string } | null; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null; episodes: string[]; proof: string | null; checked_by_name: string | null; approved_at: string | null; approved_by_name: string | null; can_approve: boolean; expired: boolean } }>;
-  episodes: Array<{ id: string; number: string; program: string | null; stage: string | null; sensitive: boolean; never: boolean }>;
+  episodes: Array<{ id: string; number: string; program: string | null; label: string; open: boolean; sensitive: boolean; never: boolean }>;
   settings: { proof_policy: Record<string, string | undefined> };
   todos: Array<StaffTodo & { detail: string | null; return_reason: string | null; cancel_reason: string | null; notice: { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[]; helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } | null; verified_by_name: string | null; verified_at: string | null; created_by_name: string; created_at: string }>;
   todo_templates_only: boolean; facts: Array<{ fact: 'phone' | 'email'; value: string }>;
@@ -279,7 +279,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             )}
           </Form.Item>
           {d.facts.length > 0 && <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>{({ getFieldValue }) => (getFieldValue('kind') === 'confirm' ? <Form.Item name="fact" label="Show what is on file" extra="Only a confirmed phone number or email can be shown to the member."><Select allowClear options={d.facts.map((f) => ({ value: f.fact, label: f.value }))} /></Form.Item> : null)}</Form.Item>}
-          {d.episodes.length > 0 && <Form.Item name="episode_id" label="Episode"><Select allowClear options={d.episodes.filter((e) => e.stage !== 'closed').map((e) => ({ value: e.id, label: [e.number, e.program].filter(Boolean).join(' · ') }))} /></Form.Item>}
+          {d.episodes.some((e) => e.open) && <Form.Item name="episode_id" label="Episode"><Select allowClear options={d.episodes.filter((e) => e.open).map((e) => ({ value: e.id, label: e.label }))} /></Form.Item>}
           <Form.Item name="due_on" label="Due date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ps-wide" /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.episode_id !== b.episode_id}>{({ getFieldValue }) => <Form.Item name="only_member" valuePropName="checked" extra={getFieldValue('episode_id') ? 'Only helpers whose access covers this Episode can see it.' : undefined}><Checkbox>Member only (hide from helpers)</Checkbox></Form.Item>}</Form.Item>
           <Form.Item noStyle shouldUpdate>{() => {

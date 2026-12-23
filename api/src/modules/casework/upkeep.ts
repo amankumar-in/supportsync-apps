@@ -52,7 +52,7 @@ async function removeUnreportedAwareness(agencyId?: string): Promise<void> {
 const milestones = async (agencyId?: string) => { const { askAtAge21, reviewPostHospitalStays } = await import('../programs/milestones.js'); await askAtAge21(agencyId); await reviewPostHospitalStays(agencyId); await (await import('../programs/transfers.js')).runDueTransfers(); };
 
 export async function keepRecordsInStep(agencyId?: string): Promise<void> {
-  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, remindEndingGrants, milestones })) {
+  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, milestones, remindEndingGrants })) {
     try { await part(agencyId); } catch (error) { console.error(`Upkeep: ${what} failed`, error); }
   }
 }
