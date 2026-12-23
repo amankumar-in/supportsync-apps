@@ -161,7 +161,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
     const who = await adultCase({ verified: false });
     const draft = await forms.start(intake, { formId: 'REF-ADULT', referralId: who.referral.id });
-    const id = (draft as { id?: string; form?: { id: string } }).id ?? (draft as { form: { id: string } }).form.id;
+    const { id } = draft as { id: string };
     const held = (await forms.view(intake, id)).holds as Array<{ id: string; code: string }>;
     expect(held.map((h) => h.code)).toContain('unverified_plan');
     const [task] = await db.query<{ subject: string; type: string }>(`select subject, type from o_task where agency_id = $1 and source_key like 'form_hold_billing:%' and member_id = $2`, [intake.agency.id, who.member.id]);

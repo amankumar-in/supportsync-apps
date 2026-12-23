@@ -65,7 +65,6 @@ describe.skipIf(!url)('authorization use', () => {
   });
 
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
-    await import('../../src/modules/planforms/index.js').catch(() => null);
     const { syncHolds } = await import('../../src/modules/planforms/holds.js');
     const p = await person();
     const record = { id: '00000000-0000-4000-8000-000000000200', created_by: admin.user.id } as never;

@@ -1,5 +1,7 @@
 // What a person may do with a deadline that rests on somebody else's rule. Every name here is fictional.
 import { describe, expect, it, vi } from 'vitest';
+// The rules stand beside the server's settings, which have to be there as they load.
+vi.hoisted(() => Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test' }));
 import { refusals } from '../../src/modules/workflow/guard.js';
 import type { ClockDef, WorkflowBody } from '../../src/modules/workflow/types.js';
 
@@ -24,7 +26,7 @@ describe('deadlines that are not the agency’s to move', () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('window', { addEventListener: () => {}, location: { pathname: '/', search: '' }, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener: () => {} }) });
-    const { unconfirmCopy } = await import('../../../web/src/modules/workflow/builder/files.js');
+    const { unconfirmCopy } = await import(new URL('../../../web/src/modules/workflow/builder/files.ts', import.meta.url).pathname) as { unconfirmCopy: (b: WorkflowBody) => WorkflowBody };
     const copy = unconfirmCopy(body(clock({ confirmationNote: 'Contract section 4' })));
     expect(copy.clocks).toMatchObject([{ confirmed: false, confirmationNote: undefined }]);
   });
