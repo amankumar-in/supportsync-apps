@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { hasAgreed } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
@@ -632,7 +633,7 @@ const splitModifiers = (value: unknown): string[] => (typeof value === 'string' 
 /** Whether the member had agreed to the program (accepted, or enrolled) on or before a date. */
 export function agreedBy(episode: Row, date: string): boolean {
   if (episode.enrolled_on && String(episode.enrolled_on).slice(0, 10) <= date) return true;
-  if (episode.engagement_status === 'accepted' && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
+  if (hasAgreed(episode) && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
   return !['referral', 'outreach'].includes(String(episode.stage ?? ''));
 }
 

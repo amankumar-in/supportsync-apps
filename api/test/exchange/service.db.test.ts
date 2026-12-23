@@ -242,6 +242,13 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const first = rows.find((r) => r.member_id === m1)!;
     const second = rows.find((r) => r.member_id === m4)!;
     const waiting = rows.find((r) => r.member_id === m5)!;
+    // The five state values each have their own code, whatever stage the case is in.
+    for (const [status, stage, code] of [['pending', 'referral', '1'], ['outreach_initiated', 'outreach', '2'], ['accepted', 'enrolled', '3'], ['declined', 'closing', '4'], ['excluded', 'outreach', '5']] as const) {
+      await db.query('update o_episode set engagement_status = $2, stage = $3 where id = $1', [pending.id, status, stage]);
+      await outbound.refreshOutbound(ctx, file.id);
+      expect((await fileRows(file.id)).find((r) => r.member_id === m4)!.values['ECM_RTF.T5.27'], status).toBe(code);
+    }
+    await db.query("update o_episode set engagement_status = 'pending', stage = 'outreach' where id = $1", [pending.id]); await outbound.refreshOutbound(ctx, file.id);
     // Nobody recorded a status for the referral that waits, and the file does not assume one.
     expect(waiting.values).toMatchObject({ 'ECM_RTF.T5.27': '1' }); expect(waiting.values['ECM_RTF.T7.06'] ?? '').toBe('');
     expect(first.values).toMatchObject({

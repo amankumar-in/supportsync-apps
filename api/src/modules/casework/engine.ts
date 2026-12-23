@@ -15,6 +15,7 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import { awaitingOutreach, hasAgreed } from './engagement.js';
 import { ifMissing, logFailure } from '../../lib/errors.js';
 import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -71,7 +72,7 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
  * that service date and a person is asked to confirm the date, as the workflow's "Confirm benefit start date" step says.
  */
 async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
-  if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
+  if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || !hasAgreed(episode)) return;
   if (!(await rulesFor(query, ctx.agency.id, episode.program_id)).firstService) return; // the first service sets the date in ECM only
   const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
   try {
@@ -97,7 +98,7 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
 async function retryEnrollment(ctx: Ctx, memberId: string) {
   for (const { id } of await openEpisodes(ctx, memberId)) {
     const episode = await getRecord(ctx, 'episode', id, SYS);
-    if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') continue;
+    if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || !hasAgreed(episode)) continue;
     const first = await firstEcmService(query, ctx.agency.id, id);
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
@@ -235,7 +236,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
   // A mass mailing, or a contact without consent, does not begin the outreach.
   if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
-  if (made.n && (!episode.engagement_status || episode.engagement_status === 'pending')) patch.engagement_status = 'outreach_initiated';
+  if (made.n && awaitingOutreach(episode)) patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.

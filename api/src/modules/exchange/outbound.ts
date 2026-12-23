@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -236,11 +237,13 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const of = caseOf.get(String(e.id)); const start = of?.benefitStart ?? '';
     values[R('ECM Benefit Start Date (MM/DD/YYYY)')] = isoToStatewide(start);
     let engagement = '';
-    if (e.stage === 'closed') {
+    if (e.stage === 'closed' || (e.stage === 'closing' && !enrolled)) {
       const closedRule = x.ecmEngagementWhenClosed as { enrolled: string; declinedReasons: string[]; declined: string };
-      engagement = enrolled ? closedRule.enrolled : e.not_enrolled_reason === 'excluded' ? '5' : e.not_enrolled_reason === 'declined' || closedRule.declinedReasons.includes(String(e.closure_reason ?? '')) ? closedRule.declined : '';
+      const why = notTakingPart(e);
+      engagement = enrolled ? closedRule.enrolled : why === 'excluded' ? '5' : why === 'declined' || closedRule.declinedReasons.includes(String(e.closure_reason ?? '')) ? closedRule.declined : '';
       if (!engagement) hints[R('Status of Member Engagement')] = { message: 'This episode was closed before the member enrolled, and the reason does not say whether the member declined (4) or was excluded (5). Record why on the episode, under Closure.', fix: episodeLink };
     } else if (!e.id) engagement = '1';
+    else if (!enrolled && notTakingPart(e)) engagement = notTakingPart(e) === 'excluded' ? '5' : '4';
     else engagement = (x.ecmEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
     values[R('Status of Member Engagement')] = engagement;
     if (!start) {
