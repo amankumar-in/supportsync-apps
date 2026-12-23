@@ -9,7 +9,6 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
-import { formatPhone } from '../lib/format';
 import type { FieldDef, Filter } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
