@@ -141,7 +141,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const missing = u.all.filter((f) => f.required && !f.readOnly && f.type !== 'autonumber' && empty(data[f.key])).map((f) => f.key);
   // What nobody wrote down stays empty: a default of today's forms is not a fact of the old record.
   const blank = Object.fromEntries(u.all.filter((f) => !f.required && !f.readOnly && f.default !== undefined && data[f.key] === undefined).map((f) => [f.key, null]));
-  const id = String((await createRecord(ctx, object, { ...blank, ...data, ...extra.data, ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id);
+  const id = String((await createRecord(ctx, object, { ...blank, ...data, ...extra.data, ...(['coverage', 'authorization'].includes(object) ? { imported_unverified: true } : {}), ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id);
   if (object === 'episode' && data.stage === 'closed' && !data.closed_on) { await query(`update o_episode set closed_on = null where id = $1`, [id]); missing.push('closed_on'); }
   await remember(w, u, n, ext, id, 'created', data, rowHash, dates, missing); await extra.after?.(id); if (extra.original) await summaryOf(w, extra.original, String(data.member_id ?? '')); return out('created', { record_id: id });
 }

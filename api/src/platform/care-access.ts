@@ -32,7 +32,7 @@ export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: st
   const memberField = def.fields.find((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom);
   if (def.key === 'episode') return `(${alias}.care_manager_id in (${usersSql}) or ${alias}.backup_care_manager_id in (${usersSql}) or ${alias}.supervisor_id in (${usersSql}) or ${alias}.member_id in ${members})`;
   // A task in a team queue is visible to the queue's members (Salesforce queues), whoever created it.
-  const queue = def.key === 'task' ? `${alias}.queue_id in (select q.id from o_task_queue q where q.agency_id = ${agencyParam} and q.deleted_at is null and exists (select 1 from jsonb_array_elements_text(coalesce(q.member_ids, '[]'::jsonb)) m(u) where m.u in (${usersSql})))` : null;
+  const queue = def.key === 'task' || def.key === 'lead' ? `${alias}.queue_id in (select q.id from o_task_queue q where q.agency_id = ${agencyParam} and q.deleted_at is null and exists (select 1 from jsonb_array_elements_text(coalesce(q.member_ids, '[]'::jsonb)) m(u) where m.u in (${usersSql})))` : null;
   const parts = [memberField ? `${alias}.member_id in ${members}` : null, queue].filter(Boolean);
   return parts.length ? `(${parts.join(' or ')})` : null;
 }

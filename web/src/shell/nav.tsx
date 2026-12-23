@@ -67,7 +67,7 @@ const AREAS: AreaDef[] = [
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
   { key: 'partners', label: 'Partners', icon: 'partners', pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign', more: true },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view', keywords: 'quota commit best case pipeline quarter', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Campaigns', object: 'campaign', more: true },
   ] },
 ];
 
@@ -85,6 +85,9 @@ const ADMIN: AdminGroupDef[] = [
   ] },
   { key: 'tasks', label: 'Tasks', icon: 'tasks', description: 'To do setup, team queues, task templates', pages: [
     { label: 'To do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },
+  ] },
+  { key: 'crm', label: 'CRM', icon: 'partners', description: 'Response times, web-to-lead forms, assignment', pages: [
+    { label: 'CRM settings', path: '/admin/crm', keywords: 'lead response time overdue BAA MOU reminder retention closed leads distribution round robin' }, { label: 'Pipelines', path: '/admin/crm/pipelines', keywords: 'stage stages opportunity lead status probability forecast required fields guidance forward only' }, { label: 'Lead scoring', path: '/admin/crm/scoring', keywords: 'score points rules qualify' }, { label: 'Lead conversion', path: '/admin/crm/conversion', keywords: 'convert lead field mapping custom fields member contact' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'website form embed popup inquiry' },
   ] },
   { key: 'billing', label: 'Billing', icon: 'billing', description: 'Billing setup, payer contracts', pages: [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
@@ -152,7 +155,7 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
   { key: 'sales', label: 'Sales', icon: 'partners', pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
   ] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),

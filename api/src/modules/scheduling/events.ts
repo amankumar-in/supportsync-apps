@@ -417,12 +417,13 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const typeId = first.appointment_type_id ?? null;
   const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null }>(
     `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
-  const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null }>(
-    `select status, start_date, end_date, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
+  const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null; max_per_day: number | null; max_per_week: number | null; max_per_month: number | null }>(
+    `select status, start_date, end_date, units_authorized, units_used, service_code, max_per_day::float as max_per_day, max_per_week::float as max_per_week, max_per_month::float as max_per_month from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
   // cannot be overbooked. A visit's units follow the service code's unit rule (one per visit when none is set).
-  let unitBudget: { rule: UnitRule; committed: number; booked: number } | null = null;
-  if (auth && auth.units_authorized !== null) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, (first as { service_code?: string | null }).service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
+  let unitBudget: { rule: UnitRule; committed: number; booked: number; byDay: Map<string, number> } | null = null;
+  const capped = Boolean(auth && [auth.max_per_day, auth.max_per_week, auth.max_per_month].some((x) => x !== null));
+  if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, (first as { service_code?: string | null }).service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
@@ -466,9 +467,13 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
       const day = localDate(c.start, tz);
       if (!['approved', 'partial'].includes(auth.status ?? '')) found.push({ code: 'authorization', message: 'The authorization linked to this appointment is not approved.' });
       else if ((auth.start_date && day < auth.start_date) || (auth.end_date && day > auth.end_date)) found.push({ code: 'authorization', message: `This date is outside the authorization (${auth.start_date ? readableDay(auth.start_date) : 'no start'} to ${auth.end_date ? readableDay(auth.end_date) : 'no end'}).` });
-      else if (unitBudget && auth.units_authorized !== null) {
+      else if (unitBudget) {
         const these = computeUnits(unitBudget.rule, Math.round((c.end.getTime() - c.start.getTime()) / 60000)).units;
-        if (unitBudget.committed + these > Number(auth.units_authorized)) {
+        // The plan's own limits per day, week (Sunday to Saturday) and month, with what is billed and booked in each.
+        const sum = (keep: (d: string) => boolean) => [...unitBudget!.byDay].filter(([d]) => keep(d)).reduce((n, [, u]) => n + u, 0); const sunday = new Date(Date.parse(`${day}T00:00:00Z`) - new Date(`${day}T00:00:00Z`).getUTCDay() * 86_400_000).toISOString().slice(0, 10); const saturday = new Date(Date.parse(`${sunday}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+        for (const [per, max, used] of [['day', auth.max_per_day, sum((d) => d === day)], ['week', auth.max_per_week, sum((d) => d >= sunday && d <= saturday)], ['month', auth.max_per_month, sum((d) => d.slice(0, 7) === day.slice(0, 7))]] as Array<[string, number | null, number]>) if (max !== null && used + these > max) found.push({ code: 'authorization', message: `The authorization allows ${max} ${max === 1 ? 'unit' : 'units'} per ${per}. ${used} ${used === 1 ? 'is' : 'are'} used or booked in that ${per}, and this visit needs ${these}.` });
+        unitBudget.byDay.set(day, (unitBudget.byDay.get(day) ?? 0) + these);
+        if (auth.units_authorized !== null && unitBudget.committed + these > Number(auth.units_authorized)) {
           found.push({ code: 'authorization', message: `Not enough units left on the authorization: ${auth.units_used ?? 0} used and ${unitBudget.booked} already booked of ${auth.units_authorized} approved; this visit needs ${these}.${these > 0 ? ` ${fits(Math.max(0, Math.floor((Number(auth.units_authorized) - unitBudget.committed) / these)))}` : ''}` });
         }
         // Each occurrence of a series uses up units for the ones after it.
@@ -548,7 +553,7 @@ export function busyByParty(events: BusyEvent[], ids: string[], pick: (e: BusyEv
 
 type AuthRow = { status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null };
 /** The unit rule of an authorization's code, and the units used and already booked against it, repeating visits expanded. */
-async function unitsBooked(agencyId: string, authorizationId: string, auth: AuthRow, serviceCode: string | null, excludeIds: string[], tz: string): Promise<{ rule: UnitRule; committed: number; booked: number }> {
+async function unitsBooked(agencyId: string, authorizationId: string, auth: AuthRow, serviceCode: string | null, excludeIds: string[], tz: string): Promise<{ rule: UnitRule; committed: number; booked: number; /** Units billed or booked on each day. */ byDay: Map<string, number> }> {
   const code = serviceCode ?? auth.service_code;
   const [codeRow] = code ? await query<{ unit_rule: string | null }>(`select unit_rule from o_service_code where agency_id = $1 and code = $2 and deleted_at is null order by status = 'active' desc limit 1`, [agencyId, code]) : [];
   const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
@@ -556,8 +561,10 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(now().getTime() + 400 * 86_400_000);
   const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, authorizationId, excludeIds]);
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
-  const booked = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))).reduce((sum, i) => sum + computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units, 0);
-  return { rule, committed: Number(auth.units_used ?? 0) + booked, booked };
+  const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))); const byDay = new Map<string, number>(); let booked = 0;
+  for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }
+  for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
+  return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };
 }
 
 /** What is left on an authorization for visits of this length. */

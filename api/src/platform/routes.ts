@@ -10,6 +10,7 @@ import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
 import { audit } from './audit.js';
 import {
   aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
@@ -217,18 +218,23 @@ export async function platformRoutes(app: FastifyInstance) {
   // ----- Timeline (notes, calls, emails, meetings) on any record -----
 
   const activitySchema = z.object({
-    type: z.enum(['note', 'call', 'email', 'sms', 'meeting', 'letter', 'fax', 'visit']),
+    type: z.enum(['note', 'call', 'email', 'sms', 'meeting', 'letter', 'fax', 'visit', 'presentation']),
     subject: z.string().max(300).optional().nullable(),
     body: z.string().max(50_000).optional().nullable(),
     occurredAt: z.string().datetime().optional(),
     meta: z.record(z.string(), z.unknown()).optional(),
     pinned: z.boolean().optional(),
+    /** Other records the entry belongs to, the date of the next step, and "let the privacy officer decide" for a note that may hold member details. */
+    also: z.array(z.object({ object: z.string().max(40), id: z.string().uuid() })).max(20).optional(),
+    next_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+    hold: z.boolean().optional(),
   });
 
   const byTime = (a: Record<string, unknown>, b: Record<string, unknown>) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime();
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request) => {
     const ctx = await requireMember(request);
     await getRecord(ctx, request.params.object, request.params.id);
+    if (CRM_OBJECTS.includes(request.params.object)) return (await import('../modules/crm/timeline.js')).crmTimeline(ctx, request.params.object, request.params.id);
     const entries = await query(
       `select a.id, a.type, a.subject, a.body, a.meta, a.pinned, a.occurred_at, a.user_id, u.name as user_name, a.created_at, a.updated_at
          from activity a left join "user" u on u.id = a.user_id
@@ -264,14 +270,15 @@ export async function platformRoutes(app: FastifyInstance) {
     const record = await getRecord(ctx, request.params.object, request.params.id);
     if (!ctx.can(`${request.params.object}.edit`)) throw forbidden();
     const body = activitySchema.parse(request.body);
-    if (!body.subject?.trim() && !body.body?.trim()) throw badRequest('Write something first.');
-    const at = now();
-    const rows = await query(
+    if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome) throw badRequest('Write something first.');
+    const at = now(); const meta = await checkEntry(ctx, request.params.object, record, body);
+    const rows = await query<{ id: string }>(
       `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning id`,
-      [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(body.meta ?? {}), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at],
+      [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(meta), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at],
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: request.params.object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    for (const listener of activityListeners) await listener(ctx.agency.id, request.params.object, record.id, body.type, body.occurredAt ?? at);
+    for (const on of [{ object: request.params.object, id: record.id }, ...(CRM_OBJECTS.includes(request.params.object) ? body.also ?? [] : [])]) for (const listener of activityListeners) await listener(ctx.agency.id, on.object, on.id, body.type, body.occurredAt ?? at);
+    await afterEntry(ctx, request.params.object, record, rows[0]!.id, body, meta);
     reply.code(201);
     return rows[0];
   });
@@ -282,7 +289,8 @@ export async function platformRoutes(app: FastifyInstance) {
     const body = activitySchema.partial().parse(request.body);
     const rows = await query<{ user_id: string; object: string; record_id: string }>(`select user_id, object, record_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!rows[0]) throw notFound('Entry');
-    await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
+    const about = await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
+    if (body.subject || body.body) await checkEntry(ctx, rows[0].object, about, { ...body, type: body.type ?? 'note', hold: false });
     const onlyPin = Object.keys(body).every((k) => k === 'pinned');
     if (!onlyPin && rows[0].user_id !== ctx.user.id) throw forbidden('Only the person who wrote this can change it.');
     await query(

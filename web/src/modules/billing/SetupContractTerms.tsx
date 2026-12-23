@@ -5,16 +5,17 @@ import { Alert, App, Button, Card, Form, Input, InputNumber, Tag, Tooltip, Typog
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { useRecords } from '../../lib/records';
+import { useRecord, useRecords } from '../../lib/records';
 import type { FieldDef } from '../../lib/types';
 import { DateInput, FieldInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh } from './data';
 import { errorText, NotConfirmedTag } from './shared';
+import { CountyInvoice } from './CountyInvoice';
 import { FacilityDefaults } from './facilityShared';
 import { filingSentence, patchRecord, pendingOf, type Contract, type Tier, type UnitPreview } from './setupData';
 
 const KEYS = ['name', 'payer_id', 'program_id', 'billing_provider_id', 'billing_owner_id', 'billing_backup_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'claim_form', 'unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers',
-  'correction_days', 'dispute_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'facility_defaults', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
+  'correction_days', 'dispute_days', 'appeal_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'facility_defaults', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
 // Terms that decide what is billed or paid: a change to these goes for a second person's approval with its source (the server keeps the same list).
 const CONTROLLED: readonly string[] = ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'facility_defaults', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'];
 const SAMPLES = [5, 8, 15, 16, 23, 38, 60];
@@ -63,7 +64,7 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
   }, [contract, form]);
   useEffect(showSaved, [showSaved]);
   const waiting = useRecords('billing_change', { filters: [{ field: 'record_id', op: 'eq', value: contract.id }, { field: 'status', op: 'eq', value: 'pending' }], pageSize: 20 });
-  const waitingCount = waiting.data?.records.length ?? 0;
+  const payer = useRecord('payer', contract.payer_id); const waitingCount = waiting.data?.records.length ?? 0;
 
   const rule = Form.useWatch('unit_rule', form) as string | undefined;
   const filingRule = Form.useWatch('filing_rule', form) as string | undefined;
@@ -174,7 +175,7 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
       <Card size="small" title={<span className="bl-row">Appeals and corrections {unsure}</span>}>
         <div className="bl-set-form-grid">
           {item('correction_days', { help: 'Sets the denial deadline.' })}
-          {item('dispute_days')}
+          {item('dispute_days')}{item('appeal_days')}
           {item('expected_payment_days')}
         </div>
       </Card>
@@ -186,6 +187,8 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
           {item('claim_filing_indicator')}{item('default_diagnosis')}
         </div>
       </Card>
+
+      {(payer.data?.type === 'county' || Boolean(contract.invoice_format)) && <CountyInvoice contract={contract} canEdit={canEdit} onSaved={refresh} />}
 
       {claimForm === '837i' && (
         <Card size="small" title={<span className="bl-row">Institutional claim defaults {unsure}</span>}>

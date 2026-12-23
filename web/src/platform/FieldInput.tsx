@@ -8,7 +8,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
-import { inPipeline } from '../lib/pipeline';
+import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
@@ -96,7 +96,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
 export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline }: InputProps<string | string[]> & { picklist: string; multiple?: boolean; pipeline?: string | null }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, pipeline)) || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => (o.active !== false && inProcess(o, pipeline)) || current.has(o.value));
   return (
     <Select
       id={id}

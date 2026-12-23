@@ -3,6 +3,8 @@
 // current from the timeline, and public lead capture forms.
 import { dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import '@fastify/multipart';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, transaction } from '../db/client.js';
@@ -13,23 +15,24 @@ import { audit } from '../platform/audit.js';
 import { registerDdl, tableOf } from '../platform/ddl.js';
 import { agencyPicklists, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
+import { readImage } from '../modules/cards/ocr.js';
+import { refreshScore } from '../modules/crm/scoring.js';
+import { readPerson } from '../modules/crm/business-card.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
-import { takeInquiry } from '../modules/crm/inquiries.js';
+import { checkFileType, discard, receive } from '../modules/documents/storage.js';
+import { formConfig, listForms, saveForm, showForm, submitForm, tryForm } from '../modules/crm/forms.js';
 
 registerDdl(
   `create table if not exists merge_log (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, object text not null, master_id uuid not null, duplicate_id uuid not null,
      master_before jsonb not null, repointed jsonb not null, merged_by text, merged_at timestamptz not null, undone_at timestamptz, undone_by text)`,
   `create index if not exists merge_log_idx on merge_log (agency_id, object, master_id)`,
-  `create table if not exists lead_form (
-     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, token text not null unique,
-     config jsonb not null default '{}', active boolean not null default true, submissions integer not null default 0, created_by text, created_at timestamptz not null)`,
 );
 
 /** Which fields identify the same real-world thing, per record type. */
 const MATCH_RULES: Record<string, { exact: string[][]; fuzzyName?: string[]; phones?: string[]; emails?: string[] }> = {
-  member: { exact: [['cin'], ['mbi'], ['ssn']], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'phone_alt'], emails: ['email'] },
-  lead: { exact: [['cin']], fuzzyName: ['first_name', 'last_name'], phones: ['phone'], emails: ['email'] },
+  member: { exact: [['cin'], ['mbi'], ['ssn'], ['plan_member_id']], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'phone_alt'], emails: ['email'] },
+  lead: { exact: [['cin'], ['plan_member_id']], fuzzyName: ['first_name', 'last_name'], phones: ['phone'], emails: ['email'] },
   contact: { exact: [], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'mobile'], emails: ['email'] },
   organization: { exact: [['npi'], ['tax_id']], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
   payer: { exact: [['payer_id']], fuzzyName: ['name'] },
@@ -59,18 +62,19 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
   for (const keys of rules.exact) {
     if (keys.some((k) => !values[k])) continue;
     const conditions = keys.map((k, i) => `upper(t."${k}") = upper($${i + 2})`);
-    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => String(values[k]))]), `Same ${keys.map(label).join(' and ')}`, 90);
+    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => String(values[k]))]), `Same ${keys.map(label).join(' and ')}`, objectKey === 'payer' ? 35 : 90);
   }
   const email = (rules.emails ?? []).map((k) => values[k]).find(Boolean);
   if (email) {
     const columns = (rules.emails ?? []).map((k) => `lower(t."${k}") = lower($2)`).join(' or ');
     add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, String(email)]), 'Same email', 60);
   }
+  // Colleagues share an office line: at work a phone number only counts together with a name or an email.
   for (const key of rules.phones ?? []) {
     const phone = values[key] ? normalizePhone(String(values[key])) : null;
     if (!phone) continue;
     const columns = (rules.phones ?? []).map((k) => `t."${k}" = $2`).join(' or ');
-    add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, phone]), 'Same phone number', 45);
+    add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, phone]), 'Same phone number', objectKey === 'contact' || objectKey === 'organization' ? 30 : 45);
   }
   if (rules.fuzzyName && rules.fuzzyName.every((k) => values[k])) {
     const nameValue = rules.fuzzyName.map((k) => String(values[k])).join(' ');
@@ -85,17 +89,28 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
     for (const row of rows) {
       if (row.same_dob) add([row], row.sim > 0.85 ? 'Same name and date of birth' : 'Similar name and same date of birth', row.sim > 0.85 ? 85 : 70);
       else if (row.sim > 0.8) add([row], 'Same or very similar name', nameOnlyScore);
+      // One payer ID can stand for several plans (a clearinghouse, a county's plans), so it only counts together with a name that is alike.
+      else if (objectKey === 'payer' && found.has(row.id)) add([row], 'Similar name', 40);
     }
+  }
+  // The ID on a plan card may stand on the coverage only.
+  if (objectKey === 'member' && values.plan_member_id) {
+    add(await query(`${base} and exists (select 1 from o_coverage c where c.agency_id = t.agency_id and c.member_id = t.id and c.deleted_at is null and upper(c.member_number_text) = upper($2)) limit 10`, [ctx.agency.id, String(values.plan_member_id)]), `Same ${label('plan_member_id')}`, 90);
   }
   // A name the person had before counts too: the same date of birth with that name in the other record's former names.
   if (objectKey === 'member' && values.last_name && values.date_of_birth) {
     add(await query(`${base} and t.date_of_birth = $2::date and strpos(lower(coalesce(t.former_names, '')), lower($3)) > 0 limit 10`, [ctx.agency.id, String(values.date_of_birth).slice(0, 10), String(values.last_name)]), 'Former name and same date of birth', 70);
   }
+  // The parent and the branches of an organization often carry its name and phone number: they are known, not doubles.
+  if (objectKey === 'organization' && found.size && (excludeId || values.parent_id)) {
+    const parent = values.parent_id ? String(values.parent_id) : null;
+    for (const r of await query<{ id: string }>(`select id from o_organization where agency_id = $1 and id = any($2::uuid[]) and (parent_id = $3 or id = $4 or parent_id = $4)`, [ctx.agency.id, [...found.keys()], excludeId ?? null, parent])) found.delete(r.id);
+  }
   return [...found.values()].filter((c) => c.score >= 40).sort((a, b) => b.score - a.score).slice(0, 10);
 }
 
 /** What the person may open, and how many matches they may not. A hidden match is counted, never named. */
-async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string, unknown>, excludeId?: string) {
+export async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string, unknown>, excludeId?: string) {
   const all = await findDuplicates(ctx, objectKey, values, excludeId); const seen = await visibleIds(ctx, objectKey, all.map((c) => c.id)); const candidates = all.filter((c) => seen.has(c.id));
   return { candidates, hidden: all.length - candidates.length };
 }
@@ -105,18 +120,13 @@ function referencesTo(objectKey: string): Array<{ table: string; field: string }
   return allObjects().flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === objectKey).map((f) => ({ table: tableOf(o), field: f.key })));
 }
 
-const leadFormConfig = z.object({
-  heading: z.string().max(120).optional(), intro: z.string().max(600).optional(), thanks: z.string().max(400).optional(),
-  fields: z.array(z.enum(['last_name', 'company', 'phone', 'email', 'preferred_contact', 'best_time', 'language', 'interests', 'need', 'date_of_birth', 'zip', 'county'])).max(12).optional(),
-  required: z.array(z.string()).optional(), source: z.string().max(60).optional(), ownerId: z.string().nullable().optional(), campaignId: z.string().uuid().nullable().optional(), consentText: z.string().max(600).optional(),
-});
-
 export async function crmRoutes(app: FastifyInstance) {
   app.post('/api/duplicates/check', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ object: z.string(), values: z.record(z.string(), z.unknown()), excludeId: z.string().uuid().optional() }).parse(request.body);
     if (!ctx.can(`${body.object}.view`)) throw forbidden();
-    return duplicatesFor(ctx, body.object, body.values, body.excludeId);
+    // How many matches stay closed to this person is not told either: that someone is on file is already an answer.
+    return { candidates: (await duplicatesFor(ctx, body.object, body.values, body.excludeId)).candidates };
   });
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/duplicates', async (request) => {
@@ -130,7 +140,7 @@ export async function crmRoutes(app: FastifyInstance) {
       `select m.id, m.duplicate_id, m.merged_at, u.name as merged_by from merge_log m left join "user" u on u.id = m.merged_by where m.agency_id = $1 and m.object = $2 and m.master_id = $3 and m.undone_at is null order by m.merged_at desc`,
       [ctx.agency.id, def.key, request.params.id],
     );
-    return { supported: true, ...(await duplicatesFor(ctx, def.key, raw, request.params.id)), merges };
+    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates, merges };
   });
 
   /**
@@ -174,6 +184,12 @@ export async function crmRoutes(app: FastifyInstance) {
         const rows = await q<{ id: string }>(`update ${side} set record_id = $1 where object = $2 and record_id = $3 and agency_id = $4 returning id`, [master.id, objectKey, duplicate.id, ctx.agency.id]);
         if (rows.length) moved.push({ table: side, field: 'record_id', ids: rows.map((r) => r.id) });
       }
+      // Links to people and organizations, and entries logged for several records, follow too.
+      for (const [side, field] of [['crm_relationship', 'from_id'], ['crm_relationship', 'to_id']] as const) {
+        const rows = await q<{ id: string }>(`update ${side} set ${field} = $1, updated_at = $4 where ${field} = $2 and agency_id = $3 returning id`, [master.id, duplicate.id, ctx.agency.id, at]);
+        if (rows.length) moved.push({ table: side, field, ids: rows.map((r) => r.id) });
+      }
+      await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);
       await q(`insert into merge_log (agency_id, object, master_id, duplicate_id, master_before, repointed, merged_by, merged_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
         ctx.agency.id, objectKey, master.id, duplicate.id, JSON.stringify({ master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
@@ -193,7 +209,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx.can(`${log.object}.edit`) || !ctx.can(`${log.object}.delete`)) throw forbidden();
     const def = getObject(log.object)!;
     const table = tableOf(def);
-    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment']);
+    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'crm_relationship']);
     const restore = async (q: typeof query, id: string, snapshot: Record<string, unknown>, extra = '') => {
       const sets: string[] = [];
       const params: unknown[] = [id];
@@ -231,65 +247,53 @@ export async function crmRoutes(app: FastifyInstance) {
   app.get('/api/crm/lead-forms', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'lead.view');
-    return { forms: await query(`select id, name, token, config, active, submissions, created_at from lead_form where agency_id = $1 order by created_at desc`, [ctx.agency.id]) };
+    return listForms(ctx);
   });
 
   app.post('/api/crm/lead-forms', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ name: z.string().min(1).max(80), config: leadFormConfig }).parse(request.body);
-    const [row] = await query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,$2,$3,$4,$5,$6) returning id, token`, [ctx.agency.id, body.name, randomBytes(18).toString('base64url'), JSON.stringify(body.config), ctx.user.id, now()]);
+    const saved = await saveForm(ctx, null, z.object({ name: z.string().trim().min(1, 'Form name is required.').max(80), config: formConfig, active: z.boolean().optional() }).parse(request.body));
     reply.code(201);
-    return row;
+    return saved;
   });
 
   app.patch<{ Params: { id: string } }>('/api/crm/lead-forms/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ name: z.string().min(1).max(80).optional(), config: leadFormConfig.optional(), active: z.boolean().optional() }).parse(request.body);
-    const rows = await query(`update lead_form set name = coalesce($3, name), config = coalesce($4, config), active = coalesce($5, active) where id = $1 and agency_id = $2 returning id`, [request.params.id, ctx.agency.id, body.name ?? null, body.config ? JSON.stringify(body.config) : null, body.active ?? null]);
-    if (!rows.length) throw notFound('Form');
-    return { ok: true };
+    return saveForm(ctx, request.params.id, z.object({ name: z.string().trim().min(1).max(80).optional(), config: formConfig.optional(), active: z.boolean().optional() }).parse(request.body));
   });
 
-  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => {
-    const [form] = await query<{ name: string; config: Record<string, unknown>; agency: string; branding: Record<string, unknown>; agency_id: string }>(
-      `select f.name, f.config, a.name as agency, a.branding, f.agency_id from lead_form f join agency a on a.id = f.agency_id where f.token = $1 and f.active`, [request.params.token]);
-    if (!form) throw notFound('Form');
-    const lists = await agencyPicklists(form.agency_id);
-    const options = (key: string) => lists.find((l) => l.key === key)?.options.filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) ?? [];
-    return { name: form.name, agency: form.agency, primaryColor: form.branding.primaryColor ?? null, config: form.config, options: { interests: options('lead_interest'), language: options('language'), preferred_contact: options('contact_method'), county: options('county_ca') } };
+  // Reads a photo of a business card or a referral cover sheet into the fields of a new contact or lead. The photo is not kept.
+  app.post('/api/crm/business-card', async (request) => {
+    const ctx = await requireMember(request); if (!ctx.can('contact.create') && !ctx.can('lead.create')) throw forbidden(); if (!request.isMultipart()) throw badRequest('Add a photo.');
+    const part = await request.file({ limits: { files: 1, fileSize: 15 * 1024 * 1024 } }); if (!part) throw badRequest('Add a photo.'); const got = await receive(part.file);
+    try {
+      if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.');
+      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values by hand.');
+      const [org] = card.values.company && ctx.can('organization.view') ? await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, card.values.company]) : [];
+      return { ...card, organization: org ?? null };
+    } finally { await discard(got); }
   });
+
+  app.post('/api/crm/lead-forms/test', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const body = z.object({ config: formConfig, answers: z.record(z.string(), z.unknown()) }).parse(request.body);
+    return tryForm(ctx, body.config, body.answers);
+  });
+
+  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token));
 
   const recent = new Map<string, number[]>();
   app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
-    const [form] = await query<{ id: string; agency_id: string; name: string; config: z.infer<typeof leadFormConfig>; created_by: string | null }>(`select id, agency_id, name, config, created_by from lead_form where token = $1 and active`, [request.params.token]);
-    if (!form) throw notFound('Form');
     // Simple protection against floods: at most 5 submissions a minute from one network address.
-    const key = `${form.id}:${request.ip}`;
+    const key = `${request.params.token}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);
     if (stamps.length >= 5) return reply.code(429).send({ code: 'too_many', message: 'Too many tries. Please wait a minute.' });
+    if (recent.size > 5000) recent.clear();
     recent.set(key, [...stamps, Date.now()]);
-    const body = z.object({
-      first_name: z.string().min(1).max(100), last_name: z.string().max(100).optional(), company: z.string().max(200).optional(), phone: z.string().max(30).optional(), email: z.string().max(200).optional(),
-      preferred_contact: z.string().optional(), best_time: z.string().max(100).optional(), language: z.string().optional(), interests: z.array(z.string()).optional(), need: z.string().max(4000).optional(),
-      date_of_birth: z.string().optional(), zip: z.string().max(10).optional(), county: z.string().optional(), consent: z.boolean().optional(), website: z.string().optional(),
-    }).parse(request.body);
-    // "website" is a hidden field people never see; anything in it means a robot filled the form.
-    if (body.website) return { ok: true };
-    if (!body.phone && !body.email) throw badRequest('Enter a phone number or an email so we can reach you.');
-    const owner = form.config.ownerId ?? form.created_by;
-    if (!owner) throw badRequest('This form is not ready yet.');
-    const [agencyRow] = await query<Ctx['agency']>(`select * from agency where id = $1`, [form.agency_id]);
-    const systemCtx: Ctx = {
-      user: { id: owner, name: 'Website form', email: '' }, agency: agencyRow!, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} },
-      role: { id: '', key: 'system', name: 'System', record_access: 'all' }, permissions: new Set(), can: () => true, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
-    };
-    const { website: _website, consent, ...fields } = body;
-    await takeInquiry(systemCtx, { ownerId: owner, title: `Web-to-lead form: ${form.name}`, text: body.need ?? null, meta: { form_id: form.id, consent: Boolean(consent), consent_text: consent ? form.config.consentText ?? null : null },
-      facts: { ...fields, source: form.config.source ?? 'website_form', source_detail: form.name, campaign_id: form.config.campaignId ?? undefined, consent_to_contact: Boolean(consent) } });
-    await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
-    return { ok: true };
+    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
   });
 }
 
@@ -303,6 +307,7 @@ export async function touchLastContact(agencyId: string, objectKey: string, reco
     await query(`update ${tableOf(def)} set last_contact_date = greatest(coalesce(last_contact_date, $3::date), $3::date) where id = $1 and agency_id = $2`, [recordId, agencyId, day]);
   }
   if (objectKey === 'lead') {
+    await refreshScore(agencyId, recordId);
     await query(`update o_lead set contact_attempts = coalesce(contact_attempts, 0) + 1, status = case when status = 'new' then 'attempting' else status end, first_response_at = coalesce(first_response_at, $3) where id = $1 and agency_id = $2`, [recordId, agencyId, new Date(occurredAt)]);
   }
   if (objectKey === 'contact') {
