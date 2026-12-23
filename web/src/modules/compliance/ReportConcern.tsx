@@ -33,7 +33,7 @@ export function ReportConcern({ onClose, memberId }: { onClose: () => void; /** 
         {from === 'member' && <Form.Item name="reporter_member_id" label="Member who reported it" rules={[{ required: true, message: 'Member who reported it is required.' }]}><LookupInput object="member" /></Form.Item>}
         {(from === 'family' || from === 'outside') && <Form.Item name="reporter_name" label="Reporter name"><Input maxLength={200} /></Form.Item>}
         {from && from !== 'staff' && <Form.Item name="report_method" label="How it was received"><PicklistInput picklist="compliance_method" /></Form.Item>}
-        <Fold title="People, device and records" summary="Optional" open={Boolean(memberId)}>
+        <Fold title="People and records" summary="Optional" open={Boolean(memberId)}>
           <Form.Item name="subject_user_id" label="Staff member involved" extra="This person cannot open the report."><UserInput /></Form.Item>
           {can('member.view') && <Form.Item name="member_ids" label="Members affected"><ListInput listOf="member" placeholder="Search members" /></Form.Item>}
           {can('document.view') && <Form.Item name="document_ids" label="Documents"><ListInput listOf="document" placeholder="Search documents" /></Form.Item>}

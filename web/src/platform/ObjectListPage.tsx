@@ -315,7 +315,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
             ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
-  const more = <MoreActions items={items}>{!noCreate && !embedded && listActionFor(object)}</MoreActions>;
+  const more = <MoreActions items={items}>{!noCreate && listActionFor(object)}</MoreActions>;
   const create = !noCreate && can(`${object}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
   const toolbar = (
     <div className="ss-list-toolbar">
