@@ -102,7 +102,7 @@ function Ask({ kind, view, onClose }: { kind: 'submit' | 'approve' | 'return'; v
       <Form form={form} layout="vertical" onFinish={(v) => void send(v as never)}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         {kind === 'submit' ? <Form.Item name="confirmed" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm that your time is complete and correct.'))) }]}><Checkbox>My time is complete and correct</Checkbox></Form.Item>
-          : <Form.Item name="note" label={kind === 'approve' ? (unsent ? 'Reason for approving a card that was not submitted' : 'Comments (optional)') : 'Comments'} rules={kind === 'return' || unsent ? [{ required: true, whitespace: true, message: kind === 'return' ? 'Comments is required.' : 'Reason is required.' }] : []}><Input.TextArea rows={3} maxLength={500} /></Form.Item>}
+          : <Form.Item name="note" label={kind === 'approve' ? (unsent ? 'Reason for approving a card that was not submitted' : 'Comments') : 'Comments'} rules={kind === 'return' || unsent ? [{ required: true, whitespace: true, message: kind === 'return' ? 'Comments is required.' : 'Reason is required.' }] : []}><Input.TextArea rows={3} maxLength={500} /></Form.Item>}
       </Form>
     </Modal>
   );
@@ -171,7 +171,7 @@ function MealDialog({ day, userId, onClose }: { day: Day; userId: string; onClos
       <Form form={form} layout="vertical" initialValues={{ premium: day.decision?.premium, note: day.decision?.note }} onFinish={(v: { premium: boolean; note?: string }) => { setBusy(true); setProblem(null); api('/api/time/card/meal', { json: { user_id: userId, day: day.day, premium: v.premium, note: v.note?.trim() || undefined } }).then(onClose, (e: unknown) => { setProblem(errorText(e)); setBusy(false); }); }}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form.Item name="premium" label="One hour of premium pay" rules={[{ required: true, message: 'Choose one.' }]}><Radio.Group options={[{ value: true, label: 'Owed' }, { value: false, label: 'Not owed' }]} /></Form.Item>
-        <Form.Item name="note" label={premium === false ? 'Reason' : 'Comments (optional)'} rules={premium === false ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
+        <Form.Item name="note" label={premium === false ? 'Reason' : 'Comments'} rules={premium === false ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
       </Form>
     </Modal>
   );

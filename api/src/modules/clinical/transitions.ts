@@ -67,7 +67,7 @@ export async function stopMessagesFor(ctx: Ctx, memberId: string, date: string |
 
 // A date of death typed on the member's record does the same as a death recorded as a transition.
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
-  if (object !== 'member' || type !== 'updated' || !changes.date_of_death?.to || changes.date_of_death.from) return;
+  if (object !== 'member' || !(type === 'created' ? record.date_of_death : type === 'updated' && changes.date_of_death?.to && !changes.date_of_death.from)) return;
   await stopMessagesFor(ctx, record.id, toDay(record.date_of_death)); await (await import('../casework/care-rules.js')).closeAfterDeath(ctx, record.id);
 });
 
@@ -82,11 +82,12 @@ onRecordEvent(async (event) => {
     await sysUpdate(ctx, 'transition_event', String(record.id), { status: 'closed', closed_on: todayOf(ctx), closing_note: 'Reported by the health plan more than 30 days after it happened.' }); return;
   }
   const owner = (record.owner_user_id as string | null) && record.owner_user_id !== 'system' ? String(record.owner_user_id) : null;
-  const [episode] = await query<{ id: string; care_manager_id: string | null }>(
-    `select id, care_manager_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${record.episode_id ? 'and id = $3' : ''} order by created_at desc limit 1`,
+  const [episode] = await query<{ id: string; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null }>(
+    `select id, care_manager_id, backup_care_manager_id, supervisor_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${record.episode_id ? 'and id = $3' : ''} order by created_at desc limit 1`,
     record.episode_id ? [ctx.agency.id, record.member_id, record.episode_id] : [ctx.agency.id, record.member_id]);
   const assignee = owner ?? (await leadFor(ctx, record)) ?? episode?.care_manager_id ?? (ctx.user.id !== 'system' ? ctx.user.id : null);
-  const backup = (record.backup_user_id as string | null) ?? null;
+  // The backup on the case, else its supervisor, unless a person was named.
+  const backup = (record.backup_user_id as string | null) ?? [episode?.backup_care_manager_id, episode?.supervisor_id].find((x) => x && x !== assignee) ?? null;
   const base = { member_id: String(record.member_id), episode_id: (record.episode_id as string | null) ?? episode?.id ?? null, assignee_id: assignee, source: 'Transition of care' };
   const today = todayOf(ctx);
   const made: string[] = [];
@@ -112,7 +113,7 @@ onRecordEvent(async (event) => {
   // The alert: the owner must acknowledge it within the agency's own time, or it goes to the backup and the supervisors.
   const due = new Date(now().getTime() + ackHours(ctx) * 3_600_000);
   const patch: Record<string, unknown> = { ack_due_at: due.toISOString(), ends_service: ENDING_TYPES.includes(type) };
-  if (!owner && assignee) patch.owner_user_id = assignee;
+  if (!owner && assignee) patch.owner_user_id = assignee; if (!record.backup_user_id && backup) patch.backup_user_id = backup;
   if (!STAY_TYPES.includes(type) && !record.follow_up_due) patch.follow_up_due = addDays(happened, settingsOf(ctx).transitionFollowUpDays);
   await sysUpdate(ctx, 'transition_event', String(record.id), patch);
   await startStay(ctx, String(record.id));

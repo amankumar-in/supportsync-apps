@@ -39,7 +39,7 @@ describe.skipIf(!url)('fixed copies of finished records', () => {
     for (const [o, id] of [['care_plan', plan.id], ['form_response', f.id], ['referral_out', r.id]]) expect(await docsOf(o!, String(id)), o).toHaveLength(1); expect((await db.query(`select object, error from record_copy where agency_id = $1 and document_id is null`, [agencyId]))).toEqual([]);
     // A question without an answer says so, one that was never asked is left out, and a part the record must have is never silently missing.
     const words = await textOf((await docsOf('form_response', String(f.id)))[0]); expect(words).toContain('Open question'); expect(words).toContain('Not answered'); expect(words).not.toContain('Never asked');
-    const planWords = await textOf((await docsOf('care_plan', String(plan.id)))[0]); for (const x of ['In the member’s words', 'Not recorded', 'Papers ready', 'Member signature: Not signed']) expect(planWords.replace(/'/g, '’')).toContain(x);
+    const planWords = await textOf((await docsOf('care_plan', String(plan.id)))[0]); for (const x of ['In my own words', 'Not recorded', 'Papers ready', 'Not signed']) expect(planWords.replace(/'/g, '’')).toContain(x);
     // A form with a restricted answer makes a restricted file; a biller sees none of the copies, in the list or by address.
     expect((await docsOf('form_response', String(f.id)))[0].sensitive).toBe(true); const [p] = await docsOf('care_plan', String(plan.id)); expect((await engine.listRecords(bill, 'document', {})).total).toBe(0); await expect(engine.getRecord(bill, 'document', p.id)).rejects.toThrow(); await expect(files.getDocument(bill, p.id, { viaRecord: true } as any)).rejects.toThrow(); expect((await engine.getRecord(ana, 'document', p.id)).name).toContain('Care plan');
   });

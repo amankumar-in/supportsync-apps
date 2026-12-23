@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
-    "assistant:inputs": "./scripts/assistant-inputs.sh",
+    "assistant:inputs": "bash scripts/assistant-inputs.sh",
     "test": "vitest run"
   },
   "dependencies": {

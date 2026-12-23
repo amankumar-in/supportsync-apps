@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -308,6 +309,8 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   }
   const settings = settingsOf(ctx);
   const practiceSetting = def.settings?.practiceModeSetting as keyof typeof settings | undefined;
+  // The plan's own answer on who may run the state's screening tools comes before the agency's general setting (PROG-074).
+  const designated = practiceSetting === 'screeningDesignated' ? await ruleFor(query, ctx.agency.id, facts.episode as Record<string, unknown>, 'mh_screening_designated', todayOf(ctx)) : null;
   const rules = rulesOf(formRecord);
   const closed = input.priorResponseId ? null : await closedReason(ctx.agency.id, formRecord.id, rules, input.memberId, todayOf(ctx));
   if (closed) throw conflict(closed);
@@ -318,7 +321,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
     member_id: input.memberId, episode_id: input.episodeId ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', answer_source: input.answerSource ?? null, carried,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
-    practice_mode: practiceSetting ? settings[practiceSetting] !== true : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
+    practice_mode: practiceSetting ? !(designated?.value ? designated.value === 'yes' && designated.confirmed : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
   return presentResponse(ctx, response, def, evaluateResponse(ctx, def, answers, facts, language));
 }
@@ -482,7 +485,10 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const verified = response.fill_source !== 'member';
   const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
-  const next_due = response.category === 'assessment' && settings.reassessmentMonths && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), settings.reassessmentMonths) : undefined;
+  // The plan's own interval first, else the agency's reminder.
+  const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
+  const months = (caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'reassess_months', todayOf(ctx))) : null) ?? settings.reassessmentMonths;
+  const next_due = response.category === 'assessment' && months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
     ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),

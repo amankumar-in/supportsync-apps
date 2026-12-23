@@ -21,7 +21,8 @@ import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
-import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
+import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, MessagesPage, SettingsPage } from './pages';
+import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
 import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
@@ -29,6 +30,9 @@ import { STRINGS, type Lang } from './strings';
 
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
+
+/** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
+const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { t, setLang, lang } = usePortal();
@@ -109,6 +113,9 @@ function SignedIn() {
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
+        <Route path="todo/:id" element={<TodoPage />} />
+        <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
+        <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
         <Route path="appointments" element={<AppointmentsPage />} />
         <Route path="appointments/book" element={<BookPage />} />
@@ -138,7 +145,7 @@ export function PortalApp() {
   return (
     <QueryClientProvider client={client}>
       <PortalContext.Provider value={value}>
-        <ConfigProvider locale={lang === 'es' ? esES : enUS}>
+        <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />

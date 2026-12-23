@@ -1,5 +1,5 @@
 // A member books a visit: what for, with whom, and a time. The times are the booking page's own. Precedent: MyChart scheduling.
-import { ArrowLeftOutlined, CheckCircleFilled, StarFilled, StarOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, StarFilled, StarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Tag } from 'antd';
 import { useState } from 'react';
@@ -11,7 +11,7 @@ import { zoneName } from '../modules/calendar/time';
 import { papi } from './api';
 import { usePortal } from './context';
 import { Loading, Trouble } from './pages';
-import { Card } from './parts';
+import { BackLink, Card } from './parts';
 import { say } from './say';
 
 interface Page { page_id: string; slug: string; title: string; description: string | null; site: string | null; types: Array<{ id: string; name: string; description: string | null; minutes: number }>; staff: Array<{ id: string; name: string; favorite: boolean }> }
@@ -58,7 +58,7 @@ export function BookPage() {
   };
   const favorite = async (s: Page['staff'][number]) => { try { await papi(`/api/portal/booking/favorites/${encodeURIComponent(s.id)}`, { method: 'PUT', json: { on: !s.favorite } }); const fresh = (await q.refetch()).data; const page = fresh?.pages.find((p) => p.page_id === what?.page.page_id); if (page && what) setWhat({ ...what, page }); } catch (e) { void message.error(say(e, t)); } };
   const join = async (g: Group, on: boolean) => { setBusy(true); try { const r = await papi<{ waitlisted: boolean }>(`/api/portal/groups/${encodeURIComponent(g.id)}`, { method: 'PUT', json: { on } }); void message.success(on ? (r.waitlisted ? t.groupWaiting : t.groupJoined) : t.groupLeft); void client.invalidateQueries(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
-  const back = (go: () => void) => <Button type="text" className="pt-back" icon={<ArrowLeftOutlined />} onClick={go}>{t.back}</Button>;
+  const back = (go: () => void, label: string = t.backStep) => <BackLink label={label} onClick={go} />;
 
   if (done) {
     const w = slotWords(done.slot, tz, lang, '12h');
@@ -96,7 +96,7 @@ export function BookPage() {
   const groupTime = (g: Group) => { const w = slotWords(g, tz, lang, '12h'); return `${w.day}, ${w.time}`; };
   return (
     <>
-      <Link to="/my/appointments" className="pt-link"><ArrowLeftOutlined /> {t.appointments}</Link>
+      <BackLink to="/my/appointments" label={t.backVisits} />
       <h1 className="pt-hello">{t.bookWhat}</h1>
       {again && first.error && <Alert type="info" showIcon title={say(first.error, t)} className="ss-gap-bottom" />}
       {q.data.pages.map((p) => (

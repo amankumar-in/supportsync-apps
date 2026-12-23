@@ -73,14 +73,6 @@ async function createTables(): Promise<void> {
     `create index if not exists auto_run_rule_idx on auto_run (agency_id, rule_id, started_at desc)`,
     `create index if not exists auto_run_waiting_idx on auto_run (resume_at) where status = 'waiting'`,
     `create table if not exists auto_rotation (agency_id uuid not null references agency(id) on delete cascade, key text not null, last_user_id text, updated_at timestamptz not null default now(), primary key (agency_id, key))`,
-    `create table if not exists wf_message_template (
-       id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, key text not null, name text not null,
-       channel text not null, subject text, body text not null, active boolean not null default true, created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (agency_id, key))`,
-    `create table if not exists wf_message_queue (
-       id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, channel text not null, to_address text, to_user_id text, to_member_id uuid,
-       subject text, body text not null, template_key text, object text, record_id uuid, status text not null default 'queued', hold_reason text, source jsonb not null default '{}',
-       created_at timestamptz not null default now(), sent_at timestamptz)`,
-    `create index if not exists wf_message_queue_idx on wf_message_queue (agency_id, status, created_at)`,
     `create table if not exists wf_document_request (
        id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_key text not null, title text,
        object text, record_id uuid, status text not null default 'requested', source jsonb not null default '{}', created_at timestamptz not null default now())`,

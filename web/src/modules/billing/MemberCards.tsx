@@ -64,7 +64,7 @@ export function PaymentLogTab() {
                       {log.can_take && ['succeeded', 'partly_refunded'].includes(t.status) && t.refund_status !== 'requested' && <Button size="small" onClick={() => setRefund(t)}>Refund</Button>}
                       {log.can_approve && t.refund_status === 'requested' && (t.refund_requested_by === log.me ? <Typography.Text type="secondary">Pending second approver</Typography.Text> : (
                         <>
-                          <Button size="small" type="primary" loading={busy === `a${t.id}`} onClick={() => void run(`a${t.id}`, () => billingPost(`/payments/${t.id}/refund/decide`, { approve: true }), 'Refund approved')}>Approve refund</Button>
+                          <Button size="small" loading={busy === `a${t.id}`} onClick={() => void run(`a${t.id}`, () => billingPost(`/payments/${t.id}/refund/decide`, { approve: true }), 'Refund approved')}>Approve refund</Button>
                           <Button size="small" onClick={() => setReason({ title: 'Deny refund?', okText: 'Deny refund', onSubmit: async (why) => { await billingPost(`/payments/${t.id}/refund/decide`, { approve: false, note: why }); refresh(); } })}>Deny refund</Button>
                         </>
                       ))}

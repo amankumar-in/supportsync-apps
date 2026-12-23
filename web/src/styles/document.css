@@ -1,5 +1,5 @@
 /* The document editor (ui/document/Editor.tsx) and every place that shows a document. */
-.dc-bar { position: sticky; top: var(--ss-top); z-index: 20; display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
+.dc-bar { position: sticky; top: max(var(--ss-top), var(--dc-pan, 0px)); z-index: 20; display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
 .dc-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--ss-8); flex: none; min-width: 32px; height: 32px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .dc-tool:hover { background: var(--ss-surface-sunken); }
 .dc-tool:disabled { color: var(--ant-color-text-disabled); cursor: default; background: none; }
@@ -39,6 +39,10 @@
 .dc-insertion.is-open { background: var(--ss-coral-soft); }
 .dc-comment.is-open { box-shadow: inset 0 -3px 0 var(--ss-warn); }
 .dc-margin { position: relative; }
+.dc-about { grid-template-columns: minmax(0, 1fr); }
+.dc-under { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); margin-top: var(--ss-32); }
+.dc-first { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--ss-24); }
+.dc-ask.ant-btn { position: sticky; inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); z-index: 2; display: flex; margin: var(--ss-16) auto 0; box-shadow: var(--ss-shadow); }
 .dc-spacer { display: block; }
 .dc-margin > article { position: absolute; inset: var(--dc-top, 0) 0 auto; padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); font-size: var(--ss-text-small); line-height: 1.5; cursor: pointer; transition: inset .15s; }
 .dc-margin > article.is-open { z-index: 1; border-color: var(--ss-coral); box-shadow: var(--ss-shadow); inset-inline-start: calc(-1 * var(--ss-12)); }
@@ -56,5 +60,6 @@
 .dc-shut { float: inline-end; padding: var(--ss-4); border: 0; background: none; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dc-margin > article { transition: none; } }
 @media (max-width: 1220px) { .dc-paper { padding: 40px; } }
+@media (min-width: 601px) { .is-narrow .dc-paper { padding: 32px; } }
 @media (max-width: 600px) { .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; } .dc-tool { min-width: 44px; height: 44px; } .dc-words table { display: block; overflow-x: auto; } }
 @media print { .dc-bar, .dc-count, .dc-margin, .dc-sheet { display: none; } }
