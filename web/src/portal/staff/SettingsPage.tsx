@@ -1,15 +1,15 @@
 // Admin › Member website: what members see, the words above the message box, and how invitations work. Precedent: Epic MyChart
 // administration and the portal settings of SimplePractice.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { show_conditions?: boolean; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
-interface Answer { settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
+interface Settings { show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
+interface Answer { noteTypes: Array<{ value: string; label: string }>; programs: Array<{ value: string; label: string }>; settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
@@ -27,6 +27,9 @@ export function MemberAppSettingsPage() {
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           <Form.Item name="refills" valuePropName="checked" noStyle><Checkbox>Members can ask for a medication refill</Checkbox></Form.Item>
           <Form.Item name="show_conditions" valuePropName="checked" noStyle><Checkbox>Members can read their list of conditions</Checkbox></Form.Item>
+          <Form.Item name="show_notes" valuePropName="checked" noStyle><Checkbox>Members can read signed notes</Checkbox></Form.Item>
+          <Form.Item name="notes_off_types" label="Kinds of note not shown" extra="To keep back one note, a clinician holds it on the note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
+          <Form.Item name="notes_off_programs" label="Programs whose notes are not shown"><Select mode="multiple" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
           <Form.Item name="todo_templates_only" valuePropName="checked" noStyle><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
           <Form.Item name="prepare_days" label="Ask members to get ready before a visit" extra="This many days ahead, the visit asks them to check their details, medicines and papers. 0 is off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
         </Card>

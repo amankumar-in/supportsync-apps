@@ -1,0 +1,151 @@
+// Which signed notes a member sees on the member website (PORT-168, 170, 171).
+// Precedent: MyChart's visit notes: a note is there once it is signed, and a clinician may hold back one note.
+// The default is that the member sees it: the information blocking rule (45 CFR part 171) expects it without delay. A hold is the
+// exception, one note at a time, on a ground of the preventing harm exception:
+//   45 CFR 171.201(c)(1) a licensed professional who treats the member decides, note by note;
+//   171.201(d) the harm is a ground to refuse access under 45 CFR 164.524(a)(3): (i) danger to life or physical safety,
+//   (ii) substantial harm to another person named in the note, (iii) substantial harm if a representative (here a helper) read it;
+//   171.201(e) the member may ask for the decision to be reviewed (164.524(a)(4)).
+// Psychotherapy notes are outside the right of access (164.524(a)(1)(i), 171.202(d)) and are never shown.
+// This module reads notes. It never changes one.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { isUuid, type Ctx } from '../../lib/context.js';
+import { badRequest, conflict, ifMissing } from '../../lib/errors.js';
+import { defineAction } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { registerDdl } from '../../platform/ddl.js';
+import { getRecord, picklistOptions } from '../../platform/engine.js';
+import { agencyHas } from '../platform-console/entitlements.js';
+import { closeTask, createTask } from '../clinical/common.js';
+import { fileRecordCopies } from '../documents/record-copies.js';
+import { readBlob } from '../documents/storage.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, type View } from './service.js';
+
+registerDdl(
+  `create table if not exists portal_note_hold (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, note_id uuid not null, member_id uuid not null,
+     reason text not null, detail text, held_by text not null, held_by_name text not null, held_at timestamptz not null, review_on date not null, ended_at timestamptz, ended_by_name text)`,
+  `create unique index if not exists portal_note_hold_open on portal_note_hold (note_id) where ended_at is null`,
+);
+
+/** The fixed list. `helpersOnly`: the member still reads the note. */
+export const HOLD_REASONS = {
+  danger: { label: 'Reading it is likely to endanger someone’s life or physical safety', helpersOnly: false },
+  names_another: { label: 'It names another person who is likely to be badly harmed by it', helpersOnly: false },
+  harm_by_helper: { label: 'A helper reading it is likely to cause serious harm (the member can still read it)', helpersOnly: true },
+} as const;
+type Reason = keyof typeof HOLD_REASONS;
+const reasons = Object.keys(HOLD_REASONS) as [Reason, ...Reason[]];
+const reviewKey = (id: string) => `note_hold:${id}:review`;
+
+interface Hold { id: string; note_id: string; reason: Reason; detail: string | null; held_by_name: string; held_at: Date; review_on: string }
+const openHold = async (agencyId: string, noteId: string): Promise<Hold | null> => (await query<Hold>(
+  `select id, note_id, reason, detail, held_by_name, held_at, review_on::text as review_on from portal_note_hold where agency_id = $1 and note_id = $2 and ended_at is null`, [agencyId, noteId]))[0] ?? null;
+
+/** The note as this staff member may open it: whoever cannot open it cannot hold it. */
+async function theirNote(ctx: Ctx, id: string) {
+  const note = isUuid(id) ? await getRecord(ctx, 'note', id).catch(ifMissing(null)) : null;
+  if (!note) throw badRequest('That note was not found.');
+  return note;
+}
+
+defineAction({
+  name: 'note_member_hold', title: 'See whether a note is held from the member', effect: 'read', permission: ['notes.sign'],
+  description: 'Says whether one signed note is held back from the member website, and why.', input: z.object({ note_id: z.string().describe('The note.') }),
+  run: async (ctx, i) => { await theirNote(ctx, i.note_id); return { hold: await openHold(ctx.agency.id, i.note_id), reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })) }; },
+});
+defineAction({
+  name: 'hold_note_from_member', title: 'Hold one note from the member', effect: 'final', permission: ['notes.sign'],
+  description: 'Keeps one note off the member website because reading it is likely to cause harm. A licensed professional who treats the member decides it.',
+  input: z.object({
+    note_id: z.string().describe('The note.'), reason: z.enum(reasons).describe('The ground for holding it.'),
+    detail: z.string().trim().min(10, 'Write what you based this on.').max(1000).describe('The facts the decision rests on.'),
+    review_on: z.iso.date().describe('When the hold is looked at again, within a year.'),
+  }),
+  run: async (ctx, i) => {
+    const note = await theirNote(ctx, i.note_id);
+    const today = dayIn(ctx.agency.timezone, now());
+    if (i.review_on <= today || i.review_on > dayIn(ctx.agency.timezone, new Date(now().getTime() + 366 * 86_400_000))) throw badRequest('Choose a review date within the next year.');
+    if (await openHold(ctx.agency.id, i.note_id)) throw conflict('This note is already held.');
+    const [made] = await query<{ id: string }>(
+      `insert into portal_note_hold (agency_id, note_id, member_id, reason, detail, held_by, held_by_name, held_at, review_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [ctx.agency.id, i.note_id, note.member_id, i.reason, i.detail, ctx.user.id, ctx.user.name, now(), i.review_on]);
+    await createTask(ctx, { subject: 'Review a note held from the member', assignee_id: ctx.user.id, due_date: i.review_on, member_id: note.member_id as string, source: 'Member website', source_key: reviewKey(made!.id) });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'note_held_from_member', object: 'note', recordId: i.note_id, reason: `${i.reason}, review on ${i.review_on}`, ip: ctx.ip });
+    return { ok: true };
+  },
+});
+defineAction({
+  name: 'end_note_hold', title: 'End a note hold', effect: 'final', permission: ['notes.sign'],
+  description: 'Lets the member read a note that was held.', input: z.object({ note_id: z.string().describe('The note.') }),
+  run: async (ctx, i) => {
+    await theirNote(ctx, i.note_id);
+    const hold = await openHold(ctx.agency.id, i.note_id);
+    if (!hold) throw conflict('This note is not held.');
+    await query(`update portal_note_hold set ended_at = $2, ended_by_name = $3 where id = $1`, [hold.id, now(), ctx.user.name]);
+    await closeTask(ctx, reviewKey(hold.id));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'note_hold_ended', object: 'note', recordId: i.note_id, ip: ctx.ip });
+    return { ok: true };
+  },
+});
+
+// ---------- The member's side ----------
+
+interface Row { id: string; type: string | null; service_date: string; episode_id: string | null; program_id: string | null; sensitive: boolean | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
+
+async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels: Map<string, string> }> {
+  const none = { shown: [], held: [], labels: new Map<string, string>() };
+  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope: 'health' }).allow || view.settings.show_notes === false) return none;
+  const found = await query<Row>(
+    `select n.id, n.type, n.service_date::date::text as service_date, n.episode_id, e.program_id::text as program_id, n.sensitive, u.name as author, h.reason, d.id as document_id, d.sha256
+       from o_note n
+       left join o_episode e on e.id = n.episode_id
+       left join "user" u on u.id = n.author_id
+       left join portal_note_hold h on h.note_id = n.id and h.ended_at is null
+       left join lateral (select document_id from record_copy c where c.agency_id = n.agency_id and c.object = 'note' and c.record_id = n.id::text and c.document_id is not null order by c.created_at desc limit 1) rc on true
+       left join o_document d on d.id = rc.document_id and d.deleted_at is null
+      where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and n.signed_at is not null and coalesce(n.status, '') not in ('entered_in_error', 'superseded')
+      order by n.service_date desc limit 100`, [view.agency.id, view.member.id]);
+  const labels = new Map((await picklistOptions(view.agency.id, 'note_type')).map((o) => [o.value, o.label]));
+  const rules = await episodeRules(view);
+  const offTypes = new Set(view.settings.notes_off_types ?? []); const offPrograms = new Set(view.settings.notes_off_programs ?? []);
+  const mine = found.filter((n) => !offTypes.has(n.type ?? '') && !offPrograms.has(n.program_id ?? '') && !/psychotherapy/i.test(labels.get(n.type ?? '') ?? n.type ?? '')
+    && allowed(view, { scope: 'health', sensitive: n.sensitive === true }).allow && rules.see('health', n.episode_id));
+  const isHeld = (n: Row) => n.reason !== null && !(view.self && HOLD_REASONS[n.reason].helpersOnly);
+  // Only the member is told that a note is held, so that they can ask about it. A helper sees nothing of it.
+  return { shown: mine.filter((n) => !isHeld(n)), held: view.self ? mine.filter(isHeld) : [], labels };
+}
+
+export async function memberNotes(view: View) {
+  await assertAllowed(view, { scope: 'health' }, 'health');
+  const { shown, held, labels } = await notesFor(view);
+  return {
+    notes: shown.map((n) => ({ id: n.id, date: n.service_date, kind: labels.get(n.type ?? '') ?? null, by: n.author?.split(' ')[0] ?? null, ready: Boolean(n.sha256) })),
+    held: held.map((n) => ({ id: n.id, date: n.service_date })),
+  };
+}
+
+/** The fixed copy of the signed note, the same pages a records request gives. */
+export async function memberNoteFile(view: View, id: string): Promise<{ name: string; mime: string; data: Buffer }> {
+  await assertAllowed(view, { scope: 'health' }, 'health');
+  let note = (await notesFor(view)).shown.find((n) => n.id === id);
+  if (!note) throw neutral();
+  if (!note.sha256) { await fileRecordCopies(view.agency.id, 1, { object: 'note', id }); note = (await notesFor(view)).shown.find((n) => n.id === id); }
+  if (!note?.sha256) throw conflict(view.lang === 'es' ? 'La nota todavía se está preparando. Inténtelo en unos minutos.' : 'The note is still being prepared. Try again in a few minutes.');
+  if (!view.preview) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'note_opened', detail: { note: id } });
+  return { name: `Visit note ${note.service_date}.pdf`, mime: 'application/pdf', data: await readBlob(view.agency.id, note.sha256) };
+}
+
+/** 171.201(e): the member asks for the hold to be looked at again, by a licensed professional who did not decide it. */
+export async function askNoteReview(view: View, id: string) {
+  if (view.preview) throw badRequest('The preview is read-only.');
+  await assertAllowed(view, { scope: 'health' }, 'health');
+  if (!(await notesFor(view)).held.some((n) => n.id === id)) throw neutral();
+  const task = await followUp(view, 'Arrange the review of a note held from the member', 'The member asks for the hold on a note to be reviewed (45 CFR 171.201(e), 164.524(a)(4)). A licensed professional who did not take part in the hold reviews it.', 'follow_up', `note_hold_review:${id}`);
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'note_review_requested', detail: { note: id } });
+  return { ok: true };
+}

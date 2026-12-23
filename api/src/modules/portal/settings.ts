@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { invalidateAgencySetup } from '../../platform/engine.js';
+import { invalidateAgencySetup, picklistOptions } from '../../platform/engine.js';
 import { DEFAULT_SETTINGS, portalSettings } from './service.js';
 
 export const OPTIONAL_PARTS = ['messages', 'care_plan', 'health', 'coverage', 'billing'] as const;
@@ -15,7 +15,9 @@ defineAction({
   run: async (ctx) => {
     const [n] = await query<{ members: number; helpers: number; waiting: number }>(`select (select count(*)::int from portal_account where agency_id = $1 and status = 'active' and kind = 'member') as members, (select count(*)::int from portal_account where agency_id = $1 and status = 'active' and kind <> 'member') as helpers, (select count(*)::int from portal_invite where agency_id = $1 and used_at is null and revoked_at is null and expires_at > $2) as waiting`, [ctx.agency.id, now()]);
     const bills = Boolean((ctx.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-    return { settings: portalSettings(ctx.agency), defaults: DEFAULT_SETTINGS, parts: OPTIONAL_PARTS.map((value) => ({ value, label: LABEL[value], ...(value === 'billing' && !bills ? { note: 'Member billing is off in Billing setup.' } : {}) })), counts: n };
+    const noteTypes = (await picklistOptions(ctx.agency.id, 'note_type')).map((o) => ({ value: o.value, label: o.label }));
+    const programs = await query<{ value: string; label: string }>(`select id::text as value, name as label from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    return { noteTypes, programs, settings: portalSettings(ctx.agency), defaults: DEFAULT_SETTINGS, parts: OPTIONAL_PARTS.map((value) => ({ value, label: LABEL[value], ...(value === 'billing' && !bills ? { note: 'Member billing is off in Billing setup.' } : {}) })), counts: n };
   },
 });
 defineAction({
@@ -24,6 +26,9 @@ defineAction({
     hidden: z.array(z.enum(OPTIONAL_PARTS)).describe('Parts not shown.'), refills: z.boolean().describe('Members may ask for a medication refill.'), message_topics: z.boolean().optional().describe('Members choose a topic for a new message. Each team inbox says which topics it takes.'), response_time_text: z.string().trim().max(300).describe('Sentence above the message box about how fast the team answers.'), response_time_text_es: z.string().trim().max(300).describe('The same sentence in Spanish, written by a qualified person.'),
     quick_exit_url: z.url({ protocol: /^https$/, error: 'Enter an address that starts with https://.' }).describe('Where Quick exit goes. An everyday site that says nothing about care.'), invite_hours: z.number().int().min(1).max(336).describe('Hours an invitation link works.'), assisted_minutes: z.number().int().min(5).max(120).describe('Minutes a set-up code works when staff help in person.'), min_member_age: z.number().int().min(12).max(18).describe('Youngest age for a member’s own sign-in. Never under 12.'), terms_version: z.string().trim().min(1, 'Terms version is required.').max(40).describe('Version of the terms and privacy notice members accept.'), todo_templates_only: z.boolean().optional().describe('Staff send member to-dos from templates only, with a short note.'), privacy_notice: z.string().trim().max(20000).optional().describe('The agency’s notice of privacy practices, shown to members.'), privacy_notice_es: z.string().trim().max(20000).optional().describe('The same notice in Spanish, written by a qualified person.'),
     show_conditions: z.boolean().default(true).describe('Members can read their list of active conditions on the member website.'),
+    show_notes: z.boolean().default(true).describe('Members can read signed notes on the member website.'),
+    notes_off_types: z.array(z.string().max(60)).max(60).default([]).describe('Kinds of note that are not shown on the member website.'),
+    notes_off_programs: z.array(z.string().max(60)).max(60).default([]).describe('Programs whose notes are not shown on the member website.'),
     prepare_days: z.number().int().min(0).max(30).default(0).describe('Days before a visit that the member website asks the member to check their details, medicines and papers. 0 turns it off.'),
     two_people: z.boolean().default(true).describe('A second person approves each helper’s access.'), grant_reminder_days: z.number().int().min(1).max(180).default(30).describe('Days before a helper’s access ends that staff get a task.'),
     proof_policy: z.object({ parent_guardian_of_minor: z.string().trim().max(500).optional(), conservator: z.string().trim().max(500).optional(), court_order: z.string().trim().max(500).optional(), member_choice: z.string().trim().max(500).optional() }).default({}).describe('Which documents are accepted as proof, for each basis.'),

@@ -818,6 +818,31 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
+  it('shows signed notes, and holds one back only on a clinician’s ground', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const note = await engine.createRecord(await systemCtx(a!.agency_id), 'note', { member_id: memberId, type: 'care_coordination', service_date: '2026-12-01', narrative: 'ZZTEST we talked about sleep.' }, { system: true });
+    const list = async () => (await call('GET', '/api/portal/notes', member)).json() as { notes: Array<{ id: string }>; held: Array<{ id: string }> };
+    // A draft is not a record yet.
+    expect((await list()).notes).toEqual([]);
+    await db.query(`update o_note set status = 'signed', signed_at = now() where id = $1`, [note.id]);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
+    const file = await call('GET', `/api/portal/notes/${note.id}/file`, member);
+    expect(file.statusCode).toBe(200); expect(file.headers['content-type']).toBe('application/pdf');
+    const hold = (reason: string, more: Record<string, unknown> = {}) => call('POST', '/api/actions/hold_note_from_member', staff, { note_id: note.id, reason, detail: 'ZZTEST: the member asked not to be shown this yet.', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...more });
+    expect((await hold('because')).statusCode).toBe(400);
+    expect((await hold('danger', { review_on: '2020-01-01' })).statusCode).toBe(400);
+    const { run } = { run: await hold('danger') };
+    // A final step asks the person to confirm it where the route says so.
+    expect([200, 202]).toContain(run.statusCode);
+    expect(await list()).toMatchObject({ notes: [], held: [{ id: note.id }] });
+    expect((await call('GET', `/api/portal/notes/${note.id}/file`, member)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', `/api/portal/notes/${note.id}/review`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `note_hold_review:${note.id}`])).toHaveLength(1);
+    expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
+  });
+
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {
     const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);
