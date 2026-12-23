@@ -13,6 +13,7 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/eligibility/changes/:id` | 2026-12-23 | web 1, phone 1 | Dark looked at |
 | `/o/program/:id` (tabs Rules, Services, Capacity) | 2026-12-23 | 2026-12-23 | With the rule panel and its past, the service panel (new and existing), Set capacity for the program and a site |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
+| `/notes/:id` (draft with and without a template, returned, waiting for co-signature, signed, amended) | 2026-12-23 | 26 on phone, the same on web, and 30 steps by hand in both themes | The filed PDF has the same look. AI answers were tried with made-up ones, because no key is on this computer. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
 | Charges `/billing/charges` with its tabs, charge panel, correction, entry, step dialogs | 2026-12-23 | 16, 21 | tabs To approve, Ready, On hold, Missing, Filing deadline, On claim, Finished, Not billable, All |

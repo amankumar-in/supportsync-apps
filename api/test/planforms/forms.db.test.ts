@@ -339,6 +339,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(new RegExp(`${asked - 10} questions are unanswered`));
     await expect(forms.requestReview(intake, id, intake.user.id, 'The member asked to stop')).rejects.toThrow(/cannot review your own work/);
     expect((await forms.requestReview(intake, id, supervisor.user.id, 'The member asked to stop')).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: 'The member asked to stop' });
+    // Blank required answers are the author's tasks, one for each page that has them.
+    const blanks = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and source_key like $2 and status not in ('done', 'cancelled')`, [intake.agency.id, `plan_form:${id}:blank:%`]);
+    const missing = (await forms.view(intake, id)).controls.filter((c) => c.required && c.mode !== 'never' && c.type === 'text' && !c.text);
+    expect(blanks.length > 0).toBe(missing.length > 0);
+    for (const task of blanks) expect(task.assignee_id).toBe(intake.user.id);
     // Only the person who sent it can take it back.
     await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
     expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });
