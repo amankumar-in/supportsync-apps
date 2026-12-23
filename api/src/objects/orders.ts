@@ -78,7 +78,7 @@ defineObject({
     { key: 'authorization', label: 'Authorization for a minor', columns: 2, fields: ['authorization', 'authorization_on', 'authorization_expires', 'authorization_document_id'] },
     { key: 'more', label: 'Entry and checks', columns: 2, fields: ['entered_by', 'signed_by', 'signed_at', 'checked_by', 'checked_at', 'override_reason', 'stopped_at', 'stop_reason', 'replaces_id', 'replaced_by_id', 'sensitive', 'notes'] },
   ],
-  listColumns: ['number', 'member_id', 'name', 'directions', 'status', 'program_id', 'prescriber_name', 'start_at'],
+  listColumns: ['name', 'member_id', 'directions', 'status', 'prescriber_name', 'start_at', 'program_id', 'number'],
   defaultSort: { field: 'start_at', dir: 'desc' }, hooks: stepsOnly('A medication order', ['notes']),
 });
 

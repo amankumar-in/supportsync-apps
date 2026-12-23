@@ -11,9 +11,9 @@
   "color": 77
  },
  "src/modules/clinical/_styles/careplan.css": {
-  "size": 12,
+  "size": 11,
   "width": 4,
-  "capitals": 2
+  "capitals": 1
  },
  "src/modules/clinical/_styles/consents.css": {
   "size": 6,
@@ -29,11 +29,8 @@
   "width": 10
  },
  "src/modules/clinical/_styles/supervision.css": {
-  "size": 3,
+  "size": 2,
   "width": 3
- },
- "src/modules/documents/sign/SignRequestPage.tsx": {
-  "color": 2
  },
  "src/modules/documents/sign/SignaturePad.tsx": {
   "color": 1
@@ -55,7 +52,7 @@
   "width": 1
  },
  "src/styles/app.css": {
-  "size": 24,
+  "size": 21,
   "color": 8,
   "width": 21
  },
@@ -63,7 +60,7 @@
   "width": 3
  },
  "src/styles/billing.css": {
-  "size": 49,
+  "size": 48,
   "color": 11,
   "width": 41,
   "capitals": 2
@@ -76,7 +73,7 @@
   "width": 9
  },
  "src/styles/calendar.css": {
-  "size": 88,
+  "size": 87,
   "width": 43,
   "capitals": 1
  },
@@ -108,9 +105,9 @@
   "width": 7
  },
  "src/styles/documents-sign.css": {
-  "size": 17,
+  "size": 13,
   "color": 41,
-  "width": 8
+  "width": 6
  },
  "src/styles/documents.css": {
   "size": 1,
@@ -155,10 +152,6 @@
   "size": 5,
   "width": 2
  },
- "src/styles/meds.css": {
-  "size": 8,
-  "width": 7
- },
  "src/styles/members.css": {
   "size": 8,
   "width": 2
@@ -178,9 +171,8 @@
   "width": 1
  },
  "src/styles/planforms.css": {
-  "size": 12,
-  "color": 18,
-  "width": 2
+  "size": 3,
+  "color": 18
  },
  "src/styles/portal-staff.css": {
   "size": 1,

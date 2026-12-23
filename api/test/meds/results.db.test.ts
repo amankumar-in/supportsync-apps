@@ -70,6 +70,14 @@ describe.skipIf(!url)('lab results and agreements', () => {
     const corrected = await send(oru(adultHl7, String(o.number), 'ZZ Glucose', '95', 'C')); expect(await open(corrected.id)).toEqual([{ state: 'added' }]); expect((await results(o.id)).map((x) => x.value)).toEqual(['88', '95']);
   });
 
+  it('files a result that a connected system sends, with nobody signed in', async () => {
+    const { systemCtxFor } = await import('../../src/modules/workflow/store.js');
+    const [agency] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agencyId]); const system = systemCtxFor(agency!);
+    const o = await order(adult); const out = await receive.receiveRecord({ ...system, user: { ...system.user, name: 'ZZTEST Lab System' } }, { data: oru(adultHl7, String(o.number), 'ZZ Glucose', '77'), fileName: 'zzsys.hl7', connection: { id: 'zz', name: 'ZZTEST Lab System' } });
+    expect(out.records[0]!.warnings ?? []).toEqual([]); expect(await results(o.id)).toMatchObject([{ value: '77', review: 'needed' }]);
+    const [t] = await db.query<{ assignee_id: string }>(`select assignee_id from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [agencyId, `clinical_order:${o.id}:review`]); expect(t!.assignee_id).toBe(doctor.user.id);
+  });
+
   it('never attaches by a guess', async () => {
     const mine = await order(adult); const theirs = await order(other);
     const noNumber = await send(oru(adultHl7, 'ORD-99999', 'ZZ Glucose', '61')); expect(noNumber).toMatchObject({ member_id: null, status: 'unmatched' }); expect(await open(noNumber.id)).toEqual([{ state: 'open' }]);
