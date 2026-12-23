@@ -72,8 +72,9 @@ function useCoverageCheck(memberId: string, memberName: string) {
 const coverageName = (coverage: CoverageRow) => coverage.payer_name ?? coverage.plan_name ?? 'this payer';
 
 /** What is in the way of billing this member's care, said once: a change to decide, coverage that is not active, not checked, or missing. */
-export function CoverageBanner({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, String(member._name ?? '')); if (!history.data || !runner.today) return null;
+/** What stands in the way of a member's coverage, for the member's one notice. */
+export function useCoverageSituations(member: RecordRow): { of: Array<Situation | false>; window: ReactNode } {
+  const { can } = useMeta(); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, String(member._name ?? '')); if (!history.data || !runner.today) return { of: [], window: null };
   const all = history.data.coverage; const current = all.filter((c) => coverageIsCurrent(c, runner.today)); const month = runner.today.slice(0, 7); const deciding = new Set(history.data.changes.map((c) => String(c.coverage_id)));
   const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result)); /* Nothing is left to verify once the member has died. */ const stale = member.status === 'deceased' ? [] : current.filter((c) => !notActive.includes(c) && (!c.last_verified_on || c.last_verified_on.slice(0, 7) < month));
   const check = (c: CoverageRow, label: string) => (can('eligibility.run') ? <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>{label}</Button> : undefined);
@@ -85,7 +86,7 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
     ...history.data.warnings.map((w): Situation => ({ tone: 'warn', title: w.message, action: w.key.startsWith('msp:') && can('coverage.edit') ? <Link to={`/o/member/${member.id}?tab=eligibility&msp=${w.key.slice(4)}`}><Button size="small">Answer</Button></Link> : undefined })),
     !current.length && member.status === 'active' && { tone: 'warn', title: all.length ? 'No coverage in force today' : 'No coverage on file', action: <Link to={`/o/member/${member.id}?tab=eligibility`}><Button size="small">Open coverage</Button></Link> },
   ];
-  if (!of.some(Boolean)) return null; return <><Notice of={of} />{runner.portal}</>;
+  return { of, window: runner.portal };
 }
 
 /** Every detail with where it comes from: a payer's answer opens its check, a typed value names the person. */
