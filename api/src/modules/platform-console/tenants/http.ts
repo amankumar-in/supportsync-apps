@@ -1,5 +1,6 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -43,7 +44,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   app.get('/api/console/options', async (request) => {
     const o = await requireOperator(request);
     const operators = await query(`select u.id, u.name from platform_admin a join "user" u on u.id = a.user_id order by u.name`);
-    return { plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })), kinds: Object.entries(TENANT_KINDS).map(([value, label]) => ({ value, label })), packages: await listPackages(), modules: MODULE_CATALOG, operators, keys: o.role === 'admin' ? OPERATOR_KEYS : {} };
+    return { plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })), kinds: Object.entries(TENANT_KINDS).map(([value, label]) => ({ value, label })), packages: await listPackages(), modules: MODULE_CATALOG.map((m) => ({ ...m, finishable: m.key in CLOSING })), operators, keys: o.role === 'admin' ? OPERATOR_KEYS : {} };
   });
   app.post('/api/console/company', async (request) => ensureCompanyWorkspace(await requireOperator(request, 'sales.settings')));
 
@@ -72,7 +73,7 @@ export async function tenantRoutes(app: FastifyInstance) {
 
   // ---- packages ----
   const packageBody = z.object({ name: z.string().max(80), description: z.string().max(500).nullish(), modules: z.array(z.string()).max(60), active: z.boolean().optional() });
-  app.get('/api/console/packages', async (request) => { await requireOperator(request); return { packages: await listPackages(), modules: MODULE_CATALOG }; });
+  app.get('/api/console/packages', async (request) => { await requireOperator(request); return { packages: await listPackages(), modules: MODULE_CATALOG.map((m) => ({ ...m, finishable: m.key in CLOSING })) }; });
   app.post('/api/console/packages', async (request, reply) => { reply.code(201); return savePackage(null, packageBody.parse(request.body), await requireOperator(request, 'entitlements.edit')); });
   app.put<P>('/api/console/packages/:key', async (request) => savePackage(request.params.key!, packageBody.parse(request.body), await requireOperator(request, 'entitlements.edit')));
 

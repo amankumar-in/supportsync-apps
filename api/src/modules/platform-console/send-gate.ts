@@ -2,7 +2,8 @@
 // registry asks here just before it sends. In order: an off switch, a fictional agency, the package, then go-live and the production
 // switch of the health plan and program. Research: PL-125, PL-142; CONS-037, CONS-093, CONS-124, CONS-125, CONS-129.
 import { query } from '../../db/client.js';
-import { agencyHas, catalogEntry } from './entitlements.js';
+import { catalogEntry } from './entitlements.js';
+import { holding } from './holdings.js';
 import { cellsForPlan } from './readiness/cells.js';
 import { PLANS, programByKey, PROGRAMS } from './registry.js';
 import { switchedOff, type SwitchKey } from './switches.js';
@@ -30,7 +31,7 @@ async function decide(given: AgencyLike | null | undefined, input: { what: Sendi
   const [agency] = await query<AgencyLike & { status: string }>(`select id, settings, timezone, status from agency where id = $1`, [given.id]); if (!agency) return stop('unknown', 'Nothing was sent.'); const info = platformInfo(agency);
   const off = await switchedOff(rule.off, agency.id) ?? await switchedOff('read_only', agency.id); if (off) return stop('switched_off', `${off.message} Nothing was sent.`);
   if (isFictionalOnly(agency)) return { go: 'simulate', code: 'fictional', message: 'Simulated. This agency holds fictional records only, so nothing was sent.' };
-  if (agency.status !== 'active') return stop('suspended', 'Your agency’s access is limited, so nothing was sent.'); if (!agencyHas(agency, rule.module)) return stop('not_in_package', `${catalogEntry(rule.module)!.name} is not part of your agency’s package. Nothing was sent.`);
+  if (agency.status !== 'active') return stop('suspended', 'Your agency’s access is limited, so nothing was sent.'); if (!['held', 'closing'].includes(holding(agency, rule.module))) return stop('not_in_package', `${catalogEntry(rule.module)!.name} is not part of your agency’s package. Nothing was sent.`);
   if (!info.goAhead) return stop('no_go_ahead', 'Real sending is not switched on for your agency. Nothing was sent.'); if (!rule.payer) return { go: 'real', code: null, message: null };
   const planId = input.payerId ? await planOfPayer(agency, input.payerId) : null; if (!planId) return stop('payer_not_set', 'This payer is not set up for electronic sending. Use its portal, fax or mail.'); if (planId === 'other') return { go: 'real', code: null, message: null }; const plan = PLANS.find((p) => p.id === planId); if (!plan) return stop('payer_not_set', 'This payer is not set up for electronic sending. Use its portal, fax or mail.');
   const program = input.program ? PROGRAMS.find((p) => p.key === input.program || p.recordType === input.program)?.key : null; if (program === undefined) return stop('unknown', 'The program of this work is not known to go-live. Nothing was sent.');

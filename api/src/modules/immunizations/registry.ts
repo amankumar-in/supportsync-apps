@@ -2,7 +2,7 @@
 // Off until the agency records its enrollment. Law and message rules: Health and Safety Code 120440, AB 1797, and the
 // CAIR implementation guide named in vxu.ts. Transport: the CDC web service (submitSingleMessage), which CAIR uses.
 import { sendGate } from '../platform-console/send-gate.js';
-import { moduleOn } from '../platform-console/holdings.js';
+import { moduleOpen } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -119,7 +119,7 @@ let timer: NodeJS.Timeout | null = null;
 export function startImmunizationJobs(log: { error: (o: object, m: string) => void }): void {
   if (timer) return;
   timer = setInterval(() => void (async () => {
-    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) {
+    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) {
       // A send cut off by a restart goes back in line; the registry treats a repeated dose as the same dose.
       await query(`update immunization_report set state = 'ready' where agency_id = $1 and state = 'sending' and changed_at < $2`, [a.id, new Date(now().getTime() - 15 * 60_000)]);
       const ctx = await systemCtx(a.id); const s = registrySettings(ctx.agency); if (s.auto && connected(s)) await sendReady(ctx);

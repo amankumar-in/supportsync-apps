@@ -53,7 +53,7 @@ export function useConsole<T>(key: unknown[], path: string, options: Partial<Use
 export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; company: { id: string; slug: string } | null }
 
 export interface ConsoleOption { value: string; label: string }
-export interface Module { key: string; name: string; description: string; neverGated?: boolean; scope: 'tenant' | 'cell' | 'seat' }
+export interface Module { key: string; name: string; description: string; neverGated?: boolean; finishable?: boolean; scope: 'tenant' | 'cell' | 'seat' }
 export interface Package { key: string; version: number; name: string; description: string | null; modules: string[]; active: boolean; created_at: string | null; created_by_name: string | null; agencies: number }
 export interface ConsoleOptions { plans: ConsoleOption[]; programs: ConsoleOption[]; kinds: ConsoleOption[]; packages: Package[]; modules: Module[]; operators: Array<{ id: string; name: string }>; keys: Record<string, string> }
 export const useOptions = () => useConsole<ConsoleOptions>(['options'], '/api/console/options', { staleTime: 60_000 });
