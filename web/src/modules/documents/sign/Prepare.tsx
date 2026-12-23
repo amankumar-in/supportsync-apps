@@ -206,6 +206,19 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     </g>
   );
 
+  // The chosen box's settings stand beside the page, so that choosing a box never moves the page under the pointer.
+  const fieldSide = preview ? null : many.length > 1 ? (
+    <Side title={`${many.length} fields`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
+      <div className="sg-props" role="group" aria-label="Chosen fields"><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
+    </Side>
+  ) : current && !locked.has(current.signer) ? (
+    <Side title={`${FIELD_LABEL[current.type]} field`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
+      <FieldPanel box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
+        onCopy={() => put([{ ...current, local: localId(), name: '', choice: null, y: clamp(current.y + current.h + 0.01, 0, 1 - current.h) }])}
+        onEveryPage={() => put(pages.filter((p) => p.number !== current.page && !boxes.some((x) => x.signer === current.signer && x.type === current.type && x.page === p.number)).map((p) => ({ ...current, local: localId(), page: p.number, name: '' })))} />
+    </Side>
+  ) : null;
+
   const set = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => { setSettings((s) => ({ ...s, [key]: value })); touch(); };
   const identityWords = option('signer_identity_check', settings.identity_check)?.label ?? settings.identity_check;
   const paletteMore: MenuProps['items'] = (Object.keys(FIELD_LABEL) as FieldType[]).filter((t) => !FIRST.includes(t)).map((t) => ({ key: t, label: FIELD_LABEL[t], onClick: () => setTool(t) }));
@@ -221,7 +234,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           <><MoreActions items={menu} /><Button loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
       <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
-      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : (
+      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : (
         <>
           <Side title="Recipients" extra={!correcting && <Dropdown menu={{ items: addItems }} trigger={['click']}><Button size="small" icon={<Icon name="plus" />}>Add</Button></Dropdown>}>
             {!recipients.length && <Nothing title="No recipients" />}
@@ -271,14 +284,6 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           </div>
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
-        {!preview && many.length > 1 && (
-          <div className="sg-props"><b>{many.length} fields</b><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
-        )}
-        {!preview && current && !locked.has(current.signer) && (
-          <FieldPanel box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
-            onCopy={() => put([{ ...current, local: localId(), name: '', choice: null, y: clamp(current.y + current.h + 0.01, 0, 1 - current.h) }])}
-            onEveryPage={() => put(pages.filter((p) => p.number !== current.page && !boxes.some((x) => x.signer === current.signer && x.type === current.type && x.page === p.number)).map((p) => ({ ...current, local: localId(), page: p.number, name: '' })))} />
-        )}
         {pdf.error ? <Nothing title="Document could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing>
           : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>

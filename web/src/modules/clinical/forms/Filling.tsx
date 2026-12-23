@@ -66,12 +66,13 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
     .map(([k]) => [k, <span key={k} className="cl-ff-mark-carried">{t.carried}<Button size="small" className="cl-no-print" onClick={() => setConfirmed((list) => [...list, k])}>{t.right}</Button></span>]));
   const latest = useRef(answers); useEffect(() => { latest.current = answers; }, [answers]);
   const timer = useRef<number | undefined>(undefined);
+  const unsaved = useRef(false);
   const store = useCallback(async () => {
     setState('saving');
-    try { await save(latest.current, false, confirmedNow.current); keep(storageKey, null); setState('saved'); }
+    try { const sending = latest.current; await save(sending, false, confirmedNow.current); if (sending === latest.current) unsaved.current = false; keep(storageKey, null); setState('saved'); }
     catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { keep(storageKey, latest.current); setState('offline'); } }
   }, [save, storageKey]);
-  const onChange = (next: Answers) => { setAnswers(next); latest.current = next; setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
+  const onChange = (next: Answers) => { setAnswers(next); latest.current = next; unsaved.current = true; setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
   // "Still right" is saved at once, with the answers as they stand.
   useEffect(() => {
     if (confirmed.length === confirmedNow.current.length) return;
@@ -79,7 +80,12 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
     timer.current = window.setTimeout(() => void store(), 0);
   }, [confirmed, store]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Closing the page right after typing must not lose the answer: what is not yet saved is kept on the device and sent next time.
+  useEffect(() => { const leaving = () => { if (unsaved.current) keep(storageKey, latest.current); }; window.addEventListener('pagehide', leaving); return () => window.removeEventListener('pagehide', leaving); }, [storageKey]);
   useEffect(() => { const again = () => { if (read(storageKey)) void store(); }; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [store, storageKey]);
+  // Answers kept from a page that was closed too soon are sent on opening it again.
+  const resent = useRef(false);
+  useEffect(() => { if (resent.current || !read(storageKey)) return; resent.current = true; timer.current = window.setTimeout(() => void store(), 0); }, [store, storageKey]);
   // A server that was starting again sends no "online": try again every few seconds until it goes through.
   useEffect(() => { if (state !== 'offline') return; const every = window.setInterval(() => void store(), 8000); return () => window.clearInterval(every); }, [state, store]);
 

@@ -116,7 +116,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         lock && { tone: heldByOther ? 'warn' : 'info', title: `${lock.kind === 'checkout' ? 'Checked out' : 'Locked'} by ${lock.user_id === me ? 'you' : lock.name ?? 'another user'}${lock.until ? ` until ${formatDateTime(lock.until)}` : ''}` },
         locked && { tone: 'info', title: 'Kept as it was', why: d.lock_reason },
       ]} />
-      <Form form={form} layout="vertical" requiredMark={false} disabled={!editable} onFinish={(values) => void save(values)}>
+      <Form form={form} layout="vertical" disabled={!editable} onFinish={(values) => void save(values)}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={200} disabled={!editable || locked} /></Form.Item>
         <Form.Item name="category" label="Category"><Select allowClear placeholder="Category" options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         {!recordScope && <Form.Item name="folder_id" label="Folder"><TreeSelect allowClear treeDefaultExpandAll placeholder="Folder" treeData={folderTree(folders).map(function map(n): { value: string; title: string; children: ReturnType<typeof map>[] } { return { value: n.key, title: n.title, children: n.children.map(map) }; })} /></Form.Item>}

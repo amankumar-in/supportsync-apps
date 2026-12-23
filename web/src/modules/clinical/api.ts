@@ -46,7 +46,7 @@ export interface FormRow extends RecordRow {
   source_name: string | null; source_edition: string | null; min_age: number | null; max_age: number | null; draft?: FormDefinition | null;
 }
 export interface FormVersionRow { id: string; version: number; published_at: string; published_by: string | null; change_note: string | null; retired_on: string | null; checksum: string }
-export interface FormDetail { form: FormRow; versions: FormVersionRow[]; /** The draft differs from the last published version. */ changed: boolean; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
+export interface FormDetail { form: FormRow; versions: FormVersionRow[]; /** The draft differs from the last published version. */ changed: boolean; /** The draft as it stands is waiting for approval. */ requested: boolean; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
 export interface FormCompare { from: number | string; to: number | string; diff: DefinitionDiff }
 
 export interface ResponseRow extends RecordRow {

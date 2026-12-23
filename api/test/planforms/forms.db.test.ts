@@ -193,6 +193,23 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.finalize(intake, id, { statement: true })).status).toBe('finalized');
   });
 
+  it('names a parent or guardian only through an access grant in force, else leaves the boxes blank and one task says who must supply it', async () => {
+    const c = await adultCase({ member: { date_of_birth: '2016-05-05' }, referral: { person_dob: '2016-05-05' } }); const member = String(c.member.id);
+    const boxes = (v: View) => ['representative.name', 'representative.phone', 'representative.email'].map((source) => { const def = maps.formDef('cencal_ecm', youth)!.controls.find((x) => x.source === source)!; return v.controls.find((x) => x.name === def.name)!; });
+    const youth = maps.formSet('cencal_ecm')!.forms.find((f) => /youth|child/i.test(f.title) && f.controls.some((x) => x.source === 'representative.name'))!.id;
+    const tasks = () => db.query<{ subject: string; status: string }>(`select subject, status from o_task where member_id = $1 and source_key = $2 order by created_at`, [member, `plan_form_helper:${member}`]);
+    const parent = await engine.createRecord(intake, 'member_contact', { member_id: member, first_name: 'Zzpat', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, phone: '8055550177', email: 'zzpat@example.test', authority_verified_on: '2027-01-02' }, { system: true });
+    const { id } = await forms.start(intake, { formId: youth, referralId: String(c.referral.id) });
+    // A checked authority alone is not enough, and the page says why.
+    expect(boxes(await forms.view(intake, id))[0]!.why).toMatch(/no approved access/);
+    for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe(''); expect(await tasks()).toMatchObject([{ subject: 'Set up approved access for Zzpat Parent' }]);
+    const grant = (more: string, ...values: unknown[]) => db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','parent_guardian_of_minor',${more},'x','x',now(),now())`, [intake.agency.id, member, parent.id, ...values]);
+    await grant(`null, '2027-01-01'`); for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe('');
+    await grant('null, null'); const [name, phone, email] = boxes(await forms.view(intake, id)); expect(name!.text).toBe('Zzpat Parent'); expect(String(phone!.text).replace(/\D/g, '')).toBe('8055550177'); expect(email!.text).toBe('zzpat@example.test');
+    await forms.save(intake, id, { text: {} }); expect((await tasks()).every((t) => t.status === 'done' || t.status === 'completed' || t.status === 'cancelled')).toBe(true);
+    // A minor who agreed to the care alone: nobody is named, and nothing is asked for.
+    await db.query(`update o_member set is_minor_consent = true where id = $1`, [member]); for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe('');
+  });
   it('takes from the screen only what a person may enter, and credits each attested tick to its person', async () => {
     const { referral } = await adultCase();
     const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;

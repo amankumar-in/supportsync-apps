@@ -32,6 +32,14 @@ import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+/** The one check of a form's license, before it is published, copied or printed blank. An instrument needs a license on record; one whose owner sets terms needs a person's confirmation of them. */
+export function assertLicensed(form: RecordRow, use: 'publish' | 'copy' | 'print'): void {
+  const status = String(form.license_status ?? ''); const confirmed = Boolean(form.license_confirmed_at);
+  if (use === 'copy' && status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+  if (form.category === 'instrument' && !confirmed && !['public_domain', 'free_with_attribution', 'government_form', 'agency_owned', 'permission_needed'].includes(status)) throw badRequest('No license is recorded for this instrument. Record the license or permission first.');
+  if (use !== 'copy' && !confirmed && (form.license_confirm_needed === true || status === 'permission_needed')) throw badRequest(use === 'publish' ? 'Confirm the license of this form before publishing.' : 'Confirm the license of this form before printing it.');
+}
+
 const licenseText = (def: FormDefinition) => [def.license?.attribution, def.license?.terms].filter(Boolean).join(' ');
 
 // ----- Standard library -----
@@ -103,6 +111,8 @@ export async function getForm(ctx: Ctx, id: string) {
     form, versions,
     // Whether there is anything to publish. Saving a form's settings moves its date without changing what people fill in.
     changed: Boolean(draft) && (versions[0] as { checksum?: string } | undefined)?.checksum !== hashOf(draft!),
+    // The draft as it stands is already waiting for someone's approval.
+    requested: Boolean(draft) && (form.publish_request as { checksum?: string } | null)?.checksum === hashOf(draft!),
     problems: draft ? checkDefinition(draft) : ['This form has no content yet.'],
     wordingPending: draft ? pendingWording(draft) : [],
     missingTranslations: draft ? Object.fromEntries(draft.languages.filter((l) => l !== 'en').map((l) => [l, missingTranslations(draft, l)])) : {},
@@ -124,7 +134,7 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
   if (input.copyFromId) {
     const source = await getRecord(ctx, 'form_definition', input.copyFromId);
     const sourceDef = source.draft as FormDefinition;
-    if (source.license_status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+    assertLicensed(source, 'copy');
     // A copy is the agency's own form: the wording is no longer locked, and it says so.
     def = { ...structuredClone(sourceDef), key: input.key, title: input.name, settings: { ...sourceDef.settings, lockedContent: false }, license: { status: 'agency_owned', attribution: sourceDef.license?.attribution ? `Adapted from: ${sourceDef.license.attribution}` : undefined } };
     input.category ??= String(source.category);
@@ -158,7 +168,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
   if (!allFields(def).length) throw badRequest('Add at least one question before publishing.');
   const pending = pendingWording(def);
   if (pending.length) throw badRequest('The wording of this form is not loaded. Record the license and load the wording before publishing.');
-  if (form.license_confirm_needed && !form.license_confirmed_at) throw badRequest('Confirm the license of this form before publishing.');
+  assertLicensed(form, 'publish');
   const reviews = (form.translation_reviews ?? {}) as Record<string, TranslationReview>;
   if (def.languages.includes('es') && !form.standard) {
     if (missingTranslations(def, 'es').length) throw badRequest('Some text has no Spanish yet. Add it, or remove Spanish from the form’s languages.');

@@ -96,16 +96,16 @@ function Translation({ view, edit }: { view: FormView; edit: boolean }) {
       <Form.Item name="source" label="Translation from"><Radio.Group options={[{ value: 'translator', label: 'Translator', disabled: f.state }, { value: 'publisher', label: 'Published Spanish edition' }]} /></Form.Item>
       {source === 'translator' ? (
         <div className="cn-two">
-          <Form.Item name="translator_name" label="Translator"><Input maxLength={160} autoComplete="off" /></Form.Item>
-          <Form.Item name="translator_qualification" label="Qualification"><Input maxLength={200} placeholder="ATA certified" /></Form.Item>
+          <Form.Item name="translator_name" required label="Translator"><Input maxLength={160} autoComplete="off" /></Form.Item>
+          <Form.Item name="translator_qualification" required label="Qualification"><Input maxLength={200} placeholder="ATA certified" /></Form.Item>
         </div>
-      ) : <Form.Item name="publication" label="Publication and edition"><Input maxLength={200} /></Form.Item>}
+      ) : <Form.Item name="publication" required label="Publication and edition"><Input maxLength={200} /></Form.Item>}
       <div className="cn-pairs" role="group" aria-label="Translation">
         <div className="cn-pair cn-pair-head"><strong>English</strong><strong>Spanish</strong></div>
         {f.entries.map((e) => (
           <div key={e.key} className="cn-pair">
             <div><Typography.Text type="secondary">{e.label}</Typography.Text>{e.key === 'body' ? <MergeEditor value={e.text} groups={CONSENT_FIELDS} label="Text" disabled /> : <div className="cn-source">{e.text}</div>}</div>
-            <Form.Item name={['texts', e.key]} label={e.label}>{e.key === 'body' ? <MergeEditor groups={CONSENT_FIELDS} label={`${e.label} in Spanish`} disabled={!edit} /> : <Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} />}</Form.Item>
+            <Form.Item name={['texts', e.key]} required label={e.label}>{e.key === 'body' ? <MergeEditor groups={CONSENT_FIELDS} label={`${e.label} in Spanish`} disabled={!edit} /> : <Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} />}</Form.Item>
           </div>
         ))}
       </div>

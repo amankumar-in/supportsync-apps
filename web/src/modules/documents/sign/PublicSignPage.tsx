@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { buildTheme } from '../../../theme';
+import { useDark } from '../../../lib/appearance';
 import { FormText } from '../../../platform/FormText';
 import { ReadAloud } from '../../../platform/ReadAloud';
 import { saveBytes } from '../api';
@@ -531,6 +532,7 @@ function Unlock({ t }: { t: Strings }) {
 /** The page behind a template's open link: the person gives their name and goes on to read and sign. */
 function LinkStart({ token }: { token: string }) {
   const navigate = useNavigate();
+  const dark = useDark();
   const { data, error, isLoading } = useQuery({ queryKey: ['sign-link', token], retry: false, queryFn: () => api<{ agency: NonNullable<PublicState['agency']>; title: string; language: Lang }>(`/api/public/sign-link/${encodeURIComponent(token)}`) });
   const [chosen, setChosen] = useState<Lang | null>(null);
   const [who, setWho] = useState({ name: '', email: '' });
@@ -543,7 +545,7 @@ function LinkStart({ token }: { token: string }) {
     catch (e) { setProblem(e instanceof Error ? e.message : t.offline); setBusy(false); }
   };
   return (
-    <ConfigProvider theme={buildTheme(data?.agency.color ?? undefined, false, false)}>
+    <ConfigProvider theme={buildTheme(data?.agency.color ?? undefined, dark, false)}>
       <Frame agency={data?.agency} lang={lang} setLang={setChosen} t={t}>
         {isLoading ? <div className="ss-center-screen"><Spin size="large" /></div> : error || !data ? <Card className="ss-sign-card"><Result status="warning" title={t.linkDead} /></Card> : (
           <Card className="ss-sign-card">
@@ -577,6 +579,7 @@ export function PublicSignPage() {
 
 function SignSession({ token }: { token: string }) {
   const navigate = useNavigate();
+  const dark = useDark();
   const location = useLocation();
   const carried = (location.state ?? {}) as Carried;
   const client = useQueryClient();
@@ -594,7 +597,7 @@ function SignSession({ token }: { token: string }) {
   useEffect(() => { document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name]);
   const reload = () => { void client.invalidateQueries({ queryKey: ['public-sign', token] }); };
   const frame = (children: ReactNode, wide = false, agency = data?.agency ?? finished?.agency) => (
-    <ConfigProvider theme={buildTheme(agency?.color ?? undefined, false, false)}>
+    <ConfigProvider theme={buildTheme(agency?.color ?? undefined, dark, false)}>
       <Frame agency={agency} lang={lang} setLang={setChosen} t={t} wide={wide}>{children}</Frame>
     </ConfigProvider>
   );

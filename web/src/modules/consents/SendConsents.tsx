@@ -53,6 +53,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const chosen = forms.filter((f) => picked.includes(f.key));
   const missing = chosen.filter((f) => f.languages[language].problem);
   const canFallBack = language === 'spanish' && missing.length > 0 && missing.every((f) => !f.languages.english.problem);
+  const endEvent = Form.useWatch(['release', 'expiry_event'], form) as string | undefined;
   const ascmi = chosen.some((f) => isAscmiType(f.key)); const release = chosen.some((f) => f.consent_type === 'release_of_information');
   const send = async (v: Values) => {
     setBusy(true); setProblem(null);
@@ -110,7 +111,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
             </div>
             <Form.Item name={['release', 'purpose']} label="Purpose"><Input maxLength={250} placeholder="At the member’s request" /></Form.Item>
             <div className="cn-two">
-              <Form.Item name={['release', 'expires_on']} label="End date"><DateInput /></Form.Item>
+              <Form.Item name={['release', 'expires_on']} required={!endEvent?.trim()} label="End date"><DateInput /></Form.Item>
               <Form.Item name={['release', 'expiry_event']} label="Or end event"><Input maxLength={200} /></Form.Item>
             </div>
             <Form.Item noStyle shouldUpdate>{() => { const end = form.getFieldValue(['release', 'expires_on']) as string | null | undefined; return end && dayjs(end).isAfter(dayjs().add(1, 'year'), 'day') ? <Form.Item name={['release', 'longer_asked']} valuePropName="checked" rules={[{ validator: (_, on) => (on ? Promise.resolve() : Promise.reject(new Error('Choose an end date within one year, or confirm that the member asked for this one.'))) }]}><Checkbox>The member asked for an end date more than one year away</Checkbox></Form.Item> : null; }}</Form.Item>

@@ -263,6 +263,29 @@ describe.skipIf(!url)('signature requests', () => {
     });
   });
 
+  describe('one office, many signers', () => {
+    it('lets ten people sign at once from one address, and still limits a single link', async () => {
+      const app = await (await import('../../src/app.js')).buildApp();
+      try {
+        const tpl = (await template()).id as string;
+        const links: string[] = [];
+        for (let i = 0; i < 10; i++) { const r = await esign.createRequest(ana, { templateId: tpl, signers: [outsider(`Office ${i}`) as any] }); await esign.sendRequest(ana, r.id); links.push(await open(r.id, `Office ${i}`)); }
+        const get = (url: string) => app.inject({ method: 'GET', url }); const post = (url: string, payload: unknown = {}) => app.inject({ method: 'POST', url, payload: payload as Record<string, unknown> });
+        // What the signing page asks for while one person goes through it, with a few reloads.
+        const one = async (t: string) => {
+          const at = `/api/public/sign/${t}`; const codes: number[] = [];
+          for (const call of [() => get(at), () => get(`${at}/sample`), () => post(`${at}/consent`, { agree: true }), () => get(at), () => get(`${at}/document`), () => get(at), () => get(at), () => get(at), () => post(`${at}/sign`, { method: 'tap' }), () => get(at), () => get(`${at}/copy`)]) codes.push((await call()).statusCode);
+          return codes;
+        };
+        const all = (await Promise.all(links.map(one))).flat();
+        expect(all).toHaveLength(110); expect(all.filter((c) => c === 429)).toEqual([]);
+        let last = 0; for (let i = 0; i < 60; i++) last = (await get(`/api/public/sign/${links[0]}`)).statusCode;
+        expect(last).toBe(429);
+        expect((await get(`/api/public/sign/${links[1]}`)).statusCode).not.toBe(429);
+      } finally { await app.close(); }
+    }, 60_000);
+  });
+
   describe('a device handed to a signer', () => {
     it('locks the staff sign-in until their password', async () => {
       const app = await (await import('../../src/app.js')).buildApp();

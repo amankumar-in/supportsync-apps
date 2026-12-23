@@ -38,14 +38,20 @@ const field = z.object({
   required: z.boolean().optional(), label: z.string().max(300).nullable().optional(), choice: z.string().max(1000).nullable().optional(), name: z.string().max(40).nullable().optional(), props: props.nullable().optional(),
 });
 
-// A small guard against guessing on the public signing routes: at most 60 calls a minute from one address.
+// Guards on the public signing routes. Each link has its own allowance, so that many people signing from one office address do not
+// stop each other (ten signers at once make some 150 calls); the address keeps a much higher ceiling against guessing and flooding.
+const PER_LINK = 60;
+const PER_ADDRESS = 900;
 const hits = new Map<string, { count: number; reset: number }>();
-function throttle(request: FastifyRequest) {
-  const key = request.ip;
-  const at = Date.now();
+function count(key: string, most: number, at: number) {
   const entry = hits.get(key);
   if (!entry || entry.reset < at) { hits.set(key, { count: 1, reset: at + 60_000 }); if (hits.size > 5000) for (const [k, v] of hits) if (v.reset < at) hits.delete(k); return; }
-  if (++entry.count > 60) throw new HttpError(429, 'too_many', 'Too many tries. Wait a minute and try again.');
+  if (++entry.count > most) throw new HttpError(429, 'too_many', 'Too many tries. Wait a minute and try again.');
+}
+function throttle(request: FastifyRequest) {
+  const at = Date.now(); const { token } = request.params as { token?: string };
+  count(`a:${request.ip}`, PER_ADDRESS, at);
+  if (token) count(`l:${token}`, PER_LINK, at);
 }
 const agent = (request: FastifyRequest) => String(request.headers['user-agent'] ?? '');
 
