@@ -69,11 +69,11 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
     const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
-    const blocked = !credential.allowed ? credential.message : training.enforced && !training.allowed ? training.message : null;
+    const blocked = credential.allowed ? null : credential.message;
     people.push({
       user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, in_program: programId ? p.program_ids.includes(programId) : null,
       caseload, backup, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
-      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : credential.message,
+      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed,
     });
   }
   // Most room first; people who cannot be assigned last.

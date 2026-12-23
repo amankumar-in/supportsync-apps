@@ -8,12 +8,10 @@ import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { RecordHistory } from '../../../platform/RecordPage';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type GrantSummary } from './data';
-import { BudgetTab } from './BudgetTab';
 import { DeliverablesTab } from './DeliverablesTab';
 import { DocumentsTab } from './DocumentsTab';
 import { MeasuresTab } from './MeasuresTab';
 import { ServicesTab } from './ServicesTab';
-import { SpendingTab } from './SpendingTab';
 import { ActionModal, elapsedPercent, FundingFrame, Loaded, Money, NoAccess, pct, PickTag, type ActionRequest } from './shared';
 import { Back, Status, Notice } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
@@ -66,7 +64,6 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
   };
   const elapsed = elapsedPercent(g.period_start, g.period_end, summary.today);
   const award = Number(g.award_amount ?? 0);
-  const remaining = (award > 0 ? award : summary.budget.budgeted) - summary.budget.actual;
   const flagTotal = summary.flags.review + summary.flags.watch;
 
   const tabs = [
@@ -74,29 +71,26 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
       <div className="wf-fund-tab">
         <div className="wf-fund-stats">
           <Statistic title="Award" value={award} formatter={(v) => <Money value={v} />} />
-          <Statistic title="Budgeted" value={summary.budget.budgeted} formatter={(v) => <Money value={v} />} />
-          <Statistic title="Spent" value={summary.budget.actual} formatter={(v) => <Money value={v} />} suffix={summary.budget.percent !== null ? <Typography.Text type="secondary">{pct(summary.budget.percent)}</Typography.Text> : undefined} />
-          <Statistic title="Remaining" value={remaining} formatter={(v) => <Money value={v} strong />} />
           <Statistic title="Period elapsed" value={elapsed ?? 0} formatter={() => pct(elapsed)} />
         </div>
         <div className="wf-fund-columns">
           <Descriptions size="small" bordered column={1} title="Award" items={[
-            { key: 'funder', label: 'Funder', children: g._labels?.funder_id ? <Link to={`/o/organization/${String(g.funder_id)}`}>{g._labels.funder_id}</Link> : '—' },
+            { key: 'funder', label: 'Funder', children: g._labels?.funder_id ? <Link to={`/o/organization/${String(g.funder_id)}`}>{g._labels.funder_id}</Link> : 'None' },
             { key: 'type', label: 'Funder type', children: <PickTag list="funder_type" value={g.funder_type} /> },
-            { key: 'num', label: 'Award number', children: String(g.grant_number ?? '—') },
+            { key: 'num', label: 'Award number', children: String(g.grant_number ?? 'None') },
             { key: 'period', label: 'Period', children: `${formatDate(g.period_start)} to ${formatDate(g.period_end)}` },
-            { key: 'mgr', label: 'Grant manager', children: g.manager_id ? personName(g.manager_id) : '—' },
-            { key: 'contact', label: 'Funder contact', children: g._labels?.contact_id ?? '—' },
-            { key: 'program', label: 'Program', children: g._labels?.program_id ?? '—' },
-            { key: 'source', label: 'Funding source', children: g._labels?.funding_source_id ?? '—' },
-            { key: 'retention', label: 'Record retention end date', children: formatDate(g.retention_end) || '—' },
+            { key: 'mgr', label: 'Grant manager', children: g.manager_id ? personName(g.manager_id) : 'None' },
+            { key: 'contact', label: 'Funder contact', children: g._labels?.contact_id ?? 'None' },
+            { key: 'program', label: 'Program', children: g._labels?.program_id ?? 'None' },
+            { key: 'source', label: 'Funding source', children: g._labels?.funding_source_id ?? 'None' },
+            { key: 'retention', label: 'Record retention end date', children: formatDate(g.retention_end) || 'None' },
           ]} />
           <Descriptions size="small" bordered column={1} title="Terms" items={[
-            { key: 'restrictions', label: 'Restrictions', children: String(g.restrictions ?? '—') },
-            { key: 'rsource', label: 'Restrictions source', children: String(g.restrictions_source ?? '—') },
+            { key: 'restrictions', label: 'Restrictions', children: String(g.restrictions ?? 'None') },
+            { key: 'rsource', label: 'Restrictions source', children: String(g.restrictions_source ?? 'None') },
             { key: 'overlap', label: 'Payer overlap allowed', children: g.allows_payer_overlap ? `Yes · ${String(g.overlap_clause ?? '')}` : 'No' },
-            { key: 'notes', label: 'Notes', children: String(g.notes ?? '—') },
-            { key: 'activated', label: 'Activated', children: g.activated_at ? `${formatDateTime(g.activated_at)} · ${personName(g.activated_by)}` : '—' },
+            { key: 'notes', label: 'Notes', children: String(g.notes ?? 'None') },
+            { key: 'activated', label: 'Activated', children: g.activated_at ? `${formatDateTime(g.activated_at)} · ${personName(g.activated_by)}` : 'None' },
             ...(g.closed_at ? [{ key: 'closedAt', label: 'Closed', children: `${formatDateTime(g.closed_at)} · ${personName(g.closed_by)}` }] : []),
             ...(g.status_reason ? [{ key: 'reason', label: 'Status reason', children: String(g.status_reason) }] : []),
           ]} />
@@ -110,8 +104,6 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
         </div>
       </div>
     ) },
-    { key: 'budget', label: 'Budget', children: <BudgetTab grantId={g.id} summary={summary} closed={closed} /> },
-    { key: 'spending', label: 'Spending', children: <SpendingTab grantId={g.id} summary={summary} closed={closed} /> },
     { key: 'deliverables', label: <span>Deliverables {summary.deliverables.overdue > 0 && <Status tone="bad">{summary.deliverables.overdue}</Status>}</span>, children: <DeliverablesTab grantId={g.id} summary={summary} closed={closed} /> },
     { key: 'measures', label: 'Measures', children: <MeasuresTab grantId={g.id} closed={closed} canManage={manage} /> },
     { key: 'services', label: <span>Services {flagTotal > 0 && <Status tone={toneOf(summary.flags.review ? 'red' : 'gold')}>{flagTotal}</Status>}</span>, children: <ServicesTab grantId={g.id} summary={summary} closed={closed} /> },

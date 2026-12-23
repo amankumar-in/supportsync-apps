@@ -14,7 +14,7 @@ import { caseloadText, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Notice, Status } from '../../../ui/Page';
 
-interface Assignable { user_id: string; name: string; title: string | null; role: string; languages: string[]; in_program: boolean | null; caseload: number; capacity: number | null; open_slots: number | null; over_capacity: boolean; away_until: string | null; blocked: string | null; warning: string | null }
+interface Assignable { user_id: string; name: string; title: string | null; role: string; languages: string[]; /** Required training is missing: said, and never a reason to refuse. */ training: boolean; in_program: boolean | null; caseload: number; capacity: number | null; open_slots: number | null; over_capacity: boolean; away_until: string | null; blocked: string | null; warning: string | null }
 
 export function AssignCareManager({ episode }: { episode: RecordRow }) {
   const { can } = useMeta();
@@ -55,9 +55,9 @@ function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => 
             { title: 'Caseload', key: 'c', align: 'right', sorter: (a, b) => a.caseload - b.caseload, render: (_, p) => <span className={p.over_capacity ? 'wf-late' : undefined}>{caseloadText(p.caseload, p.capacity)}</span> },
             { title: 'Open slots', key: 'o', align: 'right', sorter: (a, b) => (a.open_slots ?? -1) - (b.open_slots ?? -1), render: (_, p) => p.open_slots ?? '' },
             { title: 'Languages', key: 'l', responsive: ['md'], render: (_, p) => p.languages.join(', ') },
-            { title: 'Status', key: 's', render: (_, p) => (p.blocked ? <Status tone="bad">Blocked</Status> : p.away_until ? <Status tone="warn">Out until {formatDate(p.away_until)}</Status> : p.over_capacity ? <Status tone="warn">At capacity</Status> : p.warning ? <Status tone="warn">Credential expired</Status> : p.in_program === false && programStaffed ? <Status tone="none">Not in program</Status> : <Status tone="good">Available</Status>) },
+            { title: 'Status', key: 's', render: (_, p) => (p.blocked ? <Status tone="bad">Blocked</Status> : p.away_until ? <Status tone="warn">Out until {formatDate(p.away_until)}</Status> : p.over_capacity ? <Status tone="warn">At capacity</Status> : p.warning ? <Status tone="warn">{p.training ? 'Training missing' : 'Credential expired'}</Status> : p.in_program === false && programStaffed ? <Status tone="none">Not in program</Status> : <Status tone="good">Available</Status>) },
             { title: 'Details', key: 'd', responsive: ['lg'], render: (_, p) => <Typography.Text type="secondary">{p.blocked ?? p.warning ?? ''}</Typography.Text> },
-            { title: 'Actions', key: 'a', render: (_, p) => <Button size="small" type={p.blocked || p.over_capacity ? 'default' : 'primary'} disabled={Boolean(p.blocked) || p.user_id === episode.care_manager_id} loading={busy === p.user_id} onClick={() => void assign(p)}>Assign</Button> },
+            { title: 'Actions', key: 'a', render: (_, p) => <Button size="small" disabled={Boolean(p.blocked) || p.user_id === episode.care_manager_id} loading={busy === p.user_id} onClick={() => void assign(p)}>Assign</Button> },
           ] as Array<TableColumnType<Assignable>>).filter((c) => !['o', 'l', 'd'].includes(String(c.key)) || list.data!.people.some((p) => (c.key === 'o' ? p.open_slots !== null : c.key === 'l' ? p.languages.length > 0 : Boolean(p.blocked ?? p.warning))))} />
       )}
     </Modal>

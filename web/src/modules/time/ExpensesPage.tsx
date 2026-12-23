@@ -56,7 +56,7 @@ function Mine({ rows, onOpen }: { rows: Expense[]; onOpen: (e: Expense) => void 
   );
 }
 function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; expense: Expense; onClose: () => void; onEdit: () => void }) {
-  const pick = usePick(); const act = useActions(); const { modal } = App.useApp(); const mine = view.mine.some((x) => x.id === e.id); const [deny, setDeny] = useState(false); const [line, setLine] = useState<string>(); const lines = view.budget_lines.filter((l) => l.grant_id === e.grant_id); const decide = !mine && e.status === 'submitted';
+  const pick = usePick(); const act = useActions(); const { modal } = App.useApp(); const mine = view.mine.some((x) => x.id === e.id); const [deny, setDeny] = useState(false); const decide = !mine && e.status === 'submitted';
   const run = (path: string, json: unknown, done: string) => void act.save(() => api(`/api/time/expenses/${path}`, { json }), done);
   const remove = () => modal.confirm({ title: `Delete ${e.number}?`, content: 'This cannot be undone.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act.save(() => api(`/api/time/expenses/${e.id}`, { method: 'DELETE' }), 'Expense deleted').then((ok) => { if (ok) onClose(); }) });
   return (
@@ -64,7 +64,7 @@ function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; exp
       <div className="ss-drawer-footer">
         {mine && open(e) && <><Button danger onClick={remove}>Delete</Button><Button onClick={onEdit}>Edit</Button><Button type="primary" onClick={() => run('submit', { ids: [e.id] }, 'Submitted for approval')}>Submit</Button></>}
         {mine && e.status === 'submitted' && <Button onClick={() => run(`${e.id}/withdraw`, {}, 'Expense withdrawn')}>Withdraw</Button>}
-        {decide && <><Button onClick={() => setDeny(true)}>Return</Button><Button type="primary" onClick={() => run(`${e.id}/decide`, { approve: true, budget_line_id: line }, 'Expense approved')}>Approve</Button></>}
+        {decide && <><Button onClick={() => setDeny(true)}>Return</Button><Button type="primary" onClick={() => run(`${e.id}/decide`, { approve: true }, 'Expense approved')}>Approve</Button></>}
       </div>
     ) : null}>
       <div className="tm-stack">
@@ -75,7 +75,6 @@ function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; exp
           ...(e.receipt_name ? [['Receipt', <Button type="link" size="small" icon={<Icon name="file" />} onClick={() => void act.download(`/api/time/expenses/${e.id}/receipt`)}>{e.receipt_name}</Button>] as [string, ReactNode]] : e.type === 'mileage' ? [] : [['Receipt', 'None'] as [string, ReactNode]]),
           ...(e.submitted_at ? [['Submitted', formatDateTime(e.submitted_at)] as [string, ReactNode]] : []), ...(e.status === 'approved' ? [['Approved', `${e.decided_by}, ${formatDateTime(e.decided_at)}`] as [string, ReactNode]] : []), ...(e.grant_expense_id ? [['Grant budget', 'Posted'] as [string, ReactNode]] : []), ...(e.exported_at ? [['Exported', formatDateTime(e.exported_at)] as [string, ReactNode]] : []),
         ]} />
-        {decide && lines.length > 0 && <label className="tm-field"><span>Post to grant budget line (optional)</span><Select allowClear value={line} onChange={setLine} options={lines.map((l) => ({ value: l.id, label: [l.code, l.name].filter(Boolean).join(' ') }))} /></label>}
       </div>
       {deny && <Reason title="Return this expense" ok="Return" label="Comments" onClose={() => setDeny(false)} send={(note) => api(`/api/time/expenses/${e.id}/decide`, { json: { approve: false, note } })} />}
     </Drawer>

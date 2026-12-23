@@ -2,7 +2,7 @@
 // with a duplicate-funding check on every link: a service paid by a health plan and also counted or charged to a grant is
 // shown for a person to review. The check never changes a claim or a figure.
 import { ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Space, Switch, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../../lib/api';
@@ -75,7 +75,6 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
                 { title: 'Claim', dataIndex: 'claim_number', render: (v: string | null) => v ?? '—' },
                 { title: 'Relation', dataIndex: 'kind', render: (v: string) => <PickTag list="grant_allocation_kind" value={v} /> },
                 { title: 'Amount charged', dataIndex: 'amount', align: 'right', render: (v: number | null) => (v === null ? '—' : <Money value={v} />) },
-                { title: 'Budget line', dataIndex: 'budget_line_name', render: (v: string | null) => v ?? '—' },
                 {
                   title: 'Duplicate funding check', key: 'check', sorter: (a, b) => (a.flag_level === 'review' ? 2 : a.flag_level ? 1 : 0) - (b.flag_level === 'review' ? 2 : b.flag_level ? 1 : 0),
                   render: (_, s) => (s.removed_at ? <Status tone="none">Removed</Status>
@@ -91,13 +90,13 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
           );
         }}
       </Loaded>
-      <LinkModal grantId={grantId} summary={summary} open={linking} onClose={() => setLinking(false)} onLinked={(r) => { setResult(r.flag ? { type: 'warning', text: `Service linked. ${String(r.flag.message ?? summary.flags.message)} ${r.flag.detail ?? ''}`.trim() } : { type: 'success', text: 'Service linked. No duplicate funding found.' }); refresh(); }} />
+      <LinkModal grantId={grantId} open={linking} onClose={() => setLinking(false)} onLinked={(r) => { setResult(r.flag ? { type: 'warning', text: `Service linked. ${String(r.flag.message ?? summary.flags.message)} ${r.flag.detail ?? ''}`.trim() } : { type: 'success', text: 'Service linked. No duplicate funding found.' }); refresh(); }} />
       <ActionModal request={action} onClose={() => setAction(null)} />
     </div>
   );
 }
 
-function LinkModal({ grantId, summary, open, onClose, onLinked }: { grantId: string; summary: GrantSummary; open: boolean; onClose: () => void; onLinked: (r: Linked) => void }) {
+function LinkModal({ grantId, open, onClose, onLinked }: { grantId: string; open: boolean; onClose: () => void; onLinked: (r: Linked) => void }) {
   const [form] = Form.useForm();
   const kind = Form.useWatch('kind', form);
   const [busy, setBusy] = useState(false);
@@ -108,7 +107,7 @@ function LinkModal({ grantId, summary, open, onClose, onLinked }: { grantId: str
     try { v = await form.validateFields(); } catch { return; }
     setBusy(true); setError(null);
     try {
-      const r = await fundingPost<Linked>(`/grants/${grantId}/services`, { service_line_id: v.service_line_id, kind: v.kind, amount: v.kind === 'charged_to' ? v.amount ?? null : null, budget_line_id: v.budget_line_id ?? null, note: v.note?.trim() || null });
+      const r = await fundingPost<Linked>(`/grants/${grantId}/services`, { service_line_id: v.service_line_id, kind: v.kind, amount: v.kind === 'charged_to' ? v.amount ?? null : null, note: v.note?.trim() || null });
       onLinked(r); close();
     } catch (e) { setError(e instanceof ApiError ? e.message : errorText(e)); }
     finally { setBusy(false); }
@@ -120,7 +119,6 @@ function LinkModal({ grantId, summary, open, onClose, onLinked }: { grantId: str
         <Form.Item name="service_line_id" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><LookupInput object="service_line" /></Form.Item>
         <Form.Item name="kind" label="Relation" rules={[{ required: true, message: 'Relation is required.' }]}><PicklistInput picklist="grant_allocation_kind" /></Form.Item>
         {kind === 'charged_to' && <Form.Item name="amount" label="Amount charged" rules={[{ required: true, message: 'Amount charged is required.' }]}><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>}
-        <Form.Item name="budget_line_id" label="Budget line"><Select allowClear placeholder="Select" showSearch={{ optionFilterProp: 'label' }} options={summary.budget.lines.map((l) => ({ value: l.id, label: `${l.code ? `${l.code} ` : ''}${l.name}` }))} /></Form.Item>
         <Form.Item name="note" label="Note"><Input maxLength={300} /></Form.Item>
       </Form>
     </Modal>

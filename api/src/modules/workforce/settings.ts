@@ -18,8 +18,6 @@ export interface WorkforceSettings {
   trainingReminderDays: number[];
   /** Days an uploaded certificate that waits for verification keeps access open. Research default, not confirmed. */
   pendingCertificateGraceDays: number;
-  /** When on, other modules are told to refuse member work until gate-blocking trainings are complete. */
-  trainingGateOn: boolean;
   /** Days between CAQH profile attestations. No value is assumed until the agency enters one. */
   caqhAttestationDays: number | null;
   /** Months between recredentialing reviews. */
@@ -37,7 +35,7 @@ export interface WorkforceSettings {
 }
 
 export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
-  reminderDays: [90, 60, 30], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14, trainingGateOn: false,
+  reminderDays: [90, 60, 30], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14,
   caqhAttestationDays: null, recredentialMonths: 36, screeningEveryDays: 30, screeningLists: ['oig_leie', 'sam', 'medi_cal_suspended'],
   supervisionCategories: ['individual_supervision', 'group_supervision'], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null, timeOffNeedsApproval: true, confirmations: {},
 };

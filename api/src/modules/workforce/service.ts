@@ -13,7 +13,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
 import { readableDay,
-  addDays, addMonths, blocksAccess, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
+  addDays, addMonths, neededFirst, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
@@ -295,13 +295,13 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
       const reqs = data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, scopeOf(p)));
       const assignment = data.assignments.find((a) => a.user_id === p.user_id && a.course_id === course.id && ['assigned', 'in_progress'].includes(String(a.status)));
       const cell = matrixCell(reqs, mine, course.id, dayOf(assignment?.due_date), data.today);
-      cells[course.id] = { ...cell, blocking: reqs.some(blocksAccess) };
+      cells[course.id] = { ...cell, blocking: reqs.some(neededFirst) };
       totals[cell.status] = (totals[cell.status] ?? 0) + 1;
       if (reqs.some((r) => requirementStatus(r) === 'confirmed')) { required += 1; if (cell.status === 'complete') done += 1; }
     }
     return { user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, role_key: p.role_key, cells, required, done, percent: required ? Math.round((done / required) * 100) : null };
   });
-  return { today: data.today, courses, rows, totals, canManage: manage, gateOn: data.settings.trainingGateOn };
+  return { today: data.today, courses, rows, totals, canManage: manage };
 }
 
 export async function myTraining(ctx: Ctx, userId: string) {
@@ -317,7 +317,7 @@ export async function myTraining(ctx: Ctx, userId: string) {
     const req = reqs.find((r) => r.id === a.requirement_id) ?? reqs[0];
     const cell = matrixCell(reqs.length ? reqs : [], mine, String(a.course_id), dayOf(a.due_date), data.today);
     const due = dayOf(a.due_date);
-    const blocking = reqs.some(blocksAccess);
+    const blocking = reqs.some(neededFirst);
     const status = reqs.length ? cell.status : due && due < data.today ? 'overdue' : 'due';
     const group = cell.status === 'pending_verification' ? 'pending' : blocking ? 'blocking' : status === 'overdue' ? 'overdue' : status === 'to_confirm' || status === 'recommended' || (a.label !== 'required' && !reqs.some((r) => requirementStatus(r) === 'confirmed')) ? 'recommended' : due && daysBetween(data.today, due) <= 30 ? 'due_soon' : String(a.status) === 'in_progress' ? 'in_progress' : 'assigned';
     return {
@@ -661,11 +661,13 @@ export async function timeOffOverview(ctx: Ctx) {
     can_decide: r.status === 'pending' && r.user_id !== ctx.user.id && (all || r.supervisor_user_id === ctx.user.id),
   });
   const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);
+  // Colleagues of the same supervisor who are off, or have asked to be, on these days.
+  const alsoOff = (v: { id: string; user_id: string; start_date: string; end_date: string }) => { const boss = rows.find((r) => String(r.id) === v.id)?.supervisor_user_id; return rows.filter((r) => r.user_id !== v.user_id && r.supervisor_user_id === boss && ['approved', 'pending'].includes(String(r.status)) && dayOf(r.start_date)! <= v.end_date && dayOf(r.end_date)! >= v.start_date).map((r) => ({ id: String(r.id), person: String(r.person), start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, pending: r.status === 'pending' })); };
   const year = today.slice(0, 4);
   const taken: Record<string, number> = {};
   for (const r of visible.filter((v) => v.user_id === ctx.user.id && v.status === 'approved' && v.start_date.startsWith(year))) taken[String(r.type)] = (taken[String(r.type)] ?? 0) + r.days;
   return {
-    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: await Promise.all(visible.filter((v) => v.can_decide).map(async (v) => ({ ...v, appointments: v.event_id ? (await affectedBy(ctx, v.event_id)).length : 0 }))),
+    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: await Promise.all(visible.filter((v) => v.can_decide).map(async (v) => ({ ...v, appointments: (v.event_id ? await affectedBy(ctx, v.event_id) : []).map((e) => ({ id: String(e.instance_id ?? e.id), at: String(e.start_at), title: String(e.title ?? 'Appointment') })), also_off: alsoOff(v) }))),
     upcoming: visible.filter((v) => v.status === 'approved' && v.end_date >= today), all: all ? visible : [], takenThisYear: taken,
   };
 }

@@ -72,7 +72,6 @@ export function FundingHome() {
                   { title: 'Period', key: 'period', sorter: (a, b) => String(a.period_end ?? '').localeCompare(String(b.period_end ?? '')), render: (_, g) => <span className="ss-nowrap">{formatDate(g.period_start)} to {formatDate(g.period_end)}</span> },
                   { title: 'Award', key: 'award', align: 'right', sorter: (a, b) => Number(a.award_amount ?? 0) - Number(b.award_amount ?? 0), render: (_, g) => <Money value={g.award_amount} /> },
                   { title: 'Spent', key: 'spent', align: 'right', sorter: (a, b) => a.actual - b.actual, render: (_, g) => <Money value={g.actual} /> },
-                  { title: 'Remaining', key: 'remaining', align: 'right', sorter: (a, b) => (Number(a.award_amount ?? a.budgeted) - a.actual) - (Number(b.award_amount ?? b.budgeted) - b.actual), render: (_, g) => <Money value={Number(g.award_amount ?? g.budgeted) - g.actual} strong /> },
                   {
                     title: 'Burn rate', key: 'burn', width: 200, sorter: (a, b) => (pace(a, data.today).used ?? -1) - (pace(b, data.today).used ?? -1),
                     render: (_, g) => {
@@ -110,9 +109,6 @@ export function FundingHome() {
                   { title: 'Due', key: 'due', sorter: (a, b) => a.due_date.localeCompare(b.due_date), render: (_, d) => <DeadlineTag date={d.due_date} /> },
                 ]}
               />
-              {data.settings.budgetAlertPercent !== null && t.budget_alerts > 0 && (
-                <Status tone="warn">{t.budget_alerts} over the {data.settings.budgetAlertPercent}% budget alert</Status>
-              )}
             </>
           );
         }}

@@ -45,7 +45,7 @@ list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possi
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
-list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video, PDF or module)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
+list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
 list('wf_training_owner', 'Owner type', [c('internal', 'Agency'), c('plan', 'A health plan'), c('law', 'Law or regulation'), c('other', 'Other')]);
 list('wf_course_status', 'Course status', [c('active', 'Active', 'green'), c('draft', 'Draft', 'default'), c('retired', 'Retired', 'default', true)], true);
 list('wf_requirement_label', 'Requirement', [c('required', 'Required', 'red'), c('recommended', 'Recommended', 'blue'), c('ce', 'Continuing education (recorded only)', 'default')], true);
@@ -269,7 +269,6 @@ defineObject({
   sections: [
     { key: 'main', label: 'Course', columns: 3, fields: ['number', 'title', 'issuer', 'owner_type', 'category', 'format', 'link', 'language', 'hours', 'recurrence_months', 'status', 'pack'] },
     { key: 'version', label: 'Version', columns: 3, fields: ['version', 'material_change'] },
-    { key: 'quiz', label: 'Quiz', columns: 3, fields: ['quiz_form_id', 'pass_mark', 'attempt_limit'] },
     { key: 'text', label: 'Description', columns: 1, fields: ['description', 'note', 'attestation_text'] },
   ],
   listColumns: ['title', 'issuer', 'owner_type', 'category', 'format', 'hours', 'recurrence_months', 'version', 'status'],
@@ -300,7 +299,7 @@ defineObject({
     bool('candidate_required', 'Proposed requirement', { }),
     multi('roles', 'Roles', 'wf_role', { }), ref('program_id', 'Program', 'program'), ref('payer_id', 'Payer', 'payer'),
     num('due_days', 'Due after start (days)', { min: 0, max: 730 }), bool('due_before_first_contact', 'Due before first member contact'),
-    bool('gate_blocking', 'Blocks member record access', { help: 'Needs a confirmed source and Privacy Officer approval.' }),
+    bool('gate_blocking', 'Needed before a case is assigned', { help: 'Whoever assigns a case is told when it is missing. Only for a requirement with a confirmed source.' }),
     user('gate_approved_by', 'Blocking approved by', { readOnly: true }), datetime('gate_approved_at', 'Blocking approval date', { readOnly: true }),
     pick('source_type', 'Source type', 'wf_source_type'), text('source_title', 'Source title'), text('source_section', 'Source section'), text('source_url', 'Source reference'),
     date('source_checked_on', 'Source check date'), user('source_checked_by', 'Source checked by'), user('source_verified_by', 'Source verified by', { readOnly: true }), date('source_verified_on', 'Source verification date', { readOnly: true }),
@@ -310,7 +309,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Requirement', columns: 3, fields: ['number', 'course_id', 'label', 'candidate_required', 'roles', 'program_id', 'payer_id', 'due_days', 'due_before_first_contact', 'active', 'note'] },
     { key: 'source', label: 'Source', columns: 3, fields: ['source_type', 'source_title', 'source_section', 'source_url', 'source_checked_on', 'source_checked_by', 'source_verified_by', 'source_verified_on', 'source_changed', 'status'] },
-    { key: 'gate', label: 'Access', columns: 3, fields: ['gate_blocking', 'gate_approved_by', 'gate_approved_at'] },
+    { key: 'gate', label: 'Before work with members', columns: 3, fields: ['gate_blocking'] },
   ],
   listColumns: ['number', 'course_id', 'label', 'status', 'roles', 'program_id', 'payer_id', 'due_days', 'gate_blocking', 'active'],
   hooks: {

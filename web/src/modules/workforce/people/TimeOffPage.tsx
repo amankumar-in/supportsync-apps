@@ -5,9 +5,9 @@ import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { agencyToday, formatDate } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
@@ -19,7 +19,7 @@ import { toneOf } from '../../../ui/tone';
 import { Choose } from '../../../ui/Choose';
 import { Count, Notice, Status } from '../../../ui/Page';
 
-interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: number }
+interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: Array<{ id: string; at: string; title: string }>; /** Colleagues who are off or asked to be on these days. */ also_off?: Array<{ id: string; person: string; start_date: string; end_date: string; pending: boolean }> }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
 
 const STATUS_COLOR: Record<string, string | undefined> = { pending: 'gold', approved: 'green', declined: 'red', cancelled: undefined };
@@ -108,6 +108,7 @@ function Decide({ rows }: { rows: Request[] }) {
   const refresh = useWorkforceRefresh();
   const act = useActions();
   const [deciding, setDeciding] = useState<{ row: Request; approve: boolean } | null>(null);
+  const [visits, setVisits] = useState<Request | null>(null);
   const [form] = Form.useForm<{ note: string }>();
   const decide = (row: Request, approve: boolean, note?: string) => act.save(() => api(`/api/workforce/time-off/${row.id}/decide`, { json: { approve, note } }), approve ? 'Request approved' : 'Request denied').then((ok) => { if (ok) refresh(); return ok; });
   return (
@@ -118,7 +119,7 @@ function Decide({ rows }: { rows: Request[] }) {
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
           { title: 'Dates', key: 'd', defaultSortOrder: 'ascend', sorter: (a, b) => a.start_date.localeCompare(b.start_date), render: (_, r) => range(r) },
           { title: 'Days', dataIndex: 'days', align: 'right' },
-          { title: 'Appointments', key: 'v', align: 'right', render: (_, r) => r.appointments || '' }, { title: 'Reason', dataIndex: 'reason' },
+          { title: 'Appointments', key: 'v', render: (_, r) => (r.appointments?.length ? <Button size="small" type="link" onClick={() => setVisits(r)}>{count(r.appointments.length, 'appointment')}</Button> : null) }, { title: 'Also off', key: 'o', render: (_, r) => (r.also_off?.length ? <span className="tm-entries">{r.also_off.map((x) => <span key={x.id}>{x.person}{x.pending ? ' (asked)' : ''}</span>)}</span> : null) }, { title: 'Reason', dataIndex: 'reason' },
           { title: 'Actions', key: 'a', render: (_, r) => (
             <Space wrap size={4}>
               <Button size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: true }); }}>Approve</Button>
@@ -126,15 +127,21 @@ function Decide({ rows }: { rows: Request[] }) {
             </Space>
           ) },
         ]} />
+      <Modal open={Boolean(visits)} title={visits ? `Appointments of ${visits.person}` : ''} footer={<Button onClick={() => setVisits(null)}>Close</Button>} onCancel={() => setVisits(null)}>{visits && <Visits list={visits.appointments ?? []} />}</Modal>
       <Modal open={Boolean(deciding)} title={deciding?.approve ? 'Approve time off' : 'Deny time off'} okText={deciding?.approve ? 'Approve' : 'Deny'} okButtonProps={{ danger: deciding?.approve === false }} onCancel={() => setDeciding(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(deciding!.row, deciding!.approve, v.note?.trim() || undefined)) setDeciding(null); }).catch(() => null)}>
         <p>{deciding?.row.person}, {deciding ? range(deciding.row) : ''}</p>
-        <Notice of={[deciding?.approve && Boolean(deciding.row.appointments) && { tone: 'info', title: `${count(deciding.row.appointments!, 'appointment')} on these days`, why: 'A task to reschedule goes to the staff member.' }]} />
+{deciding && <Notice of={[
+          (deciding.row.also_off?.length ?? 0) > 0 && { tone: 'info', title: `Also off: ${deciding.row.also_off!.map((x) => x.person).join(', ')}` },
+          deciding.approve && (deciding.row.appointments?.length ?? 0) > 0 && { tone: 'info', title: `${count(deciding.row.appointments!.length, 'appointment')} on these days`, why: 'A task to reschedule is made when you approve.', details: <Visits list={deciding.row.appointments!} /> },
+        ]} />}
         <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={deciding?.approve ? [] : [{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
       </Modal>
     </>
   );
 }
+
+const Visits = ({ list }: { list: Array<{ id: string; at: string; title: string }> }) => <ul className="tm-visit-list">{list.map((v) => <li key={v.id}><Link to={`/calendar?event=${encodeURIComponent(v.id)}`} target="_blank">{formatDateTime(v.at)}</Link> {v.title}</li>)}</ul>;
 
 function TeamCalendar({ overview }: { overview: Overview }) {
   const [weeks, setWeeks] = useState(6);

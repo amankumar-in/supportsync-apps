@@ -15,6 +15,7 @@ import { Facts, Fold, Folds, MoreActions, Notice, Status } from '../../ui/Page';
 import { errorText, Loading, useActions, usePick } from '../workforce/people/helpers';
 import { PeriodNav, StateTag } from './shared';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { addDay, at, hm, mealText, type CardView, type Day, type Entry, type Visits } from './types';
 
 const span = (e: { start_at?: string | null; end_at?: string | null }) => `${formatClock(e.start_at)} to ${e.end_at ? formatClock(e.end_at) : 'now'}`;
@@ -32,7 +33,11 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
   const body = (extra: object = {}) => ({ period: card.period.start, ...extra });
   const withdraw = () => modal.confirm({ title: 'Withdraw this time card?', content: 'It goes back to open, and you can change it and submit it again.', okText: 'Withdraw', onOk: () => act.save(() => api('/api/time/card/withdraw', { json: body() }), 'Time card withdrawn') });
   const opened = card.days.find((d) => d.day === day); const t = card.totals;
-  const change = can.edit || can.request;
+  const change = can.edit || can.request; const phone = useSize() === 'phone'; const [all, setAll] = useState(false);
+  const missing = change ? card.days.filter((d) => view.visits[d.day] && !has(d) && !view.requests.some((q) => q.day === d.day && q.status === 'pending')) : [];
+  // On a phone the card opens at this week, with every other day that has something on it.
+  const week = dayjs(view.today).startOf('week'); const quiet = (d: Day) => !has(d) && !view.visits[d.day] && !view.requests.some((q) => q.day === d.day); const near = (d: Day) => !quiet(d) || (dayjs(d.day) >= week && dayjs(d.day) < week.add(7, 'day'));
+  const rows = phone && !all ? card.days.filter(near) : card.days;
   const notes = (d: Day) => [
     ...(d.missing_out ? [<Status key="m" tone="bad">Missing clock-out</Status>] : []), ...d.meals.map((m) => <Status key={m.meal} tone={d.decision ? 'none' : 'warn'}>{mealText(m)}</Status>), ...(d.meals.length && d.decision?.premium ? [<Status key="p" tone="none">Premium owed</Status>] : []),
     ...view.requests.filter((r) => r.day === d.day && r.status === 'pending').map((r) => <Status key={r.id} tone="info">Waiting for approval</Status>),
@@ -54,6 +59,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
         </div>
       </div>
       <Notice of={[
+        ...missing.map((d) => ({ tone: 'warn' as const, title: `${dayjs(d.day).format('dddd, MMM D')}: ${view.visits[d.day]!.count === 1 ? '1 visit' : `${view.visits[d.day]!.count} visits`}, no hours`, why: `${formatClock(view.visits[d.day]!.start)} to ${formatClock(view.visits[d.day]!.end)}`, action: <Button size="small" onClick={() => setAdding(d)}>Add hours</Button> })),
         card.return_note && card.status === 'returned' && { tone: 'warn', title: 'Returned', why: card.return_note },
         card.reopened && !view.mine && { tone: 'warn', title: 'This card changed after it was in a payroll file', why: 'Approve it again and make a new file.' },
         view.mine && view.submit_problem && can.submit && card.days.some(has) && { tone: 'info', title: view.submit_problem },
@@ -63,14 +69,15 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
         ['Hours worked', hm(t.worked)], t.overtime + t.double > 0 && ['Regular', hm(t.regular)], t.overtime > 0 && ['Overtime', hm(t.overtime)], t.double > 0 && ['Double time', hm(t.double)], t.off > 0 && ['Time off and holidays', hm(t.off)], t.premiums > 0 && ['Meal period premiums', t.premiums],
         [card.status === 'approved' ? 'Approved by' : 'Approver', (card.status === 'approved' ? card.approved_by : view.approver) ?? 'None'],
       ]} />
-      <DataTable<Day> rowKey="day" size="middle" pagination={false} dataSource={card.days} opens={{ run: (d) => setDay(d.day), when: (d) => d.day <= view.today || has(d) }} cards={['Time', 'Regular', 'Notes']} rowClassName={(d) => (d.day === view.today ? 'tm-today' : '')}
+      <DataTable<Day> rowKey="day" size="middle" pagination={false} dataSource={rows} opens={{ run: (d) => setDay(d.day), when: (d) => d.day <= view.today || has(d) }} cards={['Time', 'Regular', 'Notes']} rowClassName={(d) => (d.day === view.today ? 'tm-today' : quiet(d) ? 'tm-quiet' : '')}
         columns={[
           { title: 'Date', key: 'd', render: (_, d) => <strong>{dayjs(d.day).format('ddd, MMM D')}</strong> },
-          { title: 'Time', key: 'e', render: (_, d) => { const v = view.visits[d.day]; return has(d) ? <Entries day={d} /> : !v ? null : <span className="tm-visits">{visitsText(v)}{change && <Button size="small" onClick={(e) => { e.stopPropagation(); setAdding(d); }}>Add hours</Button>}</span>; } },
+          { title: 'Time', key: 'e', render: (_, d) => { const v = view.visits[d.day]; return has(d) ? <Entries day={d} /> : !v ? null : <span className="tm-visits">{visitsText(v)}</span>; } },
           { title: 'Regular', key: 'r', align: 'right', render: (_, d) => (d.minutes ? hm(d.hours.regular) : '') },
           ...(t.overtime ? [{ title: 'Overtime', key: 'o', align: 'right' as const, render: (_: unknown, d: Day) => (d.hours.overtime ? hm(d.hours.overtime) : '') }] : []), ...(t.double ? [{ title: 'Double time', key: 'x', align: 'right' as const, render: (_: unknown, d: Day) => (d.hours.double ? hm(d.hours.double) : '') }] : []),
           { title: 'Notes', key: 'n', render: (_, d) => { const x = notes(d); return x.length ? <span className="tm-tags">{x}</span> : null; } },
         ]} />
+      {phone && rows.length + (all ? 1 : 0) !== card.days.length && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Show this week' : 'Show all days'}</Button>}
       {opened && <DayPanel view={view} day={opened} onClose={() => setDay(null)} />}
       {adding && <EntryDialog view={view} day={adding} entry={null} visits={view.visits[adding.day]} onClose={() => setAdding(null)} />}
       {ask && <Ask kind={ask} view={view} onClose={() => setAsk(null)} />}
@@ -81,7 +88,7 @@ function Entries({ day }: { day: Day }) {
   const pick = usePick();
   return (
     <span className="tm-entries">
-      {day.entries.map((e) => <span key={e.id} className={e.kind === 'meal' ? 'tm-meal' : undefined}>{span(e)}{e.kind === 'meal' ? ' · Meal period' : ''}</span>)}
+      {day.entries.map((e, i) => <span key={e.id} className={e.kind === 'meal' ? 'tm-meal' : undefined}>{span(e)}{e.kind === 'meal' ? ' · Meal period' : ''}{i < day.entries.length - 1 && <i className="tm-sep">,</i>}</span>)}
       {day.off.map((o, i) => <span key={`o${i}`}>{o.kind === 'holiday' ? 'Holiday' : pick('time_off_type', o.type)} · {hm(o.minutes)}</span>)}
     </span>
   );

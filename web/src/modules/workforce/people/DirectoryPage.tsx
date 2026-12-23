@@ -1,7 +1,6 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
-// search and filters, and an org chart view built from who reports to whom.
-import { ApartmentOutlined, UnorderedListOutlined } from '@ant-design/icons';
-import { Button, Input, Segmented, Select, Skeleton, Typography } from 'antd';
+// search and filters.
+import { Button, Input, Select, Skeleton, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { formatDate, formatPhone, fromNow } from '../../../lib/format';
@@ -17,7 +16,6 @@ interface OrgNode { person: { userId: string; name: string; title: string | null
 export function DirectoryPage() {
   const { can, meta } = useMeta();
   const [adding, setAdding] = useState(false);
-  const [view, setView] = useState<'list' | 'org'>('list');
   const [q, setQ] = useState('');
   const [role, setRole] = useState<string>();
   const [status, setStatus] = useState<string>('current');
@@ -47,8 +45,8 @@ export function DirectoryPage() {
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (
-    <StaffPageFrame title="Directory" actions={<><Segmented value={view} onChange={(v) => setView(v as 'list' | 'org')} options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'org', icon: <ApartmentOutlined />, label: 'Org chart' }]} />{can('setup.users') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button>}</>}>
-      {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : view === 'org' ? <OrgChart /> : (
+    <StaffPageFrame title="Directory" actions={can('setup.users') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button>}>
+      {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <div className="wf-filters">
             <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
@@ -65,7 +63,8 @@ export function DirectoryPage() {
   );
 }
 
-function OrgChart() {
+/** Not on a screen since 2026-12-23: agencies did not need it. The supervisor stands on each profile. */
+export function OrgChart() {
   const chart = useWorkforce<{ roots: OrgNode[]; count: number }>('org-chart');
   if (chart.isLoading) return <Skeleton active />;
   if (!chart.data?.roots.length) return <Typography.Text type="secondary">No staff</Typography.Text>;

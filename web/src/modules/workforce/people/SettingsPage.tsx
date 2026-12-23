@@ -13,7 +13,7 @@ import { Status } from '../../../ui/Page';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
-  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; trainingGateOn: boolean; caqhAttestationDays: number | null; recredentialMonths: number | null;
+  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
   screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; timeOffNeedsApproval: boolean;
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
@@ -79,7 +79,6 @@ function Body({ data }: { data: Data }) {
       <Card size="small" title="Training">
         {row('Reminder days before due date', <Select mode="tags" aria-label="Reminder days before due date" disabled={!canEdit} value={s.trainingReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('trainingReminderDays', v)} />, 'trainingReminderDays')}
         {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
-        {row('Block member access for incomplete required training', <Switch aria-label="Block member access for incomplete required training" disabled={!canEdit} checked={s.trainingGateOn} onChange={(v) => void patch({ trainingGateOn: v })} />)}
       </Card>
       <Card size="small" title="Supervision and time off">
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}

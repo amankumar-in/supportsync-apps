@@ -1,6 +1,6 @@
 // Funding settings and funding sources. Follows the Setup pages of Salesforce Nonprofit Cloud (alert thresholds and the
 // funding source list that costs and charges are coded to). Defaults are research values until the agency confirms them.
-import { App, Button, Card, Checkbox, Form, InputNumber, Select, Space } from 'antd';
+import { App, Button, Card, Checkbox, Form, Select, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import { useMeta } from '../../../lib/meta';
@@ -44,7 +44,7 @@ function SettingsForm({ settings, canEdit }: { settings: FundingSettings; canEdi
     try { v = await form.validateFields(); } catch { return; }
     setBusy(true); setError(null);
     try {
-      await fundingPut('/settings', { budgetAlertPercent: v.budgetAlertPercent ?? null, budgetAlertConfirmed: Boolean(v.budgetAlertConfirmed), reminderDays: (v.reminderDays ?? []).map(Number), reminderDaysConfirmed: Boolean(v.reminderDaysConfirmed) });
+      await fundingPut('/settings', { budgetAlertPercent: settings.budgetAlertPercent ?? null, budgetAlertConfirmed: Boolean(settings.budgetAlertConfirmed), reminderDays: (v.reminderDays ?? []).map(Number), reminderDaysConfirmed: Boolean(v.reminderDaysConfirmed) });
       message.success('Settings saved'); refresh();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
@@ -53,10 +53,8 @@ function SettingsForm({ settings, canEdit }: { settings: FundingSettings; canEdi
     <Card size="small" title="Alerts and reminders">
       <Notice of={[error && { tone: 'bad', title: error }]} />
       <Notice of={[!canEdit && { tone: 'info', title: 'You can view these settings but not change them.' }]} />
-      <Notice of={[!settings.budgetAlertConfirmed && !settings.reminderDaysConfirmed && { tone: 'warn', title: 'Defaults not confirmed by the agency' }]} />
+      <Notice of={[!settings.reminderDaysConfirmed && { tone: 'warn', title: 'Defaults not confirmed by the agency' }]} />
       <Form form={form} layout="vertical" disabled={!canEdit} className="wf-fund-settings-form">
-        <Form.Item name="budgetAlertPercent" label="Budget alert (% of budget)"><InputNumber min={1} max={200} suffix="%" className="ss-full" /></Form.Item>
-        <Form.Item name="budgetAlertConfirmed" valuePropName="checked"><Checkbox>Budget alert confirmed</Checkbox></Form.Item>
         <Form.Item name="reminderDays" label="Deliverable reminder days"><Select mode="tags" tokenSeparators={[',']} open={false} placeholder="Enter days" /></Form.Item>
         <Form.Item name="reminderDaysConfirmed" valuePropName="checked"><Checkbox>Reminder days confirmed</Checkbox></Form.Item>
         {canEdit && <Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button>}

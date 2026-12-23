@@ -2,7 +2,7 @@
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
 import { SyncOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
+import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -96,7 +96,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
         return (
           <div className="wf-stack">
             {!self && <Notice of={[{ tone: 'info', title: <span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span> }]} />}
-            {d.gate.enforced && !d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
+            {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
             <div className="wf-filters">
               <Typography.Text>{d.items.length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
               <Button icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
@@ -282,7 +282,6 @@ function CoursesTab() {
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [adding, setAdding] = useState(false);
   const pick = usePick();
-  const privacy = can('compliance.manage') || can('privacy.grant_sensitive');
   const done = () => { refresh(); void requirements.refetch(); };
   const missingOf = (r: RecordRow) => REQUIREMENT_FIELDS.filter(([key]) => !r[key]).map(([, label]) => label);
   const columns: ColumnsType<RecordRow> = [
@@ -291,7 +290,7 @@ function CoursesTab() {
     { title: 'Source status', key: 's', render: (_, r) => <Status tone={r.status === 'confirmed' ? 'good' : r.status ? 'warn' : 'none'}>{pick('wf_requirement_status', r.status)}</Status> },
     { title: 'Missing', key: 'm', responsive: ['md'], render: (_, r) => { const m = missingOf(r); return m.length ? <Typography.Text type="secondary" className="wf-missing">{m.join(', ')}</Typography.Text> : r.source_verified_by ? '' : <Typography.Text type="secondary">Pending second verification</Typography.Text>; } },
     { title: 'Roles', key: 'r', responsive: ['lg'], render: (_, r) => (Array.isArray(r.roles) ? (r.roles as string[]).map((x) => pick('wf_role', x)).join(', ') : '') },
-    { title: 'Blocks access', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? (r.gate_approved_by ? <Status tone="bad">Approved</Status> : <Status tone="warn">Pending approval</Status>) : '') },
+    { title: 'Before a case', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? 'Needed' : '') },
     { title: 'Actions', key: 'a', render: (_, r) => {
       const missing = missingOf(r);
       const mine = r.source_checked_by === meta.user.id;
@@ -300,8 +299,6 @@ function CoursesTab() {
         <Space wrap size={4}>
           <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
           {r.status !== 'confirmed' && <Tooltip title={blockedReason}><Button size="small" disabled={Boolean(blockedReason)} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/verify-source`, { json: {} }), 'Source verified').then((ok) => ok && done())}>Verify source</Button></Tooltip>}
-          {privacy && r.gate_blocking === true && !r.gate_approved_by && <Tooltip title={r.status === 'confirmed' ? undefined : 'Only a confirmed requirement set to Required can block access.'}><Button size="small" disabled={r.status !== 'confirmed'} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: true } }), 'Access block approved').then((ok) => ok && done())}>Approve access block</Button></Tooltip>}
-          {privacy && Boolean(r.gate_approved_by) && <Popconfirm title="Remove access block?" okText="Remove" onConfirm={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: false } }), 'Access block removed').then((ok) => ok && done())}><Button size="small" type="link">Remove access block</Button></Popconfirm>}
         </Space>
       );
     } },
