@@ -14,12 +14,12 @@ import './tables.js';
 const T = 'o_conversation';
 /** The person in the member app: the member, or one helper by their contact record. */
 export interface AppPerson { object: 'member' | 'member_contact'; id: string; memberId: string }
-export interface AppMessage { id: string; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
+export interface AppMessage { id: string; category: string | null; assignee_id: string | null; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
 
 /** Secure messages to or from this person. What was stopped or removed never shows. $1 agency, $2 record type, $3 person. */
 const MINE = `from msg_message m join ${T} t on t.id = m.thread_id and t.deleted_at is null join msg_participant p on p.thread_id = m.thread_id and p.ref_object = $2 and p.ref_id = $3
   where m.agency_id = $1 and m.channel = 'secure' and m.deleted_at is null and ((m.direction = 'in' and m.author_ref_id = $3) or (m.direction = 'out' and m.recipient_participant_id = p.id and m.status <> 'blocked'))`;
-const COLUMNS = `m.id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.body, m.read_at, m.created_at, m.attachments,
+const COLUMNS = `m.id, t.category, t.assignee_id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.body, m.read_at, m.created_at, m.attachments,
   (select coalesce(nullif(sa.title, ''), r.name) from membership ms join role r on r.id = ms.role_id left join staff_account sa on sa.agency_id = ms.agency_id and sa.user_id = ms.user_id where ms.agency_id = m.agency_id and ms.user_id = m.author_user_id limit 1) as author_role`;
 
 /** Every message, oldest first. With `ctx`, only from the conversations that staff member may open. */
@@ -52,13 +52,13 @@ async function currentThread(agencyId: string, who: AppPerson, ctx?: Ctx): Promi
   return row ?? null;
 }
 
-async function openThread(agencyId: string, who: AppPerson): Promise<{ threadId: string; participantId: string }> {
+async function openThread(agencyId: string, who: AppPerson, category: string | null = null): Promise<{ threadId: string; participantId: string }> {
   const person = await loadPerson(agencyId, who.object, who.id);
   if (!person) throw notFound('Person');
   const at = now(); const helper = who.object === 'member_contact';
   const [thread] = await query<{ id: string }>(
-    `insert into ${T} (agency_id, subject, status, priority, member_id, linked_object, linked_id, linked_name, message_count, tags, created_at, updated_at) values ($1,$2,'open','normal',$3,$4,$5,$6,0,'{}',$7,$7) returning id`,
-    [agencyId, `Secure message from ${person.name}`.slice(0, 200), who.memberId, helper ? who.object : null, helper ? who.id : null, helper ? person.name : null, at]);
+    `insert into ${T} (agency_id, subject, status, priority, member_id, linked_object, linked_id, linked_name, message_count, tags, category, created_at, updated_at) values ($1,$2,'open','normal',$3,$4,$5,$6,0,'{}',$8,$7,$7) returning id`,
+    [agencyId, `Secure message from ${person.name}`.slice(0, 200), who.memberId, helper ? who.object : null, helper ? who.id : null, helper ? person.name : null, at, category]);
   const participant = await addParticipant(agencyId, thread!.id, { object: who.object, id: who.id }, { primary: true });
   if (person.memberName) await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_at) values ($1,$2,'member',$3,$4,$5) on conflict do nothing`, [agencyId, thread!.id, who.memberId, person.memberName, at]);
   return { threadId: thread!.id, participantId: participant.id };
@@ -74,11 +74,32 @@ export async function mayWrite(agencyId: string, who: AppPerson): Promise<boolea
   return jobMayFinish(agency, 'messaging') && (await currentThread(agencyId, who)) !== null;
 }
 
+/** The message already stored for this key, so that a phone that sends twice adds nothing (PORT-167). */
+export async function sentAlready(agencyId: string, key: string): Promise<string | null> {
+  const [row] = await query<{ id: string }>(`select id from msg_message where agency_id = $1 and meta->>'provider_id' = $2 limit 1`, [agencyId, `app:${key}`]);
+  return row?.id ?? null;
+}
+
+export interface FromApp {
+  /** A reply goes to this conversation, which must be one of this person's. */ threadId?: string | null;
+  /** A new message about this topic starts a conversation of its own, which the team for the topic receives. */ category?: string | null;
+  /** Stores the files against the conversation and says what they are. */ files?: (threadId: string) => Promise<Array<{ id: string; name: string; mime?: string; size?: number }>>;
+  key?: string | null;
+}
+
 /** Written in the member app. It lands in the Inbox like any other message: assigned, counted, and with a notification. */
-export async function fromApp(agencyId: string, who: AppPerson, body: string): Promise<string> {
+export async function fromApp(agencyId: string, who: AppPerson, body: string, more: FromApp = {}): Promise<string> {
   if (!(await mayWrite(agencyId, who))) throw badRequest('Messages can no longer be sent here. Please call your care team.');
-  const { participantId } = (await currentThread(agencyId, who)) ?? (await openThread(agencyId, who));
-  const { messageId } = await receiveInbound(agencyId, { channel: 'secure', from: '', participantId, body });
+  if (more.key) { const before = await sentAlready(agencyId, more.key); if (before) return before; }
+  let to: { threadId: string; participantId: string } | null = null;
+  if (more.threadId) {
+    const [mine] = await query<{ participantId: string }>(`select p.id as "participantId" ${MINE} and m.thread_id = $4 limit 1`, [agencyId, who.object, who.id, more.threadId]);
+    if (!mine) throw notFound('Conversation');
+    to = { threadId: more.threadId, participantId: mine.participantId };
+  }
+  to ??= more.category ? await openThread(agencyId, who, more.category) : (await currentThread(agencyId, who)) ?? (await openThread(agencyId, who));
+  const attachments = more.files ? await more.files(to.threadId) : [];
+  const { messageId } = await receiveInbound(agencyId, { channel: 'secure', from: '', participantId: to.participantId, body, attachments, providerId: more.key ? `app:${more.key}` : undefined });
   return messageId!;
 }
 
