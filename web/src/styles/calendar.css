@@ -49,7 +49,7 @@
 @media print { .cal-no-print { display: none !important; } }
 
 /* ===================== Calendar page ===================== */
-.cal-page { display: flex; flex-direction: column; height: calc(100dvh - 56px); min-height: 480px; background: var(--ant-color-bg-container); }
+.cal-page { display: flex; flex-direction: column; height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 480px; background: var(--ant-color-bg-container); }
 .cal-page-loading { padding: 24px; }
 .cal-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); flex: none; flex-wrap: nowrap; min-width: 0; }
 .cal-brand.ant-typography { margin: 0 12px 0 4px; font-size: 18px; font-weight: 500; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
@@ -67,7 +67,7 @@
 .cal-view-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .cal-view-loading { padding: 24px; }
 .cal-empty.ant-empty { margin: auto; padding: 48px 16px; }
-.cal-fab.ant-btn { position: fixed; right: 18px; bottom: 22px; width: 56px; height: 56px; font-size: 26px; box-shadow: var(--ant-box-shadow); z-index: 20; }
+.cal-fab.ant-btn { position: fixed; right: 18px; bottom: calc(22px + var(--ss-bottom)); width: 56px; height: 56px; font-size: 26px; box-shadow: var(--ant-box-shadow); z-index: 20; }
 .cal-quick-modal .ant-modal-content { padding: 12px 16px; }
 
 /* ----- Side panel ----- */
@@ -431,7 +431,7 @@
   .cal-editor-kinds { padding-inline-start: 16px; }
 }
 @media (max-width: 767px) {
-  .cal-page { height: calc(100dvh - 56px); }
+  .cal-page { height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); }
   .cal-toolbar { gap: 2px; padding: 6px 4px; }
   .cal-title { font-size: 16px; padding-inline: 4px; }
   .cal-today.ant-btn { padding-inline: 8px; }

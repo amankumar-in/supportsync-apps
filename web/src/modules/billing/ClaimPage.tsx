@@ -1,6 +1,6 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
 import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -22,6 +22,7 @@ import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, Wo
 import { MoveBalance, NegativePayment } from './PayerCredits';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+import { Back } from '../../ui/Page';
 
 type Tab = 'lines' | 'facility' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
 const TABS: Tab[] = ['lines', 'facility', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
@@ -166,7 +167,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link> · {label(claim, 'payer_id', 'Payer')} · {formatDate(claim.service_from)}{claim.service_to && claim.service_to !== claim.service_from ? ` – ${formatDate(claim.service_to)}` : ''}{claim.payer_claim_number ? <> · Payer claim <span className="bl-code">{claim.payer_claim_number}</span></> : null}</span>}
       actions={<Space wrap>{primary}{more.length > 0 && <Dropdown menu={{ items: more }} trigger={['click']}><Button icon={<MoreOutlined />} aria-label="More actions">{phone ? '' : 'More'}</Button></Dropdown>}</Space>}
     >
-      <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.claims}>Claims</Link> }, { title: <Link to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`}><PickTag list="claim_status" value={claim.status} /></Link> }, { title: claim.number }]} />
+      <Back to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`} label="Claims" />
 
       <ClaimTagEditor claim={claim} />
       {/* One line of money, as on Waystar's and athenaOne's claim header, so the lines stay in view. */}

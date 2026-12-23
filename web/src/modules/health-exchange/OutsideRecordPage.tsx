@@ -1,10 +1,10 @@
 // One outside record: confirm whose it is, then decide each entry beside what the chart has. Nothing goes into the chart without a
 // person choosing it. Precedent: Epic Care Everywhere, Reconcile Outside Information.
-import { ArrowLeftOutlined, DownOutlined } from '@ant-design/icons';
+import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Result, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { api, ApiError, download } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,6 +17,7 @@ import { RecordSelect } from '../calendar/shared';
 import { CalHost, useCalHost } from '../calendar/host';
 import { Side, StatusTag } from '../foster/CaseFrame';
 import type { Group, Item, PersonOn, RecordDetail, Suggestion } from './types';
+import { Back } from '../../ui/Page';
 
 const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not save. Please try again.');
 const STATES: Record<string, [string, string | undefined]> = { added: ['Added', 'green'], updated: ['Updated', 'green'], in_chart: ['Already in the chart', undefined], left_out: ['Left out', undefined] };
@@ -28,7 +29,7 @@ type Decide = (decisions: Decision[]) => Promise<boolean>;
 export function OutsideRecordPage() { return <CalHost><Review /></CalHost>; }
 
 function Review() {
-  const { id } = useParams(); const navigate = useNavigate(); const { message } = App.useApp(); const { can, personName } = useMeta(); const [problems, setProblems] = useState<string[]>([]); const [open, setOpen] = useState<{ group: Group; item: Item } | null>(null); const [ask, setAsk] = useState<'finish' | 'undo' | 'discard' | null>(null); const [busy, setBusy] = useState<string | null>(null);
+  const { id } = useParams();const { message } = App.useApp(); const { can, personName } = useMeta(); const [problems, setProblems] = useState<string[]>([]); const [open, setOpen] = useState<{ group: Group; item: Item } | null>(null); const [ask, setAsk] = useState<'finish' | 'undo' | 'discard' | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['outside-record', id], queryFn: () => api<RecordDetail>(`/api/health-exchange/records/${id}`) }); const d = q.data; const r = d?.record; const number = String(r?.number ?? '');
   useEffect(() => { setPageTitle(`Outside record ${number}`.trim()); }, [number]);
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
@@ -44,7 +45,7 @@ function Review() {
   return (
     <div className="ss-page ss-record">
       <header className="ss-record-head">
-        <div className="ss-record-title"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => navigate('/clinical/outside-records')} /><div><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title></div></div>
+        <div className="ss-record-title"><Back to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
         <div className="ss-record-actions"><Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>{live && d.member && <Button type="primary" loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}</div>
       </header>
       {problems.length > 0 && <Alert type="error" showIcon closable={{ onClose: () => setProblems([]) }} className="ss-gap-bottom" title={problems.length === 1 ? problems[0] : <ul className="hx-lines">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}

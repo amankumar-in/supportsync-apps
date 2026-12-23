@@ -68,7 +68,7 @@
 .dx-checklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 13px; }
 
 /* Uploads in progress: a panel in the corner, as in Drive. */
-.dx-uploads { position: fixed; right: 20px; bottom: 20px; z-index: 990; width: 380px; max-width: calc(100vw - 24px); background: var(--ant-color-bg-elevated); border-radius: var(--ant-border-radius-lg); box-shadow: var(--ant-box-shadow-secondary); overflow: hidden; }
+.dx-uploads { position: fixed; right: 20px; bottom: calc(20px + var(--ss-bottom)); z-index: 990; width: 380px; max-width: calc(100vw - 24px); background: var(--ant-color-bg-elevated); border-radius: var(--ant-border-radius-lg); box-shadow: var(--ant-box-shadow-secondary); overflow: hidden; }
 .dx-uploads-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: var(--ant-color-fill-tertiary); }
 .dx-uploads-body { max-height: 320px; overflow: auto; }
 .dx-uploads-all { display: grid; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }

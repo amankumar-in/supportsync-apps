@@ -32,7 +32,7 @@
 .ri-missing .ant-input, .ri-missing .ant-select-selector, .ri-missing .ant-picker { border-color: var(--ant-color-warning-border); }
 .ri-chip { margin-left: 6px; font-size: 11px; line-height: 16px; }
 .ri-gap .ant-badge-count { background: var(--ant-color-warning); }
-.ri-save { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
+.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
 .ri-side { display: grid; gap: 12px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; }
 .ri-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; }
 .ri-card h5.ant-typography { margin: 0 0 8px; }

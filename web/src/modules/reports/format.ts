@@ -16,7 +16,7 @@ export const formatMeasure = (value: number | string | null | undefined, measure
 /** Short form for chart axes: 12.5K, $1.2M. */
 export function formatCompact(value: number, format: ValueFormat | undefined): string {
   const text = Math.abs(value) >= 10_000 ? value.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  return format === 'currency' ? `$${text}` : format === 'percent' ? `${text}%` : text;
+  return format === 'currency' ? (value < 0 ? `-$${text.slice(1)}` : `$${text}`) : format === 'percent' ? `${text}%` : text;
 }
 
 /** The color class a value gets from the report's highlight rules (the first rule that matches wins). */

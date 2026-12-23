@@ -1,6 +1,6 @@
 // One batch: the exact 837P file, sending it (or marking it uploaded by hand), and claim by claim what came back.
 import { CloudUploadOutlined, CopyOutlined, DownloadOutlined, EyeOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Descriptions, Input, Modal, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Input, Modal, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
@@ -12,6 +12,7 @@ import { billingPost, fetchText, useBilling, useBillingRefresh, useSettings } fr
 import { BillingPage, copyText, count, errorText, label, Loaded, Money, NoAccess, paths, PickTag, saveText, TestModeTag, usePhone } from './shared';
 import type { Batch, Claim, Submission } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { Back } from '../../ui/Page';
 
 interface BatchDetail { batch: Batch; submissions: Submission[] }
 interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean; message: string }> }
@@ -81,7 +82,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
         </Space>
       )}
     >
-      <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.batches}>Batches</Link> }, { title: batch.number }]} />
+      <Back to={paths.batches} label="Batches" />
       {batch.usage_indicator !== 'Production' && (batch.status === 'prepared' || batch.status === 'test_sent') && <Alert type="warning" showIcon className="ss-gap-bottom" title="Test file (ISA15 = T)" description="Sending records a test only. The claims stay approved until an administrator switches to production in Billing setup, under Connections." />}
       {batch.status === 'prepared' && !byHand && transport && !transport.ok && <Alert type="warning" showIcon className="ss-gap-bottom" title={transport.message} />}
       {batch.status === 'failed' && <Alert type="error" showIcon className="ss-gap-bottom" title="Batch failed" description={batch.error} />}

@@ -1,6 +1,6 @@
 // The report builder: fields on the left, a live preview in the middle, properties on the right.
 // On a tablet or phone the two side panels open as drawers.
-import { AppstoreOutlined, ArrowLeftOutlined, ControlOutlined, DownloadOutlined, FilterOutlined, SaveOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, ControlOutlined, DownloadOutlined, FilterOutlined, SaveOutlined } from '@ant-design/icons';
 import { Alert, App, Badge, Button, Card, Drawer, Dropdown, Form, Grid, Input, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,6 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { emptyDefinition, useReportRun, useReportsHome, useSavedReport, type ReportDefinition, type SavedReport } from './api';
 import { FieldPanel, PropertiesPanel, ReportFilters } from './BuilderPanels';
 import { DetailTable, DrillDrawer, isChart, ReportVisual, ResultNotes, SummaryTable, type DrillTarget } from './ResultView';
+import { Back } from '../../ui/Page';
 
 interface SaveValues { name: string; description?: string | null; folderId?: string | null; visibility: 'private' | 'shared'; sharedRoles?: string[]; outsideSharing?: boolean; note?: string }
 
@@ -131,7 +132,7 @@ export function ReportBuilderPage() {
     <div className="ss-page ss-rb">
       <header className="ss-page-head">
         <div className="ss-rb-head">
-          <Link to={id ? `/reports/${id}` : '/reports'} aria-label="Back"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" /></Link>
+          <Back to={id ? `/reports/${id}` : '/reports'} label={id ? 'Report' : 'Reports'} />
           <div>
             <Typography.Title level={3} className="ss-page-title">{saved.data?.name ?? 'New report'}{dirty && <Tag className="ss-rb-dirty" color="gold">Unsaved</Tag>}</Typography.Title>
             <Typography.Text type="secondary">{root.plural}{saved.data ? ` · Version ${saved.data.version}` : ''}</Typography.Text>

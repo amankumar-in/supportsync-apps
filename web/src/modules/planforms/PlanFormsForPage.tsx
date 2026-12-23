@@ -1,10 +1,10 @@
 // Where a workflow step that says "prepare the plan's form" opens: the plan's forms for that referral, member or case.
-import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Alert, Typography } from 'antd';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import '../../styles/planforms.css';
 import { KIND } from './api';
 import { PlanFormsCard } from './PlanFormsCard';
+import { Back } from '../../ui/Page';
 
 export function PlanFormsForPage() {
   const [params] = useSearchParams();
@@ -15,7 +15,7 @@ export function PlanFormsForPage() {
     <div className="ss-page pf-for">
       <header className="ss-page-head">
         <div>
-          {back && <Link to={back.to} className="pf-back"><ArrowLeftOutlined /> {back.label}</Link>}
+          {back && <Back to={back.to} label={back.label} />}
           <Typography.Title level={3} className="ss-page-title">Plan forms</Typography.Title>
         </div>
       </header>

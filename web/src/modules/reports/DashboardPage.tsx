@@ -1,14 +1,15 @@
 // /dashboards/:id: one dashboard with its title, favorite, schedule, copy and delete.
-import { ArrowLeftOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, HomeOutlined, MoreOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, CopyOutlined, DeleteOutlined, HomeOutlined, MoreOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { App, Button, Dropdown, Result, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import type { SavedDashboard } from './api';
 import { DashboardView } from './Dashboard';
 import { ScheduleDialog } from './Schedules';
+import { Back } from '../../ui/Page';
 
 export function DashboardPage() {
   const { id } = useParams();
@@ -19,7 +20,7 @@ export function DashboardPage() {
   const [schedule, setSchedule] = useState(false);
   const board = useQuery({ queryKey: ['reports', 'dashboard', id], queryFn: () => api<SavedDashboard>(`/api/dashboards/${id}`), retry: false });
   if (board.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (board.error || !board.data) return <div className="ss-page"><Result status="404" title="Dashboard not found" subTitle="It was deleted or isn't shared with you." extra={<Link to="/reports?view=dashboards"><Button type="primary">Back to dashboards</Button></Link>} /></div>;
+  if (board.error || !board.data) return <div className="ss-page"><Result status="404" title="Dashboard not found" subTitle="It was deleted or isn't shared with you." extra={<Back to="/reports?view=dashboards" label="Dashboards" />} /></div>;
   const dashboard = board.data;
   const refresh = () => client.invalidateQueries({ queryKey: ['reports'] });
   const call = async (run: () => Promise<unknown>, done: string) => { try { await run(); message.success(done); await refresh(); } catch (error) { message.error((error as Error).message); } };
@@ -27,7 +28,7 @@ export function DashboardPage() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div className="ss-rb-head">
-          <Link to="/reports?view=dashboards"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to dashboards" /></Link>
+          <Back to="/reports?view=dashboards" label="Dashboards" />
           <div>
             <Typography.Title level={3} className="ss-page-title">{dashboard.name}</Typography.Title>
             <Space wrap size={[6, 4]}>

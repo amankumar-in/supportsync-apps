@@ -1,6 +1,6 @@
 // One signature request. While it is a draft this is the builder (who signs, in what order, how they
 // prove who they are, and where each mark goes on the pages). Once sent it is the tracker.
-import { ArrowLeftOutlined, CheckCircleTwoTone, CloseCircleTwoTone, CopyOutlined, DeleteOutlined, PlusOutlined, SafetyCertificateOutlined, SendOutlined } from '@ant-design/icons';
+import { CheckCircleTwoTone, CloseCircleTwoTone, CopyOutlined, DeleteOutlined, PlusOutlined, SafetyCertificateOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, DatePicker, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Switch, Tag, Timeline, Tooltip, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -15,6 +15,7 @@ import { ChoiceAnswers, PaperSignature } from '../../consents/PaperSignature';
 import { KIND_LABEL, SIGNER_STATUS, type FieldType, type LinkResult, type RequestDetail, type Signer, type SignerInput, type SignerKind, type Suggestion } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
+import { Back } from '../../../ui/Page';
 
 interface DraftSigner extends SignerInput { local: string }
 interface DraftField { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; choice?: string | null }
@@ -194,7 +195,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
     <>
       <header className="ss-page-head">
         <div>
-          <Link to="/documents/signing"><ArrowLeftOutlined /> Signing</Link>
+          <Back to="/documents/signing" label="Signing" />
           <Typography.Title level={3} className="ss-page-title">{request.title} <Tag>Draft</Tag></Typography.Title>
           <Typography.Text type="secondary">{request.number}{detail.document ? ` · ${detail.document.name}` : ''}</Typography.Text>
         </div>
@@ -332,7 +333,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
     <>
       <header className="ss-page-head">
         <div>
-          <Link to="/documents/signing"><ArrowLeftOutlined /> Signing</Link>
+          <Back to="/documents/signing" label="Signing" />
           <Typography.Title level={3} className="ss-page-title">{request.title} <Tag color={status?.color}>{status?.label ?? request.status}</Tag></Typography.Title>
           <Typography.Text type="secondary">{request.number} · {request.progress}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>Member</Link></> : null}{request.document_id ? <> · <Link to={`/documents?doc=${request.document_id}`}>Source document</Link></> : null}</Typography.Text>
         </div>

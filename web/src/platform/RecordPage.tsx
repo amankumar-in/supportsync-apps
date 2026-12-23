@@ -1,6 +1,5 @@
-import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined, HistoryOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Collapse, Descriptions, Dropdown, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -11,6 +10,8 @@ import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import { Icon } from '../ui/Icon';
+import { Columns, Facts, Head, Side, Stages } from '../ui/Page';
 import { extrasFor, layoutFor } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
@@ -76,7 +77,6 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
   const field = def.fields.find((f) => f.key === def.stageField);
   if (!field || field.readOnly) return null;
   const options = (picklist(field.picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, record.pipeline)) || o.value === record[field.key]);
-  const current = options.findIndex((o) => o.value === record[field.key]);
   const open = options.filter((o) => !o.closed);
   const closed = options.filter((o) => o.closed);
   const isClosed = closed.some((o) => o.value === record[field.key]);
@@ -93,18 +93,16 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
   const steps = isClosed ? [...open, closed.find((o) => o.value === record[field.key])!] : [...open, ...(closed.length ? [{ value: '__closed', label: closed.length === 1 ? closed[0]!.label : 'Closed' }] : [])];
   const currentIndex = isClosed ? steps.length - 1 : Math.max(0, open.findIndex((o) => o.value === record[field.key]));
   return (
-    <div className="ss-stage-path">
-      <Steps
-        size="small" type="navigation" current={current < 0 ? 0 : currentIndex} status={isClosed ? 'finish' : 'process'}
-        onChange={canEdit ? (index) => { const step = steps[index]!; if (step.value !== '__closed') move(step.value, step.label); } : undefined}
-        items={steps.map((step) => ({
-          title: step.value === '__closed' && closed.length > 1 && canEdit
-            ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(o.value, o.label) })) }}><span>{step.label} <DownOutlined /></span></Dropdown>
-            : step.label,
-          disabled: step.value === '__closed' && closed.length > 1,
-        }))}
-      />
-    </div>
+    <Stages
+      label={field.label} at={isClosed ? steps.length : currentIndex}
+      items={steps.map((step) => ({
+        key: step.value,
+        label: step.value === '__closed' && closed.length > 1 && canEdit
+          ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(o.value, o.label) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
+          : step.label,
+        onPick: canEdit && step.value !== '__closed' && step.value !== record[field.key] ? () => move(step.value, step.label) : undefined,
+      }))}
+    />
   );
 }
 
@@ -235,62 +233,49 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   return (
     <div className="ss-page ss-record">
-      <Breadcrumb className="ss-breadcrumb" items={[{ title: <Link to={listPath(def)}>{def.plural}</Link> }, { title: record._name || def.label }]} />
-      <header className="ss-record-head">
-        <div className="ss-record-title">
-          <Tooltip title={`Back to ${def.plural.toLowerCase()}`}><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => navigate(listPath(def))} /></Tooltip>
-          <div>
-            <Typography.Text type="secondary" className="ss-record-kind">{def.label}</Typography.Text>
-            <Typography.Title level={3} className="ss-page-title">{record._name || 'Untitled'}</Typography.Title>
-          </div>
-        </div>
-        <div className="ss-record-actions">
-          {extra.actions}
-          {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={() => setEditOpen(true)}>Edit</Button>}
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
-                ...(object === 'member' ? [{ key: 'face-sheet', icon: <PrinterOutlined />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
-                { key: 'activity', icon: <PrinterOutlined />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
-                ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
-              ],
-            }}
-          >
-            <Button aria-label="More actions">More <DownOutlined /></Button>
-          </Dropdown>
-        </div>
-      </header>
-      {highlightFields.length > 0 && (
-        <div className="ss-record-highlights">
-          {highlightFields.map((field) => (
-            <div key={field.key} className="ss-highlight"><span className="ss-highlight-label">{field.label}</span><FieldValue field={field} record={record} compact /></div>
-          ))}
-        </div>
-      )}
-      {def.stageField && <StagePath def={def} record={record} canEdit={canEdit} />}
+      <Head
+        back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'}
+        about={number && number !== record._name ? `${def.label} ${number}` : def.label}
+        actions={(
+          <>
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                  ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
+                  { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
+                  ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+                ],
+              }}
+            >
+              <Button aria-label="More actions" icon={<Icon name="more" />} />
+            </Dropdown>
+            {extra.actions}
+            {canEdit && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
+          </>
+        )}
+      />
       {extra.banner}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={16}>
-          <Card className="ss-record-card">
-            <GroupedTabs
-              object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
-              onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
-              items={[
-                { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
-                ...(extra.tabs ?? []),
-                ...relatedTabs,
-                ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
-                { key: 'history', label: <span><HistoryOutlined /> History</span>, children: <HistoryTab def={def} id={id} /> },
-              ]}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} xl={8}>
-          <Card title="Activity" className="ss-record-card"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Card>
-        </Col>
-      </Row>
+      <Columns side={(
+        <>
+          {highlightFields.length > 0 && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} /></Side>}
+          <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
+        </>
+      )}>
+        {def.stageField && <StagePath def={def} record={record} canEdit={canEdit} />}
+        <GroupedTabs
+          object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
+          onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
+          items={[
+            { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
+            ...(extra.tabs ?? []),
+            ...relatedTabs,
+            ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
+            { key: 'history', label: 'History', children: <HistoryTab def={def} id={id} /> },
+          ]}
+        />
+      </Columns>
       <RecordForm object={object} open={editOpen} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>

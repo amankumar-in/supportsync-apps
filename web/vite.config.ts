@@ -1,11 +1,31 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
 
 // The release shown to support and sent with error reports: the commit when the host gives one, else the build time.
 const release = (process.env.SOURCE_COMMIT ?? process.env.COOLIFY_COMMIT ?? '').slice(0, 9) || new Date().toISOString().slice(0, 16);
 
+/**
+ * One icon family. The Ant Design icon names used by our screens, and the icons inside Ant Design's own controls (arrows,
+ * close buttons, result marks), resolve to src/ui/icons.tsx, which draws them with Phosphor.
+ */
+const bridge = fileURLToPath(new URL('./src/ui/icons.tsx', import.meta.url));
+const oneIconFamily = (): Plugin => ({
+  name: 'one-icon-family',
+  enforce: 'pre',
+  resolveId(id) {
+    if (id === '@ant-design/icons') return bridge;
+    const inside = /^@ant-design\/icons\/es\/icons\/(\w+)$/.exec(id);
+    return inside ? `\0icon:${inside[1]}` : null;
+  },
+  load(id) {
+    return id.startsWith('\0icon:') ? `export { ${id.slice(6)} as default } from ${JSON.stringify(bridge)};` : null;
+  },
+});
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [oneIconFamily(), react()],
+  optimizeDeps: { rolldownOptions: { plugins: [oneIconFamily()] } },
   define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared
   // node_modules/.vite cache let two dev servers overwrite each other's chunks, which loaded two copies of React

@@ -1,20 +1,14 @@
 import { theme as antdTheme, type ThemeConfig } from 'antd';
 
 /**
- * SupportSync visual system. One place for the look.
- * Institutional blue is the action color, deep navy is the frame (side menu, sign-in panel).
- * An agency's own color (Setup > Agency > Branding) replaces the action color only; the frame stays navy.
+ * The Ant Design side of the design standard (docs/engineering.md, "Design standard"). The same colors stand in
+ * styles/tokens.css for our own parts. Blue is for things you press, coral for where you are and what is new or prepared by AI,
+ * crimson for errors and late work only. An agency's own color (Agency profile, Branding) replaces the blue only.
  */
-export const DEFAULT_BRAND = '#1f4e8c';
-/** The second color from the logo. Used sparingly: brand moments and the calendar's current-time line, never for errors. */
+export const DEFAULT_BRAND = '#2a62d6';
 export const ACCENT = '#d4472f';
 
-/** The frame colors. Same in light and dark mode, so they are fixed values, also exposed to CSS in app.css. */
-export const NAVY = '#0b1f3a';
-export const NAVY_DEEP = '#081729';
-export const NAVY_DARK = '#070e19';
-
-const SANS = "'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+const FONT = "'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 function mix(hex: string, base: string, weight: number): string {
   const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -22,114 +16,90 @@ function mix(hex: string, base: string, weight: number): string {
   return `#${a.map((v, i) => Math.round(v * weight + b[i]! * (1 - weight)).toString(16).padStart(2, '0')).join('')}`;
 }
 
-export function buildTheme(primaryColor: string | undefined, dark: boolean, compact: boolean): ThemeConfig {
+/** Neutrals and status colors, the same values as styles/tokens.css. */
+const LIGHT = {
+  ink: '#0b1f3a', text: '#1c2a3d', second: '#4f5d73', third: '#5c6981', faint: '#8592a6', line: '#e3e8ef', control: '#8592a6', edge: '#d0d7e1', hover: '#f6f8fb', sunken: '#f1f4f8', track: '#edf1f6',
+  surface: '#ffffff', raised: '#ffffff', coral: '#d4472f', step: '#cc4029', none: '#eef1f5', mask: 'rgba(16, 28, 48, 0.5)',
+  good: ['#187a4b', '#e6f4ec', '#b5dcc6'], warn: ['#9a5b00', '#fcefd6', '#ecd09c'], bad: ['#b0163f', '#fce8ed', '#eeb4c4'], badDeep: '#8d1031',
+};
+const DARK: typeof LIGHT = {
+  ink: '#f2f5fa', text: '#e4e9f1', second: '#aab5c6', third: '#94a1b5', faint: '#6b7890', line: '#26313f', control: '#6b7890', edge: '#3a475a', hover: '#18212d', sunken: '#1a2430', track: '#1d2733',
+  surface: '#111820', raised: '#1a2430', coral: '#f0785f', step: '#d4563c', none: '#222d3a', mask: 'rgba(4, 8, 14, 0.66)',
+  good: ['#5cc48d', '#12301f', '#23563a'], warn: ['#e3ab4d', '#332610', '#5f4619'], bad: ['#ff8fa6', '#3b1622', '#6e2a3d'], badDeep: '#ffadbe',
+};
+
+/** The blue and its tints. The default blue has hand-chosen steps; an agency's color gets steps mixed from it. */
+function action(chosen: string, dark: boolean, surface: string) {
+  if (chosen.toLowerCase() === DEFAULT_BRAND) {
+    return dark
+      ? { solid: '#3f78e6', hover: '#5b8dee', link: '#86adf5', linkHover: '#a9c5f8', tint: '#17284a', tint2: '#1e3563', edge: '#2a4a86' }
+      : { solid: '#2a62d6', hover: '#1f51bb', link: '#2258c9', linkHover: '#1a48a6', tint: '#eef3fd', tint2: '#dfe8fb', edge: '#bfd2f3' };
+  }
+  // Deep colors vanish on a dark page, so dark mode lifts them until controls meet 3:1 and white button text still meets 4.5:1.
+  const solid = dark ? mix(chosen, '#ffffff', 0.86) : chosen;
+  return {
+    solid, hover: dark ? mix(solid, '#ffffff', 0.86) : mix(solid, '#000000', 0.84), link: dark ? mix(solid, '#ffffff', 0.55) : solid, linkHover: dark ? mix(solid, '#ffffff', 0.45) : mix(solid, '#000000', 0.82),
+    tint: mix(solid, surface, dark ? 0.22 : 0.08), tint2: mix(solid, surface, dark ? 0.3 : 0.15), edge: mix(solid, surface, dark ? 0.5 : 0.32),
+  };
+}
+
+/** `touch` is a tablet or a phone: controls grow to 40 px there (44 px on a phone, in app.css). */
+export function buildTheme(primaryColor: string | undefined, dark: boolean, compact: boolean, touch = false): ThemeConfig {
   const algorithms = [dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
   if (compact) algorithms.push(antdTheme.compactAlgorithm);
-  const chosen = /^#[0-9a-fA-F]{6}$/.test(primaryColor ?? '') ? primaryColor! : DEFAULT_BRAND;
-  // Deep brand colors vanish on a near-black page, so dark mode lifts the brand until controls meet 3:1 and white button text still meets 4.5:1.
-  const brand = dark ? mix(chosen, '#ffffff', 0.86) : chosen;
-  const surface = dark ? '#121821' : '#ffffff';
-  // Ant Design derives muddy tints from deep brand colors, so the light tints are mixed here instead.
-  const tints = {
-    colorPrimaryBg: brand === DEFAULT_BRAND ? '#eef3f9' : mix(brand, surface, dark ? 0.22 : 0.08),
-    colorPrimaryBgHover: mix(brand, surface, dark ? 0.3 : 0.14),
-    colorPrimaryBorder: mix(brand, surface, dark ? 0.5 : 0.32),
-    colorPrimaryBorderHover: mix(brand, surface, dark ? 0.65 : 0.5),
-    colorPrimaryText: dark ? mix(brand, '#ffffff', 0.55) : brand,
-    colorPrimaryTextHover: dark ? mix(brand, '#ffffff', 0.45) : mix(brand, '#000000', 0.82),
-    colorLink: dark ? mix(brand, '#ffffff', 0.55) : brand,
-    colorLinkHover: dark ? mix(brand, '#ffffff', 0.45) : mix(brand, '#000000', 0.82),
-  };
-  // Selected item in the navy menu: the brand color, lifted so it reads on navy.
-  // In dark mode the frame sits darker than the content, so the page does not read inverted.
-  const frame = dark ? NAVY_DARK : NAVY;
-  const navSelected = mix(brand, frame, 0.72);
+  const t = dark ? DARK : LIGHT;
+  const blue = action(/^#[0-9a-fA-F]{6}$/.test(primaryColor ?? '') ? primaryColor! : DEFAULT_BRAND, dark, t.surface);
+  const height = touch ? 40 : compact ? 28 : 32;
+  const shadow = dark ? '0 0 0 1px rgba(255,255,255,.07), 0 14px 32px rgba(0,0,0,.5)' : '0 0 0 1px rgba(16,32,56,.07), 0 4px 10px rgba(16,32,56,.07), 0 14px 32px rgba(16,32,56,.12)';
   return {
     algorithm: algorithms,
     cssVar: { key: 'ss' },
     token: {
-      colorPrimary: brand,
-      ...tints,
-      // Preset hues, muted so charts and colored tags read as one calm, institutional palette rather than library defaults.
-      blue: '#2b5c9a',
-      cyan: '#2a8383',
-      gold: '#b8861f',
-      purple: '#6a5a96',
-      green: '#3c7d52',
-      volcano: '#c4553b',
-      geekblue: '#3e5294',
-      magenta: '#9a4a78',
-      lime: '#76903a',
-      orange: '#c47426',
-      colorInfo: dark ? '#4a8fd6' : '#1f5fa8',
-      colorSuccess: dark ? '#3fa66b' : '#1f7a4a',
-      colorWarning: dark ? '#d39a2c' : '#b26b00',
-      colorError: dark ? '#e0605a' : '#b42318',
-      colorText: dark ? 'rgba(255,255,255,0.88)' : '#16202e',
-      colorTextSecondary: dark ? 'rgba(255,255,255,0.64)' : '#4a5566',
-      colorTextTertiary: dark ? 'rgba(255,255,255,0.56)' : '#5f6977',
-      colorTextPlaceholder: dark ? 'rgba(255,255,255,0.5)' : '#6b7585',
-      colorTextQuaternary: dark ? 'rgba(255,255,255,0.4)' : '#8a93a0',
+      colorPrimary: blue.solid, colorPrimaryHover: blue.hover, colorPrimaryActive: blue.hover, colorPrimaryBg: blue.tint, colorPrimaryBgHover: blue.tint2, colorPrimaryBorder: blue.edge, colorPrimaryBorderHover: blue.solid,
+      colorPrimaryText: blue.link, colorPrimaryTextHover: blue.linkHover, colorPrimaryTextActive: blue.linkHover, colorLink: blue.link, colorLinkHover: blue.linkHover, colorLinkActive: blue.linkHover,
+      // The library's preset names, in our own steps, for colored tags and options an agency picks.
+      blue: '#2a62d6', geekblue: '#4356a8', cyan: '#0f8d7e', green: '#187a4b', lime: '#6b8430', gold: '#a9761a', orange: '#c06a1c', volcano: '#d4472f', red: '#b0163f', magenta: '#9a4a78', purple: '#7a5a9e',
+      colorInfo: blue.solid, colorInfoBg: blue.tint, colorInfoBorder: blue.edge, colorInfoText: blue.link,
+      colorSuccess: t.good[0], colorSuccessBg: t.good[1], colorSuccessBorder: t.good[2], colorSuccessText: t.good[0],
+      colorWarning: t.warn[0], colorWarningBg: t.warn[1], colorWarningBorder: t.warn[2], colorWarningText: t.warn[0],
+      colorError: t.bad[0], colorErrorBg: t.bad[1], colorErrorBorder: t.bad[2], colorErrorText: t.bad[0], colorErrorHover: t.badDeep, colorErrorActive: t.badDeep, colorErrorBorderHover: t.badDeep,
+      colorText: t.text, colorTextHeading: t.ink, colorTextSecondary: t.second, colorTextTertiary: t.third, colorTextDescription: t.third, colorTextPlaceholder: t.third, colorTextQuaternary: t.third, colorTextDisabled: t.faint, colorTextLabel: t.second, colorIcon: t.second, colorIconHover: t.ink,
       // Control edges meet the 3:1 contrast minimum against their surface.
-      colorBorder: dark ? '#66728a' : '#868f9c',
-      colorBorderSecondary: dark ? '#232c38' : '#e6e9ee',
-      colorBgLayout: dark ? '#0e131b' : '#f5f6f8',
-      colorBgContainer: surface,
-      colorBgElevated: dark ? '#1a212c' : '#ffffff',
-      colorFillQuaternary: dark ? 'rgba(255,255,255,0.04)' : '#f6f7f9',
-      borderRadius: 6,
-      borderRadiusSM: 4,
-      borderRadiusLG: 8,
-      fontFamily: SANS,
-      fontSize: 14,
-      fontSizeHeading1: 30,
-      fontSizeHeading2: 24,
-      fontSizeHeading3: 20,
-      fontSizeHeading4: 16,
-      fontSizeHeading5: 14,
-      fontWeightStrong: 600,
-      controlHeight: 34,
-      lineWidthFocus: 2,
-      boxShadow: '0 6px 24px rgba(11,31,58,0.10), 0 2px 6px rgba(11,31,58,0.06)',
-      boxShadowSecondary: '0 6px 24px rgba(11,31,58,0.10), 0 2px 6px rgba(11,31,58,0.06)',
-      boxShadowTertiary: '0 1px 2px rgba(11,31,58,0.06)',
-      motionDurationMid: '0.15s',
-      motionDurationSlow: '0.2s',
+      colorBorder: t.control, colorBorderSecondary: t.line, colorSplit: t.line,
+      colorBgBase: t.surface, colorBgLayout: t.surface, colorBgContainer: t.surface, colorBgElevated: t.raised, colorBgMask: t.mask, colorBgContainerDisabled: t.hover,
+      colorFillQuaternary: t.hover, colorFillTertiary: t.sunken, colorFillSecondary: dark ? '#26313f' : '#e8edf5', colorFill: dark ? '#33404f' : '#d9e0ea', colorFillAlter: t.hover, controlItemBgHover: t.hover, controlItemBgActive: blue.tint, controlItemBgActiveHover: blue.tint2,
+      borderRadius: 6, borderRadiusSM: 4, borderRadiusXS: 3, borderRadiusLG: 8,
+      fontFamily: FONT, fontSize: 14, fontSizeSM: 13, fontSizeLG: 16, fontSizeHeading1: 28, fontSizeHeading2: 28, fontSizeHeading3: 28, fontSizeHeading4: 16, fontSizeHeading5: 14, lineHeightHeading3: 36 / 28, fontWeightStrong: 600,
+      controlHeight: height, controlHeightSM: height - 6, controlHeightLG: height + 6, lineWidthFocus: 2,
+      boxShadow: shadow, boxShadowSecondary: shadow, boxShadowTertiary: dark ? 'none' : '0 1px 2px rgba(16,32,56,.05)',
+      motionDurationMid: '0.15s', motionDurationSlow: '0.2s',
     },
     components: {
-      Layout: { headerBg: surface, headerHeight: 56, headerPadding: '0 16px', siderBg: frame, bodyBg: dark ? '#0e131b' : '#f5f6f8', triggerBg: NAVY_DEEP },
-      Menu: {
-        itemHeight: 34,
-        itemBorderRadius: 6,
-        itemMarginInline: 8,
-        iconSize: 15,
-        itemSelectedBg: tints.colorPrimaryBg,
-        itemSelectedColor: tints.colorPrimaryText,
-        subMenuItemBg: 'transparent',
-        darkItemBg: frame,
-        darkSubMenuItemBg: frame,
-        darkPopupBg: frame,
-        darkItemColor: 'rgba(255,255,255,0.72)',
-        darkItemHoverColor: '#ffffff',
-        darkItemHoverBg: 'rgba(255,255,255,0.06)',
-        darkItemSelectedBg: navSelected,
-        darkItemSelectedColor: '#ffffff',
-        darkGroupTitleColor: 'rgba(255,255,255,0.62)',
-      },
-      Table: { headerBg: surface, headerColor: dark ? 'rgba(255,255,255,0.64)' : '#4a5566', headerSplitColor: 'transparent', headerSortActiveBg: surface, headerSortHoverBg: dark ? '#18202b' : '#f6f8fa', cellPaddingBlockMD: 9, cellPaddingBlock: 11, cellFontSizeMD: 13, rowHoverBg: dark ? '#18202b' : '#f6f8fa', rowSelectedBg: tints.colorPrimaryBg, rowSelectedHoverBg: tints.colorPrimaryBgHover, borderColor: dark ? '#232c38' : '#eceef2', footerBg: surface },
-      Card: { headerFontSize: 14, headerHeight: 46, headerPadding: 16, bodyPadding: 16, extraColor: dark ? 'rgba(255,255,255,0.64)' : '#4a5566' },
-      Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 500 },
-      Tabs: { horizontalItemPadding: '10px 0', titleFontSize: 14, itemSelectedColor: tints.colorPrimaryText, itemHoverColor: tints.colorPrimaryText, itemActiveColor: tints.colorPrimaryText, inkBarColor: dark ? tints.colorPrimaryText : brand, lineWidthBold: 3 },
-      Pagination: { itemActiveColor: tints.colorPrimaryText, itemActiveColorHover: tints.colorPrimaryText, itemActiveBg: tints.colorPrimaryBg },
-      Tag: { defaultBg: dark ? '#1a212c' : '#f0f2f5', defaultColor: dark ? 'rgba(255,255,255,0.8)' : '#2d3848' },
-      Badge: { dotSize: 7 },
-      Empty: { colorTextDescription: dark ? 'rgba(255,255,255,0.56)' : '#5f6977' },
-      Statistic: { titleFontSize: 12, contentFontSize: 28 },
-      Breadcrumb: { linkColor: dark ? 'rgba(255,255,255,0.56)' : '#5f6977', separatorColor: dark ? 'rgba(255,255,255,0.4)' : '#8a93a0' },
-      Input: { activeShadow: `0 0 0 3px ${mix(brand, surface, 0.16)}` },
-      Select: { activeOutlineColor: mix(brand, surface, 0.16) },
-      Segmented: { itemSelectedBg: surface, trackBg: dark ? '#161d27' : '#eef0f3' },
+      Layout: { headerBg: t.surface, headerHeight: 56, headerPadding: 0, siderBg: 'transparent', bodyBg: t.surface },
+      Button: { fontWeight: 600, primaryShadow: 'none', dangerShadow: 'none', defaultShadow: dark ? 'none' : '0 1px 2px rgba(16,32,56,.07)', defaultBorderColor: t.edge, defaultHoverBorderColor: t.control, defaultHoverColor: t.text, defaultHoverBg: t.hover, defaultActiveBorderColor: t.control, defaultActiveColor: t.text, textHoverBg: t.sunken, paddingInline: 14 },
+      Table: { headerBg: t.surface, headerColor: t.third, headerSplitColor: 'transparent', headerBorderRadius: 0, headerSortActiveBg: t.surface, headerSortHoverBg: t.hover, bodySortBg: 'transparent', cellPaddingBlock: 9, cellPaddingInline: 12, cellPaddingBlockMD: 9, cellPaddingInlineMD: 12, cellPaddingBlockSM: 7, cellPaddingInlineSM: 12, cellFontSize: 14, cellFontSizeMD: 14, cellFontSizeSM: 14, rowHoverBg: t.hover, rowSelectedBg: blue.tint, rowSelectedHoverBg: blue.tint2, borderColor: t.line, footerBg: t.surface },
+      Tabs: { horizontalItemPadding: '10px 0', horizontalItemGutter: 24, titleFontSize: 14, itemColor: t.second, itemSelectedColor: t.ink, itemHoverColor: t.ink, itemActiveColor: t.ink, inkBarColor: t.coral, lineWidthBold: 2 },
+      Card: { headerFontSize: 16, headerHeight: 44, headerPadding: 16, bodyPadding: 16, extraColor: t.second },
+      Menu: { itemHeight: height, itemBorderRadius: 6, itemMarginInline: 0, itemSelectedBg: dark ? '#212d3c' : '#e8edf5', itemSelectedColor: t.ink, itemHoverBg: t.sunken, itemColor: t.second, itemBg: 'transparent', subMenuItemBg: 'transparent' },
+      Input: { activeShadow: `0 0 0 3px ${blue.tint2}`, hoverBorderColor: t.second },
+      InputNumber: { hoverBorderColor: t.second, activeShadow: `0 0 0 3px ${blue.tint2}` },
+      Select: { hoverBorderColor: t.second, activeOutlineColor: blue.tint2, optionSelectedBg: blue.tint, optionActiveBg: t.hover, optionSelectedFontWeight: 600 },
+      DatePicker: { hoverBorderColor: t.second, activeShadow: `0 0 0 3px ${blue.tint2}` },
+      Modal: { titleFontSize: 20 },
+      Segmented: { trackBg: t.track, itemColor: t.second, itemSelectedBg: dark ? '#33404f' : '#ffffff', itemSelectedColor: t.ink },
+      Tag: { defaultBg: t.none, defaultColor: t.second },
+      Alert: { defaultPadding: '10px 14px', withDescriptionPadding: '14px' },
+      Steps: { colorPrimary: t.step },
+      Progress: { remainingColor: t.line, defaultColor: blue.solid },
+      Pagination: { itemActiveColor: t.ink, itemActiveColorHover: t.ink, itemActiveBg: 'transparent' },
+      Badge: { dotSize: 8 },
+      Form: { labelColor: t.text, labelFontSize: 14, verticalLabelPadding: '0 0 4px' },
+      Descriptions: { labelColor: t.third },
+      Statistic: { titleFontSize: 13, contentFontSize: 20 },
+      Breadcrumb: { linkColor: t.third, separatorColor: t.faint },
       Drawer: { footerPaddingBlock: 12 },
+      Tooltip: { colorBgSpotlight: dark ? '#33404f' : '#1c2a3d' },
+      Avatar: { colorTextPlaceholder: dark ? '#2a3646' : '#dfe6f0', colorTextLightSolid: dark ? '#d3dbe8' : '#2b3b54' },
     },
   };
 }

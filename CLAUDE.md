@@ -28,12 +28,13 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
-- A page is `<div className="ss-page">` with a head: `ss-page-head` holding `<Typography.Title level={3} className="ss-page-title">`
-  on the left and at most one primary button, last on the right. No subtitle that explains the feature.
-- The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a tab in the area where the work
-  happens, or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
+- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read "Design standard" in
+  `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
+  `ss-page` and `ss-page-head`, which stand in the same frame.
+- The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
+  happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
-- Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Colors only from `var(--ant-…)`, so dark mode works.
+- Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
 - The browser tab names the page and never a person (`lib/title.ts`).
@@ -51,7 +52,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 
 ## Records, forms and panels
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
-  Its own page carries the same head: back arrow, type, name, status tag, then actions.
+  Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."

@@ -37,7 +37,7 @@
 
 .sp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-top: 24px; padding: 16px 0; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
 /* Narrow: once a time is chosen, the button stays in reach at the bottom of the screen. */
-.sp-foot.has-time { position: sticky; bottom: 0; z-index: 2; }
+.sp-foot.has-time { position: sticky; bottom: var(--ss-bottom); z-index: 2; }
 .sp-chosen { flex: 1 0 auto; display: grid; max-width: 100%; color: var(--ant-color-text-secondary); }
 .sp-chosen strong { font-size: 16px; font-weight: 600; color: var(--ant-color-text); }
 .sp-action { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

@@ -53,7 +53,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
       {canAdd && (
         <Form form={form} layout="vertical" className="ss-activity-composer" onFinish={(values) => add.mutate(values)}>
-          <Segmented size="small" value={type} onChange={(value) => setType(String(value))} options={TYPES.map((t) => ({ value: t.value, label: t.label, icon: t.icon }))} />
+          <Segmented size="small" block value={type} onChange={(value) => setType(String(value))} options={TYPES.map((t) => ({ value: t.value, label: t.label }))} />
           {type !== 'note' && contactLog && (
             <div className="ss-activity-contact">
               <Button type="primary" icon={TYPES.find((t) => t.value === type)?.icon} onClick={() => setContact(METHOD[type] ?? 'phone')}>{TYPES.find((t) => t.value === type)?.log}</Button>

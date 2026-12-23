@@ -1,9 +1,9 @@
 // One page for a grievance, incident report, privacy incident or records request: what happened, what is due, and the
 // next step as the one primary button. Precedent: the case file in RLDatix and Symplr (facts on the left, dates and
 // history on the right) and MRO's release-of-information worklist for the records list.
-import { ArrowLeftOutlined, DownOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
@@ -20,6 +20,7 @@ import { AffectedMembers } from './AffectedMembers';
 import { RequestItems } from './RequestItems';
 import { StepDialog, type Dialog } from './StepDialog';
 import { PATHS, type CaseDetail, type OpenStep, type Register, type StepLine } from './types';
+import { Back } from '../../ui/Page';
 
 const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request' };
 const STAGE: Record<string, string> = { privacy_incident: 'stage' };
@@ -120,10 +121,10 @@ export function CasePage() {
     <div className="ss-page ss-record">
       <header className="ss-record-head">
         <div className="ss-record-title">
-          <Tooltip title={`Back to ${def.plural.toLowerCase()}`}><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => navigate(`/compliance?tab=${slug}`)} /></Tooltip>
+          <Back to={`/compliance?tab=${slug}`} label={def.plural} />
           <div>
-            <Typography.Text type="secondary" className="ss-record-kind">{object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label}</Typography.Text>
             <Typography.Title level={3} className="ss-page-title">{number} <Tag color={stage?.color === 'default' ? undefined : stage?.color}>{stage?.label}</Tag>{r.practice === true && <Tag color="purple">Practice exercise</Tag>}{r.priority === 'expedited' && <Tag color="red">Expedited</Tag>}</Typography.Title>
+            <Typography.Text type="secondary" className="ss-record-kind">{object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label}</Typography.Text>
           </div>
         </div>
         <div className="ss-record-actions">

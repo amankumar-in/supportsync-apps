@@ -1,14 +1,15 @@
 // Small building blocks shared by every clinical screen. Styling is in styles/clinical.css (classes start "cl-").
 import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Typography } from 'antd';
 import { useRef, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { errorText } from './api';
 import '../../styles/clinical.css';
+import { Head } from '../../ui/Page';
 
 /** A dropdown value shown as a colored tag with the agency's own label. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
@@ -53,20 +54,8 @@ export function Blank({ children, action }: { children: ReactNode; action?: Reac
 
 /** Page title row with an optional back button and actions. */
 export function PageHead({ title, kind, sub, back, extra, tags }: { title: ReactNode; kind?: ReactNode; sub?: ReactNode; back?: string | (() => void); extra?: ReactNode; tags?: ReactNode }) {
-  const navigate = useNavigate();
-  return (
-    <header className="cl-head">
-      <div className="cl-head-title">
-        {back !== undefined && <Tooltip title="Back"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => (typeof back === 'string' ? navigate(back) : back())} /></Tooltip>}
-        <div className="cl-head-text">
-          {kind && <Typography.Text type="secondary" className="cl-head-kind">{kind}</Typography.Text>}
-          <Typography.Title level={3} className="ss-page-title">{title} {tags}</Typography.Title>
-          {sub && <Typography.Text type="secondary" className="cl-head-sub">{sub}</Typography.Text>}
-        </div>
-      </div>
-      {extra && <div className="cl-head-actions cl-no-print">{extra}</div>}
-    </header>
-  );
+  const about = kind || sub ? <>{kind && <span>{kind}</span>}{sub && <span>{sub}</span>}</> : undefined;
+  return <Head title={title} status={tags} about={about} actions={extra && <div className="pg-actions cl-no-print">{extra}</div>} back={back === undefined ? undefined : typeof back === 'string' ? { to: back, label: 'Back' } : { onBack: back, label: 'Back' }} />;
 }
 
 export const memberPath = (id: string) => `/o/member/${id}`;
