@@ -8,7 +8,7 @@ import { outreachGaps, refuseSecondCareManagement } from '../modules/casework/ca
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { badRequest } from '../lib/errors.js';
-import { count } from '../lib/words.js';
+import { count, plainWords } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
 import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
@@ -666,6 +666,7 @@ defineObject({
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is cancelled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
+      if (!existing && next.source_key) plainWords('A task', next.subject as string, next.description as string);
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
       await taskDefaults(ctx, next, existing);

@@ -499,8 +499,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     const noNeed = Object.fromEntries(['physical_developmental', 'mental_health', 'dementia', 'substance_use', 'ltss', 'oral_health', 'palliative', 'community_social'].map((k) => [k, 'no_need']));
     const relaxed = (ctx: Ctx): Ctx => ({ ...ctx, agency: { ...ctx.agency, settings: { ...ctx.agency.settings, clinical: { carePlanRequiresAssessment: false } } } });
 
-    it('needs a signed assessment first', async () => {
-      expect((await error(() => careplans.createCarePlan(manager, { episodeId: episode.id }))).message).toMatch(/needs a signed assessment first/);
+    it('starts as a draft without an assessment, and says that approval needs one', async () => {
+      const early = await careplans.createCarePlan(manager, { episodeId: episode.id }); expect(early.problems[0]).toMatch(/needs a signed assessment first/);
+      expect((await error(() => careplans.submitCarePlan(manager, early.plan.id as string))).message).toMatch(/needs a signed assessment first/); await engine.deleteRecord(admin, 'care_plan', early.plan.id as string, { system: true });
     });
 
     it('is written, sent for approval, approved by someone else, and then locked', async () => {
@@ -508,23 +509,23 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       planId = created.plan.id;
       expect(created.plan).toMatchObject({ status: 'draft', version: 1, review_cycle_months: 6, author_id: manager.user.id });
       expect((await error(() => careplans.createCarePlan(relaxed(manager), { episodeId: episode.id }))).statusCode).toBe(409);
-      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/Add at least one goal/);
+      expect((await error(() => careplans.submitCarePlan(relaxed(manager), planId))).message).toMatch(/Add at least one goal/);
       const goal = await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'housing', goal: 'I will have a safe, stable place to live.', target_date: rules.addDays(today, 120), member_words: 'I want my own key.' });
       goalId = goal.id;
       expect(goal.member_id).toBe(member.id); expect(goal.lineage_id).toBeTruthy();
       await engine.createRecord(manager, 'care_plan_intervention', { goal_id: goalId, description: 'Complete the housing application with the member.', responsible_type: 'staff', responsible_user_id: manager.user.id, frequency: 'Weekly', due_date: rules.addDays(today, 14) });
       await engine.createRecord(manager, 'care_plan_intervention', { goal_id: goalId, description: 'Bring ID and income papers.', responsible_type: 'member', responsible_name: 'Member' });
       await engine.updateRecord(manager, 'care_plan', planId, { strengths: 'Motivated', member_words: 'I want to stay near my sister.' });
-      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/record “No need identified”/);
+      expect((await error(() => careplans.submitCarePlan(relaxed(manager), planId))).message).toMatch(/record “No need identified”/);
       await engine.updateRecord(manager, 'care_plan', planId, { domains: noNeed });
-      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/whether the member took part/);
+      expect((await error(() => careplans.submitCarePlan(relaxed(manager), planId))).message).toMatch(/whether the member took part/);
       await engine.updateRecord(manager, 'care_plan', planId, { member_participated: true, participation_method: 'in_person', participation_date: today });
-      const view = await careplans.getCarePlan(manager, planId);
+      const view = await careplans.getCarePlan(relaxed(manager), planId);
       expect(view.problems).toEqual([]);
       expect(view.domainCoverage.find((d) => d.key === 'housing')!.state).toBe('goal');
       expect(view.goals[0]!.interventions).toHaveLength(2);
 
-      const sent = await careplans.submitCarePlan(manager, planId);
+      const sent = await careplans.submitCarePlan(relaxed(manager), planId);
       expect(sent.plan).toMatchObject({ status: 'in_review', reviewer_id: supervisor.user.id });
       expect((await error(() => engine.updateRecord(manager, 'care_plan', planId, { strengths: 'Changed' }))).message).toMatch(/waiting for approval/);
       expect((await error(() => engine.updateRecord(manager, 'care_plan_goal', goalId, { goal: 'Changed' }))).message).toMatch(/waiting for approval/);
@@ -532,7 +533,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       await careplans.returnCarePlan(supervisor, planId, 'Add a transportation goal.');
       expect((await careplans.getCarePlan(manager, planId)).plan).toMatchObject({ status: 'returned', return_comment: 'Add a transportation goal.' });
       await engine.updateRecord(manager, 'care_plan', planId, { summary: 'Housing first, transport covered by sister.' });
-      await careplans.submitCarePlan(manager, planId);
+      await careplans.submitCarePlan(relaxed(manager), planId);
       const approved = await careplans.approveCarePlan(supervisor, planId, 'Approved.');
       expect(approved.plan).toMatchObject({ status: 'active', approved_by: supervisor.user.id, approver_name: 'Sam Supervisor', approver_credentials: 'LCSW' });
       expect(String(approved.plan.review_due)).toBe(rules.addMonths(today, 6));
@@ -576,7 +577,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(diff.diff!.goals.changed[0]!.changes.map((c) => c.field)).toEqual(expect.arrayContaining(['target_date']));
       expect(diff.diff!.interventions.added).toHaveLength(1);
       await engine.updateRecord(manager, 'care_plan', draft.plan.id, { member_participated: true });
-      await careplans.submitCarePlan(manager, draft.plan.id);
+      await careplans.submitCarePlan(relaxed(manager), draft.plan.id);
       await careplans.approveCarePlan(supervisor, draft.plan.id);
       const list = await careplans.plansForEpisode(manager, episode.id);
       expect(list.plans.map((p) => [p.version, p.status])).toEqual([[2, 'active'], [1, 'superseded']]);
@@ -592,10 +593,10 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const other = await newMember('1966-06-06');
       const ep = await engine.createRecord(admin, 'episode', { member_id: other.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id }, { system: true });
       const plan = await careplans.createCarePlan(relaxed(manager), { episodeId: ep.id });
-      const [template] = await db.query<{ id: string }>(`select id from o_care_plan_template where agency_id = $1 and title = 'Stable housing'`, [admin.agency.id]);
+      const [template] = await db.query<{ id: string }>(`select id from o_care_plan_template where agency_id = $1 and library_key = 'find_housing'`, [admin.agency.id]);
       const withGoal = await careplans.applyTemplate(manager, plan.plan.id, template!.id);
-      expect(withGoal.goals[0]).toMatchObject({ domain: 'housing', goal: 'I will have a safe, stable place to live.' });
-      expect(withGoal.goals[0]!.interventions).toHaveLength(2);
+      expect(withGoal.goals[0]).toMatchObject({ domain: 'housing', goal: 'Find and move into a safe and stable home.' });
+      expect(withGoal.goals[0]!.interventions).toHaveLength(5);
     });
   });
 
@@ -843,7 +844,6 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('an assessment is completed, signed, reviewed, and can be repeated as a new record', async () => {
       const person = await newMember('1958-09-09');
       const ep = await engine.createRecord(admin, 'episode', { member_id: person.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id, supervisor_id: supervisor.user.id }, { system: true });
-      expect((await error(() => careplans.createCarePlan(manager, { episodeId: ep.id }))).message).toMatch(/needs a signed assessment first/);
       const started = await forms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: person.id, episodeId: ep.id });
       expect(started.response.answers).toMatchObject({ member_name: expect.stringContaining('Zztest'), date_of_birth: '1958-09-09', assessment_date: today });
       const needs = Object.fromEntries(['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative'].map((d) => [`${d}_need`, 'no']));

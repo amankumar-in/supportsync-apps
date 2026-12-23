@@ -29,3 +29,20 @@ export async function finalPlanAssessment(agencyId: string, episodeId: string): 
     `select id, number from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and status in ('finalized', 'sent', 'acknowledged') and deleted_at is null order by finalized_at desc limit 1`, [agencyId, episodeId]);
   return row ?? null;
 }
+
+// Where each area stands on the plan's own assessment form: the box that says no concern, and the text a person wrote about it. Read from the printed
+// forms (page and section); a box or text that is not listed says nothing here. Keys are the areas of the agency's own assessment.
+type Area = [area: string, none: string | null, text: string[]]; const N = 'No Concerns Noted  No Se Observaron Preocupaciones';
+export const ASSESSMENT_AREAS: Record<string, Area[]> = {
+  'FORM-C-EN': [['physical', null, ['Text645', 'Text678', 'Text705']], ['medications', 'Check Box706', ['Text707']], ['palliative', null, ['Text712']], ['behavioral', 'Check Box713', ['Text725']], ['substance', 'Check Box726', ['Text727', 'Text728']], ['cognitive', 'Check Box729', ['Text730']], ['safety', 'Check Box731', ['Text732', 'Text733']], ['functional', 'Check Box734', ['Text735', 'Text736']], ['housing', 'Check Box771', ['Text784', 'Text785']], ['income', 'Check Box787', []], ['food', 'Check Box795', ['Text796']], ['social', 'Check Box797', ['Text802']], ['legal', 'Check Box815', []]],
+  'FORM-C-ENES': [['physical', null, ['Text928', 'Text988']], ['medications', 'Check Box989', ['Text990']], ['palliative', null, ['Text995']], ['behavioral', 'Check Box996', ['Text1008']], ['substance', 'Check Box1009', ['Text1011']], ['cognitive', 'Check Box1012', ['Text1013']], ['safety', 'Check Box1014', ['Text1015', 'Text1016']], ['functional', 'Check Box1017', ['Text1019']], ['housing', 'Check Box1054', []], ['income', 'Check Box1069', []], ['food', 'Check Box1075', ['Text1076']], ['social', 'Check Box1077', ['Text1082']], ['legal', 'Check Box1095', []]],
+  'FORM-H-EN': [['physical', 'Check Box1229', ['Text1228', 'Text1251']], ['medications', 'Check Box1252', ['Text1253']], ['behavioral', 'Check Box1262', ['Text1275']], ['cognitive', 'Check Box1276', ['Text1277']], ['safety', 'Check Box1278', ['Text1279', 'Text1280', 'Text1281']], ['functional', 'Check Box1282', ['Text1283', 'Text1284']], ['housing', 'Check Box1320', ['Text1334', 'Text1335']], ['income', 'Check Box1336', []], ['food', 'Check Box1341', ['Text1342']], ['social', 'Check Box1343', ['Text1356']], ['legal', null, ['Text1369']]],
+  'FORM-H-ENES': [['physical', 'Check Box1490', ['4']], ['medications', 'Check Box1514', ['Text1515']], ['behavioral', `${N}_4`, ['COGNITIVE FUNCTION']], ['cognitive', `${N}_5`, ['7']], ['safety', `${N}_6`, []], ['functional', `${N}_7`, ['Text1537']], ['housing', `${N}_11`, []], ['income', `${N}_12`, []], ['food', `${N}_13`, ['ISOLATION']], ['legal', null, ['14']]],
+};
+/** What a final plan assessment says about each area, in the shape of the agency's own assessment: a need with its words, no need, or nothing. */
+export async function planAssessmentAnswers(agencyId: string, id: string): Promise<{ answers: Record<string, string>; number: string; day: Date | null; text: string }> {
+  const [f] = await query<{ number: string; form_id: string; entries: { text?: Record<string, string>; checks?: Record<string, string> } | null; finalized_at: Date | null }>(`select number, form_id, entries, finalized_at from o_plan_form where agency_id = $1 and id = $2`, [agencyId, id]);
+  const answers: Record<string, string> = {}; const text = f?.entries?.text ?? {}; const checks = f?.entries?.checks ?? {}; const lines: string[] = [];
+  for (const [area, none, texts] of ASSESSMENT_AREAS[f?.form_id ?? ''] ?? []) { const said = texts.map((t) => text[t]?.trim()).filter(Boolean).join(' '); if (said) { answers[`${area}_need`] = 'yes'; answers[`${area}_summary`] = said; lines.push(`${area}: ${said}`); } else if (none && checks[none]) answers[`${area}_need`] = 'no'; }
+  return { answers, number: f?.number ?? '', day: f?.finalized_at ?? null, text: lines.join('\n') };
+}

@@ -29,7 +29,7 @@ const SOURCES: Source[] = [
   { section: 'health', object: 'vital_sign', day: 'agency_day($1, t.taken_at)' }, { section: 'health', object: 'lab_result', day: 't.collected_on', sensitive: true }, { section: 'health', object: 'immunization', day: 'agency_day($1, t.created_at)' },
   { section: 'referral', object: 'referral', day: 'agency_day($1, t.received_at)' }, { section: 'referral', object: 'referral_out', day: 'agency_day($1, t.created_at)' },
   { section: 'consent', object: 'consent', day: 't.signed_on' },
-  { section: 'document', object: 'document', day: 'coalesce(t.document_date, agency_day($1, t.created_at))', sensitive: true, where: `not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
+  { section: 'document', object: 'document', day: 'coalesce(t.document_date, agency_day($1, t.created_at))', sensitive: true, where: `t.kind is distinct from 'record_copy' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
   { section: 'message', object: 'conversation', day: 'agency_day($1, t.created_at)', sensitive: true },
   { section: 'billing', object: 'claim', day: 'agency_day($1, t.created_at)' }, { section: 'billing', object: 'member_statement', day: 'agency_day($1, t.created_at)' },
 ];

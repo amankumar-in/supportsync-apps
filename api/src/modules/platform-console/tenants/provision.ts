@@ -87,6 +87,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null }, operator);
     await ensureStarterAppointmentTypes();
+    await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
     await seedWorkflowDefaults(id);
     if (input.demoRecords) await seedDemo(id, made.roles);

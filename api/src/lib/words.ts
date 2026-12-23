@@ -9,3 +9,11 @@ export const phoneText = (value: string | null | undefined): string => {
   const digits = (value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : (value ?? '');
 };
+
+const INTERNAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\([0-9a-f]{8}\)|(?:^|[\s(:“"])[a-z]+(?:_[a-z0-9]+)+(?=$|[\s):.,;”"])/;
+/** Whether a text for people holds an internal id or a stored code ("rate_not_set"). */
+export const hasInternalWords = (text: string | null | undefined): boolean => INTERNAL.test((text ?? '').replace(/@\[[^\]]*\]\([^)]*\)/g, '').replace(/\b(?:https?:\/\/|\/)\S+/g, ''));
+/** Every task and notification the product writes passes here. A slip stops the tests and is logged in use; the text still goes out. */
+export function plainWords(where: string, ...texts: Array<string | null | undefined>): void {
+  const bad = texts.find(hasInternalWords); if (!bad) return; const message = `${where} shows an internal id or code: ${bad.slice(0, 160)}`; if (process.env.NODE_ENV === 'test') throw new Error(message); console.error(message);
+}

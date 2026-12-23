@@ -117,8 +117,13 @@ export async function calendar(ctx: Ctx, today: string) {
   return items.sort((a, b) => String(a.due).localeCompare(String(b.due)));
 }
 
+/** Who prepares the plan files: the person chosen in the plan file settings while they work here, else somebody whose role prepares files. */
+export async function reportingOwner(agencyId: string): Promise<{ id: string; name: string } | null> {
+  const chosen = (await getSettings(agencyId)).taskAssigneeId; const [who] = await query<{ id: string; name: string }>(`select m.user_id as id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and (m.user_id = $2 or r.permissions @> array['exchange_file.create']::text[]) order by (m.user_id = $2) desc nulls last, (r.key = 'agency_admin') asc, m.created_at limit 1`, [agencyId, chosen]); return who ?? null;
+}
+
 /**
- * The reporting cycle starts with a task. For each file the agency owes a plan, a task is made when its period has
+ * The reporting cycle starts with a task. For each file a plan requires, a task is made when its period has
  * ended (or its date is within a week) and nobody has started the file. One task per file and date; it is not made
  * again once the file exists. The task goes to the person the agency chose for plan files, else to someone who may
  * prepare them.
@@ -127,20 +132,17 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
   const items = (await calendar(ctx, today)) as Array<{ key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; periodStart: string | null; periodEnd: string | null; state: string; file: { id: string } | null; timingConfirmed?: boolean }>;
   const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, 7) && (!i.periodEnd || i.periodEnd < today));
   if (!owed.length) return 0;
-  const settings = await getSettings(ctx.agency.id);
-  const [fallback] = await query<{ user_id: string }>(
-    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.permissions @> array['exchange_file.create']::text[] order by (r.key = 'agency_admin') asc, m.created_at limit 1`, [ctx.agency.id]);
-  const assignee = settings.taskAssigneeId ?? fallback?.user_id ?? null;
+  const assignee = (await reportingOwner(ctx.agency.id))?.id ?? null;
   if (!assignee) return 0;
   let made = 0;
   for (const item of owed) {
     const key = `exchange-report:${item.key}`;
     const [has] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key]);
     if (has) continue;
-    const period = item.periodStart && item.periodEnd ? `${item.periodStart} to ${item.periodEnd}` : 'the period';
+    const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
       subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due < today ? today : item.due, assignee_id: assignee, type: 'follow_up',
-      description: `Due ${item.due}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
+      description: `Due ${words(item.due)}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
       source: 'Plan data files', source_key: key,
     });
     made += 1;
@@ -150,7 +152,7 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
 let reportingTimer: NodeJS.Timeout | null = null;
 
 export async function exchangeRoutes(app: FastifyInstance) {
-  // Every six hours: a task for each file the agency owes a plan and nobody has started.
+  // Every six hours: a task for each required file that nobody has started.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || reportingTimer) return;
     const tick = async () => {

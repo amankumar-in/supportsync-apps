@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { copyClause } from './copy-access.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -75,6 +76,8 @@ function visibility(ctx: Ctx, params: Params, blocked: Set<string>, options: { v
   if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
+  if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
+  const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]))`);
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);

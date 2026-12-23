@@ -1,0 +1,89 @@
+// Start a care plan (/care-plans/start?episode=…): choose the signed assessment, a template or an AI draft, then keep, change or remove each
+// proposed goal. Precedent: Salesforce Health Cloud's care plan templates, where a person picks the problems and goals before the plan is made.
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, App, Button, Card, Checkbox, Drawer, Form, InputNumber, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { useRecord } from '../../../lib/records';
+import type { RecordRow } from '../../../lib/types';
+import { DateInput } from '../../../platform/FieldInput';
+import { useAiButtons, useAiSettings } from '../../ai/WriteWithAi';
+import { act } from '../../cards/data';
+import { getAssessmentSource } from '../../planforms/api';
+import { errorText, useClinicalSettings, useRefreshClinical } from '../api';
+import { LoadError, usePickLabel } from '../shared';
+import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
+import { queryRows } from './data';
+import '../../../styles/ai.css';
+
+type From = 'assessment' | 'template' | 'ai' | 'blank';
+interface Source { kind: string; label: string; quote?: string | null; path?: string | null }
+type Proposed = GoalDraft & { key: string; sources: Source[] };
+interface Proposal { from: From; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
+export interface PlanSet extends RecordRow { name: string; version: number; status: string; program_type: string | null; population: string | null; condition: string | null; summary: string | null; source: string | null; goals: GoalDraft[]; consider: string[] | null; reviewed_by_name: string | null; reviewed_on: string | null; published_on: string | null; retired_on: string | null; lineage_id: string; change_note: string | null; library_key: string | null }
+
+export function StartPlanPage() {
+  const [params] = useSearchParams(); const episodeId = params.get('episode') ?? undefined; const planId = params.get('plan'); const episode = useRecord('episode', episodeId); const { can } = useMeta();
+  if (!episodeId || !can('care_plan.create')) return <LoadError page error={new Error('Open the member’s care plan to start one.')} />; if (episode.isLoading) return <div className="ss-page"><Skeleton active /></div>; if (episode.error || !episode.data) return <LoadError page error={episode.error} onRetry={() => void episode.refetch()} />;
+  return <Start episode={episode.data} planId={planId} />;
+}
+
+function Start({ episode, planId }: { episode: RecordRow; planId: string | null }) {
+  const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const label = usePickLabel(); const [form] = Form.useForm(); const [edit] = Form.useForm(); const settings = useClinicalSettings(); const ai = useAiButtons(); const aiOn = useAiSettings().data?.drafts.care_plan === true;
+  const memberId = String(episode.member_id); const [chosen, setFrom] = useState<From | null>(planId ? 'template' : null); const [busy, setBusy] = useState(false); const [proposal, setProposal] = useState<Proposal | null>(null); const [goals, setGoals] = useState<Proposed[]>([]); const [keep, setKeep] = useState<string[]>([]); const [editing, setEditing] = useState<Proposed | null>(null); const [error, setError] = useState<string | null>(null);
+  const assessments = useQuery({ queryKey: ['records', 'form_response', 'signed-assessments', memberId], queryFn: () => queryRows<RecordRow>('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['signed', 'amended'] }], sort: [{ field: 'signed_at', dir: 'desc' }] }) });
+  const usable = (assessments.data ?? []).filter((a) => !a.episode_id || a.episode_id === episode.id); const planForm = useQuery({ queryKey: ['assessment-source', 'episode', episode.id], queryFn: () => getAssessmentSource({ episodeId: String(episode.id) }) }); const ownForm = planForm.data?.source === 'plan';
+  const sets = useQuery({ queryKey: ['records', 'care_plan_set', 'active'], queryFn: () => queryRows<PlanSet>('care_plan_set', { filters: [{ field: 'status', op: 'eq', value: 'active' }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }) }); const populations = (episode.populations as string[] | null) ?? []; const fits = (t: PlanSet) => Boolean(t.population && populations.includes(t.population));
+  const needs = settings.data?.settings.carePlanRequiresAssessment !== false; const signed = ownForm ? Boolean(planForm.data?.done) : usable.length > 0; const missing = !planId && needs && !signed; const from: From = chosen ?? (signed ? 'assessment' : 'template'); const ready = !settings.isLoading && !assessments.isLoading && !planForm.isLoading && !sets.isLoading;
+  const show = (p: Proposal) => { setProposal(p); setGoals(p.goals); setKeep(p.goals.map((g) => g.key)); };
+  const next = async () => {
+    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
+    try { if (from === 'blank') await make([], [], null); else show(await act<Proposal>('propose_care_plan', { episode_id: episode.id, from, assessment_id: v.assessment_id ?? null, template_id: from === 'template' ? v.template_id : null })); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  const make = async (list: Proposed[], noNeed: string[], started: string | null) => {
+    const v = form.getFieldsValue(true); const r = await act<{ care_plan_id: string }>('start_care_plan', { episode_id: episode.id, care_plan_id: planId, assessment_id: v.assessment_id ?? null, start_date: v.start_date || null, review_cycle_months: v.review_cycle_months ?? null, started_from: started, goals: list.map(({ key: _k, sources: _s, ...g }) => cleanGoal(g)), no_need: noNeed });
+    refresh(); void message.success(planId ? 'Goals added' : 'Draft care plan created'); navigate(`/care-plans/${r.care_plan_id}`, { replace: true });
+  };
+  const finish = async () => { setBusy(true); setError(null); try { await make(goals.filter((g) => keep.includes(g.key)), proposal!.no_need.map((n) => n.domain), proposal!.made_from); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
+  const open = (g: Proposed) => { edit.resetFields(); edit.setFieldsValue(g); setEditing(g); }; const saveEdit = async () => { const v = await edit.validateFields().catch(() => null); if (!v || !editing) return; setGoals(goals.map((g) => (g.key === editing.key ? { ...g, ...cleanGoal(v) } : g))); setEditing(null); };
+  const covered = new Set([...goals.filter((g) => keep.includes(g.key)).map((g) => g.domain), ...(proposal?.no_need ?? []).map((n) => n.domain)]); const areas = proposal ? [...proposal.ask, ...proposal.goals.map((g) => ({ domain: g.domain, label: label('care_domain', g.domain) }))].filter((a, i, all) => all.findIndex((x) => x.domain === a.domain) === i && !covered.has(a.domain)) : [];
+  const name = String((episode._labels as Record<string, string> | undefined)?.member_id ?? 'Member');
+  return (
+    <div className="ss-page">
+      <header className="ss-page-head">
+        <div className="cl-row"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => (proposal ? setProposal(null) : navigate(-1))} /><div><Typography.Title level={3} className="ss-page-title">{planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'}</Typography.Title><Link to={`/o/member/${memberId}`}>{name}</Link>{proposal && <Typography.Text type="secondary"> · From {proposal.made_from}</Typography.Text>}</div></div>
+        {proposal && <Button type="primary" loading={busy} onClick={() => void finish()}>{planId ? 'Add' : 'Create draft with'} {keep.length} {keep.length === 1 ? 'goal' : 'goals'}</Button>}
+      </header>
+      {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}
+      <Card className="cl-card" hidden={Boolean(proposal)}>
+        {!ready ? <Skeleton active /> : <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ review_cycle_months: settings.data?.settings.carePlanReviewMonths ?? 6, assessment_id: usable[0]?.id, template_id: sets.data?.find(fits)?.id }}>
+          {missing && (ownForm ? <Alert className="ss-gap-bottom" type="warning" showIcon title={`Final ${planForm.data?.planName ?? 'plan'} assessment form required before approval`} action={<Link to={`/plan-forms/for?episode=${episode.id}&kind=assessment`}><Button size="small" type="primary">Open form</Button></Link>} /> : <Alert className="ss-gap-bottom" type="warning" showIcon title="Signed assessment required before approval" action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start assessment</Button></Link>} />)}
+          {!planId && <Form.Item label="Start from" required><Radio.Group className="cl-stack-radio" value={from} onChange={(e) => setFrom(e.target.value as From)} options={[{ value: 'assessment', label: 'Signed assessment', disabled: !signed }, { value: 'template', label: 'Template' }, ...(ai && aiOn ? [{ value: 'ai', label: 'AI draft from notes and transcripts' }] : []), { value: 'blank', label: 'Blank plan' }]} /></Form.Item>}
+          {!planId && !ownForm && <Form.Item name="assessment_id" label="Assessment" rules={from === 'assessment' ? [{ required: true, message: 'Assessment is required.' }] : []}><Select allowClear placeholder={usable.length ? 'Select' : 'No signed assessments'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} /></Form.Item>}
+          {!planId && ownForm && <Form.Item label="Assessment" required><Typography.Text>{planForm.data?.done ? <>{planForm.data.planName ?? 'Plan'} assessment form <Link to={`/plan-forms/${planForm.data.done.id}`}>{planForm.data.done.number}</Link></> : 'Not final'}</Typography.Text></Form.Item>}
+          {from === 'template' && <Form.Item name="template_id" label="Template" rules={[{ required: true, message: 'Template is required.' }]}><Select showSearch={{ optionFilterProp: 'search' }} loading={sets.isLoading} placeholder="Select" options={[...(sets.data ?? [])].sort((a, b) => Number(fits(b)) - Number(fits(a))).map((t) => ({ value: t.id, search: `${t.name} ${t.condition ?? ''} ${label('program_type', t.program_type)}`, label: `${t.name} · ${label('program_type', t.program_type)}${t.reviewed_on ? '' : ' · Not reviewed by a clinician'}` }))} /></Form.Item>}
+          {!planId && <div className="clp-form-grid"><Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item><Form.Item name="review_cycle_months" label="Review cycle (months)"><InputNumber min={1} max={36} className="ss-full" /></Form.Item></div>}
+          <Button type="primary" loading={busy} disabled={from === 'assessment' && !signed} onClick={() => void next()}>{from === 'blank' ? 'Create draft' : busy && from === 'ai' ? 'Reading the notes' : 'Next'}</Button>
+        </Form>}
+      </Card>
+      {proposal && <Card className="cl-card">
+        {!goals.length && <Typography.Text type="secondary">No goals were found.</Typography.Text>}
+        <ul className="ai-changes">{goals.map((g) => (
+          <li key={g.key}>
+            <span className="ai-tick"><Checkbox aria-label={`Keep: ${g.text}`} checked={keep.includes(g.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, g.key] : keep.filter((k) => k !== g.key))} /></span>
+            <div className="ai-change"><div><Tag className="ai-tag" variant="filled">{label('care_domain', g.domain)}</Tag><strong>{g.text}</strong></div>
+              {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
+              <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'intervention' : 'interventions'}` : ''].filter(Boolean).join(', ')}</p>
+              {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}</p>)}</div>
+            <Button size="small" onClick={() => open(g)}>Edit</Button>
+          </li>))}</ul>
+        {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}
+        {areas.length > 0 && <><Typography.Title level={5} className="clp-form-title">Still to ask about</Typography.Title><Typography.Paragraph>{areas.map((a) => a.label).join(', ')}</Typography.Paragraph></>}
+      </Card>}
+      <Drawer open={Boolean(editing)} onClose={() => setEditing(null)} size={640} title="Edit goal" footer={<div className="clp-drawer-foot"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" onClick={() => void saveEdit()}>Done</Button></div>}><Form form={edit} layout="vertical" requiredMark="optional"><GoalFields kind="goal" /></Form></Drawer>
+    </div>
+  );
+}
