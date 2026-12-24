@@ -10,6 +10,7 @@ import type { AgencyRow } from '../../lib/context.js';
 import { fieldError, HttpError } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent } from '../../platform/engine.js';
+import { writeDisclosure } from '../compliance/disclosures.js';
 import { takeInboundReferral } from '../intake/web-referral.js';
 import { queueOutbox } from '../scheduling/tables.js';
 import { systemCtxFor } from '../workflow/store.js';
@@ -80,11 +81,13 @@ export async function sentBy(agency: AgencyRow, s: Session) {
 // The sender hears that a status changed, once per word, and reads which one after signing in. The email names nobody.
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'referral' || type !== 'updated' || !['status', 'loop_status'].some((k) => k in changes)) return;
-  const [x] = await query<{ id: string; told: string; email: string }>(`select x.id, x.told, u.email from partner_sent x join o_partner_user u on u.id = x.partner_user_id join o_organization o on o.id = x.organization_id
+  const [x] = await query<{ id: string; told: string; email: string; organization_id: string; organization: string }>(`select x.id, x.told, u.email, o.id as organization_id, o.name as organization from partner_sent x join o_partner_user u on u.id = x.partner_user_id join o_organization o on o.id = x.organization_id
      where x.agency_id = $1 and x.referral_id = $2 and u.deleted_at is null and u.status = 'active' and o.deleted_at is null and coalesce(o.status, 'active') <> 'inactive'`, [ctx.agency.id, record.id]); if (!x) return;
   const word = wordFor({ status: String(record.status), loop: (record.loop_status as string | null) ?? null, gone: false, tagged: ((record.sensitive_tags ?? []) as string[]).length > 0 }); if (word === x.told || word === 'received') return;
   // Told first and mailed after: two saves at the same moment send one email.
   if (!(await query(`update partner_sent set told = $2 where id = $1 and told <> $2 returning id`, [x.id, word])).length) return;
+  // Their page shows where a member’s referral stands: that is a fact given to somebody outside, like the status link staff send by hand (intake/referrer-status.ts).
+  if (record.member_id) await writeDisclosure(ctx, { memberId: String(record.member_id), recipientName: x.organization, recipientOrganizationId: x.organization_id, purpose: 'care_coordination', categories: ['general_medical'], description: `Status of referral ${String(record.number)} on the partner page, to the organization that referred`, legalBasis: 'treatment_payment_operations' });
   const agency = ctx.agency;
   await queueOutbox({ agencyId: agency.id, channel: 'email', to: x.email, kind: 'partner_status', at: now(), subject: `Referral update from ${agency.name}`, body: `The status of referral ${String(record.number)} changed.\n\nSign in to see it:\n${env.WEB_ORIGINS[0] ?? ''}/partner/${agency.slug}` });
 });
