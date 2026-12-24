@@ -60,9 +60,9 @@ export async function check(ctx: Ctx, key: string): Promise<{ ok: boolean; messa
   if (c.test !== 'speech' && isFictionalOnly(ctx.agency)) return { ok: true, message: 'Simulated. This agency holds fictional records only, so the other system was not contacted.' };
   if (c.test === 'partner') { const r = await testConnection(ctx, c.ref!); return { ok: r.ok, message: r.message }; }
   let out: { ok: boolean; message: string };
-  if (c.test === 'speech') { const h = await speechHealth(); out = !h.configured ? { ok: false, message: 'The speech service is not set up on this server.' } : { ok: h.ok, message: h.ok ? 'The speech service answered.' : h.error ?? 'The speech service did not answer.' }; } else out = await testRegistry(ctx);
+  if (c.test === 'speech') { const h = await speechHealth(); out = !h.configured ? { ok: false, message: 'The speech service is not set up on this server.' } : { ok: h.ok, message: h.ok ? 'The speech service responded.' : h.error ?? 'The speech service didn’t respond.' }; } else out = await testRegistry(ctx);
   await query(`insert into integration_check (agency_id, key, at, ok, message, by_name) values ($1,$2,$3,$4,$5,$6) on conflict (agency_id, key) do update set at = excluded.at, ok = excluded.ok, message = excluded.message, by_name = excluded.by_name`, [ctx.agency.id, key, now(), out.ok, out.message.slice(0, 300), ctx.user.name]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'integration.check', summary: `Checked the connection ${c.name}: ${out.ok ? 'it works' : 'it does not work'}`, ip: ctx.ip }); return out;
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'integration.check', summary: `Checked the connection ${c.name}: ${out.ok ? 'it works' : 'failed'}`, ip: ctx.ip }); return out;
 }
 /** Tells the people who manage connections. The caller sees to it that one cause is told once (an alert that opens). */
 export async function tellAdministrators(agencyId: string, link: string): Promise<void> {
