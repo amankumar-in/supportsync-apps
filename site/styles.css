@@ -170,7 +170,7 @@ footer p { max-width: 52em; margin-top: 8px; }
   .hero::after { box-sizing: border-box; content: ''; position: absolute; left: 0; bottom: 0; width: 38px; height: 690px; background: linear-gradient(#f4c34d 0 55%, transparent 55%) 50% 0 / 3px 46px repeat-y var(--asphalt); border-right: 3px solid #fff; }
   .hero-text p { font-size: 18px; margin-top: 16px; } .actions { margin-top: 22px; gap: 10px; }
   .actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: 16px; }
-  .hero-phone { align-self: center; width: 262px; margin: 44px 0 0; left: 14px; border-width: 8px; border-radius: 38px; }
+  .hero-phone { box-shadow: 0 14px 34px rgb(8 20 36 / .3); align-self: center; width: 262px; margin: 44px 0 0; left: 14px; border-width: 8px; border-radius: 38px; }
   .day .wrap { padding-block: 76px 240px; }
   .road { left: 0; width: 38px; border-left: 0; background-size: 3px 46px; }
   .car { width: 13px; height: 24px; margin-left: 2px; }
