@@ -24,6 +24,7 @@ import { RecordHistory } from '../../platform/RecordPage';
 import { FieldValue } from '../../platform/FieldValue';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
+import { ServiceGuide } from '../planforms/ServiceGuide';
 import { DataTable } from '../../platform/DataTable';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { RestrictedRecord } from '../security/RestrictedRecords';
@@ -190,7 +191,8 @@ export function ReferralPage() {
               </div>
             )}
           </section>
-          {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} />}
+          {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} aside />}
+          {Boolean(r.payer_id && r.service_key) && <ServiceGuide referralId={id} />}
           {d.duplicates.length > 0 && (
             <section className="ri-card ri-card-warn" aria-label="Possible duplicates">
               <Typography.Title level={5}>Possible duplicates</Typography.Title>

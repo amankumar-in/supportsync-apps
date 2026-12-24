@@ -70,3 +70,6 @@ input.pf-input { white-space: nowrap; }
   .pf-row > .ant-checkbox-wrapper { align-items: center; }
   .pf-radios .ant-radio-wrapper { padding: 10px 0; }
 }
+ul.pf-guide-list.pf-guide-list { margin: var(--ss-4) 0 var(--ss-12); padding-inline-start: var(--ss-20); list-style: disc; }
+.pf-guide-for { display: block; color: var(--ant-color-text-secondary); }
+.pf-lines { white-space: pre-line; overflow-wrap: anywhere; }

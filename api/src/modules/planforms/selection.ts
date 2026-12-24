@@ -42,8 +42,8 @@ const SEEDS: Seed[] = [
   { code: 'CC-ECM-CP-D', plan_id: 'P06', program: 'ecm', kind: 'care_plan', form_key: 'FORM-D', requirement: 'required', due_days: 60, due_from: 'authorization_decision', every_renewal: true, source: OUTLINE, note: EDITION },
   { code: 'CC-ECM-CP-DII', plan_id: 'P06', program: 'ecm', kind: 'care_plan', form_key: 'FORM-DII', requirement: 'conditional', source: 'Continuation pages, when the goals do not fit on Form D', note: 'The plan has published neither a due date nor when it asks for this form.' },
   { code: 'CC-ECM-CLOSE', plan_id: 'P06', program: 'ecm', kind: 'discontinuation', form_key: 'FORM-E', requirement: 'required', notice_days: 10, source: `${OUTLINE}: before services end` },
-  { code: 'CC-CS-REF', plan_id: 'P06', program: 'cs', kind: 'referral', form_name: 'Community Supports referral form', requirement: 'required', source: 'CenCal Health Community Supports page' },
-  { code: 'CC-CS-CLOSE', plan_id: 'P06', program: 'cs', kind: 'discontinuation', form_name: 'Community Supports discontinuation request', requirement: 'required', notice_days: 14, source: 'Community Supports discontinuation request, page 1' },
+  { code: 'CC-CS-REF', plan_id: 'P06', program: 'cs', kind: 'referral', form_key: 'CS-REF', requirement: 'required', source: 'CenCal Health Community Supports page' },
+  { code: 'CC-CS-CLOSE', plan_id: 'P06', program: 'cs', kind: 'discontinuation', form_key: 'CS-CLOSE', requirement: 'required', notice_days: 14, source: 'Community Supports discontinuation request, page 1' },
   { code: 'IEHP-ECM-REF-N', plan_id: 'P15', program: 'ecm', kind: 'referral', form_name: 'ECM referral, Non ECM Provider Version', referrer: 'other', requirement: 'required', source: 'Title of the form' },
   { code: 'IEHP-ECM-REF-E', plan_id: 'P15', program: 'ecm', kind: 'referral', form_name: 'ECM referral, ECM Contracted Providers and Internal IEHP', referrer: 'ecm_provider', requirement: 'required', source: 'Title of the form' },
 ];
@@ -51,6 +51,8 @@ const COLUMNS = ['code', 'plan_id', 'program', 'kind', 'form_key', 'form_name', 
 /** Puts the researched rules on the list once. What an Operator changed or approved stays as it is. */
 export async function syncRules(): Promise<void> {
   for (const s of SEEDS) { const v: Partial<Rule> = { every_renewal: false, reconfirm: true, ...s }; await query(`insert into pf_rule (${COLUMNS.join(', ')}, changed_at, changed_by_name) values (${COLUMNS.map((_, i) => `$${i + 1}`).join(', ')}, $${COLUMNS.length + 1}, 'SupportSync') on conflict (code) do nothing`, [...COLUMNS.map((c) => v[c] ?? null), now()]); }
+  // These two were listed by name while the plan's forms were not in the library yet. A name that an Operator changed stays.
+  for (const [code, key, name] of [['CC-CS-REF', 'CS-REF', 'Community Supports referral form'], ['CC-CS-CLOSE', 'CS-CLOSE', 'Community Supports discontinuation request']]) await query(`update pf_rule set form_key = $2, form_name = null where code = $1 and form_key is null and form_name = $3`, [code, key, name]);
 }
 
 let kept: { at: number; rows: Rule[] } | null = null;
