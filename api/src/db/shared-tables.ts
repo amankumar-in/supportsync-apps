@@ -7,6 +7,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   account: ['ways', 'Password of a person'],
   session: ['ways', 'Sign-in of a person'],
   session_activity: ['ways', 'Last use of a sign-in'],
+  session_fact: ['ways', 'How a sign-in was made and on which device'],
+  staff_device: ['ways', 'Devices a staff member signed in on'],
   two_factor: ['ways', 'Second step of a person'],
   verification: ['ways', 'Links to set a password'],
   passkey: ['ways', 'Passkeys of a person'],

@@ -9,13 +9,14 @@ import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { act } from '../../cards/data';
+import { DevicesCard } from '../../setup/DevicesCard';
 import { DateInput } from '../../../platform/FieldInput';
 import { useWorkforce, useWorkforceRefresh } from './shared';
 import { Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
 interface Access {
-  membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; added_at: string;
+  membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; passkeys: number; added_at: string;
   last_active: string | null; joined_at: string | null; never_joined: boolean; self: boolean; can_change_role: boolean;
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
@@ -56,7 +57,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
-  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>();
+  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>();
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
@@ -81,6 +82,7 @@ export function AccessTab({ userId }: { userId: string }) {
           </Form.Item>
         </Form>
       </Modal>
+      <Modal open={devices} title={`Devices of ${a.name}`} footer={null} onCancel={() => setDevices(false)} destroyOnHidden width={620}><DevicesCard of={{ id: userId, name: a.name }} /></Modal>
       <Modal open={adding} title={`Add a role for ${a.name}`} okText="Add role" confirmLoading={busy === 'more'} onCancel={() => setAdding(false)} onOk={() => role.submit()} destroyOnHidden>
         <Form form={role} layout="vertical" onFinish={(v) => void run('more', () => act('add_staff_role', { user_id: userId, role_id: v.role_id, starts_on: v.starts_on ?? null, ends_on: v.ends_on ?? null }), 'Role added').then((ok) => { if (ok) { setAdding(false); void held.refetch(); } })}>
           <Form.Item name="role_id" label="Role" extra={`${a.name} can then do what either role allows.`} rules={[{ required: true, message: 'Role is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.id !== a.role_id && !held.data?.more.some((m) => m.role_id === r.id)).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
@@ -115,10 +117,11 @@ export function AccessTab({ userId }: { userId: string }) {
             {held.data.one_only ? <Typography.Text type="secondary">A trainee or an auditor holds one role only.</Typography.Text> : a.can_change_role ? <div><Button size="small" onClick={() => setAdding(true)}>Add role</Button></div> : !held.data.more.length && 'None'}
           </div>
         ) }, { key: 'ends', label: 'Access ends', children: a.self ? formatDate(held.data.access_ends_on) || 'No end date' : <DateInput aria-label="Access ends" className="wf-access-field" value={held.data.access_ends_on ?? undefined} onChange={(v) => void run('ends', () => act('set_access_end', { user_id: userId, ends_on: v || null }), 'Saved').then(() => held.refetch())} /> }] : []),
+        ...(a.can_change_role && !a.self ? [{ key: 'devices', label: 'Devices', children: <Button size="small" onClick={() => setDevices(true)}>Show devices</Button> }] : []),
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
           { key: 'password', label: 'Password', children: a.self ? 'Change it in your settings' : <Button size="small" loading={busy === 'reset'} onClick={() => setResetting(true)}>Reset password</Button> },
-          { key: 'two', label: 'Two-step verification', children: a.two_factor ? <Status tone="good">On</Status> : <Status tone="none">Off</Status> },
+          { key: 'two', label: 'Signs in with', children: a.passkeys ? <Status tone="good">Passkey</Status> : a.two_factor ? <Status tone="good">Authenticator app</Status> : <Status tone="none">Password only</Status> },
         ] : []),
         { key: 'last', label: 'Last active', children: a.last_active ? formatDateTime(a.last_active) : 'Never' },
         { key: 'added', label: 'Added', children: `${formatDate(a.added_at)}${a.joined_at ? ` · Joined ${formatDate(a.joined_at)}` : ''}` },

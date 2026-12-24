@@ -12,6 +12,7 @@ import { requireMember, type Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { prove, proofWays } from '../portal/step-up.js';
 import { wrongEntries } from './signals.js';
 import { registerDdl } from '../../platform/ddl.js';
 
@@ -34,17 +35,20 @@ export const STEP_UP_ROUTES = new Set([
   'POST /api/audit/export', 'POST /api/billing/lists/:list/file', 'POST /api/billing/months/:period/file', 'POST /api/billing/statements/mail-file', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'GET /api/billing/payer-files/:source/:id',
   'GET /api/forms/:id/export', 'GET /api/esign/report.csv', 'POST /api/exchange/jobs/export', 'GET /api/exchange/files/:id/download', 'POST /api/documents/zip', 'GET /api/data-exports/:id/files/:name', 'POST /api/migrations/:id/files/:file/download',
   'GET /api/migrations/:id/runs/:run/rows', 'POST /api/foster/homes/:id/licensing-file', 'GET /api/time/files/:id', 'GET /api/workforce/training/compliance.csv', 'GET /api/workforce/supervision/hours/:userId/file',
-  'POST /api/setup/roles', 'PATCH /api/setup/roles/:id', 'DELETE /api/setup/roles/:id', 'PATCH /api/setup/users/:id', 'POST /api/setup/users/:id/reset-password', 'POST /api/setup/invitations', 'POST /api/workforce/staff/:userId/invitation', 'POST /api/workforce/staff/:userId/enrollment-code', 'POST /api/admin/users/:id/reset-two-step', 'POST /api/admin/users/:id/sign-out', 'PUT /api/admin/security',
+  'POST /api/setup/roles', 'PATCH /api/setup/roles/:id', 'DELETE /api/setup/roles/:id', 'PATCH /api/setup/users/:id', 'POST /api/setup/users/:id/reset-password', 'POST /api/setup/invitations', 'POST /api/workforce/staff/:userId/invitation', 'POST /api/workforce/staff/:userId/enrollment-code', 'POST /api/admin/users/:id/reset-two-step', 'POST /api/admin/users/:id/sign-out', 'PUT /api/admin/security', 'POST /api/admin/users/:id/devices/:device/remove', 'POST /api/setup/roles/:id/restore',
   'POST /api/health-exchange/apps/:id/secret', 'POST /api/compliance/holds', 'POST /api/billing/batches/:id/transmit', 'POST /api/members/:id/portal/grants/:grant/approve',
 ]);
 /** The same for named actions. Opening a record in an emergency is never slowed down; its review is asked for. */
 export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device', 'add_staff_role', 'remove_staff_role', 'set_access_end']);
 const STEP_UP_MINUTES = 15;
 const risky = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return url === '/api/actions/:name' ? STEP_UP_ACTIONS.has((request.params as { name?: string }).name ?? '') : STEP_UP_ROUTES.has(`${request.method} ${url}`); };
-async function provenLately(request: FastifyRequest): Promise<boolean> {
-  const s = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session; if (!s) return false; const from = new Date(now().getTime() - STEP_UP_MINUTES * 60_000);
-  return new Date(s.createdAt) >= from || (await queryAs('sign-in', `select 1 from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [s.userId, s.id, from])).length > 0;
+async function provenLately(request: FastifyRequest): Promise<boolean> { const s = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session; return s ? provenIn(s.userId, s) : false; }
+/** Whether the person proved who they are in this sign-in in the last 15 minutes. Signing in counts. */
+export async function provenIn(userId: string, session: { id: string; createdAt: Date | string }): Promise<boolean> {
+  const from = new Date(now().getTime() - STEP_UP_MINUTES * 60_000);
+  return new Date(session.createdAt) >= from || (await queryAs('sign-in', `select 1 from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [userId, session.id, from])).length > 0;
 }
+const provedNow = (userId: string, sessionId: string) => queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [userId, sessionId, now()]);
 
 const guarded = (request: FastifyRequest) => { const p = request.params as { object?: string; step?: string }; return request.routeOptions.url === '/api/compliance/case/:object/:id/:step' && GUARDED_STEPS.has(`${p.object}:${p.step}`); };
 /** Deleting a draft asks who is there too (CLIN-081). */
@@ -102,7 +106,13 @@ export function registerSigning(app: FastifyInstance): void {
     await queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do nothing`, [u.userId, u.session, u.at]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });
-  app.post('/api/security/signing/check', async (request) => { const ctx = await requireMember(request); await checkIdentity(ctx, secret.parse(request.body).secret, (await sessionOf(request))!); return { ok: true }; });
+  // A passkey proves the same in one touch. The challenge is made for this sign-in and the person's own passkeys only.
+  app.get('/api/security/signing/passkey', async (request) => { await requireMember(request); return { passkey: (await proofWays(request)).passkey }; });
+  app.post('/api/security/signing/check', async (request) => { 
+    const ctx = await requireMember(request); const session = (await sessionOf(request))!; const key = (request.body as { passkey?: unknown } | null)?.passkey;
+    if (key) { try { await prove(request, { passkey: key }); } catch (e) { await identityNoted(ctx, false); throw e; } await identityNoted(ctx, true); await provedNow(ctx.user.id, session); return { ok: true }; }
+    await checkIdentity(ctx, secret.parse(request.body).secret, session); return { ok: true };
+  });
   app.get('/api/security/signing', async (request) => { const ctx = await requireMember(request); return { pin: (await queryAs('sign-in', `select 1 from signing_pin where user_id = $1`, [ctx.user.id])).length > 0 }; });
   app.post('/api/security/signing/pin', async (request) => {
     const ctx = await requireMember(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200), pin: z.string().regex(/^\d{4,12}$/, 'Use 4 to 12 digits.').nullable() }).parse(request.body);

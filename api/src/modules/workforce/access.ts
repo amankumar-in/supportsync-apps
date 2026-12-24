@@ -5,6 +5,7 @@
 //   invited      added, has not accepted the invitation yet: a staff record, no way in
 //   active       may sign in
 //   deactivated  may not sign in; records and history stay
+import { waysOf } from '../../auth/devices.js';
 import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
 import { randomBytes } from 'node:crypto';
@@ -122,7 +123,7 @@ export async function staffAccess(ctx: Ctx, userId: string) {
   const [accepted] = await query<{ accepted_at: string }>(`select accepted_at from invitation where agency_id = $1 and email = $2 and accepted_at is not null order by accepted_at desc limit 1`, [ctx.agency.id, account.email]);
   const [seen] = await queryAs<{ at: string | null }>('sign-in', `select max(updated_at) as at from session where user_id = $1`, [userId]);
   return {
-    membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, two_factor: account.two_factor, added_at: account.created_at,
+    membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, passkeys: (await waysOf(userId)).passkeys, two_factor: account.two_factor, added_at: account.created_at,
     last_active: seen?.at ?? null, joined_at: accepted?.accepted_at ?? null, never_joined: await neverJoined(ctx.agency.id, account.email), self: userId === ctx.user.id, can_change_role: ctx.can('setup.roles'),
     invitation: open ? { ...open, expired: new Date(open.expires_at) < now() } : null,
   };

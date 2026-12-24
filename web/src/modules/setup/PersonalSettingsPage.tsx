@@ -1,17 +1,19 @@
 // Settings: each person's own preferences, for every role (Admin holds the agency's configuration).
 // Profile, password and sessions, notifications, calendar, signature and time away, language and region,
 // appearance and connected accounts. Sections save as they change, except forms with a Save button.
-import { DesktopOutlined, LogoutOutlined, MobileOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Form, Input, List, Radio, Result, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { LogoutOutlined } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Card, Descriptions, Form, Input, Radio, Result, Select, Skeleton, Space, Typography } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { useAppearance } from '../../lib/appearance';
-import { formatDate, formatDateTime, fromNow } from '../../lib/format';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { SETTINGS_SECTIONS } from '../../shell/nav';
 import { SigningPinCard } from '../security/SigningPinCard';
+import { DevicesCard } from './DevicesCard';
+import { PasskeysCard, useMySignIn } from './PasskeysCard';
 import { TwoStepCard } from './TwoStepCard';
 
 const NotificationPreferences = lazy(() => import('../messaging/NotificationsPage').then((m) => ({ default: m.NotificationPreferences })));
@@ -99,38 +101,27 @@ function Profile() {
   );
 }
 
-interface SessionRow { id: string; userAgent?: string | null; ipAddress?: string | null; createdAt: string; lastActiveAt: string; current: boolean }
-
-const deviceName = (ua: string | null | undefined) => {
-  if (!ua) return 'Unknown device';
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
-  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
-  return os ? `${browser} on ${os}` : browser;
-};
-
 function Security() {
   const { message, modal } = App.useApp();
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
-  // Only sessions that can still be used: the server drops expired, idle and over-12-hour ones.
-  const sessions = useQuery({ queryKey: ['me', 'sessions'], queryFn: () => api<{ sessions: SessionRow[] }>('/api/me/sessions').then((r) => r.sessions) });
   const [params, setParams] = useSearchParams();
-  const expires = useQuery({ queryKey: ['me', 'sign-in'], queryFn: () => api<{ password_expires_on: string | null }>('/api/me/sign-in') });
+  const expires = useMySignIn(); const client = useQueryClient(); const devices = () => client.invalidateQueries({ queryKey: ['devices', 'me'] });
   const change = async (values: { currentPassword: string; newPassword: string }) => {
     setBusy(true);
     try {
       await api('/api/auth/change-password', { json: { currentPassword: values.currentPassword, newPassword: values.newPassword, revokeOtherSessions: true } });
       form.resetFields();
       void message.success('Password changed. Other devices were signed out.');
-      void sessions.refetch(); void expires.refetch(); setParams({}, { replace: true });
+      void devices(); void expires.refetch(); setParams({}, { replace: true });
     } catch (e) { void message.error(e instanceof ApiError && /invalid password/i.test(e.message) ? 'The current password is incorrect.' : e instanceof Error ? e.message : 'Could not change the password.'); } finally { setBusy(false); }
   };
-  const revoke = (s: SessionRow) => modal.confirm({ title: `Sign out ${deviceName(s.userAgent)}?`, okText: 'Sign out', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/me/sessions/${s.id}/revoke`, { json: {} }); void sessions.refetch(); } });
-  const revokeOthers = () => modal.confirm({ title: 'Sign out all other devices?', content: 'This device stays signed in.', okText: 'Sign out others', okButtonProps: { danger: true }, onOk: async () => { await api('/api/auth/revoke-other-sessions', { json: {} }); void sessions.refetch(); void message.success('Other devices signed out'); } });
-  const list = [...(sessions.data ?? [])].sort((a, b) => (a.current ? -1 : b.current ? 1 : b.lastActiveAt.localeCompare(a.lastActiveAt)));
+  const revokeOthers = () => modal.confirm({ title: 'Sign out all other devices?', content: 'This device stays signed in.', okText: 'Sign out others', okButtonProps: { danger: true }, onOk: async () => { await api('/api/auth/revoke-other-sessions', { json: {} }); void devices(); void message.success('Other devices signed out'); } });
   return (
     <Space orientation="vertical" size={16} className="ss-full">
       {(params.has('expired') || expires.data?.password_expires_on) && <Alert type="warning" showIcon title={params.has('expired') ? 'Your password has expired. Change it to continue.' : `Your password expires on ${formatDate(expires.data!.password_expires_on)}.`} />}
+      {params.has('backup') && <Alert type="warning" showIcon title="You signed in with a backup code. If you no longer have your authenticator app or passkey, set up a new one here now." />}
+      <PasskeysCard />
       <Card title="Change password">
         <Form form={form} layout="vertical" onFinish={(v) => void change(v)} requiredMark={false} className="ss-settings-form">
           <Form.Item name="currentPassword" label="Current password" rules={[{ required: true, message: 'Current password is required.' }]}><Input.Password autoComplete="current-password" /></Form.Item>
@@ -139,18 +130,10 @@ function Security() {
           <Button type="primary" htmlType="submit" loading={busy}>Change password</Button>
         </Form>
       </Card>
-      <TwoStepCard />
+      {(expires.data?.app_allowed || expires.data?.app) && <TwoStepCard />}
       <SigningPinCard />
-      <Card title="Active sessions" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
-        {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Could not load active sessions." /> : (
-          <List dataSource={list} renderItem={(s) => (
-            <List.Item actions={s.current ? [<Tag key="this" color="green">This device</Tag>] : [<Button key="out" size="small" danger onClick={() => revoke(s)}>Sign out</Button>]}>
-              <List.Item.Meta avatar={/iPhone|Android|iPad/.test(s.userAgent ?? '') ? <MobileOutlined /> : <DesktopOutlined />} title={deviceName(s.userAgent)}
-                description={<span>{s.ipAddress ? `${s.ipAddress} · ` : ''}Last active <span title={formatDateTime(s.lastActiveAt)}>{fromNow(s.lastActiveAt)}</span> · signed in {formatDateTime(s.createdAt)}</span>} />
-            </List.Item>
-          )} />
-        )}
-      </Card>
+      <DevicesCard />
+      <div><Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button></div>
     </Space>
   );
 }

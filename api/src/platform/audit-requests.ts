@@ -11,7 +11,7 @@ import { audit } from './audit.js';
 import { getObject } from './registry.js';
 
 /** A state of the sign-in or the agency, told by the page itself, and no attempt to reach something. */
-const NO_REFUSAL = ['two_step_required', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'identity_needed'];
+const NO_REFUSAL = ['two_step_required', 'passkey_needed', 'session_locked', 'password_expired', 'agency_closed', 'not_in_package', 'read_only', 'suspended', 'reason_required', 'identity_needed'];
 /** Asked by the page itself, again and again, about the person's own things. */
 export const OWN = /^\/api\/(meta|session|me\/|notifications|client-errors|assistant\/|public\/|portal\/|console\/|auth\/|actions\/(open_audit_log|list_record_openings)$)/;
 

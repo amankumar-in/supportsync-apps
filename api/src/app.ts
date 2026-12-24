@@ -15,6 +15,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { ZodError } from 'zod';
 import './lib/zod-messages.js';
 import './objects/index.js';
+import { checkSession } from './auth/sessions.js';
 import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
 import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
@@ -31,6 +32,9 @@ import { registerHandover } from './modules/documents/handover.js';
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
 const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
+
+/** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
+const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|ok$|error)/;
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -119,6 +123,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       // Accounts are created by invitation only (see routes/setup.ts), never by open sign-up.
       if (request.url.startsWith('/api/auth/sign-up')) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
       const url = new URL(request.url, env.BETTER_AUTH_URL);
+      // Behind a locked screen, or after the time of a sign-in, nothing about the account can be read or changed here either.
+      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined)) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
@@ -130,12 +136,15 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       response.headers.forEach((value, key) => {
         if (key.toLowerCase() !== 'set-cookie') reply.header(key, value);
       });
-      const cookies = response.headers.getSetCookie();
+      // The sign-in ends with the browser: its cookie never outlives the window (PLAT-108).
+      const cookies = response.headers.getSetCookie().map((c) => (/session_(token|data)=[^;]/.test(c) ? c.replace(/;\s*(Max-Age=[1-9]\d*|Expires=[^;]+)/gi, '') : c));
       if (cookies.length) reply.header('set-cookie', cookies);
       return reply.send(response.body ? await response.text() : null);
     },
   });
 
+  // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
+  app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
   registerPens(app);
   // A staff sign-in handed to a signer reaches nothing else until it is unlocked.

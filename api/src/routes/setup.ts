@@ -7,7 +7,11 @@ import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancel
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
-import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
+import { devicesOf, removeDevice, factOf, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { countryOf } from '../auth/events.js';
+import { policyOf, sessionLimitsFor } from '../auth/policy.js';
+import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
+import { prove, proofWays } from '../modules/portal/step-up.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -23,7 +27,8 @@ import '../modules/security/signals.js';
 import { hoursFor } from '../modules/security/sign-in.js';
 import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
-import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
+import { assertCan, isUuid, requireMember, requireUser, requireUserLocked } from '../lib/context.js';
+import { across } from '../db/scope.js';
 import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { assertOneRoleOnly } from '../modules/workforce/leaving.js';
 import { locksOf } from '../platform/staff-roles.js';
@@ -77,7 +82,15 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    return { ok: true, user_id: user.id, idle_minutes: IDLE_MINUTES, max_hours: MAX_HOURS };
+    const { idleMinutes, maxHours, staff } = await sessionLimitsFor(user.id); return { ok: true, user_id: user.id, idle_minutes: idleMinutes, max_hours: maxHours, locks: staff };
+  });
+  // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
+  app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
+  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id) }; });
+  app.post('/api/session/unlock', async (request) => {
+    const user = await requireUserLocked(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200).optional(), passkey: z.record(z.string(), z.unknown()).optional() }).refine((v) => v.password || v.passkey, 'Password is required.').parse(request.body);
+    if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
+    await prove(request, b.passkey ? { passkey: b.passkey } : { password: b.password }); await unlockSession(request.staff!.sessionId); return { ok: true };
   });
 
   // ----- People -----
@@ -318,9 +331,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
-    const { policyOf, twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
+    const { twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
     const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
-      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
@@ -331,13 +344,17 @@ export async function setupRoutes(app: FastifyInstance) {
   app.put('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const { policySchema, policyOf, forgetSessionLimits } = await import('../auth/policy.js');
+    const { policySchema, forgetSessionLimits, twoStepAlways } = await import('../auth/policy.js');
     const patch = policySchema.parse(request.body ?? {});
     const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
     const next = { ...before, ...patch };
     // Expiry turned on or made shorter: everyone gets the full reminder period first.
     if (next.passwordExpiryDays !== before.passwordExpiryDays) next.passwordExpirySince = next.passwordExpiryDays === null ? null : now().toISOString();
+    if (!twoStepAlways(ctx.agency)) delete (next as Partial<typeof next>).passwordSignIn;
+    // Whoever turns a limit on must be able to sign in under it.
+    if (next.usOnly && !before.usOnly && !fromUs(countryOf(request.headers['cf-ipcountry'] as string | undefined))) throw badRequest('This server cannot tell that you are in the United States now, so turning this on would keep you out.');
+    if (next.adminDeviceKeys && !before.adminDeviceKeys && !(await queryAs('sign-in', `select 1 from passkey where user_id = $1 and device_type = 'singleDevice'`, [ctx.user.id])).length) throw badRequest('Add a passkey that stays on one device to your own account first, such as a security key.');
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
@@ -353,7 +370,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
     const rows = await queryAs('sign-in', 
-      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
+      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
         where true ${where} order by e.at desc limit 200`, params);
     return { events: rows };
@@ -363,9 +380,9 @@ export async function setupRoutes(app: FastifyInstance) {
     return hoursFor(ctx);
   });
   app.get('/api/me/sign-in', async (request) => {
-    const ctx = await requireMember(request);
+    const ctx = await requireMember(request); const policy = policyOf(ctx.agency); const fact = await factOf(request.staff!.sessionId); const ways = await waysOf(ctx.user.id);
     const due = await passwordExpires(ctx.user.id);
-    return { password_expires_on: due && due.getTime() - now().getTime() < EXPIRY_WARNING_DAYS * 86_400_000 ? dayIn(ctx.agency.timezone, due) : null };
+    return { method: fact.method, passkeys: ways.passkeys, app: ways.app, app_allowed: policy.passwordSignIn, device_keys: policy.adminDeviceKeys && ctx.can('setup.users'), password_expires_on: due && due.getTime() - now().getTime() < EXPIRY_WARNING_DAYS * 86_400_000 ? dayIn(ctx.agency.timezone, due) : null };
   });
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/sign-out', async (request) => {
     const ctx = await requireMember(request);
@@ -383,7 +400,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!member) throw notFound('User');
     await resetTwoStep(request.params.id);
     await endAllSessions(request.params.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset two-step verification for ${member.name}; they set it up again at next sign-in`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset the sign-in of ${member.name}: passkeys, authenticator app and backup codes stopped working`, ip: ctx.ip });
     return { ok: true };
   });
 
@@ -393,6 +410,18 @@ export async function setupRoutes(app: FastifyInstance) {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
     const sessions = await liveSessions(ctx.id);
     return { sessions: sessions.map(({ token, ...rest }) => ({ ...rest, current: token === session?.session.token })) };
+  });
+  app.get('/api/me/devices', async (request) => { const user = await requireUser(request); return { devices: await devicesOf(user.id, request.staff!.sessionId) }; });
+  app.post<{ Params: { id: string } }>('/api/me/devices/:id/remove', async (request) => {
+    const user = await requireUser(request); const name = await removeDevice(user.id, request.params.id, { ...user, ip: request.ip }); if (!name) throw notFound('Device'); return { ok: true };
+  });
+  app.get<{ Params: { id: string } }>('/api/admin/users/:id/devices', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.users'); if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, request.params.id])).length) throw notFound('User');
+    return { devices: (await across('sign-in', () => devicesOf(request.params.id, null))).map(({ current: _own, ...d }) => d) };
+  });
+  app.post<{ Params: { id: string; device: string } }>('/api/admin/users/:id/devices/:device/remove', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.users'); if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, request.params.id])).length) throw notFound('User');
+    if (!(await across('sign-in', () => removeDevice(request.params.id, request.params.device, { ...ctx.user, ip: ctx.ip })))) throw notFound('Device'); return { ok: true };
   });
   app.post('/api/me/sessions/:id/revoke', async (request) => {
     const ctx = await requireUser(request);

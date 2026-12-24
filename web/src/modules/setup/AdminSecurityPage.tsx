@@ -15,7 +15,7 @@ import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
-interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked' | 'signed_out'; method: string; ip: string | null; user_agent: string | null }
+interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked' | 'signed_out'; method: string; ip: string | null; place?: string | null; user_agent: string | null }
 
 const device = (ua: string | null) => {
   if (!ua) return '—';
@@ -55,13 +55,13 @@ function PeopleTab() {
   const unlock = async (p: typeof rows[number]) => { try { await act('unlock_user', { user_id: p.id }); void message.success(`${p.name} can sign in again`); void refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Not unlocked.'); } };
   const signOut = (p: typeof rows[number]) => modal.confirm({ title: `Sign ${p.name} out everywhere?`, content: 'This ends all of their active sessions.', okText: 'Sign out', okButtonProps: { danger: true },
     onOk: async () => { const r = await api<{ ended: number }>(`/api/admin/users/${p.id}/sign-out`, { json: {} }); void message.success(`${r.ended} ${r.ended === 1 ? 'session' : 'sessions'} ended`); void refetch(); } });
-  const reset = (p: typeof rows[number]) => modal.confirm({ title: `Reset two-step verification for ${p.name}?`, content: 'Their authenticator app and backup codes stop working, and they are signed out.', okText: 'Reset', okButtonProps: { danger: true },
-    onOk: async () => { await api(`/api/admin/users/${p.id}/reset-two-step`, { json: {} }); void message.success('Two-step verification reset'); void refetch(); } });
+  const reset = (p: typeof rows[number]) => modal.confirm({ title: `Reset how ${p.name} signs in?`, content: 'Their passkeys, authenticator app and backup codes stop working, and they are signed out.', okText: 'Reset', okButtonProps: { danger: true },
+    onOk: async () => { await api(`/api/admin/users/${p.id}/reset-two-step`, { json: {} }); void message.success('Sign-in reset'); void refetch(); } });
   return (
     <div className="ss-list ss-list-embedded">
       <DataTable opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
         { title: 'User', key: 'n', render: (_, p) => <span><Link className="ss-row-link" to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link><Typography.Text type="secondary"> · {p.email}</Typography.Text></span> },
-        { title: 'Two-step verification', key: 't', render: (_, p) => (p.two_factor_enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>) },
+        { title: 'Signs in with', key: 't', render: (_, p) => (p.passkeys || p.two_factor_enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>{p.passkeys ? 'Passkey' : 'Authenticator app'}</Tag> : <Tag>Password only</Tag>) },
         { title: 'Sign-in', key: 's', render: (_, p) => (p.locked_until ? <Tag color="red">Locked until {when(p.locked_until)}</Tag> : 'Allowed') },
         { title: 'Active sessions', dataIndex: 'sessions' },
         { title: 'Last sign-in', key: 'l', render: (_, p) => when(p.last_sign_in) },
@@ -69,7 +69,7 @@ function PeopleTab() {
           <Space size={4}>
             {p.locked_until && <Button size="small" onClick={() => void unlock(p)}>Unlock</Button>}
             <Tooltip title="End all sessions"><Button size="small" icon={<LogoutOutlined />} onClick={() => signOut(p)} disabled={!p.sessions}>Sign out</Button></Tooltip>
-            {p.two_factor_enabled && <Button size="small" danger onClick={() => reset(p)}>Reset two-step</Button>}
+            {(p.two_factor_enabled || p.passkeys > 0) && <Button size="small" danger onClick={() => reset(p)}>Reset sign-in</Button>}
           </Space>
         ) : null },
       ])} />
@@ -96,7 +96,8 @@ function HistoryTab() {
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : e.outcome === 'signed_out' ? <Tag>Signed out</Tag> : <Tag color="gold">Pending code</Tag>) },
-            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', passkey: 'Passkey', admin: 'Administrator' }[e.method] ?? e.method) },
+            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', passkey: 'Passkey', text_code: 'Texted code', sign_out: 'Signed out', admin: 'Administrator' }[e.method] ?? e.method) },
+            { title: 'Location', key: 'p', render: (_, e) => e.place ?? 'Not known' },
             { title: 'IP address', dataIndex: 'ip' },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ])} />

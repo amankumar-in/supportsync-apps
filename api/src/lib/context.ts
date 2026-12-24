@@ -5,6 +5,7 @@ import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
 import { passwordExpires } from '../auth/passwords.js';
 import { policyOf } from '../auth/policy.js';
+import { factOf, signInLacks } from '../auth/devices.js';
 import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
@@ -18,7 +19,7 @@ import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
-declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null } } }
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 export interface AgencyRow {
@@ -38,6 +39,8 @@ export interface Ctx {
   can: (permission: string) => boolean;
   ip: string;
   userAgent: string;
+  /** The sign-in this request belongs to, when it came from a signed-in person. */
+  sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
   window?: string;
 }
@@ -52,13 +55,15 @@ export const isUuid = (value: unknown): value is string => typeof value === 'str
 
 /** Who is signed in. The sessions and the limits of all the person's agencies are looked at, and nothing else is opened by it. */
 export const requireUser = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request));
-async function signedIn(request: FastifyRequest): Promise<SessionUser> {
+/** The same behind a locked screen: only for unlocking it. */
+export const requireUserLocked = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request, true));
+async function signedIn(request: FastifyRequest, locked = false): Promise<SessionUser> {
   if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
   const verdict = await checkSession(result.session, request.headers['x-activity-at']);
-  if (!verdict.ok) throw new HttpError(401, verdict.code, verdict.message);
-  request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id) };
+  if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
+  request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id };
   return result.user;
 }
 /** Names a sign-in in the audit trail without being of any use to sign in with. */
@@ -100,12 +105,13 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const { permissions, withheld } = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
-  // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
+  // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
-  const needsTwoStep = policy.requireTwoStep === 'everyone' || (policy.requireTwoStep === 'admins' && ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p)));
-  if (needsTwoStep && !(user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled && !settingUp) {
-    throw new HttpError(403, 'two_step_required', 'Your agency requires two-step verification. Set it up in Settings › Password and security to continue.');
+  const admin = ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p));
+  if (!settingUp && request.staff && policy.requireTwoStep !== 'off') {
+    const lacks = await signInLacks(policy, admin, user.id, await factOf(request.staff.sessionId), (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true);
+    if (lacks) throw new HttpError(403, lacks.code, lacks.message);
   }
   if (policy.passwordExpiryDays !== null && !settingUp) {
     const due = await passwordExpires(user.id);
@@ -124,7 +130,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     permissions,
     withheld,
     can: (permission) => permissions.has(permission),
-    ip: request.ip,
+    ip: request.ip, sessionId: request.staff?.sessionId,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
     ...(typeof request.headers['x-window'] === 'string' ? { window: request.headers['x-window'].slice(0, 64) } : {}),
   };
