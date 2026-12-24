@@ -36,8 +36,25 @@ export const oneForm = (): Plugin => ({
   },
 });
 
+/**
+ * What a page may load (REPT-120): our own files and our own server, and nothing from anybody else. No analytics, advertising, session replay or tag manager can run here, even when somebody adds one by mistake.
+ * It stands in the page itself, because only the build knows the server's address; who may frame a page is in server/site.conf. A new outside address has to be named here, next to the reason.
+ */
+export const contentPolicy = (server: string): string => {
+  const own = server ? new URL(server).origin : ''; const live = own ? own.replace(/^http/, 'ws') : '';
+  return Object.entries({
+    'default-src': ["'self'"], 'script-src': ["'self'", "'wasm-unsafe-eval'"], 'worker-src': ["'self'", 'blob:'],
+    'style-src': ["'self'", "'unsafe-inline'"], 'font-src': ["'self'", 'data:'], 'img-src': ["'self'", own, 'data:', 'blob:'], 'media-src': ["'self'", own, 'blob:'],
+    'connect-src': ["'self'", own, live, 'blob:', 'data:'], 'frame-src': ["'self'", own, 'blob:'], 'object-src': ["'none'"], 'form-action': ["'self'", own], 'base-uri': ["'self'"],
+  }).map(([name, from]) => `${name} ${from.filter(Boolean).join(' ')}`).join('; ');
+};
+const pagePolicy = (): Plugin => {
+  let server = '';
+  return { name: 'page-policy', apply: 'build', configResolved: (c) => { server = String(c.env.VITE_API_URL ?? ''); }, transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentPolicy(server) }, injectTo: 'head-prepend' }] };
+};
+
 export default defineConfig({
-  plugins: [oneIconFamily(), oneForm(), ownWords(), react()],
+  plugins: [oneIconFamily(), oneForm(), ownWords(), pagePolicy(), react()],
   optimizeDeps: { rolldownOptions: { plugins: [oneIconFamily()] } },
   define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared

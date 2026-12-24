@@ -1,6 +1,7 @@
 // Packets of forms and consents, and what each member was asked to complete: by hand, when an appointment is booked or a case opens, every so many
 // days, or at set months. One assignment lists its items; whether each is done is read from the completed form or the consent, never ticked.
 // Precedent: Phreesia and IntakeQ packets, REDCap's scheduled instruments.
+import { assertOffered } from '../setup/offered.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -105,6 +106,7 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   }
   const packet = input.packetId ? await getRecord(ctx, 'form_packet', input.packetId) : null;
   if (packet && packet.status !== 'active') throw fieldError('packetId', 'This packet is retired.');
+  if (packet?.program_id && !input.sourceKey) await assertOffered(ctx, { program_ids: [packet.program_id] }, { memberId: input.memberId, episodeId: input.episodeId });
   const wanted = (packet ? (packet.items as PacketItem[]) : input.formId ? [{ kind: 'form' as const, form_id: input.formId, required: true }] : []);
   if (!input.needs?.length && !wanted.length) throw fieldError('packetId', 'Choose a form or a packet.');
   const items = input.needs ?? (await namedItems(ctx, wanted));

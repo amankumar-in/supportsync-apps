@@ -205,3 +205,4 @@
 .clb-tr-row small { color: var(--ant-color-text-secondary); }
 .clb-tr-row p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .clb-tr-head { display: none; } .clb-tr-row { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); } }
+.clb-uses { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-8); }

@@ -3,6 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
+import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -150,7 +152,7 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
 export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { detail: FormDetail; def: FormDefinition; saveNow: () => Promise<boolean>; disabled?: boolean; onRestore: (definition: FormDefinition) => void }) {
   const { message, modal } = App.useApp();
   const { personName } = useMeta();
-  const versions = detail.versions;
+  const versions = detail.versions; const uses = useQuery({ queryKey: ['form-uses', detail.form.id], queryFn: () => act<{ uses: Array<{ kind: string; name: string; to: string }> }>('list_form_uses', { form_id: detail.form.id }).then((r) => r.uses) });
   const [from, setFrom] = useState<number | undefined>(versions[0]?.version);
   const [to, setTo] = useState<number | 'draft'>('draft');
   const [viewing, setViewing] = useState<FormVersionRow | null>(null);
@@ -187,6 +189,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
           ['Draft last saved', formatDateTime(detail.form.updated_at)],
         ]} />
       </Section>
+      {uses.data && <Section title="Where it is used" count={uses.data.length}>{uses.data.length ? <ul className="clb-uses">{uses.data.map((u, i) => <li key={i}><span className="cl-small">{u.kind}</span> <Link to={u.to}>{u.name}</Link></li>)}</ul> : <p className="cl-small">No packet, rule or workflow uses it.</p>}</Section>}
       <Section title="Published versions" count={versions.length}>
         <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} rowKey="id" pagination={false} dataSource={versions} locale={{ emptyText: 'No published versions' }} cards={['Published']}
           columns={[

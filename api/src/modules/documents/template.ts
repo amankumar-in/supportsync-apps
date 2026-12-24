@@ -7,13 +7,16 @@
 //   {{#if member.interpreter_needed}} ... {{else}} ... {{/if}}
 //   {{#if episode.stage == "enrolled"}} ... {{/if}}     also: !=, not, and, or
 //   {{#each member.contacts}} {{@number}}. {{first_name}} {{last_name}} {{/each}}
+//   {{table member.medications: name = "Medication"; start_date | date = "Since"}}     a table with one row per record; printed as lines of cells between bars
 import { HttpError } from '../../lib/errors.js';
 
 export type Node =
   | { type: 'text'; text: string }
   | { type: 'value'; path: string; filters: Array<{ name: string; arg?: string }> }
   | { type: 'if'; condition: string; then: Node[]; otherwise: Node[] }
-  | { type: 'each'; path: string; body: Node[] };
+  | { type: 'each'; path: string; body: Node[] }
+  | { type: 'table'; path: string; columns: Array<{ value: ValueNode; label: string }> };
+type ValueNode = { type: 'value'; path: string; filters: Array<{ name: string; arg?: string }> };
 
 export class TemplateError extends HttpError {
   constructor(message: string) { super(400, 'template_error', message); }
@@ -60,23 +63,34 @@ export function parseTemplate(source: string): Node[] {
       target = open.target;
     } else if (inner.startsWith('#') || inner.startsWith('/')) {
       throw new TemplateError(`Line ${line}: {{${inner}}} isn’t a supported tag. Use #if or #each.`);
-    } else {
-      const [path, ...rest] = splitPipes(inner);
-      if (!path || !PATH.test(path.trim())) throw new TemplateError(`Line ${line}: “${inner}” is not a merge field. A merge field looks like {{member.first_name}}.`);
-      const filters = rest.map((raw) => {
-        const [name, ...argParts] = raw.split(':');
-        const key = name!.trim();
-        if (!FILTERS[key]) throw new TemplateError(`Line ${line}: “${key}” is not a known format. Known formats: ${Object.keys(FILTERS).join(', ')}.`);
-        const arg = argParts.length ? argParts.join(':').trim().replace(/^["“'](.*)["”']$/s, '$1') : undefined;
-        return { name: key, arg };
-      });
-      target.push({ type: 'value', path: path.trim(), filters });
-    }
+    } else if (inner.startsWith('table ')) {
+      target.push(readTable(inner.slice(6), line));
+    } else target.push(readValue(inner, line));
   }
   if (last < source.length) target.push({ type: 'text', text: source.slice(last) });
   const open = stack[stack.length - 1];
   if (open) throw new TemplateError(`Line ${open.line}: {{#${open.node.type}}} is never closed. Add {{/${open.node.type}}}.`);
   return root;
+}
+
+function readValue(inner: string, line: number): ValueNode {
+  const [path, ...rest] = splitPipes(inner);
+  if (!path || !PATH.test(path.trim())) throw new TemplateError(`Line ${line}: “${inner}” is not a merge field. A merge field looks like {{member.first_name}}.`);
+  const filters = rest.map((raw) => {
+    const [name, ...argParts] = raw.split(':');
+    const key = name!.trim();
+    if (!FILTERS[key]) throw new TemplateError(`Line ${line}: “${key}” is not a known format. Known formats: ${Object.keys(FILTERS).join(', ')}.`);
+    const arg = argParts.length ? argParts.join(':').trim().replace(/^["“'](.*)["”']$/s, '$1') : undefined;
+    return { name: key, arg };
+  });
+  return { type: 'value', path: path.trim(), filters };
+}
+/** `member.medications: name = "Medication"; start_date | date = "Since"` */
+function readTable(inner: string, line: number): Extract<Node, { type: 'table' }> {
+  const at = inner.indexOf(':'); const path = (at < 0 ? inner : inner.slice(0, at)).trim(); if (!PATH.test(path)) throw new TemplateError(`Line ${line}: “${path}” is not a list name.`);
+  const columns = (at < 0 ? '' : inner.slice(at + 1)).split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.trim()).filter(Boolean).map((c) => { const m = /^(.*?)\s*=\s*"([^"]*)"$/s.exec(c); if (!m) throw new TemplateError(`Line ${line}: A column of a table looks like name = "Name".`); return { value: readValue(m[1]!, line), label: m[2]!.trim() }; });
+  if (!columns.length) throw new TemplateError(`Line ${line}: Choose at least one column for the table.`); if (columns.length > 8) throw new TemplateError(`Line ${line}: A table has room for 8 columns.`);
+  return { type: 'table', path, columns };
 }
 
 function splitPipes(inner: string): string[] {
@@ -251,9 +265,19 @@ export function renderNodes(nodes: Node[], data: Record<string, unknown>, today:
     if (size > MAX_OUTPUT) throw new TemplateError('This template produces more text than a document can hold. Shorten it or narrow its lists.');
     out.push(piece);
   };
+  const said = (node: ValueNode, scope: Scope): string => {
+    let value = lookup(scope, `${node.path}__said`) ?? lookup(scope, node.path); for (const filter of node.filters) value = FILTERS[filter.name]!(value, filter.arg, today);
+    return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : text(value);
+  };
+  const cells = (values: string[]) => `| ${values.map((v) => v.replace(/\s*\|\s*/g, ' / ').replace(/\s+/g, ' ').trim()).join(' | ')} |`;
   const walk = (list: Node[], scope: Scope) => {
     for (const node of list) {
       if (node.type === 'text') emit(node.text);
+      else if (node.type === 'table') {
+        const value = lookup(scope, node.path); const items = Array.isArray(value) ? value : []; if (!items.length) { missing.add(node.path); continue; }
+        if ((loops += items.length) > MAX_LOOPS) throw new TemplateError('This template repeats too many times. Narrow its lists.');
+        emit([cells(node.columns.map((c) => c.label)), ...items.map((item) => cells(node.columns.map((c) => said(c.value, { data: item, parent: scope }))))].join('\n'));
+      }
       else if (node.type === 'value') {
         // A value of a list is printed in the letter's language (merge.ts). Conditions compare with the English word.
         let value = lookup(scope, `${node.path}__said`) ?? lookup(scope, node.path);
@@ -307,6 +331,7 @@ export function fieldsUsed(source: string): string[] {
       if (node.type === 'value') found.add(node.path);
       else if (node.type === 'if') { for (const token of tokenize(node.condition)) if (token.kind === 'path' && !['true', 'false'].includes(token.value)) found.add(token.value); walk(node.then); walk(node.otherwise); }
       else if (node.type === 'each') { found.add(node.path); walk(node.body); }
+      else if (node.type === 'table') { found.add(node.path); for (const c of node.columns) found.add(c.value.path); }
     }
   };
   walk(parseTemplate(source));

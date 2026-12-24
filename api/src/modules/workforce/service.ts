@@ -9,7 +9,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
+import { createRecord, inOwnWords, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
@@ -975,7 +975,7 @@ export async function tell(agencyId: string, userId: string | null | undefined, 
   try {
     const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId]);
     if (!member.length) return;
-    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, title.slice(0, 300), body, link, now()]);
+    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, (await inOwnWords(agencyId, title)).slice(0, 300), body && (await inOwnWords(agencyId, body)), link, now()]);
   } catch (error) { console.error('Workforce notification failed', error); }
 }
 

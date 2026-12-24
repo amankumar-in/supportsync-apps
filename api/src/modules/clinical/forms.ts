@@ -15,7 +15,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, inOwnWords, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
   allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
@@ -950,7 +950,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
     [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
       `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
   );
-  if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);
+  if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$4,'Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at, await inOwnWords(row.agency_id, 'A form a member sent in needs your attention today')]);
   const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation, how === 'member_website');
   return { saved: true, submitted: true, closing: evaluation.closing, sign: after.sign, ...(how === 'member_website' ? { request: after.request } : {}) };
 }
