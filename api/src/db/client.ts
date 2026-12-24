@@ -6,6 +6,7 @@ import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
 import { across, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
 import { openAnswers, sealingKey } from './tags.js';
+import { CONNECTIONS, inTurn, takeTurn } from './turns.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
 pg.types.setTypeParser(1082, (value) => value);
@@ -14,7 +15,8 @@ pg.types.setTypeParser(20, (value) => Number(value));
 openAnswers();
 
 /** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
-export const pool = new pg.Pool({ connectionString: appUrl(), max: 10 });
+// A connection that cannot be had is an error after a while, never a wait without end, and one that was left with work open is taken back by the database.
+export const pool = new pg.Pool({ connectionString: appUrl(), max: CONNECTIONS, connectionTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 10 * 60_000 });
 pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
 
 /** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
@@ -55,8 +57,10 @@ function ask(client: Client, scope: Scope, text: string, params: unknown[], more
 
 /** The pool of the sign-in library (auth/auth.ts): people, sessions and second steps, which work inside an agency cannot reach. */
 class SignInPool {
-  async query(config: { text: string; rowMode?: 'array'; types?: unknown }, params?: unknown[]) { const client = await this.connect(); try { return await client.query(config, params); } finally { client.release(); } }
-  async connect() {
+  async query(config: { text: string; rowMode?: 'array'; types?: unknown }, params?: unknown[]) { const client = await this.take(); try { return await client.query(config, params); } finally { client.release(); } }
+  /** For several questions that belong together. */
+  async connect() { const done = await takeTurn(); try { const c = await this.take(); return { query: c.query, release: () => { c.release(); done(); } }; } catch (error) { done(); throw error; } }
+  private async take() {
     const client = await pool.connect();
     const query = (config: { text: string; rowMode?: 'array'; types?: unknown }, params: unknown[] = []) => /^\s*(begin|commit|rollback|savepoint|release)\b/i.test(config.text) ? client.query(config.text) : ask(client, { agency: null, way: 'sign-in' }, config.text, params, config);
     return { query, release: () => client.release() };
@@ -80,6 +84,9 @@ export const queryAs = <T = Record<string, unknown>>(way: Way, text: string, par
 export async function transaction<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
   const inside = rehearsal.getStore();
   if (inside) return savepoint(inside, async () => run(query));
+  return inTurn(() => together(run));
+}
+async function together<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('begin');
@@ -88,7 +95,8 @@ export async function transaction<T>(run: (q: typeof query) => Promise<T>): Prom
     await client.query('commit');
     return result;
   } catch (error) {
-    await client.query('rollback');
+    // A connection that was lost has nothing to take back; the first error is the one to tell.
+    await client.query('rollback').catch(() => undefined);
     throw error;
   } finally {
     client.release();
@@ -107,6 +115,9 @@ export const rehearse = <T>(run: () => Promise<T>): Promise<T> => onOneConnectio
 export const atOnce = <T>(run: () => Promise<T>): Promise<T> => { const at = rehearsal.getStore(); return at ? savepoint(at, run) : onOneConnection(run, false); };
 async function onOneConnection<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
   if (rehearsal.getStore()) throw new Error('A rehearsal is already running');
+  return inTurn(() => onOne(run, trial));
+}
+async function onOne<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
   const client = await pool.connect();
   // One connection answers one question at a time, so questions asked together wait for each other.
   let line: Promise<unknown> = Promise.resolve();
