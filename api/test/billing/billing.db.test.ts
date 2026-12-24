@@ -217,6 +217,22 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await supervisorOfRecord(ctx.agency.id, chwId, '2026-09-20')).toBeNull();
   });
 
+  it('needs no outreach number where the plan has confirmed that work may start first, and takes that back with the confirmation', async () => {
+    const plan = await make('payer', { name: 'ZZTEST Outreach Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZ078', claim_route: 'edi_837p' });
+    const contract = await make('payer_contract', { name: 'ZZTEST outreach contract', payer_id: plan.id, program_id: program.id, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: true, auth_exempt_outreach: false, claim_form: '837p', terms_confirmed: true, filing_rule: 'months_after_service_month', filing_months: 6 });
+    await make('rate', { contract_id: contract.id, service_code: 'G9008', modifier_1: 'U8', staff_classification: 'clinical', payment_basis: 'per_unit', amount: 20, effective_from: '2026-01-01', telehealth: false, outreach: true, contract_clause: 'Fictional rate for tests' });
+    const m = await make('member', { first_name: 'Alma', last_name: 'Zzteststream', date_of_birth: '1961-03-14', status: 'active', cin: '97800001A' });
+    await make('episode', { member_id: m.id, program_id: program.id, stage: 'outreach' });
+    await make('coverage', { member_id: m.id, payer_id: plan.id, member_number_text: '97800001A', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
+    const line = (await signedNote(m.id, { service_date: '2026-10-30', type: 'outreach' })).line!;
+    expect(line).toMatchObject({ is_outreach: true, status: 'held' }); expect(line.auth_release ?? null).toBeNull();
+    const arrangement = await make('streamlined_arrangement', { payer_id: plan.id, provider_type: 'ZZTEST community provider', days: 30, effective_from: '2026-01-01', confirmed_on: '2026-02-01', evidence: 'ZZTEST contract section 4' });
+    expect(await lines.recheckLine(ctx, line.id)).toMatchObject({ auth_release: 'Streamlined, no authorization required' });
+    expect((await read('service_line', line.id)).hold_reasons ?? []).not.toContain('authorization_missing');
+    await engine.updateRecord(ctx, 'streamlined_arrangement', arrangement.id, { effective_to: '2026-10-01' }, { system: true });
+    expect((await lines.recheckLine(ctx, line.id)).auth_release ?? null).toBeNull();
+  });
+
   it('pays the month\'s services once, whether or not the member was also reached by outreach that month', async () => {
     const plan = await make('payer', { name: 'ZZTEST Monthly Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZ077', claim_route: 'edi_837p' });
     const monthly = await make('payer_contract', { name: 'ZZTEST monthly contract', payer_id: plan.id, program_id: program.id, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: false, claim_form: '837p', terms_confirmed: true, filing_rule: 'months_after_service_month', filing_months: 6 });
@@ -368,9 +384,14 @@ describe.skipIf(!url)('billing with a database', () => {
     // Marking a charge not billable gives its units back.
     await lines.setNonBillable(ctx, second.id, 'Entered twice by mistake');
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
+    const ledger = async () => (await (await import('../../src/modules/casework/auth-history.js')).authHistory(ctx, m.authorization!.id));
+    // The units are a ledger: what counted stays, and a reversing line takes it back.
+    await expect.poll(async () => (await ledger()).units.filter((u) => u.line_id === second.id).map((u) => [u.units, u.reason])).toEqual([[-3, 'Charge made non-billable'], [3, 'Counted']]);
     await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { end_date: '2026-10-31' }, { system: true });
     expect(await read('service_line', first.id)).toMatchObject({ status: 'held', hold_reason: 'outside_authorization_dates', auth_counted: false });
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(0);
+    await expect.poll(async () => (await ledger()).units.reduce((sum, u) => sum + u.units, 0)).toBe(0);
+    const versions = (await ledger()).versions; expect(versions.length).toBeGreaterThan(2); expect(versions[0]!.values.end_date).not.toEqual(versions[1]!.values.end_date);
   });
 
   it('holds the second of two identical charges until a person confirms they were separate contacts', async () => {

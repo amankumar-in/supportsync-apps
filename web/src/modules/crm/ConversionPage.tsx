@@ -8,6 +8,7 @@ import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
 interface Pair { from?: string; to?: string }
@@ -15,7 +16,7 @@ interface Target { key: string; label: string; own: Pair[]; fixed: Array<{ from:
 
 export function ConversionPage() {
   const { can } = useMeta(); const q = useQuery({ queryKey: ['lead-field-map'], queryFn: () => act<{ targets: Target[] }>('get_lead_field_map'), enabled: can('setup.customize') });
-  if (!can('setup.customize')) return <Page><Nothing title="You cannot open lead conversion">An agency administrator can change it.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Nothing title="You cannot open lead conversion"><AskAdmin /></Nothing></Page>;
   if (q.isLoading) return <Page><Skeleton active /></Page>;
   if (!q.data) return <Page><Nothing title="Lead conversion could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   return <Editor targets={q.data.targets} />;

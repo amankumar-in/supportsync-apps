@@ -2,6 +2,7 @@
 import { Button, Checkbox } from 'antd';
 import dayjs from 'dayjs';
 import { TimePicker } from '../../../platform/pickers';
+import '../../../styles/messaging.css';
 import type { OfficeHours } from '../data';
 import { DAYS, type Day } from './data';
 
@@ -18,7 +19,7 @@ export function HoursInput({ value, onChange, disabled }: { value?: OfficeHours 
       {DAYS.map(([day, name]) => { const h = hours[day]; const wrong = h && h.to <= h.from; return (
         <div key={day} className="msg-hours-day">
           <Checkbox checked={Boolean(h)} disabled={disabled} onChange={(e) => set(day, e.target.checked ? usual : null)}>{name}</Checkbox>
-          {h ? <div><TimePicker use12Hours format="h:mm A" minuteStep={15} needConfirm={false} allowClear={false} disabled={disabled} aria-label={`${name} opens`} value={asTime(h.from)} onChange={(t) => { if (t) set(day, { ...h, from: t.format('HH:mm') }); }} /><span>to</span><TimePicker use12Hours format="h:mm A" minuteStep={15} needConfirm={false} allowClear={false} disabled={disabled} aria-label={`${name} closes`} status={wrong ? 'error' : undefined} value={asTime(h.to)} onChange={(t) => { if (t) set(day, { ...h, to: t.format('HH:mm') }); }} /></div> : <span className="msg-quiet">Closed</span>}
+          {h ? <div><TimePicker use12Hours format="h:mm A" minuteStep={15} needConfirm={false} allowClear={false} disabled={disabled} aria-label={`${name} opens`} value={asTime(h.from)} onChange={(t) => { if (t) set(day, { ...h, from: t.format('HH:mm') }); }} /><span>to</span><TimePicker use12Hours format="h:mm A" minuteStep={15} needConfirm={false} allowClear={false} disabled={disabled} aria-label={`${name} closes`} status={wrong ? 'error' : undefined} value={asTime(h.to)} onChange={(t) => { if (t) set(day, { ...h, to: t.format('HH:mm') }); }} /></div> : value && <span className="msg-quiet">Closed</span>}
           {wrong && <span className="msg-late">Closing time must be after opening time.</span>}
         </div>
       ); })}

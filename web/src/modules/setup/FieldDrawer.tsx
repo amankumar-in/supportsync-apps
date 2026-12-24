@@ -63,12 +63,12 @@ export function FieldDrawer({ data, field, start, onClose, onSaved }: { data: Fi
         {!field && <Form.Item name="section" label="Section"><Select allowClear placeholder="Additional information" showSearch={searchBox(data.sections.length)} options={data.sections.map((s) => ({ value: s.key, label: s.label }))} /></Form.Item>}
         <Form.Item name="help" label="Help text"><Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
         {typed && type !== 'autonumber' && !locked && <>
-          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? 'by SupportSync' : ''}</Checkbox></Form.Item>
+          <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? ' by the product' : ''}</Checkbox></Form.Item>
           {(data.object.key === 'member' || data.object.key === 'referral') && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Show on quick add</Checkbox></Form.Item>}
-          <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Leave out of search filters</Checkbox></Form.Item>
-          {own && !covered && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
+          <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Hide from filters</Checkbox></Form.Item>
+          {own && !covered && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>Require unique values</Checkbox></Form.Item>}
           {own && special !== 'address' && special !== 'file' && <Limits type={type} masked={special === 'masked'} form={a.pattern} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
-          {own && <Form.Item name="kind" label="Kind of protected information" extra="Covered until an approved person gives a reason"><Select allowClear placeholder="None" showSearch={searchBox(data.kinds.length)} options={data.kinds} /></Form.Item>}
+          {own && <Form.Item name="kind" label="Protected data type" extra="The value is masked. An approved person enters a reason to view it."><Select allowClear placeholder="None" showSearch={searchBox(data.kinds.length)} options={data.kinds} /></Form.Item>}
           {!covered && !special && type !== 'richtext' && <DefaultPart type={type} display={a.display} options={options} />}
           {!covered && !special && type !== 'richtext' && !['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', ...LISTS].includes(type) && !['rating', 'duration'].includes(a.display ?? '') && <Form.Item name="placeholder" label="Placeholder text"><Input maxLength={120} /></Form.Item>}
           {LISTS.includes(type) && !covered && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
@@ -82,9 +82,9 @@ export function FieldDrawer({ data, field, start, onClose, onSaved }: { data: Fi
 }
 
 function Limits({ type, display, dates, masked, form }: { masked?: boolean; /** The form of the value, when one is asked for. */ form?: string; type: string; display?: string; dates: Array<{ value: string; label: string }> }) {
-  if (masked) return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} /></Form.Item>;
-  if (type === 'text') return <><div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>{form && <Form.Item name="patternMessage" label="Message when it does not fit"><Input maxLength={200} placeholder="Enter two letters, a dash and three digits." /></Form.Item>}</>;
-  if (type === 'textarea') return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={100000} /></Form.Item>;
+  if (masked) return <Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={255} /></Form.Item>;
+  if (type === 'text') return <><div className="fs-two"><Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="Use 9 for a digit, A for a letter, * for either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>{form && <Form.Item name="patternMessage" label="Message when it does not fit"><Input maxLength={200} placeholder="Enter two letters, a dash and three digits." /></Form.Item>}</>;
+  if (type === 'textarea') return <Form.Item name="maxLength" label="Maximum length"><InputNumber min={1} max={100000} /></Form.Item>;
   if (NUMBERS.includes(type)) return <>
     {type === 'number' && <Form.Item name="display" label="Shown as"><Select allowClear placeholder="Number" options={[{ value: 'rating', label: 'Stars' }, { value: 'duration', label: 'Hours and minutes' }]} /></Form.Item>}
     {display === 'rating' ? <Form.Item name="max" label="Stars"><InputNumber min={2} max={10} placeholder="5" /></Form.Item> : <div className="fs-three"><Form.Item name="min" label={display === 'duration' ? 'Fewest minutes' : 'Lowest'}><InputNumber className="ss-full" /></Form.Item><Form.Item name="max" label={display === 'duration' ? 'Most minutes' : 'Highest'}><InputNumber className="ss-full" /></Form.Item>{display !== 'duration' && type !== 'currency' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} className="ss-full" /></Form.Item>}</div>}

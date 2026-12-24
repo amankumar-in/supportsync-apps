@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 21;
+const TEMPLATE_REVISION = 22;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -155,13 +155,20 @@ const parsed: Record<string, Partial<ClockDef> & { key: string; name: string }> 
   'n_notice:0': { key: 'closure_notice', name: 'Send the discontinuation request before services end', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'subject.planned_end_date' } },
 };
 
+/** Two timings of one step need names of their own. */
+const ownNames: Record<string, string> = {
+  a_mif_timing_1: 'Member Information File: at least monthly',
+  a_mif_timing_2: 'Member Information File: weekly from CenCal',
+  k_start_timing_1: 'Return file and outreach tracker: at least monthly',
+  k_start_timing_2: 'Return file and outreach tracker: CenCal’s dates',
+};
 const clocks: ClockDef[] = [];
 for (const step of raw.steps) {
   (step.timing ?? []).forEach((timing, index) => {
     const known = parsed[`${step.id}:${index}`];
     const label = timing.label as SourceLabel;
     clocks.push({
-      key: known?.key ?? `${step.id}_timing_${index + 1}`, name: known?.name ?? agencyWords(step.title), amount: known?.amount ?? null, unit: known?.unit ?? 'calendar_days', direction: known?.direction ?? 'after',
+      key: known?.key ?? `${step.id}_timing_${index + 1}`, name: known?.name ?? ownNames[`${step.id}_timing_${index + 1}`] ?? agencyWords(step.title), amount: known?.amount ?? null, unit: known?.unit ?? 'calendar_days', direction: known?.direction ?? 'after',
       anchor: known?.anchor ?? null, label, text: timing.text, sources: step.links ?? [], confirmed: !unconfirmed(label, timing.text), party: known?.party ?? (step.lane === 'cencal' || step.lane === 'dhcs' ? 'plan' : 'agency'),
       step: step.id, ...(known?.leadTimes ? { leadTimes: known.leadTimes } : {}),
     });
@@ -197,7 +204,13 @@ interface Override {
 // it happened, credited to whoever did it. Steps that only describe what the platform shows stay pass-through.
 const ev = (object: string, on: 'created' | 'updated' | 'any', link?: string, conditions?: ConditionGroup): Completion => ({ mode: 'record_event', allowManual: true, event: { object, on, ...(link ? { link } : {}), ...(conditions ? { conditions } : {}) } });
 const fv = (...conditions: ConditionGroup['conditions']): Completion => ({ mode: 'field_value', allowManual: true, field: all(...conditions) });
+/** Origins of a referral that the plan assigned. */
+const FROM_PLAN = ['plan_assignment_file', 'plan_portal'];
 const bound: Record<string, Override> = {
+  a_recv: { completion: fv({ field: 'referral.origin', op: 'in', value: FROM_PLAN }), note: 'Completes when the referral came from the plan, in its member file or from its portal.' },
+  a_conf: { branchWhen: { Yes: all({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), 'Not yet': all({ field: 'referral.origin', op: 'eq', value: 'plan_portal' }) }, note: 'Answered from how the plan’s referral arrived: in its member file, or entered by hand from its portal.' },
+  a_manual: { completion: fv({ field: 'referral.origin', op: 'eq', value: 'plan_portal' }), note: 'Completes when the referral was entered by hand from the plan’s portal.' },
+  a_altkey: { completion: fv({ field: 'referral.origin', op: 'is_not_empty' }), note: 'Completes when the referral says where it came from.' },
   a_inbox: { completion: fv({ field: 'referral.owner_id', op: 'is_not_empty' }, { field: 'referral.backup_owner_id', op: 'is_not_empty' }), note: 'Completes when the referral has an owner and a backup owner (they are set on arrival).' },
   a_import: { completion: fv({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), note: 'Completes when the referral came in the plan’s member file.' },
   a_refrec: { completion: fv({ field: 'referral.id', op: 'is_not_empty' }), note: 'Completes when a referral record is on the case.' },
@@ -475,6 +488,9 @@ const body: WorkflowBody = {
     // episode starts at the referral and runs through intake review, where steps the data already satisfies (member
     // linked, eligibility verified, care manager assigned) complete themselves at once.
     { when: all({ field: 'subject.stage', op: 'eq', value: 'outreach' }, { field: 'subject.exclusion_screened_on', op: 'is_not_empty' }, { field: 'subject.care_manager_id', op: 'is_not_empty' }), step: 'c_plan' },
+    // The way in follows where the referral came from. Its steps lie before the case, so the referral completes them at once.
+    { when: all({ field: 'referral.origin', op: 'in', value: FROM_PLAN }), step: 'a_start' },
+    { when: all({ field: 'referral.origin', op: 'is_not_empty' }), step: 'a_alt' },
     { step: 'a_inbox' },
   ],
   sources: raw.sources,
@@ -485,6 +501,7 @@ const body: WorkflowBody = {
 
 workflowBodySchema.parse(body);
 const problems = validateBody(body);
+if (new Set(clocks.map((c) => c.name)).size !== clocks.length) problems.push('Two deadlines have the same name.');
 if (problems.length) throw new Error(`The converted workflow has problems:\n${problems.join('\n')}`);
 if (steps.length !== 186 || phases.length !== 14) throw new Error(`Expected 14 phases and 186 steps, got ${phases.length} and ${steps.length}`);
 

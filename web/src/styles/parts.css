@@ -17,7 +17,7 @@
 /* A tab starts with its first heading: the tabs already leave the room above it. */
 .ant-tabs-content > .pg-section:first-child { margin-top: 0; }
 /* What a record must be told on arrival: compact, one under the other, under its head. */
-.rc-notices { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.rc-notices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .rc-notices:empty { display: none; }
 .rc-notices .ant-alert { margin: 0 !important; padding: var(--ss-8) var(--ss-12); align-items: center; }
 .rc-notices .ant-alert-icon { font-size: var(--ss-text-lead) !important; margin-block: 2px; }
@@ -32,7 +32,7 @@
 .pg-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-side); gap: var(--ss-32) var(--ss-col); align-items: start; }
 .pg-columns.is-document { column-gap: var(--ss-32); }
 .pg-main { min-width: 0; }
-.pg-side { display: grid; gap: var(--ss-24); min-width: 0; }
+.pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); min-width: 0; }
 .pg-block > header, .pg-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; margin-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 .pg-block h2, .pg-section > header h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
 .pg-block h2 { font-size: var(--ss-text-body); }
@@ -205,6 +205,8 @@
 .ss-address-note { color: var(--ant-color-warning-text); }
 
 /* What a refused save lists above the form (ui/antd.tsx). */
+.ss-kept { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); align-items: center; margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
+.ss-kept button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; text-decoration: underline; cursor: pointer; }
 .ss-wrong { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-error); border-radius: var(--ss-radius); }
 .ss-wrong ul { margin: var(--ss-4) 0 0; padding: 0; list-style: none; }
 .ss-wrong button { min-height: 24px; padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-error-text); font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
@@ -274,3 +276,4 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .at-emoji { display: flex; gap: var(--ss-4); }
 .at-edited.ant-btn { height: auto; padding: 0 var(--ss-4); }
 .at-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); }
+.pg-facts dd > .ant-btn-link { height: auto; padding: 0; }

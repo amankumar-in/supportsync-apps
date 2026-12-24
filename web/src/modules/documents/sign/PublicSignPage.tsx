@@ -12,7 +12,8 @@ import { buildTheme } from '../../../theme';
 import { useDark } from '../../../lib/appearance';
 import { FormText } from '../../../platform/FormText';
 import { ReadAloud } from '../../../platform/ReadAloud';
-import { saveBytes } from '../api';
+import '@fontsource/dancing-script/latin-400.css'; import '@fontsource/dancing-script/latin-ext-400.css'; import '@fontsource/caveat/latin-400.css'; import '@fontsource/caveat/latin-ext-400.css'; import '@fontsource/great-vibes/latin-400.css'; import '@fontsource/great-vibes/latin-ext-400.css';
+import { printBytes, saveBytes } from '../api';
 import { api } from '../../../lib/api';
 import { formatPhone } from '../../../lib/format';
 import { Icon } from '../../../ui/Icon';
@@ -26,12 +27,12 @@ import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 
 interface SignField {
-  id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
-  name: string | null; value: string | null; read_only: boolean; options: string[] | null; tooltip: string | null; show_when: { field: string; value: string } | null; max_length: number | null; note: string | null;
+  id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note' | 'drawing' | 'payment'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
+  name: string | null; value: string | null; read_only: boolean; options: string[] | null; tooltip: string | null; show_when: { field: string; value: string } | null; max_length: number | null; note: string | null; /** What a payment box asks for, in dollars. */ amount?: number | null;
 }
 export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[]; /** Printed, and not asked of this signer. */ read_only?: boolean }> }
 /** What someone who signed before marked or wrote: read, never pressed. */
-interface Marked { type: SignField['type']; page: number; x: number; y: number; w: number; h: number; value: string; label: string | null; choice: string | null; by: string }
+interface Marked { type: SignField['type']; page: number; x: number; y: number; w: number; h: number; value: string; /** What they drew. */ image?: string | null; label: string | null; choice: string | null; by: string }
 /** Someone who has signed already. `first` marks one line per person, where a person has several boxes. */
 interface Signed { by: string; on: string; how: 'signed' | 'approved' | 'verbal' | 'paper'; first: boolean; page: number; x: number; y: number; w: number; h: number }
 const signedWords = (s: Signed, t: Strings) => t.signedByOn[s.how](s.by, new Intl.DateTimeFormat(t.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${s.on}T12:00:00Z`)));
@@ -40,16 +41,17 @@ interface PublicState {
   /** What earlier signers marked or wrote. */ marked?: Marked[]; signed_before?: Signed[]; /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
+  /** The agency's own words for its signers. */ own_words?: Record<Lang, { welcome: string; thanks: string }>;
   role?: 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness'; questions?: Array<{ id: string; question: string; answer: string | null; answered_name: string | null }>;
   wants?: Array<{ key: string; label: string; required: boolean }>; attached?: Array<{ key: string; name: string }>; meaning_required?: boolean; saved_signature?: string | null; may_pass_on?: boolean; others_values?: Array<{ name: string; value: string }>;
   step: 'problem' | 'done' | 'identity' | 'consent' | 'explain' | 'sign';
   problem?: string; message?: string | null;
   completed?: boolean; title?: string; can_download?: boolean; /** Signed on paper: the scan can be opened. */ scan?: boolean; /** The link lasts as long as the video visit. */ visit?: boolean;
-  identity?: { method: string; sent_to: string | null; attempts_left: number };
+  identity?: { method: string; /** The outside service that checks. */ by?: string | null; sent_to: string | null; attempts_left: number };
   explanation?: { summary: string | null; what_it_means: string | null } | null;
   fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
   /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
-  /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean; sample_opened?: boolean;
+  /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: 'member' | 'staff' | null; sample_opened?: boolean;
   document_language?: 'english' | 'spanish' | null; reading?: string | null; wants_paper?: boolean; packet?: { position: number; of: number } | null;
 }
 interface Terms { title: string; body: string }
@@ -83,14 +85,11 @@ async function bytes(token: string, path: string, lang: Lang): Promise<ArrayBuff
 const documentLanguage = (state: PublicState, t: Strings): Lang => (state.document_language ? (state.document_language === 'spanish' ? 'es' : 'en') : t.lang);
 const say = (error: unknown, t: Strings) => (error instanceof PublicError && error.message ? error.message : t.offline);
 
-function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicState['agency']; lang: Lang; setLang: (l: Lang) => void; t: Strings; wide?: boolean; children: ReactNode }) {
-  // A step that takes the place of another also takes the button that had the focus. The heading of the new one gets it, so that it is read out and the keyboard goes on from there.
-  const main = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const box = main.current; if (!box) return; const headingOf = () => box.querySelector<HTMLElement>('h1, [role=heading]'); let last = headingOf();
-    const watch = new MutationObserver(() => { const now = headingOf(); if (now === last) return; const first = !last; last = now; if (!now || first || (document.activeElement && document.activeElement !== document.body)) return; now.tabIndex = -1; now.focus({ preventScroll: true }); });
-    watch.observe(box, { childList: true, subtree: true }); return () => watch.disconnect();
-  }, []);
+function Frame({ agency, lang, setLang, t, wide, at, inside, greeting, children }: { agency?: PublicState['agency']; lang: Lang; setLang: (l: Lang) => void; t: Strings; wide?: boolean; /** The step on the screen. */ at?: string; /** Shown on a staff screen, which has its own head. */ inside?: boolean; /** The agency's own words above the first step. */ greeting?: string; children: ReactNode }) {
+  // At each new step a screen reader and the keyboard start at its beginning, and not where a button was that is gone.
+  const main = useRef<HTMLElement | null>(null); const was = useRef(at);
+  useEffect(() => { if (at && at !== was.current) { if (was.current) { main.current?.focus({ preventScroll: true }); window.scrollTo(0, 0); } was.current = at; } }, [at]);
+  if (inside) return <div className="ss-sign is-inside" lang={lang}><section ref={main} tabIndex={-1} aria-label={t.readAndSign} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{children}</section></div>;
   return (
     <div className="ss-sign" lang={lang}>
       <header className="ss-sign-head">
@@ -102,11 +101,14 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
         <Segmented<Lang> size="middle" value={lang} onChange={setLang} aria-label={t.language} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} />
       </header>
-      <main ref={main} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{children}</main>
+      <main ref={main} tabIndex={-1} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{greeting && <p className="ss-sign-greeting">{greeting}</p>}{children}</main>
       <footer className="ss-sign-foot"><span>{lang === 'es' ? 'Enviado de forma segura con' : 'Sent securely with'}</span><BrandLogo tone="auto" className="ss-sign-foot-logo" /></footer>
     </div>
   );
 }
+
+/** Where the browser remembers which document it left to prove who the signer is. Gone when the tab closes. */
+const RETURN_KEY = 'ss-sign-identity';
 
 function Identity({ token, state, t, onDone }: { token: string; state: PublicState; t: Strings; onDone: () => void }) {
   const method = state.identity?.method;
@@ -116,23 +118,32 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
   const [last4, setLast4] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [testCode, setTestCode] = useState<string | null>(null);
+  const [access, setAccess] = useState('');
+  const outside = method === 'sso' || method === 'id_check'; const coded = method === 'code' || method === 'phone_code';
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const digits = (value: string, max: number) => value.replace(/\D/g, '').slice(0, max);
   const send = async () => {
     setBusy(true); setProblem(null);
-    try { const result = await call<{ sent_to: string | null }>(token, '/code', t.lang, {}); setSentTo(result.sent_to ?? state.identity?.sent_to ?? ''); }
+    try { const result = await call<{ sent_to: string | null; simulated_code?: string }>(token, '/code', t.lang, {}); setTestCode(result.simulated_code ?? null); setSentTo(result.sent_to ?? state.identity?.sent_to ?? ''); }
     catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
+  };
+  // Comes back here from the outside service, on /sign/identity.
+  const leave = async () => {
+    setBusy(true); setProblem(null);
+    try { const go = await call<{ url: string; state: string }>(token, '/identity/start', t.lang, {}); window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({ state: go.state, token, path: window.location.pathname, lang: t.lang })); window.location.assign(go.url); }
+    catch (e) { setProblem(say(e, t)); setBusy(false); }
   };
   const submit = async () => {
     setBusy(true); setProblem(null);
     try {
-      await call(token, '/identity', t.lang, method === 'password' ? { password } : method === 'code' ? { code } : { date_of_birth: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`, phone_last4: last4 });
+      await call(token, '/identity', t.lang, method === 'password' ? { password } : method === 'access_code' ? { access_code: access } : coded ? { code } : { date_of_birth: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`, phone_last4: last4 });
       onDone();
     } catch (e) { setProblem(say(e, t)); if (e instanceof PublicError && e.status === 409) onDone(); } finally { setBusy(false); }
   };
-  const ready = method === 'password' ? password.length > 0 : method === 'code' ? code.length === 6 : month.length >= 1 && day.length >= 1 && year.length === 4 && last4.length === 4;
+  const ready = method === 'password' ? password.length > 0 : method === 'access_code' ? access.trim().length >= 6 : coded ? code.length === 6 : month.length >= 1 && day.length >= 1 && year.length === 4 && last4.length === 4;
   const [tried, setTried] = useState(false);
   const short = (value: string, length: number) => tried && value.length < length;
   const mark = (value: string, length: number) => (short(value, length) ? ('error' as const) : undefined);
@@ -140,14 +151,18 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
   return (
     <Card className="ss-sign-card">
       <h1 className="ss-page-name">{method === 'password' ? t.passwordTitle : t.identityTitle}</h1>
-      <Typography.Paragraph>{method === 'password' ? t.passwordHelp : method === 'code' ? t.identityCode : t.identityDob}</Typography.Paragraph>
+      <Typography.Paragraph>{method === 'password' ? t.passwordHelp : method === 'access_code' ? t.accessHelp(state.agency.name) : method === 'phone_code' ? t.phoneCodeHelp(state.identity?.sent_to ?? '') : method === 'sso' ? t.ssoHelp(state.identity?.by ?? '') : method === 'id_check' ? t.idHelp(state.identity?.by ?? '') : method === 'code' ? t.identityCode : t.identityDob}</Typography.Paragraph>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       {method === 'password' ? (
         <label className="ss-sign-label">{t.password}<Input.Password size="large" autoComplete="current-password" status={mark(password, 1)} value={password} onChange={(e) => setPassword(e.target.value)} onPressEnter={press} /><Miss on={short(password, 1)} text={t.need(t.password)} /></label>
-      ) : method === 'code' ? (
+      ) : outside ? (
+        <Button type="primary" size="large" block loading={busy} onClick={() => void leave()}>{t.goTo(state.identity?.by ?? '')}</Button>
+      ) : method === 'access_code' ? (
+        <label className="ss-sign-label">{t.accessCode}<Input size="large" autoComplete="off" autoCapitalize="characters" maxLength={24} status={mark(access, 6)} value={access} onChange={(e) => setAccess(e.target.value)} onPressEnter={press} /><Miss on={short(access, 6)} text={t.need(t.accessCode)} /></label>
+      ) : coded ? (
         <>
-          {sentTo !== null && <Typography.Paragraph role="status">{t.codeSentTo(sentTo || state.identity?.sent_to || '')}</Typography.Paragraph>}
-          <Button size="large" block type={sentTo === null ? 'primary' : 'default'} onClick={() => void send()} loading={busy && sentTo === null}>{sentTo === null ? t.sendCode : t.sendAgain}</Button>
+          {sentTo !== null && <Typography.Paragraph role="status">{method === 'phone_code' ? t.calledTo(sentTo || state.identity?.sent_to || '') : t.codeSentTo(sentTo || state.identity?.sent_to || '')}{testCode && <><br />{`Test: no call was placed. The code is ${testCode}.`}</>}</Typography.Paragraph>}
+          <Button size="large" block type={sentTo === null ? 'primary' : 'default'} onClick={() => void send()} loading={busy && sentTo === null}>{method === 'phone_code' ? (sentTo === null ? t.callWithCode : t.callAgain) : sentTo === null ? t.sendCode : t.sendAgain}</Button>
           {sentTo !== null && (
             <label className="ss-sign-label">{t.code}
               <Input size="large" inputMode="numeric" autoComplete="one-time-code" maxLength={6} status={mark(code, 6)} value={code} onChange={(e) => setCode(digits(e.target.value, 6))} onPressEnter={press} />
@@ -172,7 +187,7 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
           </label>
         </>
       )}
-      {(method !== 'code' || sentTo !== null) && <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={press}>{t.continue}</Button>}
+      {!outside && (!coded || sentTo !== null) && <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={press}>{t.continue}</Button>}
       {state.identity && state.identity.attempts_left < 5 && <Typography.Paragraph type="secondary" className="ss-gap-top">{t.triesLeft(state.identity.attempts_left)}</Typography.Paragraph>}
     </Card>
   );
@@ -212,7 +227,7 @@ function Consent({ token, state, t, onDone, onPaper }: { token: string; state: P
   };
   const [problem, setProblem] = useState<string | null>(null);
   const terms = state.terms?.[t.lang] ?? null;
-  const topics = t.consentTopics(Boolean(state.lasting));
+  const topics = t.consentTopics(state.lasting ?? null);
   const run = async (which: 'agree' | 'paper', work: () => Promise<unknown>, done: () => void) => {
     setBusy(which); setProblem(null);
     try { await work(); done(); } catch (e) { setProblem(say(e, t)); } finally { setBusy(null); }
@@ -223,7 +238,7 @@ function Consent({ token, state, t, onDone, onPaper }: { token: string; state: P
       <h1 className="ss-page-name">{terms?.title ?? t.consentTitle}</h1>
       <SigningFor state={state} t={t} />
       {state.message && <blockquote className="ss-sign-message"><b>{t.message}</b>{state.message}</blockquote>}
-      <div className="ss-gap-bottom"><ReadAloud key={t.lang} fallback={<CallMe token={token} t={t} />} language={t.lang} start={t.readAloud} stop={t.stopReading} text={terms ? `${terms.title}\n${terms.body}` : [t.consentTitle, ...topics.flat()].join('\n')} /></div>
+      <div className="ss-gap-bottom"><ReadAloud key={t.lang} fallback={state.lasting === 'staff' ? null : <CallMe token={token} t={t} />} language={t.lang} start={t.readAloud} stop={t.stopReading} text={terms ? `${terms.title}\n${terms.body}` : [t.consentTitle, ...topics.flat()].join('\n')} /></div>
       {terms ? <FormText text={terms.body} className="ss-sign-terms" /> : (
         <>
           <Typography.Paragraph>{t.consentIntro}</Typography.Paragraph>
@@ -255,7 +270,7 @@ function Explain({ token, state, t, onDone, onPaper }: { token: string; state: P
       <h1 className="ss-page-name">{t.explainTitle}</h1>
       {state.title && <Typography.Paragraph type="secondary">{state.title}</Typography.Paragraph>}
       <SigningFor state={state} t={t} />
-      <div className="ss-gap-bottom"><ReadAloud fallback={<CallMe token={token} t={t} />} language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means].filter(Boolean).join('\n')} /></div>
+      <div className="ss-gap-bottom"><ReadAloud fallback={state.lasting === 'staff' ? null : <CallMe token={token} t={t} />} language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means].filter(Boolean).join('\n')} /></div>
       {explanation.summary && <Typography.Paragraph className="ss-sign-lead">{explanation.summary}</Typography.Paragraph>}
       {explanation.what_it_means && <><Typography.Title level={5}>{t.whatItMeans}</Typography.Title><Typography.Paragraph className="ss-sign-lead">{explanation.what_it_means}</Typography.Paragraph></>}
       <FullForm token={token} state={state} t={t} />
@@ -294,7 +309,7 @@ function AdoptSignature({ open, t, state, current, onClose, onUse }: { open: boo
   const ready = tab === 'draw' ? Boolean(drawn) : tab === 'type' ? name.length >= 2 && /\p{L}/u.test(name) : tab === 'upload' ? Boolean(uploaded) : tab === 'saved' ? Boolean(secret) : true;
   const [tried, setTried] = useState(false);
   const missing = tried && !ready;
-  const use = () => !ready ? (setTried(true), tab === 'type' && nameBox.current?.focus()) : onUse({ method: tab, style: tab === 'tap' ? 3 : style, image: tab === 'draw' ? drawn : tab === 'upload' ? uploaded : tab === 'saved' ? state.saved_signature ?? null : null, typed: tab === 'type' ? name : null, secret: tab === 'saved' ? secret : undefined });
+  const use = () => !ready ? (setTried(true), tab === 'type' && nameBox.current?.focus()) : onUse({ method: tab, style: tab === 'tap' ? 0 : style, image: tab === 'draw' ? drawn : tab === 'upload' ? uploaded : tab === 'saved' ? state.saved_signature ?? null : null, typed: tab === 'type' ? name : null, secret: tab === 'saved' ? secret : undefined });
   const choose = async (file: File | undefined) => {
     setProblem(null);
     if (!file) return;
@@ -303,16 +318,15 @@ function AdoptSignature({ open, t, state, current, onClose, onUse }: { open: boo
   return (
     <Modal open={open} title={t.adoptTitle} onCancel={onClose} destroyOnHidden className="ss-sign-modal" footer={<div className="ss-sign-modal-foot"><Button size="large" onClick={onClose}>{t.cancel}</Button><Button size="large" type="primary" onClick={use}>{tab === 'tap' ? t.tapAgree : t.useThis}</Button></div>}>
       <Tabs activeKey={tab} onChange={(key) => { setTab(key as Adopted['method']); setTried(false); }} items={[
-        ...(state.saved_signature ? [{ key: 'saved', label: t.saved, children: <><div className="ss-sign-upload-preview"><img src={state.saved_signature} alt={t.saved} /></div><label className="ss-sign-label">{t.secret}<Input.Password size="large" autoComplete="current-password" status={missing ? 'error' : undefined} value={secret} onChange={(e) => setSecret(e.target.value)} /><Miss on={missing} text={t.need(t.secret)} /></label><Typography.Paragraph type="secondary" className="ss-gap-top">{t.savedHelp}</Typography.Paragraph></> }] : []),
+        ...(state.saved_signature ? [{ key: 'saved', label: t.saved, children: <><div className="ss-sign-upload-preview"><img src={state.saved_signature} alt={t.saved} /></div><label className="ss-sign-label">{t.secret}<Input.Password size="large" autoComplete="current-password" status={missing ? 'error' : undefined} value={secret} onChange={(e) => setSecret(e.target.value)} onPressEnter={use} /><Miss on={missing} text={t.need(t.secret)} /></label><Typography.Paragraph type="secondary" className="ss-gap-top">{t.savedHelp}</Typography.Paragraph></> }] : []),
         { key: 'type', label: t.type, children: (
           <>
-            <label className="ss-sign-label">{t.fullName}<Input size="large" ref={nameBox} autoFocus status={missing ? 'error' : undefined} value={typed} maxLength={120} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /><Miss on={missing} text={t.need(t.fullName)} /></label>
+            <label className="ss-sign-label">{t.fullName}<Input size="large" ref={nameBox} autoFocus status={missing ? 'error' : undefined} value={typed} maxLength={120} autoComplete="off" onChange={(e) => setTyped(e.target.value)} onPressEnter={use} /><Miss on={missing} text={t.need(t.fullName)} /></label>
             {name && (
               <Radio.Group className="ss-sign-styles" aria-label={t.styleLabel} value={style} onChange={(e) => setStyle(e.target.value as number)}>
                 {[1, 2, 3].map((n) => <Radio key={n} value={n}><span className={`ss-sign-typed ss-sign-font-${n}`}>{name}</span></Radio>)}
               </Radio.Group>
             )}
-            <Typography.Paragraph type="secondary" className="ss-gap-top">{t.typeNote}</Typography.Paragraph>
           </>
         ) },
         { key: 'tap', label: t.tap, children: <Typography.Paragraph>{t.tapHelp}</Typography.Paragraph> },
@@ -332,7 +346,8 @@ function AdoptSignature({ open, t, state, current, onClose, onUse }: { open: boo
   );
 }
 
-const DEFAULT_LABEL = (t: Strings, type: SignField['type']) => (type === 'signature' ? t.signHere : type === 'initials' ? t.initialsHere : type === 'date' ? t.dateAuto : type === 'checkbox' ? t.tickHere : type === 'attachment' ? t.attach : type === 'radio' || type === 'dropdown' || type === 'approval' ? t.choose : type === 'formula' ? t.calculated : t.typeHere);
+const DEFAULT_LABEL = (t: Strings, type: SignField['type']) => (type === 'signature' ? t.signHere : type === 'initials' ? t.initialsHere : type === 'date' ? t.dateAuto : type === 'checkbox' ? t.tickHere : type === 'attachment' ? t.attach : type === 'radio' || type === 'dropdown' || type === 'approval' ? t.choose : type === 'formula' ? t.calculated : type === 'drawing' ? t.drawHere : type === 'payment' ? t.payHere : t.typeHere);
+const dollars = (n: number | null | undefined) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(n ?? 0));
 /** Boxes the signer fills in or presses; the rest the product fills. */
 const answers = (f: SignField) => !f.read_only && f.type !== 'date';
 const readFile = (file: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] ?? ''); r.onerror = reject; r.readAsDataURL(file); });
@@ -359,6 +374,30 @@ function FileAsked({ token, t, item, have, onAdded, missing }: { token: string; 
 
 
 
+/** A payment box: the money is paid on the payment page in another tab, and this page waits until it is done. */
+function PayBox({ token, t, field, onClose, onPaid }: { token: string; t: Strings; field: SignField; onClose: () => void; onPaid: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true); setProblem(null);
+    // Opened at the press itself, or the browser stops the new tab.
+    const tab = window.open('', '_blank');
+    try { const out = await call<{ url: string | null; paid: boolean }>(token, `/pay/${field.id}`, t.lang, {}); if (out.paid) { tab?.close(); onPaid(); onClose(); } else if (out.url) { if (tab) tab.location.href = out.url; setUrl(out.url); } }
+    catch (e) { tab?.close(); setProblem(say(e, t)); } finally { setBusy(false); }
+  };
+  const state = useQuery({ queryKey: ['sign-paid', token, field.id], enabled: Boolean(url), refetchInterval: 4000, retry: false, queryFn: () => call<{ paid: boolean }>(token, `/pay/${field.id}`, t.lang) });
+  const paid = state.data?.paid === true;
+  const told = useRef(false);
+  useEffect(() => { if (paid && !told.current) { told.current = true; onPaid(); } }, [paid, onPaid]);
+  return (
+    <Modal open title={field.label || t.payHere} onCancel={onClose} className="ss-sign-modal" footer={<div className="ss-sign-modal-foot">{paid ? <Button size="large" type="primary" onClick={onClose}>{t.continue}</Button> : <><Button size="large" onClick={onClose}>{t.cancel}</Button><Button size="large" type="primary" loading={busy} onClick={() => void start()}>{url ? t.openPayment : t.pay(dollars(field.amount))}</Button></>}</div>}>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Typography.Paragraph role="status">{paid ? t.paid : url ? t.payWaiting : t.payHelp(dollars(field.amount))}</Typography.Paragraph>
+    </Modal>
+  );
+}
+
 function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged, onPassed }: { token: string; state: PublicState; t: Strings; onFinished: (result: { completed: boolean; next: string | null }) => void; onDeclined: (next: string | null) => void; onPaper: () => void; onChanged: () => void; onPassed: () => void }) {
   const fields = useMemo(() => [...(state.fields ?? [])].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x), [state.fields]);
   const { data: pdf, error: pdfError, refetch } = useQuery({ queryKey: ['public-sign-doc', token], queryFn: () => bytes(token, '/document', t.lang), retry: false, staleTime: Infinity, gcTime: 0 });
@@ -366,6 +405,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries((state.fields ?? []).flatMap((f) => (f.value ? [[f.id, f.value]] : []))));
   const [files, setFiles] = useState<Record<string, string>>(() => Object.fromEntries((state.attached ?? []).map((a) => [a.key, a.name])));
   const [adopted, setAdopted] = useState<Adopted | null>(null);
+  const [drawings, setDrawings] = useState<Record<string, string>>({});
   const [adoptOpen, setAdoptOpen] = useState(false);
   const [editing, setEditing] = useState<SignField | null>(null);
   const [draft, setDraft] = useState('');
@@ -394,7 +434,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
 
   const byName: Record<string, string> = Object.fromEntries([...(state.others_values ?? []).map((v) => [v.name, v.value] as const), ...fields.flatMap((f) => (f.name ? [[f.name, values[f.id] ?? ''] as const] : []))]);
   const shown = (f: SignField) => !f.show_when || byName[f.show_when.field] === f.show_when.value;
-  const isDone = (f: SignField) => (f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? (f.choice ? fields.some((o) => o.choice === f.choice && values[o.id] === 'true') : values[f.id] === 'true') : f.type === 'attachment' ? Boolean(files[f.id]) : Boolean(values[f.id]?.trim()));
+  const isDone = (f: SignField) => (f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? (f.choice ? fields.some((o) => o.choice === f.choice && values[o.id] === 'true') : values[f.id] === 'true') : f.type === 'attachment' ? Boolean(files[f.id]) : f.type === 'drawing' ? Boolean(drawings[f.id]) : Boolean(values[f.id]?.trim()));
   const todo = fields.filter((f, i) => answers(f) && shown(f) && f.required && (!f.choice || fields.findIndex((o) => o.choice === f.choice) === i));
   const extraTodo = (state.wants ?? []).filter((w) => w.required && !files[w.key]);
   const doneCount = todo.filter(isDone).length;
@@ -406,11 +446,14 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     setFocus(f.id);
     if (f.type === 'signature') setAdoptOpen(true);
     else if (f.type === 'checkbox') setValues((v) => ({ ...v, ...Object.fromEntries(f.choice ? fields.filter((o) => o.choice === f.choice).map((o) => [o.id, '']) : []), [f.id]: v[f.id] === 'true' ? '' : 'true' }));
-    else if (answers(f)) { setDraft(values[f.id] ?? ''); setBoxTried(false); setEditing(f); }
+    else if (answers(f)) { setDraft(f.type === 'drawing' ? drawings[f.id] ?? '' : values[f.id] ?? ''); setBoxTried(false); setEditing(f); }
   };
   const goTo = (f: SignField, andOpen: boolean) => {
     setFocus(f.id);
-    document.querySelector(`[data-field="${f.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const place = document.querySelector<HTMLElement>(`[data-field="${f.id}"]`);
+    // The keyboard goes along: closing the box that opens next leads back to this place and not to the button below.
+    (place?.matches('[tabindex]') ? place : place?.querySelector<HTMLElement>('button, input'))?.focus({ preventScroll: true });
+    place?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     if (andOpen && f.type !== 'checkbox') setTimeout(() => open(f), 350);
   };
   const finish = async () => {
@@ -421,8 +464,8 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     if (state.meaning_required && !meaning) { setProblem(t.meaning); return; }
     setBusy(true); setProblem(null);
     try {
-      const how = role === 'approver' ? { method: 'approve' } : role === 'viewer' ? { method: 'seen' } : { method: adopted!.method, image: adopted!.method === 'draw' || adopted!.method === 'upload' ? adopted!.image : null, typed: adopted!.typed, secret: adopted!.secret };
-      onFinished(await call<{ completed: boolean; next: string | null }>(token, '/sign', t.lang, { ...how, values, language: t.lang, ...(meaning ? { meaning } : {}) }));
+      const how = role === 'approver' ? { method: 'approve' } : role === 'viewer' ? { method: 'seen' } : { method: adopted!.method, image: adopted!.method === 'draw' || adopted!.method === 'upload' ? adopted!.image : null, typed: adopted!.typed, style: adopted!.typed ? adopted!.style : undefined, secret: adopted!.secret };
+      onFinished(await call<{ completed: boolean; next: string | null }>(token, '/sign', t.lang, { ...how, values, ...(Object.keys(drawings).length ? { drawings } : {}), language: t.lang, ...(meaning ? { meaning } : {}) }));
     } catch (e) { setProblem(say(e, t)); if (adopted?.method === 'saved') setAdopted(null); } finally { setBusy(false); }
   };
   const ask = async (what: 'paper' | 'call') => {
@@ -447,6 +490,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
       return f.type === 'checkbox'
         ? f.value === 'true' && <path key={`marked-${i}`} className="ss-sign-field-tick" d={`M ${x + w * 0.15} ${y + h * 0.5} L ${x + w * 0.4} ${y + h * 0.8} L ${x + w * 0.85} ${y + h * 0.15}`} />
+        : f.image ? <image key={`marked-${i}`} href={f.image} x={x} y={y} width={w} height={h} preserveAspectRatio="xMinYMid meet" />
         : <text key={`marked-${i}`} className="ss-sign-field-value" x={x + 2} y={y + h * 0.7} fontSize={Math.max(5, Math.min(h * 0.55, 11))}>{f.value}</text>;
     }),
     ...(state.signed_before ?? []).filter((s) => s.page === page.number).map((s, i) => <text key={`signed-${i}`} className="ss-sign-field-value" x={s.x * page.width + 2} y={s.y * page.height + s.h * page.height * 0.62} fontSize={Math.max(5, Math.min(s.h * page.height * 0.34, 10))}>{signedWords(s, t)}</text>),
@@ -455,19 +499,20 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
     const interactive = answers(f);
     const done = interactive && isDone(f);
-    const label = f.type === 'note' ? f.note ?? '' : f.label || DEFAULT_LABEL(t, f.type);
+    const label = f.type === 'date' && !f.label && w < 130 ? t.date : f.type === 'note' ? f.note ?? '' : f.type === 'payment' ? `${f.label || t.payHere} · ${dollars(f.amount)}` : f.label || DEFAULT_LABEL(t, f.type);
     const size = Math.max(5, Math.min(h * 0.55, 11));
     const value = f.type === 'attachment' ? files[f.id] : values[f.id];
-    const written = f.type !== 'signature' && f.type !== 'checkbox' && f.type !== 'date' && value;
+    const written = f.type !== 'signature' && f.type !== 'checkbox' && f.type !== 'date' && f.type !== 'drawing' && value;
     return (
       <g key={f.id} data-field={f.id} className={`ss-sign-field ${done ? 'ss-sign-field-done' : f.required && interactive ? 'ss-sign-field-todo' : 'ss-sign-field-idle'} ${focus === f.id ? 'ss-sign-field-focus' : ''} ${missingIds.has(f.id) ? 'ss-sign-field-missing' : ''}`}
-        {...(interactive ? { role: f.type === 'checkbox' ? (f.choice ? 'radio' : 'checkbox') : 'button', 'aria-checked': f.type === 'checkbox' ? values[f.id] === 'true' : undefined, tabIndex: 0, 'aria-label': `${label}${f.required ? '' : ` (${t.optional})`}${written ? `: ${value}` : ''}`, onClick: () => open(f), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f); } } } : { 'aria-label': written ? `${label}: ${value}` : label })}>
+        {...(interactive ? { role: f.type === 'checkbox' ? (f.choice ? 'radio' : 'checkbox') : 'button', 'aria-checked': f.type === 'checkbox' ? values[f.id] === 'true' : undefined, tabIndex: 0, 'aria-label': `${label}${f.required ? '' : ` (${t.optional})`}${written ? `: ${value}` : f.type === 'signature' && adopted ? `: ${adopted.typed ?? (adopted.image ? t.boxDone : t.agreedBy(state.signer.name))}` : ''}`, onClick: () => open(f), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f); } } } : { 'aria-label': written ? `${label}: ${value}` : label })}>
         {f.tooltip && <title>{f.tooltip}</title>}
         {/* A larger invisible target so small boxes are easy to tap. */}
         {interactive && <rect className="ss-sign-field-hit" x={x - 4} y={y - 4} width={w + 8} height={h + 8} />}
         <rect className="ss-sign-field-box" x={x} y={y} width={w} height={h} rx={2} />
         {f.type === 'signature' && adopted?.image && <image href={adopted.image} x={x} y={y} width={w} height={h} preserveAspectRatio="xMinYMid meet" />}
-        {f.type === 'signature' && adopted && !adopted.image && <text className={`ss-sign-field-value ss-sign-font-${adopted.style}`} x={x + 2} y={y + h * 0.72} fontSize={Math.min(h * 0.5, 16)}>{adopted.typed ?? t.agreedBy(state.signer.name)}</text>}
+        {f.type === 'signature' && adopted && !adopted.image && <text className={`ss-sign-field-value ss-sign-font-${adopted.style}`} x={x + 2} y={y + h * 0.72} fontSize={Math.min(h * 0.62, 24)}>{adopted.typed ?? t.agreedBy(state.signer.name)}</text>}
+        {f.type === 'drawing' && drawings[f.id] && <image href={drawings[f.id]} x={x} y={y} width={w} height={h} preserveAspectRatio="xMinYMid meet" />}
         {f.type === 'checkbox' && values[f.id] === 'true' && <path className="ss-sign-field-tick" d={`M ${x + w * 0.15} ${y + h * 0.5} L ${x + w * 0.4} ${y + h * 0.8} L ${x + w * 0.85} ${y + h * 0.15}`} />}
         {written && <text className="ss-sign-field-value" x={x + 2} y={y + h / 2 + size * 0.35} fontSize={size}>{value}</text>}
         {!done && !written && f.type !== 'checkbox' && !(f.type === 'signature' && adopted) && <text className="ss-sign-field-hint" x={x + 3} y={y + h / 2 + size * 0.35} fontSize={size}>{label}</text>}
@@ -478,6 +523,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
 
   if (pdfError) return <Card className="ss-sign-card"><Result status="warning" title={say(pdfError, t)} extra={<Button size="large" type="primary" onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>;
   const otherLanguage = Boolean(state.document_language && written !== t.lang && !called);
+  const saveBox = () => { if (editing?.required && editing.type !== 'attachment' && !draft.trim()) { setBoxTried(true); return; } if (editing?.type === 'drawing') setDrawings((d) => ({ ...d, [editing.id]: draft })); else if (editing) setValues((v) => ({ ...v, [editing.id]: draft.trim() })); setEditing(null); };
   const barMain = !marks
     ? <Button type="primary" size="large" className="ss-sign-bar-main" loading={busy} disabled={!pdf} onClick={() => void finish()}>{role === 'approver' ? t.approve : t.seen}</Button>
     : nextField
@@ -500,11 +546,11 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       ]} />
       <div className="ss-sign-tools">
         {state.reading && <ReadAloud language={written} start={t.readAloud} stop={t.stopReading} text={state.reading} />}
-        {state.words && !wide && <Button size="large" onClick={() => setView(words ? 'page' : 'text')}>{words ? t.viewPage : t.viewText}</Button>}
+        {state.words && <Button size={wide ? 'middle' : 'large'} onClick={() => setView(words ? 'page' : 'text')}>{words ? t.viewPage : t.viewText}</Button>}
       </div>
       <div className="ss-sign-doc">
-        {words ? <DocumentWords marked={state.marked ?? []} signed={(state.signed_before ?? []).filter((s) => s.first)} size={sizeOfForm(state)} title={state.title ?? ''} words={words} fields={fields.filter(shown)} values={values} files={files} adopted={adopted} focus={focus} missing={missingIds} onOpen={open} t={t} name={state.signer.name} />
-          : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
+        {words ? <DocumentWords lang={written} marked={state.marked ?? []} signed={(state.signed_before ?? []).filter((s) => s.first)} size={sizeOfForm(state)} title={state.title ?? ''} words={words} fields={fields.filter(shown)} values={values} files={files} drawings={drawings} adopted={adopted} focus={focus} missing={missingIds} onOpen={open} t={t} name={state.signer.name} />
+          : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} onZoom={setZoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       {(state.wants ?? []).length > 0 && (
         <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} missing={finishTried && w.required} onAdded={(name) => { setFiles((f) => ({ ...f, [w.key]: name })); setProblem(null); }} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>
@@ -528,17 +574,19 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
         </div>
         {marks && !nextField && <Typography.Text type="secondary" className="ss-sign-bar-help">{t.finishHelp}</Typography.Text>}
       </div>
-      {adoptOpen && <AdoptSignature open t={t} state={state} current={adopted} onClose={() => setAdoptOpen(false)} onUse={(value) => { setAdopted(value); setAdoptOpen(false); setProblem(null); window.setTimeout(() => { const at = document.querySelector<HTMLElement>('.ss-sign-words-field.is-focus button'); if (at && (!document.activeElement || document.activeElement === document.body)) at.focus({ preventScroll: true }); }, 400); }} />}
-      <Modal open={Boolean(editing)} title={editing?.label || (editing?.type === 'initials' ? t.initialsTitle : t.textTitle)} onCancel={() => setEditing(null)} destroyOnHidden className="ss-sign-modal"
-        footer={<div className="ss-sign-modal-foot"><Button size="large" onClick={() => setEditing(null)}>{t.cancel}</Button><Button size="large" type="primary" onClick={() => { if (editing?.required && editing.type !== 'attachment' && !draft.trim()) { setBoxTried(true); return; } if (editing) setValues((v) => ({ ...v, [editing.id]: draft.trim() })); setEditing(null); }}>{t.save}</Button></div>}>
+      {adoptOpen && <AdoptSignature open t={t} state={state} current={adopted} onClose={() => setAdoptOpen(false)} onUse={(value) => { setAdopted(value); setAdoptOpen(false); setProblem(null); const at = fields.find((f) => f.type === 'signature'); if (at) setTimeout(() => document.querySelector<HTMLElement>(`[data-field="${at.id}"]`)?.focus(), 350); }} />}
+      {editing?.type === 'payment' && <PayBox token={token} t={t} field={editing} onClose={() => setEditing(null)} onPaid={() => { setValues((v) => ({ ...v, [editing.id]: t.paid })); setProblem(null); }} />}
+      <Modal open={Boolean(editing) && editing?.type !== 'payment'} title={editing?.label || (editing?.type === 'initials' ? t.initialsTitle : t.textTitle)} onCancel={() => setEditing(null)} destroyOnHidden className="ss-sign-modal"
+        footer={<div className="ss-sign-modal-foot"><Button size="large" onClick={() => setEditing(null)}>{t.cancel}</Button><Button size="large" type="primary" onClick={saveBox}>{t.save}</Button></div>}>
         {editing?.tooltip && <Typography.Paragraph type="secondary">{editing.tooltip}</Typography.Paragraph>}
         {!editing ? null : editing.type === 'radio' || editing.type === 'dropdown'
           ? <Radio.Group className={blank ? 'ss-sign-options is-missing' : 'ss-sign-options'} aria-label={editing.label ?? t.choose} value={draft || undefined} onChange={(e) => setDraft(e.target.value as string)} options={(editing.options ?? []).map((o) => ({ value: o, label: o }))} />
           : editing.type === 'approval' ? <Radio.Group className={blank ? 'ss-sign-options is-missing' : 'ss-sign-options'} aria-label={editing.label ?? t.choose} value={draft || undefined} onChange={(e) => setDraft(e.target.value as string)} options={[{ value: 'Approved', label: t.approveValues[0] }, { value: 'Not approved', label: t.approveValues[1] }]} />
             : editing.type === 'attachment' ? <ul className="ss-sign-files"><FileAsked token={token} t={t} item={{ key: editing.id, label: editing.label ?? t.attach, required: editing.required }} have={files[editing.id]} onAdded={(name) => { setFiles((f) => ({ ...f, [editing.id]: name })); setEditing(null); }} /></ul>
-              : editing.type === 'initials' ? <Input size="large" status={blank ? 'error' : undefined} autoFocus maxLength={6} value={draft} aria-label={t.initialsTitle} autoComplete="off" onChange={(e) => setDraft(e.target.value.toUpperCase())} />
-                : editing.type === 'text' && !editing.max_length ? <Input.TextArea size="large" status={blank ? 'error' : undefined} autoFocus maxLength={500} autoSize={{ minRows: 2, maxRows: 5 }} value={draft} aria-label={editing.label || t.textTitle} onChange={(e) => setDraft(e.target.value)} />
-                  : <Input size="large" status={blank ? 'error' : undefined} autoFocus inputMode={editing.type === 'number' ? 'decimal' : editing.type === 'email' ? 'email' : 'text'} maxLength={editing.max_length ?? 500} value={draft} aria-label={editing.label || t.textTitle} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />}
+              : editing.type === 'drawing' ? <><Typography.Paragraph type="secondary">{t.drawAnyHelp}</Typography.Paragraph><div className={blank ? 'is-missing' : undefined}><SignaturePad onChange={(png) => setDraft(png ?? '')} clearLabel={t.clear} label={editing.label || t.drawHere} /></div></>
+              : editing.type === 'initials' ? <Input size="large" status={blank ? 'error' : undefined} autoFocus maxLength={6} value={draft} aria-label={t.initialsTitle} autoComplete="off" onChange={(e) => setDraft(e.target.value.toUpperCase())} onPressEnter={saveBox} />
+                : editing.type === 'text' && !editing.max_length && editing.h > 0.06 ? <Input.TextArea size="large" status={blank ? 'error' : undefined} autoFocus maxLength={500} autoSize={{ minRows: 2, maxRows: 5 }} value={draft} aria-label={editing.label || t.textTitle} onChange={(e) => setDraft(e.target.value)} />
+                  : <Input size="large" status={blank ? 'error' : undefined} autoFocus inputMode={editing.type === 'number' ? 'decimal' : editing.type === 'email' ? 'email' : 'text'} maxLength={editing.max_length ?? 500} value={draft} aria-label={editing.label || t.textTitle} autoComplete="off" onChange={(e) => setDraft(e.target.value)} onPressEnter={saveBox} />}
         <Miss on={blank} text={editing?.type === 'radio' || editing?.type === 'dropdown' || editing?.type === 'approval' ? t.pickAnswer : t.need(editing?.label || (editing?.type === 'initials' ? t.initialsTitle : t.textTitle))} />
       </Modal>
       <Modal open={Boolean(asked)} title={asked === 'decline' ? t.declineTitle : asked === 'question' ? t.askTitle : t.passOnTitle} onCancel={() => setAsked(null)} destroyOnHidden className="ss-sign-modal"
@@ -557,11 +605,11 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
 }
 
 /** The words of the document laid out for a phone, with each question as a list of answers to tap. */
-function DocumentWords({ title, words, fields, values, files, adopted, focus, missing, onOpen, t, name, size, marked, signed }: { marked: Marked[]; signed: Signed[]; size?: (el: HTMLElement | null) => void; title: string; words: Words; fields: SignField[]; values: Record<string, string>; files: Record<string, string>; adopted: Adopted | null; focus: string | null; missing: Set<string>; onOpen: (f: SignField) => void; t: Strings; name: string }) {
+function DocumentWords({ lang, title, words, fields, values, files, drawings, adopted, focus, missing, onOpen, t, name, size, marked, signed }: { lang: Lang; marked: Marked[]; signed: Signed[]; size?: (el: HTMLElement | null) => void; title: string; words: Words; fields: SignField[]; values: Record<string, string>; files: Record<string, string>; drawings: Record<string, string>; adopted: Adopted | null; focus: string | null; missing: Set<string>; onOpen: (f: SignField) => void; t: Strings; name: string }) {
   const inQuestions = new Set(words.questions.map((q) => q.text));
   const others = fields.filter((f) => f.type !== 'date' && !(f.choice && inQuestions.has(f.choice)));
   return (
-    <article className="ss-sign-words" ref={size}>
+    <article className="ss-sign-words" lang={lang} ref={size}>
       <h2>{title}</h2>
       <FormText text={words.body} />
       {words.questions.map((q) => {
@@ -589,15 +637,17 @@ function DocumentWords({ title, words, fields, values, files, adopted, focus, mi
         );
       })}
       {words.closing && <FormText text={words.closing} />}
-      {marked.filter((m) => !m.choice && m.type !== 'date' && m.value !== 'false').map((m, i) => <div key={`filled-${i}`} className="ss-sign-marked"><p>{m.label || DEFAULT_LABEL(t, m.type)}</p><strong>{m.type === 'checkbox' ? <Icon name="ok" /> : m.value}</strong><small>{t.markedBy(m.by)}</small></div>)}
+      {marked.filter((m) => !m.choice && m.type !== 'date' && m.value !== 'false').map((m, i) => <div key={`filled-${i}`} className="ss-sign-marked"><p>{m.label || DEFAULT_LABEL(t, m.type)}</p><strong>{m.type === 'checkbox' ? <Icon name="ok" /> : m.image ? <img src={m.image} alt={m.label || t.drawHere} /> : m.value}</strong><small>{t.markedBy(m.by)}</small></div>)}
       {signed.map((s) => <p key={`${s.by}-${s.on}`} className="ss-sign-signed"><Icon name="ok" /> {signedWords(s, t)}</p>)}
       {others.map((f) => (
         <div key={f.id} data-field={f.id} className={`ss-sign-words-field ${focus === f.id ? 'is-focus' : ''} ${missing.has(f.id) ? 'is-missing' : ''}`}>
           {f.type === 'note' ? <p>{f.note}</p> : f.type === 'checkbox' ? <Checkbox checked={values[f.id] === 'true'} disabled={f.read_only} onChange={() => onOpen(f)}>{f.label || t.tickHere}</Checkbox> : (
             <>
               {f.label && f.type !== 'signature' && <span className="ss-sign-words-label">{f.label}{!f.required && ` ${t.optionalMark}`}</span>}
-              <button type="button" disabled={f.read_only} className={f.read_only || f.type === 'formula' || (f.type === 'signature' ? adopted : f.type === 'attachment' ? files[f.id] : values[f.id]) ? 'is-done' : undefined} onClick={() => onOpen(f)}>
+              <button type="button" aria-label={f.label && f.type !== 'signature' ? `${f.label}: ${f.type === 'attachment' ? files[f.id] ?? t.attach : f.type === 'drawing' ? (drawings[f.id] ? t.boxDone : t.drawHere) : f.type === 'payment' && !values[f.id] ? t.pay(dollars(f.amount)) : values[f.id] || DEFAULT_LABEL(t, f.type)}` : undefined} disabled={f.read_only} className={f.read_only || f.type === 'formula' || (f.type === 'signature' ? adopted : f.type === 'attachment' ? files[f.id] : f.type === 'drawing' ? drawings[f.id] : values[f.id]) ? 'is-done' : undefined} onClick={() => onOpen(f)}>
                 {f.type === 'signature' && adopted?.image ? <img src={adopted.image} alt={t.signHere} />
+                  : f.type === 'drawing' && drawings[f.id] ? <img src={drawings[f.id]} alt={f.label || t.drawHere} />
+                  : f.type === 'payment' && !values[f.id] ? t.pay(dollars(f.amount))
                   : f.type === 'signature' && adopted ? <span className={`ss-sign-font-${adopted.style}`}>{adopted.typed ?? t.agreedBy(name)}</span>
                     : f.type === 'attachment' && files[f.id] ? files[f.id] : f.type !== 'signature' && values[f.id] ? values[f.id] : DEFAULT_LABEL(t, f.type)}
               </button>
@@ -691,7 +741,10 @@ export function PublicSignPage() {
   return <SignSession key={token} token={token} />;
 }
 
-function SignSession({ token }: { token: string }) {
+/** Signing on a staff screen, without leaving it. A device that is handed to somebody else opens the page of its own instead. */
+export function SignInside({ token, onEnd }: { token: string; onEnd: () => void }) { return <SignSession key={token} token={token} onEnd={onEnd} />; }
+
+function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
   const navigate = useNavigate();
   const dark = useDark();
   const location = useLocation();
@@ -708,11 +761,15 @@ function SignSession({ token }: { token: string }) {
   const [passed, setPassed] = useState(false);
   const lang: Lang = chosen ?? (data?.signer.language === 'es' ? 'es' : 'en');
   const t = STRINGS[lang];
-  useEffect(() => { document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name]);
+  useEffect(() => { if (!onEnd) document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name, onEnd]);
+  // Their greeting stands on the first step that is shown, and once.
+  const [greeted, setGreeted] = useState<string | null>(null);
+  const greets = data && ['identity', 'consent', 'explain', 'sign'].includes(data.step) && !(data.in_person && !handed);
+  useEffect(() => { if (greets && !greeted) setGreeted(data.step); }, [greets, greeted, data?.step]);
   const reload = () => { void client.invalidateQueries({ queryKey: ['public-sign', token] }); };
   const frame = (children: ReactNode, wide = false, agency = data?.agency ?? finished?.agency) => (
     <ConfigProvider theme={buildTheme(agency?.color ?? undefined, dark, false)}>
-      <Frame agency={agency} lang={lang} setLang={setChosen} t={t} wide={wide}>{children}</Frame>
+      <Frame agency={agency} lang={lang} setLang={setChosen} t={t} wide={wide} inside={Boolean(onEnd)} greeting={data && greets && (!greeted || greeted === data.step) && data.signer.kind !== 'staff' && !finished && !declined && !passed ? data.own_words?.[lang].welcome : undefined} at={passed ? 'passed' : declined ? 'declined' : finished ? 'finished' : isLoading ? undefined : `${data?.step ?? 'error'}${handed ? '' : data?.in_person ? '-hand' : ''}${data?.wants_paper && !onScreen ? '-paper' : ''}`}>{children}</Frame>
     </ConfigProvider>
   );
   const openScan = async () => {
@@ -720,9 +777,9 @@ function SignSession({ token }: { token: string }) {
     try { const response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}/scan`); if (!response.ok) throw refusal(response.status, await response.json().catch(() => null)); saveBytes(await response.arrayBuffer(), response.headers.get('content-type') ?? 'application/pdf', t.scanName); }
     catch (e) { setProblem(say(e, t)); }
   };
-  const download = async () => {
+  const download = async (print = false) => {
     setDownloading(true); setProblem(null);
-    try { saveBytes(await bytes(token, '/copy', lang), 'application/pdf', t.copyName((data?.title ?? t.documentWord).replace(/[\\/:*?"<>|]/g, '').slice(0, 80))); }
+    try { const copy = await bytes(token, '/copy', lang); if (print) printBytes(copy, 'application/pdf'); else saveBytes(copy, 'application/pdf', t.copyName((data?.title ?? t.documentWord).replace(/[\\/:*?"<>|]/g, '').slice(0, 80))); }
     catch (e) { setProblem(say(e, t)); } finally { setDownloading(false); }
   };
 
@@ -739,7 +796,7 @@ function SignSession({ token }: { token: string }) {
       <Card className="ss-sign-card">
         {finished.inPerson
           ? <><Result status="success" title={t.doneTitle} subTitle={<><strong>{t.handBack}</strong><br />{t.handBackHelp}</>} /><Unlock t={t} /></>
-          : <Result status="success" title={t.doneTitle} extra={<Button size="large" type="primary" href="/documents/signing">{t.backInbox}</Button>} />}
+          : <Result status="success" title={t.doneTitle} extra={onEnd ? <Button size="large" type="primary" onClick={onEnd}>{t.continue}</Button> : <Button size="large" type="primary" href="/documents/signing">{t.backInbox}</Button>} />}
       </Card>,
     );
   }
@@ -758,7 +815,8 @@ function SignSession({ token }: { token: string }) {
     return frame(
       <Card className="ss-sign-card">
         <Result status="success" title={data.in_person ? t.doneTitle : !data.completed ? t.signedShort : window.location.pathname.startsWith('/my/') ? t.signedCopy : t.signedDownload} subTitle={data.visit ? (data.completed ? t.visitComplete : t.visitWaiting) : data.in_person ? undefined : window.location.pathname.startsWith('/my/') ? (data.completed ? undefined : t.waitingCopy) : data.completed ? t.doneComplete : t.doneWaiting}
-          extra={<>{data.can_download && !data.in_person ? <Button type="primary" size="large" block icon={<Icon name="download" />} loading={downloading} onClick={() => void download()}>{t.download}</Button> : null}{data.scan && !data.in_person ? <Button size="large" block className="ss-gap-top" icon={<Icon name="file" />} onClick={() => void openScan()}>{t.openScan}</Button> : null}</>} />
+          extra={<>{data.can_download && !data.in_person ? <Button type="primary" size="large" block icon={<Icon name="download" />} loading={downloading} onClick={() => void download()}>{t.download}</Button> : null}{data.can_download && !data.in_person ? <Button size="large" block className="ss-gap-top" icon={<Icon name="print" />} disabled={downloading} onClick={() => void download(true)}>{t.print}</Button> : null}{data.scan && !data.in_person ? <Button size="large" block className="ss-gap-top" icon={<Icon name="file" />} onClick={() => void openScan()}>{t.openScan}</Button> : null}</>} />
+        {!data.in_person && data.signer.kind !== 'staff' && data.own_words?.[lang].thanks && <p className="ss-sign-greeting is-thanks">{data.own_words[lang].thanks}</p>}
         {back}{unlock}
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
       </Card>,
@@ -782,5 +840,29 @@ function SignSession({ token }: { token: string }) {
     <SignStep token={token} state={data} t={t} onPaper={askedPaper} onDeclined={(next) => setDeclined({ next })} onChanged={reload} onPassed={() => setPassed(true)}
       onFinished={(result) => { setFinished({ completed: result.completed, next: result.next ?? null, inPerson: data.in_person, staff: data.signer.kind === 'staff', agency: data.agency }); if (!result.next && !data.in_person && data.signer.kind !== 'staff') reload(); }} />,
     true,
+  );
+}
+
+/** Back from the outside service that confirmed who the signer is: the answer goes to the server, then the document opens again. */
+export function SignIdentityReturn() {
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [left] = useState(() => { try { return JSON.parse(window.sessionStorage.getItem(RETURN_KEY) ?? 'null') as { state: string; token: string; path: string; lang: Lang } | null; } catch { return null; } });
+  const [lang, setLang] = useState<Lang>(left?.lang ?? 'en'); const t = STRINGS[lang];
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current) return; sent.current = true;
+    const given = new URLSearchParams(search); window.sessionStorage.removeItem(RETURN_KEY);
+    if (!left || given.get('state') !== left.state) { setProblem(STRINGS[left?.lang ?? 'en'].returnLost); return; }
+    const back = () => void navigate(left.path, { replace: true });
+    // They turned back there, or the service said no: the same step is offered again.
+    if (!given.get('code')) { back(); return; }
+    call(left.token, '/identity', left.lang, { state: left.state, code: given.get('code') }).then(back, (e: unknown) => setProblem(say(e, STRINGS[left.lang])));
+  }, [left, navigate, search]);
+  return (
+    <Frame lang={lang} setLang={setLang} t={t}>
+      <Card className="ss-sign-card">{problem ? <><Notice of={[{ tone: 'bad', title: problem }]} />{left && <Button type="primary" size="large" block className="ss-gap-top" onClick={() => void navigate(left.path, { replace: true })}>{t.tryAgain}</Button>}</> : <div className="ss-center-block"><Spin /><p role="status">{t.returning}</p></div>}</Card>
+    </Frame>
   );
 }

@@ -1,6 +1,7 @@
 // What happens around a request once it exists (FORM-199, 204, 214, 217, 220, 224, 230): correcting and handing over, the signer's
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
+import { settingWords } from '../../lib/words.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
 import { enterAgency, enterTagsBy } from '../../db/scope.js';
@@ -19,6 +20,9 @@ import {
 import { createDocumentFromBuffer, getDocument, todayIn } from './files.js';
 import { signablePdf } from './esign.js';
 import { internal } from './internal.js';
+import { checkWording } from './sign-wording.js';
+import { identityProblem, setAccessCode, type IdentityCheck } from './sign-identity.js';
+import { isEditorNow } from './sign-path.js';
 import { pageSizes } from './pdf.js';
 import { activeSigners } from './signing.js';
 import { assertClean, readBlob, sha256Of } from './storage.js';
@@ -34,18 +38,18 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function saveSigningSettings(ctx: Ctx, input: Partial<DocumentSettings>): Promise<DocumentSettings> {
   if (!ctx.can('setup.customize')) throw forbidden('Your role does not allow you to change signing settings.');
-  const next = { ...DEFAULT_SETTINGS, ...documentSettings(ctx.agency), ...input };
+  const before = documentSettings(ctx.agency); const next = { ...DEFAULT_SETTINGS, ...before, ...input, ...(input.wording ? { wording: checkWording(input.wording, before.wording) } : {}) };
   // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
   await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed signing settings: ${Object.keys(input).join(', ')}`, ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed signing settings: ${settingWords(Object.keys(input))}`, ip: ctx.ip });
   return next;
 }
 
 // ---------- Correcting ----------
 
 async function unsigned(ctx: Ctx, id: string, signerId: string) {
-  manage(ctx);
   const request = await getRequest(ctx, id);
+  if (!await isEditorNow(ctx, request)) manage(ctx);
   if (!OPEN.includes(request.status)) throw badRequest(request.status === 'draft' ? 'This request has not been sent. Edit the draft.' : 'This request is closed.');
   const signers = await loadSigners(ctx.agency.id, id);
   const signer = signers.find((s) => s.id === signerId);
@@ -54,7 +58,7 @@ async function unsigned(ctx: Ctx, id: string, signerId: string) {
   return { request, signers, signer };
 }
 
-export interface Correction { name?: string; email?: string | null; phone?: string | null; language?: 'en' | 'es'; message?: string | null; identity?: 'none' | 'dob_phone' | 'code' }
+export interface Correction { name?: string; email?: string | null; phone?: string | null; language?: 'en' | 'es'; message?: string | null; identity?: IdentityCheck; access_code?: string | null }
 /** Changes who or where for someone who has not signed. Their old link stops working and, on their turn, a new one is sent. */
 export async function correctSigner(ctx: Ctx, id: string, signerId: string, input: Correction) {
   const { request, signers, signer } = await unsigned(ctx, id, signerId);
@@ -66,7 +70,10 @@ export async function correctSigner(ctx: Ctx, id: string, signerId: string, inpu
     name: input.name?.trim() ?? signer.name, email: input.email === undefined ? signer.email : input.email?.trim().toLowerCase() || null, phone: input.phone === undefined ? signer.phone : input.phone?.trim() || null,
     language: input.language ?? signer.language, message: input.message === undefined ? signer.message : input.message?.trim() || null, identity_check: wanted,
   };
-  const changed = (Object.keys(next) as Array<keyof typeof next>).filter((k) => String(next[k] ?? '') !== String(signer[k] ?? ''));
+  if (input.access_code?.trim()) { await setAccessCode(signerId, next.name, input.access_code); signer.access_hash = 'set'; }
+  if (wanted !== 'none') { const why = await identityProblem(ctx, { ...signer, ...next }, wanted, null); if (why) throw badRequest(why); }
+  const changed: string[] = (Object.keys(next) as Array<keyof typeof next>).filter((k) => String(next[k] ?? '') !== String(signer[k] ?? ''));
+  if (input.access_code?.trim()) changed.push('access_code');
   if (!changed.length) return { signer_id: signerId, url: null, delivered: false };
   await query(`update sig_signer set name = $2, email = $3, phone = $4, language = $5, message = $6, identity_check = $7, token_hash = null, identity_verified_at = null, identity_attempts = 0, not_sent = null where id = $1`, [signerId, next.name, next.email, next.phone, next.language, next.message, next.identity_check]);
   await query(`delete from sig_code where signer_id = $1`, [signerId]);
@@ -77,14 +84,18 @@ export async function correctSigner(ctx: Ctx, id: string, signerId: string, inpu
 
 /** Moves or replaces the boxes of people who have not signed yet. What somebody already signed stays as it is. */
 export async function correctFields(ctx: Ctx, id: string, fields: FieldInput[]): Promise<void> {
-  manage(ctx);
-  const request = await getRequest(ctx, id);
+  const request = await getRequest(ctx, id); const editing = await isEditorNow(ctx, request);
+  if (!editing) manage(ctx);
   if (!OPEN.includes(request.status)) throw badRequest('Only a request that is waiting for signatures can be corrected.');
   const signers = await loadSigners(ctx.agency.id, id);
-  const open = new Map(signers.filter((s) => s.status !== 'signed').map((s) => [s.id, s]));
+  const open = new Map(signers.filter((s) => s.status !== 'signed' && s.status !== 'skipped').map((s) => [s.id, s]));
   const pages = (await pageSizes(await readBlob(ctx.agency.id, String(request.source_sha256)))).length;
   checkFields(pages, fields, (signer) => open.get(String(signer))?.role);
-  for (const s of open.values()) if (signs(s.role) && !fields.some((f) => String(f.signer) === s.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${s.name}.`);
+  // Somebody who waits for an answer keeps waiting for the same one.
+  const kept = (await loadFields(ctx.agency.id, id)).filter((f) => !open.has(f.signer_id));
+  for (const s of open.values()) if (s.only_when && ![...fields, ...kept].some((f) => f.name?.trim() === s.only_when!.field)) throw badRequest(`${s.name} is asked only for an answer in the field “${s.only_when.field}”, so that field has to stay.`);
+  // An editor saves as they go; what is missing is asked for when they pass the request on.
+  if (!editing) for (const s of open.values()) if (signs(s.role) && !fields.some((f) => String(f.signer) === s.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${s.name}.`);
   await query(`delete from sig_field where agency_id = $1 and request_id = $2 and signer_id = any($3::uuid[])`, [ctx.agency.id, id, [...open.keys()]]);
   for (const f of fields) await query(`insert into sig_field (agency_id, request_id, signer_id, type, page, x, y, w, h, required, label, choice, name, props) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [ctx.agency.id, id, String(f.signer), f.type, f.page, f.x, f.y, f.w, f.h, f.required !== false, f.label?.trim() || null, f.choice?.trim() || null, f.name?.trim() || null, f.props && Object.keys(f.props).length ? JSON.stringify(f.props) : null]);
@@ -334,7 +345,7 @@ export async function signingReport(ctx: Ctx, input: { from?: string; to?: strin
   const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number; who: string | null }>(
     `select r.id, r.number, r.title, r.status, coalesce((select concat_ws(' ', m.first_name, m.last_name) from o_member m where m.id = r.member_id and m.agency_id = r.agency_id),
             (select string_agg(s.name, ', ' order by s.position) from sig_signer s where s.request_id = r.id and s.role <> 'copy')) as who, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
-            (select count(*)::int from sig_signer s where s.request_id = r.id and s.role <> 'copy') as signers, (select count(*)::int from sig_signer s where s.request_id = r.id and s.status = 'signed') as signed, (select count(*)::int from sig_signer s where s.request_id = r.id and s.viewed_at is not null) as opened
+            (select count(*)::int from sig_signer s where s.request_id = r.id and s.role <> 'copy' and s.status <> 'skipped') as signers, (select count(*)::int from sig_signer s where s.request_id = r.id and s.status = 'signed') as signed, (select count(*)::int from sig_signer s where s.request_id = r.id and s.viewed_at is not null) as opened
        from o_signature_request r left join "user" u on u.id = coalesce(r.owner_id, r.created_by) where r.agency_id = $1 and r.deleted_at is null and r.sent_at is not null and agency_day($1, r.sent_at) between $2::date and $3::date ${own} order by r.sent_at desc limit 5000`,
     params);
   const median = (values: number[]) => { const v = [...values].sort((a, b) => a - b); return v.length ? (v[Math.floor((v.length - 1) / 2)]! + v[Math.ceil((v.length - 1) / 2)]!) / 2 : null; };

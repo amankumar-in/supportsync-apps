@@ -6,14 +6,26 @@ import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, Strike
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
 import { findRecords } from './lookup';
+import { snippetAt } from '../platform/snippets';
 
 const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'A', 'SPAN', 'BLOCKQUOTE', 'CODE', 'PRE', 'H3', 'H4', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'IMG']);
 /** A mention is kept as the ID of a person or record; a record's name is filled in for each reader (TASK-009). */
 const REF = /^(member|task|episode|referral|user):[0-9A-Za-z_-]{6,64}$/;
 const DROP_WITH_CONTENT = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'MATH', 'HEAD', 'TITLE', 'META', 'LINK']);
 const SAFE_URL = /^(https?:|mailto:|tel:)/i;
+/** A screen of the app itself, never a route of the server or another site written without its scheme. */
+const APP_PATH = /^\/(?!api\/|[/\\])/;
 
 /** Keeps only the allowed tags, and on links only a safe address. Works in the browser. */
+/** A saved snippet typed as #name in a formatted box goes in where it was typed (SCRM-149). */
+function snippetTyped(): boolean {
+  const caret = window.getSelection(); const node = caret?.anchorNode; if (!caret || node?.nodeType !== Node.TEXT_NODE) return false;
+  const found = snippetAt((node.textContent ?? '').slice(0, caret.anchorOffset)); if (!found) return false;
+  caret.setBaseAndExtent(node, found.from, node, caret.anchorOffset);
+  // The box hears this as typing of its own, so it is saved like any other words.
+  document.execCommand('insertText', false, found.text); return true;
+}
+
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
@@ -38,6 +50,8 @@ export function sanitizeHtml(html: string | null | undefined): string {
     if (el.tagName === 'A') {
       const href = (el.getAttribute('href') ?? '').trim();
       if (SAFE_URL.test(href)) { out.setAttribute('href', href); out.setAttribute('target', '_blank'); out.setAttribute('rel', 'noopener noreferrer nofollow'); }
+      // A link to a screen opens here, also from inside the editor.
+      else if (APP_PATH.test(href)) { out.setAttribute('href', href); out.setAttribute('contenteditable', 'false'); out.setAttribute('data-app', ''); }
     }
     for (const child of children) out.appendChild(child);
     return [out];
@@ -73,13 +87,21 @@ function fill(root: HTMLElement | null) {
   }
 }
 
+/** A link to a screen of the app changes the page without loading it again. */
+function openInApp(e: React.MouseEvent) {
+  const link = (e.target as HTMLElement).closest('a[data-app]');
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return false;
+  e.preventDefault(); window.history.pushState(null, '', link.getAttribute('href')); window.dispatchEvent(new PopStateEvent('popstate'));
+  return true;
+}
+
 /** Shows formatted text. */
 export function RichTextView({ html, className }: { html: string | null | undefined; className?: string }) {
   const looksLikeHtml = /<[a-z][\s\S]*>/i.test(html ?? '');
   const safe = sanitizeHtml(looksLikeHtml ? html : textToHtml(html ?? ''));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => fill(ref.current), [safe]);
-  return <div ref={ref} className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
+  return <div ref={ref} onClick={openInApp} className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
 }
 
 /** A list that opens while typing: "@" and a name, or "." and the name of a phrase. What is chosen takes the place of what was typed. */
@@ -99,6 +121,7 @@ function ToolButton({ title, icon, disabled, act }: { title: string; icon: React
 
 /** What the full editor offers beyond a note: headings, checklist, code, table and pictures filed on the record. */
 export interface FullTools { upload?: (file: File) => Promise<string> }
+const MARKS: Array<[RegExp, 'b' | 'i' | 's' | 'code']> = [[/(?:^|\s)\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, 'b'], [/(?:^|\s)~~([^~\s](?:[^~]*[^~\s])?)~~$/, 's'], [/(?:^|\s)`([^`]+)`$/, 'code'], [/(?:^|\s)\*([^*\s](?:[^*]*[^*\s])?)\*$/, 'i'], [/(?:^|\s)_([^_\s](?:[^_]*[^_\s])?)_$/, 'i']];
 const fits = (label: string, word: string) => { const l = label.toLowerCase(); return l.startsWith(word) || l.split(/\s+/).some((p) => p.startsWith(word)); };
 
 /**
@@ -139,7 +162,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
   const emit = () => {
     const el = ref.current;
     if (!el) return;
-    const html = sanitizeHtml(el.innerHTML);
+    const html = sanitizeHtml(el.innerHTML.replace(/\u200b/g, ''));
     last.current = html;
     setEmpty(!htmlToText(html) && !/<li/i.test(html));
     onChange?.(html);
@@ -150,6 +173,26 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
     // current browser supports these commands.
     document.execCommand(command, false, arg);
     emit();
+  };
+  /** The usual shorthand, as in the document editor: "- ", "1. ", "[] ", "# " and "> " at the start of a line; **bold**, *italic*, ~~struck~~ and `code` around words. */
+  const shorthand = (): boolean => {
+    const sel = window.getSelection(); const node = sel?.anchorNode; if (!sel?.isCollapsed || !node || node.nodeType !== Node.TEXT_NODE || !ref.current?.contains(node) || (node.parentElement?.closest('pre, code'))) return false;
+    const before = (node.textContent ?? '').slice(0, sel.anchorOffset).replace(/\u00a0/g, ' '); const choose = (from: number, to: number) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); sel.removeAllRanges(); sel.addRange(r); };
+    const first = !node.previousSibling || (node.previousSibling as Element).tagName === 'BR'; const line = first && !node.parentElement?.closest('li') ? /^(-|\*|1\.|\[ ?\]|#{1,3}|>) $/.exec(before) : null;
+    if (line) {
+      const sign = line[1]!; if ((sign[0] === '#' || sign[0] === '[') && !full) return false;
+      choose(0, before.length); document.execCommand('delete');
+      if (sign === '-' || sign === '*') document.execCommand('insertUnorderedList'); else if (sign === '1.') document.execCommand('insertOrderedList'); else if (sign[0] === '[') checklist(); else document.execCommand('formatBlock', false, sign === '>' ? 'blockquote' : 'h3');
+      return true;
+    }
+    for (const [rule, mark] of MARKS) {
+      const m = rule.exec(before); if (!m) continue; const words = m[1]!; const from = before.length - m[0].length + (/^\s/.test(m[0]) ? 1 : 0);
+      choose(from, before.length); const safe = words.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      // The next letter is typed outside the mark.
+      document.execCommand('insertHTML', false, `<${mark}>${safe}</${mark}>\u200b`); const now = window.getSelection(); const at = now?.anchorNode; if (at?.parentElement?.closest(mark)) document.execCommand({ b: 'bold', i: 'italic', s: 'strikeThrough', code: 'removeFormat' }[mark]);
+      return true;
+    }
+    return false;
   };
   /** The list the cursor stands in. */
   const listHere = () => { const node = window.getSelection()?.anchorNode; return (node instanceof Element ? node : node?.parentElement)?.closest('ul') ?? null; };
@@ -203,7 +246,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
         contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} data-empty={empty ? 'true' : undefined}
         className={`ss-rte-body ss-richtext ss-rte-rows-${Math.min(Math.max(minRows, 2), 10)}`}
         aria-controls={found.length ? listId : undefined} aria-activedescendant={found.length ? `${listId}-${pick}` : undefined}
-        onInput={() => { emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
+        onInput={(e) => { if (snippetTyped()) return; const typing = (e.nativeEvent as InputEvent).inputType === 'insertText'; if (typing) shorthand(); emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
         onKeyDown={(e) => {
           if (found.length && !e.nativeEvent.isComposing && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) {
             e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') setAt(null); else if (e.key === 'ArrowDown') setPick((pick + 1) % found.length); else if (e.key === 'ArrowUp') setPick((pick + found.length - 1) % found.length); else take(found[pick]);
@@ -215,6 +258,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
           if (key === 'enter' && onSubmit) { e.preventDefault(); onSubmit(); }
         }}
         onClick={(e) => {
+          if (openInApp(e)) return;
           // The box of a checklist line stands before its words.
           const line = (e.target as HTMLElement).closest('li'); if (!line?.parentElement?.hasAttribute('data-check') || disabled || e.clientX >= line.getBoundingClientRect().left) return;
           if (line.getAttribute('data-done')) line.removeAttribute('data-done'); else line.setAttribute('data-done', 'yes'); emit();

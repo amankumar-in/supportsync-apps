@@ -1,6 +1,7 @@
 // The appointment requests queue: times asked for on a booking page (held on the calendar as "requested") and appointments
 // asked for in the member app. Staff accept, propose another time or decline. The requester is told in neutral words: the
 // outcome, the time and how to reach the agency. The reason for a decline stays with staff.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -11,6 +12,7 @@ import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../p
 import { bookingLanguage } from '../../lib/booking-language.js';
 import { cancelEvent, changeStatus, createEvent, updateEvent } from './actions.js';
 import { asInstance, loadEventRow, loadRows, presentAll, type EventRow, freshRow } from './events.js';
+import { bookerMail } from './appointment-mail.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, messageMember, notifyUsers, toIcsEvent, eventLink, type MemberMessageResult } from './notify.js';
 import { requestWords, type RequestOutcome } from './message-language.js';
@@ -32,11 +34,11 @@ async function tell(agency: AgencyRow, row: EventRow, outcome: RequestOutcome): 
   const channel = contact?.email ? 'email' as const : contact?.phone && answers.ok_text ? 'sms' as const : null;
   if (!channel) return { queued: false, reason: contact?.phone ? 'no_permission' : 'no_contact_details' };
   const words = requestWords(outcome, language, agency.name, formatWhen(row.start_at, row.time_zone || agency.timezone, false, language), `${publicBaseUrl()}/appointment/${row.confirm_token}`);
-  const sentence = words.line.charAt(0).toUpperCase() + words.line.slice(1);
+  const made = channel === 'email' ? await bookerMail(agency, row, outcome === 'request_accepted' ? 'accepted' : outcome === 'request_proposed' ? 'proposed' : 'declined', { name: contact!.first_name, lang: language === 'es' ? 'es' : 'en', zone: (row.booking_answers as { time_zone?: string | null } | null)?.time_zone || row.time_zone || agency.timezone }) : null;
   const ics = outcome === 'request_accepted' && channel === 'email' ? buildIcs([toIcsEvent(row, agency.timezone, { title: language === 'es' ? `Cita con ${agency.name}` : `Appointment with ${agency.name}`, minimal: true })], { method: 'PUBLISH', now: now() }) : null;
   await queueOutbox({
-    agencyId: agency.id, channel, to: channel === 'email' ? contact!.email! : contact!.phone!, eventId: row.id, kind: outcome, at: now(), language, subject: channel === 'email' ? words.subject : null,
-    body: channel === 'sms' ? `${agency.name}: ${words.line}` : `${language === 'es' ? `Hola ${contact!.first_name ?? ''}`.trim() + ':' : `Hello ${contact!.first_name ?? ''}`.trim() + ','}\n\n${sentence}\n\n${language === 'es' ? 'Gracias.' : 'Thank you.'}`,
+    agencyId: agency.id, channel, to: channel === 'email' ? contact!.email! : contact!.phone!, eventId: row.id, kind: outcome, at: now(), language, subject: made ? made.subject : null,
+    body: made ? made.mail : `${agency.name}: ${words.line}`,
     attachments: ics ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [],
   });
   return { queued: true, channel, send_after: null };
@@ -48,7 +50,7 @@ const assertStaff = (ctx: Ctx) => { if (!ctx.can('calendar_event.edit')) throw f
 export async function openRequest(ctx: Ctx, input: { member_id: string; reason: string | null; preferred: string | null; asked_by: string; tell: string | null }): Promise<string> {
   const saved = await createRecord(ctx, 'appointment_request', { member_id: input.member_id, reason: input.reason, preferred: input.preferred, asked_by: input.asked_by, status: 'open' }, { system: true });
   // With no care manager yet, the people who take in new members hear about it.
-  const tellIds = input.tell ? [input.tell] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator'`, [ctx.agency.id])).map((m) => m.user_id);
+  const tellIds = input.tell ? [input.tell] : (await holdersOf(ctx.agency.id, 'intake_coordinator')).map((m) => m.user_id);
   if (tellIds.length) await notifyUsers(ctx.agency.id, tellIds, { kind: 'booking', title: 'Appointment request from the member website', body: input.preferred ? `Good days or times: ${input.preferred}`.slice(0, 200) : null, link: '/approvals?tab=scheduling&list=booking' });
   return saved.id;
 }

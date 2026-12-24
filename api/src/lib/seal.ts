@@ -1,9 +1,9 @@
-// Seals short-lived text that the product keeps beside the records: the answer to a request that may be sent again, and what somebody was typing.
+// Seals short-lived text that the product keeps beside the records: the answer to a request that may be sent again, what somebody was typing, and the secret of an agency's identity provider.
 // AES-256-GCM. Each use has its own key, made from the secret of the server, and the text opens only for the use and owner it was sealed for.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { env } from '../env.js';
 
-type Use = 'request-answer' | 'form-draft' | 'recent-search';
+type Use = 'request-answer' | 'form-draft' | 'recent-search' | 'sso-secret';
 const keys = new Map<Use, Buffer>();
 const keyFor = (use: Use): Buffer => { let k = keys.get(use); if (!k) keys.set(use, k = Buffer.from(hkdfSync('sha256', env.BETTER_AUTH_SECRET, 'supportsync', `seal:${use}`, 32))); return k; };
 

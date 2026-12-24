@@ -7,10 +7,12 @@ import type { Ctx } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { picklistOptions } from '../../platform/engine.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { defineAction, fieldError } from './access.js';
 import { RULE_OWNERS, type ExtraFinding } from './check-extras.js';
 import { rows, type Row } from './store.js';
+
+registerSetupItem({ kind: 'place_limit', label: 'Payers and staff of a site', permission: 'setup.agency' });
 
 registerDdl(`create table if not exists place_limit (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, site_id uuid, county text, payer_ids jsonb not null default '[]', user_ids jsonb not null default '[]', updated_at timestamptz not null, check ((site_id is null) <> (county is null)))`,
   `create unique index if not exists place_limit_one on place_limit (agency_id, coalesce(site_id::text, county))`);

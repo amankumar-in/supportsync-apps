@@ -20,7 +20,8 @@ import { displayName, logEvent } from '../portal/service.js';
 import { createEvent } from '../scheduling/actions.js';
 import { agencySetup } from '../workflow/store.js';
 import { count, longDay, phoneText } from '../../lib/words.js';
-import { licenseFor, licenseOf } from './license.js';
+import { licenseFor } from './license.js';
+import { endHoldsOf } from './note-review.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
 import { assertItemsOpen, addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
@@ -212,11 +213,12 @@ export const requestSteps: Step[] = [
   },
   {
     key: 'second_decide', label: 'Decide second review', primary: true, open: (r, ctx) => !r.second_decision && r.second_reviewer === ctx.user.id,
-    asks: async (_r, ctx) => [pick('decision', 'Decision', 'second_review_decision', { required: true }), ...((await licenseOf(ctx)).number ? [] : [text('license', 'Your license number', { required: true })]), { ...area('reason', 'Reason', { required: true }), rows: 4 }],
+    asks: async () => [pick('decision', 'Decision', 'second_review_decision', { required: true }), { ...area('reason', 'Reason', { required: true }), rows: 4 }],
     run: async (ctx, r, v) => {
       if (!ctx.can('compliance.review_withheld')) throw forbidden('Only a licensed reviewer can decide this.');
-      const included = v.decision === 'released'; const license = await licenseFor(ctx, v.license as string | null);
+      const included = v.decision === 'released'; const license = await licenseFor(ctx);
       await query(`update records_request_item set second_reviewer_name = $3, second_decision = $4, second_reason = $5, second_at = $6, state = case when $7 then 'included' else state end where agency_id = $1 and request_id = $2 and state = 'withheld'`, [ctx.agency.id, r.id, `${ctx.user.name}, license ${license}`, v.decision, v.reason, now(), included]);
+      if (included) await endHoldsOf(ctx, r.id);
       await endTask(ctx, O, r.id, 'second'); await giveTask(ctx, O, r, 'second_letter', 'Send review decision for', (r.assigned_to as string | null) ?? null, agencyToday(ctx), 'high');
       if (included) { await giveTask(ctx, O, r, 'release', 'Release records for', r.assigned_to as string, agencyToday(ctx), 'high'); await tell(ctx, r.assigned_to as string, O, r.id); }
       return { patch: { second_decision: v.decision, ...(included ? { status: 'gathering', packet_id: null, packet_sha256: null } : {}) }, note: String(v.reason) };
@@ -353,7 +355,7 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
 }
 
 /** Staff include or leave out an item, ask for a licensed decision, and the reviewer decides. */
-export async function decideItem(ctx: Ctx, requestId: string, itemId: string, input: { action: 'include' | 'leave_out' | 'ask' | 'withhold' | 'keep'; reason?: string | null; ground?: string | null; license?: string | null; exception?: string | null; reviewer?: string | null }): Promise<Item[]> {
+export async function decideItem(ctx: Ctx, requestId: string, itemId: string, input: { action: 'include' | 'leave_out' | 'ask' | 'withhold' | 'keep'; reason?: string | null; ground?: string | null; exception?: string | null; reviewer?: string | null }): Promise<Item[]> {
   const r = await getRecord(ctx, O, requestId); const items = await itemsOf(ctx, requestId); const item = items.find((i) => i.id === itemId);
   if (!item) throw badRequest('This record is not on the request.');
   if (!['gathering', 'review', 'ready'].includes(String(r.status))) throw badRequest('This request can no longer be changed.');
@@ -383,7 +385,7 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
   } else {
     if (!reviewer) throw forbidden('Only a licensed reviewer can decide this.');
     if (item.asked_by === ctx.user.id) throw badRequest('You asked for this decision, so another person must make it.');
-    const license = await licenseFor(ctx, input.license);
+    const license = await licenseFor(ctx);
     if (input.action === 'withhold') {
       const ground = input.ground ? GROUNDS[input.ground] : undefined;
       if (!reason || !ground || input.ground === 'minor_self') throw badRequest('The legal ground and a reason are required to withhold a record.');

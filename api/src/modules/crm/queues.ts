@@ -1,43 +1,61 @@
-// Leads that wait in a team queue until someone accepts them (precedent: Salesforce lead queues). The queues are the team queues of To Do.
+// CRM records that wait in a team queue until someone accepts them (precedent: Salesforce queues as record owners). The queues are the team queues of To Do.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, HttpError } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import { defineAction } from '../../platform/actions.js';
 import { approvedStaff } from '../../platform/sensitive.js';
+import { myQueuesSql } from '../../platform/queue-access.js';
 import { queuePeople } from '../intake/restricted.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 
-/** Queues whose leads this person sees: their members, the owner and backup owner, and the supervisor of any of them. */
-export const myQueuesSql = (agency: string, me: string) => `(select q.id from o_task_queue q where q.agency_id = ${agency} and q.deleted_at is null and (q.owner_id = ${me} or q.backup_user_id = ${me}
-  or coalesce(q.member_ids, '[]'::jsonb) ? ${me} or exists (select 1 from staff_account s where s.agency_id = q.agency_id and s.supervisor_user_id = ${me} and (coalesce(q.member_ids, '[]'::jsonb) ? s.user_id or s.user_id = q.owner_id))))`;
+/** The CRM records whose owner may be a queue. */
+export const QUEUED = ['lead', 'contact', 'organization', 'opportunity', 'crm_request'] as const;
+export type Queued = (typeof QUEUED)[number];
+const NOUN: Record<Queued, string> = { lead: 'lead', contact: 'contact', organization: 'organization', opportunity: 'opportunity', crm_request: 'request' };
 
-/** Makes the lead the person's own. When two people accept at the same moment, one gets it and the other is told who did. */
-export async function acceptLead(ctx: Ctx, id: string) {
+/** A record has one owner, a person or a queue: in a queue it waits without an owner. Run before the record is saved. */
+export function waitInQueue(next: Record<string, unknown>, existing: Record<string, unknown> | null): void {
+  if (next.queue_id === undefined || (next.queue_id || null) === (existing?.queue_id ?? null)) return;
+  next.queued_at = next.queue_id ? now().toISOString() : null;
+  if (next.queue_id && (next.owner_id === undefined || !existing)) next.owner_id = null;
+}
+
+/** Makes the record the person's own. When two people accept at the same moment, one gets it and the other is told who did. */
+export async function acceptRecord(ctx: Ctx, object: Queued, id: string) {
   for (let again = 0; ; again++) {
-    const lead = await getRecord(ctx, 'lead', id);
-    if (lead.owner_id === ctx.user.id) return lead;
-    if (lead.owner_id) {
-      const [owner] = await query<{ name: string }>(`select name from "user" where id = $1`, [lead.owner_id]);
-      throw conflict(`${owner?.name ?? 'Someone else'} already accepted this lead.`);
+    const record = await getRecord(ctx, object, id);
+    if (record.owner_id === ctx.user.id) return record;
+    if (record.owner_id) {
+      const [owner] = await query<{ name: string }>(`select name from "user" where id = $1`, [record.owner_id]);
+      throw conflict(`${owner?.name ?? 'Someone else'} already accepted this ${NOUN[object]}.`);
     }
-    try { return await updateRecord(ctx, 'lead', id, { owner_id: ctx.user.id }, { version: new Date(lead.updated_at).toISOString(), reason: 'Accepted from the queue' }); }
+    try { return await updateRecord(ctx, object, id, { owner_id: ctx.user.id }, { version: new Date(record.updated_at).toISOString(), reason: 'Accepted from the queue' }); }
     catch (error) { if (!(error instanceof HttpError) || error.statusCode !== 409 || again > 1) throw error; }
   }
 }
-/** A lead that begins to wait is told to the people of its queue, by its number. */
+export const acceptLead = (ctx: Ctx, id: string) => acceptRecord(ctx, 'lead', id);
+/** A record that begins to wait is told to the people of its queue, by its number where it has one. */
 export function installLeadQueues(): void {
   onRecordEvent(async ({ type, ctx, object, record, changes }) => {
-    if (object !== 'lead' || type === 'deleted' || !record.queue_id || record.owner_id || (type === 'updated' && !changes.queue_id)) return;
+    if (!(QUEUED as readonly string[]).includes(object) || type === 'deleted' || !record.queue_id || record.owner_id || (type === 'updated' && !changes.queue_id)) return;
+    const noun = NOUN[object as Queued];
     const [q] = await query<{ name: string }>(`select name from o_task_queue where id = $1 and agency_id = $2`, [record.queue_id, ctx.agency.id]); const people = await queuePeople(ctx.agency.id, String(record.queue_id));
-    // A restricted lead is told to the approved people of the queue; without one the privacy officer hears of it (intake/restricted.ts).
+    // A restricted record is told to the approved people of the queue; without one the privacy officer hears of it (intake/restricted.ts).
     const tags = record.sensitive_tags as string[] | null; const may = tags?.length ? await approvedStaff(ctx.agency.id, tags, agencyToday(ctx)) : null;
-    await notifyUsers(ctx.agency.id, people.filter((id) => id !== ctx.user.id && (!may || may.has(id))), { kind: 'lead', title: `New lead ${String(record.number)}`, body: `Waiting in ${q?.name}.`, link: `/o/lead/${record.id}` });
+    await notifyUsers(ctx.agency.id, people.filter((id) => id !== ctx.user.id && (!may || may.has(id))), { kind: 'lead', title: `New ${noun}${record.number ? ` ${String(record.number)}` : ''}`, body: `Waiting in ${q?.name}.`, link: `/o/${object}/${record.id}` });
   });
 }
+export { myQueuesSql };
 defineAction({
   name: 'accept_lead', title: 'Accept a lead', effect: 'change', permission: ['lead.edit'], description: 'Takes a lead without an owner from its queue: the person becomes its owner.',
-  input: z.object({ lead_id: z.string().uuid().describe('The lead.') }), run: (ctx, i) => acceptLead(ctx, i.lead_id),
+  input: z.object({ lead_id: z.string().uuid().describe('The lead.') }), run: (ctx, i) => acceptRecord(ctx, 'lead', i.lead_id),
+});
+defineAction({
+  name: 'accept_from_queue', title: 'Accept from a queue', effect: 'change', permission: [], description: 'Takes a contact, organization, opportunity or request without an owner from its queue: the person becomes its owner.',
+  input: z.object({ object: z.enum(['contact', 'organization', 'opportunity', 'crm_request']).describe('What kind of record it is.'), id: z.string().uuid().describe('The record.') }),
+  run: (ctx, i) => acceptRecord(ctx, i.object, i.id),
 });

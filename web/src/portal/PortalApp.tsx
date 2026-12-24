@@ -5,7 +5,7 @@
 import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
-import { ClosedPage, PublicService } from '../shell/Service';
+import { ClosedPage, PublicService, ServiceLines } from '../shell/Service';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
@@ -22,6 +22,7 @@ import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
 import { ConsentsPage } from './consents';
+import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
 import { ProveGate } from './prove';
@@ -37,6 +38,9 @@ import { ProfilePage } from './profile';
 import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
+
+// Kept on the home screen of a phone, the member website opens at its own first page, under its own name.
+document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/my.webmanifest');
 
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
@@ -71,7 +75,10 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
   const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + (home.visitsToAnswer ? 1 : 0) : 0, '/my/messages': home?.unread ?? 0 };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { dropTyped(); await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  useEffect(() => { if (me.typed_key) void holdTyped(me.typed_key, me.acting?.member_id ?? '').catch(() => undefined); }, [me.typed_key, me.acting?.member_id]);
+  // The session ended while a page stood open: to signing in, and back to this page afterwards.
+  useEffect(() => { const over = () => window.location.assign(signInFor(window.location, 'session_idle')); window.addEventListener('supportsync:my-ended', over); return () => window.removeEventListener('supportsync:my-ended', over); }, []);
   if (me.agency?.timezone !== displayTimeZone()) setDisplayTimeZone(me.agency?.timezone); // the member's days and times are the agency's, wherever the phone is
   useBrand(me.agency?.color, me.agency?.icon); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
@@ -93,6 +100,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
         keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
       <ProveGate />
+      {me.read_only && <ServiceLines notice={{ read_only: true, maintenance: [], incidents: [] }} lang={lang} plain />}
       <header className="pt-head">
         <div className="pt-head-in">
           <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
@@ -116,7 +124,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
       <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
-      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
+      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
           {first.map((tab) => page(tab, 24))}

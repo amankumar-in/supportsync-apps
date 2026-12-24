@@ -1,9 +1,10 @@
 // "Confirm it is you", asked only before a step that could hurt on a shared phone (PORT-028, 036). It opens over the page, so what
 // was typed stays; after it, the step goes on by itself. Precedent: the re-authentication sheet of banking apps and MyChart.
-import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { Alert, Button, Form, Input, Modal } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { papi, setProver } from './api';
+import { passkeysHere } from './passkeys-here';
 import { usePortal } from './context';
 import { say } from './say';
 
@@ -32,7 +33,7 @@ export function ProveGate() {
     <Modal open={ways !== null} title={t.proveTitle} onCancel={() => close(false)} destroyOnHidden footer={null}>
       <p>{t.proveWhy}</p>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-      {ways?.passkey && browserSupportsWebAuthn() && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void touch()}>{t.passkeySignIn}</Button>}
+      {ways?.passkey && passkeysHere() && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void touch()}>{t.passkeySignIn}</Button>}
       <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={submit}>
         <Form.Item name="password" label={t.password}><Input.Password autoComplete="current-password" /></Form.Item>
         {texted !== null && <Form.Item name="code" label={t.recoveryCode} extra={texted ? t.codeSent : t.codeNotSent}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}

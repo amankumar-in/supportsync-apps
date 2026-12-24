@@ -75,7 +75,8 @@
 .msg-list-search .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .msg-filter-pop { display: grid; gap: 8px; width: 260px; max-width: 76vw; }
 .msg-filter-tip { font-size: 12px; }
-.msg-bulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-primary-bg); }
+/* At the foot of the list, so that the conversations stay where they are when the first one is chosen. */
+.msg-bulk { order: 9; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-primary-bg); }
 .msg-bulk-count { font-weight: 550; margin-inline-end: 4px; }
 .msg-offline.ant-alert { padding-block: 6px; }
 .msg-rows-scroll { flex: 1; overflow-y: auto; min-height: 0; }
@@ -368,6 +369,9 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .msg-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .msg-address { display: flex; gap: var(--ss-8); }
+.msg-record { display: inline-flex; align-items: flex-start; gap: var(--ss-4); max-width: var(--ss-panel); }
+.msg-record code { overflow-wrap: anywhere; white-space: normal; }
+.msg-found { max-width: var(--ss-card); overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
 .msg-hours { display: grid; gap: var(--ss-8); }
 .msg-hours-day { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: var(--ss-4) var(--ss-12); min-height: 34px; }
 .msg-hours-day > div { display: flex; align-items: center; gap: var(--ss-8); }
@@ -466,6 +470,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .notice-more { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .notice-more summary { min-height: 24px; cursor: pointer; }
 .msg-uses { display: grid; gap: var(--ant-margin-xxs); margin: 0; padding: 0; list-style: none; }
+.notice-group { display: block; padding-block-start: var(--ss-12); font-family: var(--ss-font-display); }
 
 /* The access of each role to a team inbox: one line a role. */
 .msg-role-access .ant-form-item { margin-bottom: var(--ss-8); }

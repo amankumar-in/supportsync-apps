@@ -9,6 +9,7 @@ import { searchDirectory } from '../resources/directory.js';
 import { closedToAi, generate, readerOf } from './generate.js';
 import { aiSettings } from './settings.js';
 import { memberFor, newNumbers } from './write.js';
+import { aiText } from './texts.js';
 
 const plain = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, '').replace(/\s+/g, ' ').trim();
 const Picks = z.object({ listings: z.array(z.object({ source: z.string().max(10), why: z.string().trim().min(3).max(200), quote: z.string().trim().min(3).max(300) })).max(3) });
@@ -16,7 +17,7 @@ defineAction({
   name: 'suggest_listings', title: 'Suggest organizations', effect: 'read', permission: ['referral_out.create', 'resource.view', 'member.view'], description: 'Proposes up to three listings of the resource directory for a referral, each with the reason and the words of the listing it rests on. Nothing is saved: the person chooses.',
   input: z.object({ member_id: z.uuid().describe('The member who is referred.'), service: z.string().max(120).describe('The service of the referral.'), words: z.string().max(4000).nullish().describe('The reason and details written so far.') }),
   run: async (ctx, i) => closedToAi(async () => {
-    if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.'); const reader = readerOf(ctx); const { member } = await memberFor(reader, i.member_id);
+    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); const reader = readerOf(ctx); const { member } = await memberFor(reader, i.member_id);
     const needs = await ownNeedsOf(ctx.agency.id, i.service); if (!needs.length) return { listings: [], found: 0 };
     const all = (await searchDirectory(reader, { needs, member_id: i.member_id, page: 1 })).listings.filter((l) => l.accepting !== 'no'); if (!all.length) return { listings: [], found: 0 };
     const more = new Map((await query<{ id: string; eligibility: string | null }>(`select id::text, eligibility from o_resource where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, all.map((l) => l.id)])).map((r) => [r.id, r]));

@@ -1,6 +1,6 @@
 // Supervision as one record. A session the supervisor signs adds its own approved hours, so nobody types them twice; an approved entry is corrected by a
 // new version with a reason; and what a trainee sent for review waits for the supervisor of record, or for the substitute recorded for those days.
-import PDFDocument from 'pdfkit';
+import { taggedKit } from '../../lib/tagged-kit.js';
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -38,7 +38,7 @@ export const holderOn = async (agencyId: string, superviseeId: string, day: stri
 /** What a trainee wrote is approved by their supervisor of record or the substitute of that day, and by nobody else. Other staff follow the agency's own reviewers. */
 export async function assertSupervises(ctx: Ctx, superviseeId: string | null | undefined, reviewerId = ctx.user.id): Promise<void> {
   if (!superviseeId) return;
-  const [m] = await query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, superviseeId]); if (m?.key !== 'trainee') return;
+  const [m] = await query<{ key: string }>(`select coalesce(r.based_on, r.key) as key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, superviseeId]); if (m?.key !== 'trainee') return;
   const current = await supervisorsOn(ctx.agency.id, superviseeId, agencyToday(ctx));
   const allowed = current.length ? current.map((a) => a.supervisor_id) : (await query<{ id: string | null }>(`select supervisor_user_id as id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, superviseeId])).map((r) => r.id);
   if (!allowed.includes(reviewerId)) throw forbidden('Only the trainee’s supervisor of record, or a substitute recorded for today, can approve this.');
@@ -172,17 +172,17 @@ export async function logFile(ctx: Ctx, userId: string, format: 'csv' | 'pdf', f
   const name = `supervision-hours-${agencyToday(ctx)}`;
   if (format === 'csv') return { body: toCsv([[NOTICE], [who?.name ?? ''], [period], [], head, ...lines, [], ...totals]), type: 'text/csv; charset=utf-8', name: `${name}.csv` };
   const body = await new Promise<Buffer>((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'LETTER', margin: 54, bufferPages: true, info: { Title: 'Supervision hours', Creator: 'SupportSync' } }); const chunks: Buffer[] = []; doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
+    const { doc, tags } = taggedKit({ size: 'LETTER', margin: 54, bufferPages: true, info: { Title: 'Supervision hours', Creator: 'SupportSync' } }); const chunks: Buffer[] = []; doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     doc.font('Helvetica').fontSize(9).fillColor('#475467').text(ctx.agency.name); doc.font('Helvetica-Bold').fontSize(18).fillColor('#101828').text('Supervision hours').font('Helvetica').fontSize(11).text(`${who?.name ?? ''}, ${period}`).moveDown(0.4).font('Helvetica-Bold').fontSize(9).text(NOTICE).moveDown(1);
     const at = [54, 134, 294, 338, 440, 510]; const wide = [76, 156, 36, 98, 66, 60]; const bottom = doc.page.height - 80;
     const line = (cells: string[], bold = false) => {
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor('#101828'); const h = Math.max(...cells.map((c, n) => doc.heightOfString(c || ' ', { width: wide[n]! }))) + 8;
-      if (doc.y + h > bottom) { doc.addPage(); line(head, true); doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9); }
-      const y = doc.y; cells.forEach((c, n) => doc.text(c, at[n]!, y + 4, { width: wide[n]!, align: n === 2 ? 'right' : 'left' })); doc.moveTo(54, y + h).lineTo(558, y + h).lineWidth(0.5).strokeColor('#D0D5DD').stroke(); doc.x = 54; doc.y = y + h;
+      if (doc.y + h > bottom) { doc.addPage(); tags.quiet(() => line(head, true)); doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9); }
+      const y = doc.y; tags.as('TR', () => cells.forEach((c, n) => tags.as(bold ? 'TH' : 'TD', () => doc.text(c, at[n]!, y + 4, { width: wide[n]!, align: n === 2 ? 'right' : 'left' })))); doc.moveTo(54, y + h).lineTo(558, y + h).lineWidth(0.5).strokeColor('#D0D5DD').stroke(); doc.x = 54; doc.y = y + h;
     };
-    line(head, true); for (const l of lines) line(l); if (!lines.length) line(['No hours', '', '', '', '', '']);
-    doc.moveDown(1); for (const [k, v] of totals) doc.font('Helvetica-Bold').fontSize(10).text(`${k}: ${v}`, 54);
-    const pages = doc.bufferedPageRange(); for (let p = 0; p < pages.count; p++) { doc.switchToPage(p); doc.page.margins.bottom = 0; doc.font('Helvetica').fontSize(8).fillColor('#475467').text(`${NOTICE} Page ${p + 1} of ${pages.count}`, 54, doc.page.height - 50, { lineBreak: false }); }
+    tags.now('Table'); line(head, true); for (const l of lines) line(l); if (!lines.length) line(['No hours', '', '', '', '', '']);
+    tags.now(null); doc.moveDown(1); for (const [k, v] of totals) doc.font('Helvetica-Bold').fontSize(10).text(`${k}: ${v}`, 54);
+    const pages = doc.bufferedPageRange(); for (let p = 0; p < pages.count; p++) { doc.switchToPage(p); doc.page.margins.bottom = 0; tags.quiet(() => doc.font('Helvetica').fontSize(8).fillColor('#475467').text(`${NOTICE} Page ${p + 1} of ${pages.count}`, 54, doc.page.height - 50, { lineBreak: false })); }
     doc.end();
   });
   return { body, type: 'application/pdf', name: `${name}.pdf` };

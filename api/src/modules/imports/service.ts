@@ -7,7 +7,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
+import { An, an, count } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { deleteRecord, updateRecord } from '../../platform/engine.js';
@@ -20,6 +20,7 @@ import { guessFields, guessValue, isCredential, norm, profile, sureMatch, type P
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
 import { changedBy } from './touched.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists import_batch (
@@ -221,7 +222,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
     const own = found.length ? new Set((await query<{ id: string }>(`select record_id as id from import_row where batch_id = $1 and state in ('created', 'updated') and record_id = any($2::uuid[])`, [b.id, found.map((x) => x.id)])).map((x) => x.id)) : new Set<string>();
     // A record this person may not open is told only when the row already says who it is, and never by name (the same rule as for a referral or a scanned card).
     const { visibleIds } = await import('../../platform/engine.js'); const open = await visibleIds(ctx, type.key, found.map((x) => x.id));
-    candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `A ${type.label.toLowerCase()} you cannot open`, reasons }));
+    candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `${An(type.label.toLowerCase())} you cannot open`, reasons }));
   }
   try {
     const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes); for (const x of (await type.notes?.(ctx, data)) ?? []) issues.push({ ...x, column: b.mapping.find((m) => m.field === x.field)?.column ?? null, level: 'warning' });
@@ -353,7 +354,7 @@ async function keptBecause(b: Batch, r: Row): Promise<string | null> {
   const who = await changedBy(b.agency_id, key, r.record_id!, r.done_at!, reason); if (who) return `Changed by ${who} after the import.`;
   if (r.state !== 'created') return null;
   for (const o of allObjects()) for (const x of o.fields) if (x.type === 'lookup' && x.ref === key) {
-    const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by a ${o.label.toLowerCase()} added after the import.`;
+    const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by ${an(o.label.toLowerCase())} added after the import.`;
   }
   return null;
 }
@@ -393,10 +394,10 @@ export async function finish(b: Batch, status: Status, problem: string | null, u
   // Counts only: a notice never says who is in the file.
   await notify(b.agency_id, b.created_by, { event: 'import.finished', title: status === 'failed' ? `Import ${b.number} stopped` : status === 'undone' ? `Import ${b.number} was undone` : `Import ${b.number} is finished`, body: words, link: `/imports/${b.id}`, countsOnly: true });
 }
-let busy = false; let timer: NodeJS.Timeout | null = null;
+let busy = false; let timer: Job | null = null;
 export async function drainImports(): Promise<void> { if (busy) return; busy = true; try { while (await importStep()); } finally { busy = false; } }
 const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainImports().catch((e: Error) => console.error('Imports failed', e.message))); };
-export function startImportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => void drainImports().then(forgetRows).catch((e: Error) => log.error({ error: e.message }, 'Imports failed')), 5_000); timer.unref(); }
+export function startImportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => void drainImports().then(forgetRows).catch((e: Error) => log.error({ error: e.message }, 'Imports failed')), 5_000); }
 /** The rows of a file hold what people wrote about members. They are needed for the undo and are removed after it; the counts stay. */
 export async function forgetRows(): Promise<void> {
   const old = await query<{ id: string }>(`update import_batch set rows_removed_at = $1 where rows_removed_at is null and source <> 'migration' and status not in ('checking', 'running', 'undoing') and coalesce(undo_until, created_at + interval '30 days') < $1 returning id`, [now()]);

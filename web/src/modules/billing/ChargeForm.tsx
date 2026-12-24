@@ -32,7 +32,7 @@ const revenueRule = { pattern: /^\d{4}$/, message: 'Enter 4 digits.' };
 export const modifierRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('A modifier has 2 letters or numbers.'); } };
 export const diagnosisRule = { validator: async (_: unknown, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 diagnosis codes.'); const bad = v.find((d) => !DX.test(d) && !/^•+$/.test(d)); if (bad) throw new Error(`${bad} is not an ICD-10-CM code.`); } };
 export const upper = (v?: string[]) => (v ?? []).map((m) => m.trim().toUpperCase()).filter(Boolean);
-export const ModifierInput = (p: { id?: string; value?: string[]; onChange?: (v: string[]) => void }) => <Select {...p} mode="tags" tokenSeparators={[' ', ',']} open={false} suffixIcon={null} className="bl-mono" placeholder="U1 GQ" />;
+export const ModifierInput = (p: { id?: string; value?: string[]; onChange?: (v: string[]) => void }) => <Select {...p} mode="tags" tokenSeparators={[' ', ',']} open={false} suffix={null} className="bl-mono" placeholder="U1 GQ" />;
 
 /** Diagnosis codes in order (A to D). Offers the codes on file with where each was documented, the person's favorites, and the whole ICD-10-CM list by search. */
 export function DiagnosisCodes({ id, value, onChange, choices }: { id?: string; value?: string[]; onChange?: (v: string[]) => void; choices: DiagnosisChoice[] }) {

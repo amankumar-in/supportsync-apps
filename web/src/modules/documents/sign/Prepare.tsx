@@ -2,24 +2,26 @@
 // who have not signed after it is sent. Precedent: the DocuSign prepare page.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Tooltip, type MenuProps } from 'antd';
-import dayjs from 'dayjs';
 import { agencyDay } from '../../../lib/format';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
+import { act } from '../../../lib/act';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Fold, Head, MoreActions, Nothing, Notice, Page, Side, Status } from '../../../ui/Page';
+import { useAiButtons } from '../../ai/WriteWithAi';
 import { contentPath, errorText, fetchBytes } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
 import { FIELD_LABEL, FieldPanel, type Box } from './FieldPanel';
+import { SuggestedFields, type Proposal } from './SuggestedFields';
 import { LinkList } from './links';
 import { RecipientDrawer, type Recipient } from './RecipientDrawer';
-import { ROLE_LABEL, KIND_LABEL, signs, type FieldProps, type FieldType, type LinkResult, type RequestDetail, type SignerKind, type Suggestion } from './types';
+import { fills, identityOptions, ROLE_LABEL, KIND_LABEL, signs, type FieldProps, type FieldType, type LinkResult, type RequestDetail, type SignerKind, type Suggestion } from './types';
 
-const SIZE: Partial<Record<FieldType, [number, number]>> = { signature: [0.34, 0.055], initials: [0.09, 0.04], date: [0.18, 0.032], checkbox: [0.028, 0.022], note: [0.4, 0.04] };
+const SIZE: Partial<Record<FieldType, [number, number]>> = { signature: [0.34, 0.055], initials: [0.09, 0.04], date: [0.18, 0.032], checkbox: [0.028, 0.022], note: [0.4, 0.04], drawing: [0.4, 0.14], payment: [0.24, 0.036] };
 const sizeOf = (t: FieldType) => SIZE[t] ?? [0.28, 0.032];
 const FIRST: FieldType[] = ['signature', 'initials', 'date', 'name', 'text', 'checkbox'];
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -31,15 +33,18 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const { can, option } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
+  const ai = useAiButtons();
   const [settings, setSettings] = useState(() => ({ title: request.title, order_mode: request.order_mode, identity_check: request.identity_check, message: request.message ?? '', expires_at: request.expires_at ? String(request.expires_at) : null, first_reminder_days: request.first_reminder_days ?? 0, remind_every_days: request.remind_every_days ?? 0, expiry_warning_days: request.expiry_warning_days ?? 0, verbal_allowed: Boolean(request.verbal_allowed), may_pass_on: Boolean(request.may_pass_on) }));
-  const [recipients, setRecipients] = useState<Recipient[]>(() => detail.signers.map((s) => ({ local: s.id, key: s.id, kind: s.kind, role: s.role, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, language: s.language, message: s.message, sees: s.sees, wants: s.wants, identity: s.identity ?? null })));
-  const locked = new Set(correcting ? detail.signers.filter((s) => s.status === 'signed').map((s) => s.id) : []);
+  const [recipients, setRecipients] = useState<Recipient[]>(() => detail.signers.map((s) => ({ local: s.id, key: s.id, kind: s.kind, role: s.role, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, language: s.language, message: s.message, sees: s.sees, wants: s.wants, identity: s.identity ?? null, has_access_code: s.has_access_code, only_when: s.only_when ?? null, wait_days: s.wait_days ?? null })));
+  const locked = new Set(correcting ? detail.signers.filter((s) => s.status === 'signed' || s.status === 'skipped').map((s) => s.id) : []);
   const [boxes, setBoxes] = useState<Box[]>(() => detail.fields.map((f) => ({ local: f.id, choice: f.choice, signer: f.signer_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? '', name: f.name ?? '', props: f.props ?? {} })));
-  const eligible = recipients.filter((r) => r.role !== 'copy' && r.role !== 'viewer' && !locked.has(r.local));
+  const eligible = recipients.filter((r) => fills(r.role) && !locked.has(r.local));
   const [who, setWho] = useState<string | null>(eligible[0]?.local ?? null);
   const [tool, setTool] = useState<FieldType | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState<Recipient | null>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [anchorTried, setAnchorTried] = useState(false);
@@ -50,6 +55,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   // A member who takes paper: the request can still go out, to be printed and recorded.
   const [paper, setPaper] = useState(false);
   const [pages, setPages] = useState<PageInfo[]>([]);
+  const saved_ = useRef(new Map<string, string>());
   const drag = useRef<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; orig: Box; width: number; height: number } | null>(null);
   const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Preparing a signature request' }))).data });
   const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
@@ -63,12 +69,14 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const many = boxes.filter((b) => picked.includes(b.local));
   const patch = (local: string, p: Partial<Box>) => { setBoxes((list) => list.map((b) => (b.local === local ? { ...b, ...p } : b))); touch(); };
   const remove = (ids: string[]) => { setBoxes((list) => list.filter((b) => !ids.includes(b.local))); setPicked([]); touch(); };
+  /** Boxes with an answer get a name, so that other boxes and recipients can depend on it. */
+  const nameFor = (type: FieldType, taken: string[]) => { if (['signature', 'initials', 'date', 'note', 'drawing', 'attachment'].includes(type)) return ''; let n = 1; while (taken.includes(`${type}_${n}`)) n++; return `${type}_${n}`; };
   const fresh = (type: FieldType, page: number, x: number, y: number, more: Partial<Box> = {}): Box => {
     const [w, h] = sizeOf(type);
     const props: FieldProps = type === 'radio' || type === 'dropdown' ? { options: ['Yes', 'No'] } : {};
     return { local: localId(), signer: active!, type, page, x: clamp(x, 0, 1 - (more.w ?? w)), y: clamp(y, 0, 1 - (more.h ?? h)), w, h, required: type !== 'checkbox', label: '', name: '', props, ...more };
   };
-  const put = (list: Box[]) => { setBoxes((all) => [...all, ...list]); setPicked(list.length === 1 ? [list[0]!.local] : []); setTool(null); touch(); };
+  const put = (list: Box[]) => { setBoxes((all) => { const taken = all.map((b) => b.name); return [...all, ...list.map((b) => { const name = b.name || nameFor(b.type, taken); taken.push(name); return { ...b, name }; })]; }); setPicked(list.length === 1 ? [list[0]!.local] : []); setTool(null); touch(); };
   const noOne = () => { setProblem('Add someone who signs first.'); };
   const atPoint = (e: { clientX: number; clientY: number; currentTarget: SVGElement }, type: FieldType, page: PageInfo) => {
     if (!active) { noOne(); return; }
@@ -119,14 +127,21 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     title: settings.title.trim() || request.title, order_mode: settings.order_mode, identity_check: settings.identity_check, message: settings.message.trim() || null, expires_at: settings.expires_at,
     first_reminder_days: settings.first_reminder_days, remind_every_days: settings.remind_every_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: settings.may_pass_on,
     ...(request.verbal_allowed ? { verbal_allowed: settings.verbal_allowed } : {}),
-    signers: recipients.map((s, i) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, role: s.role, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? i + 1, language: s.language ?? 'en', message: s.message || null, sees: s.sees ?? null, wants: s.wants ?? null, identity: s.identity ?? null })),
-    fields: boxes.filter((b) => recipients.some((r) => r.local === b.signer && r.role !== 'copy' && r.role !== 'viewer')).map((b) => ({ ...wire(b), signer: recipients.findIndex((s) => s.local === b.signer) })),
+    signers: recipients.map((s, i) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, role: s.role, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? i + 1, language: s.language ?? 'en', message: s.message || null, sees: s.sees ?? null, wants: s.wants ?? null, identity: s.identity ?? null, ...(s.access_code ? { access_code: s.access_code } : {}), only_when: s.only_when ?? null, wait_days: s.wait_days ?? null })),
+    fields: boxes.filter((b) => recipients.some((r) => r.local === b.signer && fills(r.role))).map((b) => ({ ...wire(b), signer: recipients.findIndex((s) => s.local === b.signer) })),
   });
   const save = async (): Promise<boolean> => {
     setProblem(null);
     try {
       if (correcting) await api(`/api/esign/requests/${request.id}/fields`, { method: 'PUT', json: { fields: boxes.filter((b) => !locked.has(b.signer)).map((b) => ({ ...wire(b), signer: b.signer })) } });
-      else await api(`/api/esign/requests/${request.id}`, { method: 'PUT', json: body() });
+      else {
+        const saved = await api<RequestDetail>(`/api/esign/requests/${request.id}`, { method: 'PUT', json: body() });
+        // New recipients learn the number they were saved under.
+        const left = saved.signers.filter((s) => !recipients.some((r) => r.key === s.id));
+        saved_.current = new Map(recipients.map((r) => { const key = r.key ?? left.splice(left.findIndex((s) => s.kind === r.kind && s.name === r.name && s.position === (r.position ?? s.position)), 1)[0]?.id ?? ''; return [key, r.local]; }));
+        const ids = new Map([...saved_.current].map(([id, local]) => [local, id]));
+        setRecipients((l) => l.map((r) => ({ ...r, key: ids.get(r.local) || r.key, has_access_code: r.has_access_code || Boolean(r.access_code), access_code: null })));
+      }
       setDirty(false); return true;
     } catch (e) { setProblem(errorText(e)); return false; }
   };
@@ -161,6 +176,20 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
       message.success(`${found.length} ${found.length === 1 ? 'field' : 'fields'} added`);
     } catch (e) { setProblem(errorText(e)); }
   };
+  const suggest = async () => {
+    if (!signing.length) { noOne(); return; }
+    setSuggesting(true); setTool(null); setPicked([]);
+    if (await save()) {
+      try {
+        const out = await act<{ proposals: Proposal[] }>('suggest_sign_fields', { request_id: request.id });
+        // A place that already has a box of the same person and kind is not offered again.
+        const list = out.proposals.flatMap((p) => { const signer = saved_.current.get(p.signer); return !signer || boxes.some((b) => b.signer === signer && b.type === p.type && b.page === p.page && Math.abs(b.x - p.x) < 0.06 && Math.abs(b.y - p.y) < 0.04) ? [] : [{ ...p, signer }]; });
+        setProposals(list); if (!list.length) message.info('No more fields to suggest');
+      } catch (e) { setProblem(errorText(e)); }
+    }
+    setSuggesting(false);
+  };
+  const keep = (list: Proposal[]) => { put(list.map((p) => ({ ...fresh(p.type, p.page, p.x, p.y, { w: p.w, h: p.h }), signer: p.signer, label: p.label ?? '', required: p.required }))); setProposals((l) => l.filter((p) => !list.includes(p))); };
   const toTemplate = async () => {
     const roles = signing.map((r, i) => ({ key: `signer${i + 1}`, label: KIND_LABEL[r.kind], role: r.role, order: r.position ?? i + 1 }));
     const placed = boxes.flatMap((b) => { const i = signing.findIndex((r) => r.local === b.signer); return i < 0 || b.choice ? [] : [{ ...wire(b), signer: i }]; });
@@ -206,6 +235,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           </g>
         );
       })}
+      {!preview && proposals.filter((p) => p.page === page.number).map((p) => <g key={p.id} className={`ss-place-field ss-place-static ss-place-offer ss-place-c${colorOf.get(p.signer) ?? 0}`}><rect className="ss-place-box" x={p.x * page.width} y={p.y * page.height} width={p.w * page.width} height={p.h * page.height} rx={2} /><title>{`Suggested: ${FIELD_LABEL[p.type]}`}</title></g>)}
       {!sees(page.number) && <><rect className="sg-unseen" x={0} y={0} width={page.width} height={page.height} /><text className="sg-unseen-words" x={page.width / 2} y={page.height / 2} textAnchor="middle" fontSize={16}>Not shown to {shownTo!.name}</text></>}
     </g>
   );
@@ -238,7 +268,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           <><MoreActions items={menu} /><Button loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
       <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : refused ? <Button onClick={() => void navigate(`/o/member_contact/${refused}`)}>Open their record</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
-      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : (
+      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : proposals.length ? <div className="sg-fieldside"><SuggestedFields list={proposals} names={new Map(recipients.map((r) => [r.local, r.name]))} colors={colorOf} onKeep={keep} onDrop={(p) => setProposals((l) => l.filter((x) => x !== p))} onClear={() => setProposals([])} /></div> : (
         <>
           <Side title="Recipients" extra={!correcting && <Dropdown menu={{ items: addItems }} trigger={['click']}><Button size="small" icon={<Icon name="plus" />}>Add</Button></Dropdown>}>
             {!recipients.length && <Nothing title="No recipients" />}
@@ -246,7 +276,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
               {[...recipients].sort((a, b) => (a.position ?? 1) - (b.position ?? 1)).map((s) => (
                 <li key={s.local}>
                   <span className={`ss-sig-dot ss-sig-c${colorOf.get(s.local) ?? 0}`} aria-hidden />
-                  <span className="sg-name"><b>{s.name || 'Unnamed'}</b><small>{[s.position, ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.kind !== 'staff' && !s.email && !s.phone && s.role !== 'in_person' ? 'No email or phone' : null].filter(Boolean).join(' · ')}</small></span>
+                  <span className="sg-name"><b>{s.name || 'Unnamed'}</b><small>{[s.position, ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.kind !== 'staff' && !s.email && !s.phone && s.role !== 'in_person' ? 'No email or phone' : null, s.wait_days ? `Waits ${s.wait_days} ${s.wait_days === 1 ? 'day' : 'days'}` : null, s.only_when ? 'Only for one answer' : null].filter(Boolean).join(' · ')}</small></span>
                   {!correcting ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'edit', label: 'Edit recipient', onClick: () => setEditing(s) }, { key: 'remove', label: 'Remove', danger: true, onClick: () => { setRecipients((l) => l.filter((x) => x.local !== s.local)); setBoxes((l) => l.filter((b) => b.signer !== s.local)); touch(); } }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${s.name || 'recipient'}`} /></Dropdown> : <span />}
                 </li>
               ))}
@@ -265,7 +295,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
               <Form layout="vertical">
                 <Form.Item label="Title"><Input value={settings.title} maxLength={200} onChange={(e) => set('title', e.target.value)} /></Form.Item>
                 <Form.Item label="Signing order"><Choose value={settings.order_mode} onChange={(v) => set('order_mode', v)} options={[{ value: 'sequential', label: 'In order' }, { value: 'parallel', label: 'All at once' }]} /></Form.Item>
-                <Form.Item label="Identity check"><Select value={settings.identity_check} onChange={(v) => set('identity_check', v)} options={[{ value: 'none', label: 'Private link only' }, { value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }, { value: 'code', label: 'One-time code' }]} /></Form.Item>
+                <Form.Item label="Identity check"><Select value={settings.identity_check} onChange={(v) => set('identity_check', v)} options={identityOptions(detail.ways, 'request')} /></Form.Item>
                 <Form.Item label="Message" extra="No health information."><Input.TextArea value={settings.message} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => set('message', e.target.value)} /></Form.Item>
                 <Form.Item label="Expires"><DateInput showTime value={settings.expires_at ?? undefined} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} onChange={(v) => set('expires_at', v)} /></Form.Item>
                 {days('First reminder after (days)', 'first_reminder_days', 60)}
@@ -284,13 +314,14 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             {FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
             <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && !FIRST.includes(tool) ? 'is-on' : undefined}>{tool && !FIRST.includes(tool) ? FIELD_LABEL[tool] : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
             <Button onClick={signatureAtEnd}>Signature and date at the end</Button>
+            {!correcting && ai && <Button icon={<Icon name="ai" />} loading={suggesting} onClick={() => void suggest()}>Suggest fields</Button>}
           </div>
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
         {pdf.error ? <Nothing title="Document could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing>
-          : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
+          : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>
-      {editing && <RecipientDrawer value={editing} detail={detail} identity={identityWords} onClose={() => setEditing(null)} onSave={(next) => { setRecipients((l) => (l.some((x) => x.local === next.local) ? l.map((x) => (x.local === next.local ? next : x)) : [...l, next])); if (next.role === 'copy' || next.role === 'viewer') setBoxes((l) => l.filter((b) => b.signer !== next.local)); setEditing(null); touch(); }} />}
+      {editing && <RecipientDrawer value={editing} detail={detail} ordered={settings.order_mode === 'sequential'} asks={boxes.filter((b) => b.name && b.signer !== editing.local && !['date', 'formula', 'payment'].includes(b.type))} identity={identityWords} onClose={() => setEditing(null)} onSave={(next) => { setRecipients((l) => (l.some((x) => x.local === next.local) ? l.map((x) => (x.local === next.local ? next : x)) : [...l, next])); if (!fills(next.role)) setBoxes((l) => l.filter((b) => b.signer !== next.local)); setEditing(null); touch(); }} />}
       <Modal open={anchor !== null} title="Place by words in the text" okText="Add fields" onCancel={() => setAnchor(null)} onOk={() => { if ((anchor ?? '').trim().length < 2) { setAnchorTried(true); return; } void help(anchor!.trim()); setAnchor(null); }}>
         <p>A {FIELD_LABEL[tool ?? 'signature'].toLowerCase()} field is added after each place these words appear.</p>
         <Form layout="vertical" component={false}><Form.Item label="Words in the document" required {...(anchorTried && (anchor ?? '').trim().length < 2 ? { validateStatus: 'error' as const, help: 'Enter at least two characters.' } : {})}><Input autoFocus aria-label="Words in the document" placeholder="Signature:" value={anchor ?? ''} maxLength={80} onChange={(e) => setAnchor(e.target.value)} /></Form.Item></Form>

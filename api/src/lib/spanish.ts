@@ -4,6 +4,7 @@
 import { usDays } from './words.js';
 const ES: Record<string, string> = {
   // Member app
+  'Nothing can be sent or changed here right now. You can still read everything. Please call us if it cannot wait.': 'Por ahora no se puede enviar ni cambiar nada aquí. Todavía puede leer todo. Llámenos si no puede esperar.',
   'Sign in to continue.': 'Inicie sesión para continuar.',
   'This sign-in is not set up for the member website. Please call your care team.': 'Esta cuenta no tiene acceso al sitio web para miembros. Llame a su equipo de atención.',
   'The preview is read-only.': 'La vista previa es de solo lectura.',

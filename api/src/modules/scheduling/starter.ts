@@ -9,7 +9,7 @@ import { createRecord } from '../../platform/engine.js';
 import { systemCtx } from '../workflow/store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
-const STARTER: Array<Record<string, unknown>> = [
+export const STARTER_TYPES: Array<Record<string, unknown>> = [
   { name: 'Home visit', name_es: 'Visita a domicilio', default_duration: 60, modalities: ['home_visit'], default_location_type: 'member_home', place_of_service: '12', note_type: 'home_visit', ride_task: false, interpreter_task: true },
   { name: 'Office visit', name_es: 'Cita en la oficina', default_duration: 45, modalities: ['in_person'], default_location_type: 'site', place_of_service: '11', interpreter_task: true, ride_task: true },
   { name: 'Community visit', name_es: 'Visita en la comunidad', default_duration: 45, modalities: ['community'], default_location_type: 'community', interpreter_task: true },
@@ -23,14 +23,14 @@ const STARTER: Array<Record<string, unknown>> = [
 /** Gives every agency that has no appointment type the starter set. Returns how many agencies were set up. */
 export async function ensureStarterAppointmentTypes(): Promise<number> {
   // A starter type that still has its name gets its Spanish one, so that a Spanish reader does not meet English.
-  const named = await query<{ id: string }>(`select a.id from agency a where exists (select 1 from o_appointment_type t where t.agency_id = a.id and t.name = any($1::text[]) and coalesce(t.name_es, '') = '')`, [STARTER.map((t) => t.name)]);
+  const named = await query<{ id: string }>(`select a.id from agency a where exists (select 1 from o_appointment_type t where t.agency_id = a.id and t.name = any($1::text[]) and coalesce(t.name_es, '') = '')`, [STARTER_TYPES.map((t) => t.name)]);
   for (const agency of named) await inAgency(agency.id, async () => {
-    for (const t of STARTER) await query(`update o_appointment_type set name_es = $3 where agency_id = $1 and name = $2 and coalesce(name_es, '') = ''`, [agency.id, t.name, t.name_es]);
+    for (const t of STARTER_TYPES) await query(`update o_appointment_type set name_es = $3 where agency_id = $1 and name = $2 and coalesce(name_es, '') = ''`, [agency.id, t.name, t.name_es]);
   });
   const agencies = await query<{ id: string }>(`select a.id from agency a where a.status <> 'closed' and not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const ctx = await systemCtx(agency.id);
-    for (const [position, type] of STARTER.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });
+    for (const [position, type] of STARTER_TYPES.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });
   });
   return agencies.length;
 }

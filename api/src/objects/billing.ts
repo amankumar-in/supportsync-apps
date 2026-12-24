@@ -15,7 +15,7 @@ definePicklist('overpayment_rule', 'Overpayment return rule', [o('days_from_iden
 definePicklist('payer_category', 'Payer category', [o('medi_cal_plans', 'Medi-Cal plans'), o('medi_cal_state', 'Medi-Cal fee-for-service'), o('medicare', 'Medicare'), o('county', 'County contracts'), o('commercial', 'Commercial plans'), o('grants', 'Grants'), o('self_pay', 'Self-pay')]);
 definePicklist('payer_rule_status', 'Rule status', [o('not_configured', 'Not configured', 'default'), o('confirmed', 'Confirmed by plan', 'green'), o('agency_policy', 'Agency policy', 'blue')], true);
 definePicklist('payer_rule_staff', 'Staff covered', [o('all', 'Everyone without a full license'), o('associate', 'Associates and trainees'), o('unlicensed', 'Staff without a license')], true);
-definePicklist('payer_rule_report', 'What is reported', [o('person', 'The person who gave the service'), o('supervisor', 'The supervising practitioner'), o('person_and_supervisor', 'Both, with the supervisor named as supervising'), o('billing_only', 'The billing provider only'), o('hold', 'Nothing: hold the charge'),
+definePicklist('payer_rule_report', 'Report as', [o('person', 'The person who gave the service'), o('supervisor', 'The supervising practitioner'), o('person_and_supervisor', 'Both, with the supervisor named as supervising'), o('billing_only', 'The billing provider only'), o('hold', 'Nothing: hold the charge'),
   o('both', 'Billing and rendering provider'), o('billing', 'Billing provider only'), o('rendering', 'Rendering provider only'), o('none', 'No taxonomy code'), o('per_15', '15-minute code'), o('per_day_code', 'Per-day code')], true);
 definePicklist('same_day_lines', 'Same service twice in a day', [o('separate', 'Separate lines'), o('combined', 'One line with all units')], true);
 definePicklist('claim_grouping', 'Claim grouping', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
@@ -566,7 +566,7 @@ defineObject({
 // The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
 // electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
 definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)'), o('plan_forms', 'Plan forms')], true);
-definePicklist('route_type', 'Submission method', [o('portal', 'Payer website (manual)'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
+definePicklist('route_type', 'Submission method', [o('portal', 'Payer website (manual)'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse'), o('payer_api', 'Payer’s prior authorization API')], true);
 definePicklist('printed_form', 'Printed claim form', [o('not_confirmed', 'Not confirmed', 'orange'), o('accepted', 'Accepted'), o('original_only', 'Original red form only')], true);
 // The way of a route to its first real use (PROG-256). It is worked out from what is recorded and kept with its dates; only an activated route sends.
 definePicklist('route_stage', 'Step', [o('research', 'Research', 'default'), o('evidence', 'Evidence review', 'blue'), o('mapping', 'Mapping', 'blue'), o('test', 'Test with made-up data', 'blue'), o('acceptance', 'Payer acceptance', 'gold'), o('active', 'Activated', 'green')], true);
@@ -820,7 +820,7 @@ defineObject({
   nameTemplate: '{kind}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('kind', 'Rule type', 'payer_rule_kind', { required: true }), pick('place_of_service', 'Place of service', 'place_of_service'), text('modifiers', 'Modifiers', { maxLength: 20 }),
-    ref('contract_id', 'Contract', 'payer_contract'), pick('report_as', 'What is reported', 'payer_rule_report'), text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('contact_method', 'Contact method', 'outreach_method'), pick('applies_to', 'Applies to', 'payer_rule_staff'), num('days', 'Days', { min: 1, max: 365 }),
+    ref('contract_id', 'Contract', 'payer_contract'), pick('report_as', 'Report as', 'payer_rule_report'), text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('contact_method', 'Contact method', 'outreach_method'), pick('applies_to', 'Applies to', 'payer_rule_staff'), num('days', 'Days', { min: 1, max: 365 }),
     pick('status', 'Status', 'payer_rule_status'), text('confirmed_by_name', 'Confirmed by (name at the plan)', { maxLength: 120 }), date('confirmed_on', 'Confirmed on'),
     date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('source', 'Source', { maxLength: 300 }), area('notes', 'Notes'),
   ],

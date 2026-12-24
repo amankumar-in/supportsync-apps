@@ -9,6 +9,7 @@ import { errorText, useBootstrap, useRefreshMessaging } from '../data';
 import { AssignRules } from './AssignRules';
 import { Connections } from './Connections';
 import { useSettings } from './data';
+import { Domains } from './Domains';
 import { Hours } from './Hours';
 import { Inboxes } from './Inboxes';
 import { Numbers } from './Numbers';
@@ -33,6 +34,7 @@ export function MessagingSetupPage() {
       <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === 'connections' ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={[
         { key: 'connections', label: 'Connections', children: <Connections data={data} onSaved={saved} /> },
         { key: 'numbers', label: 'Numbers', children: <Numbers data={data} adding={adding} onAdded={() => setAdding(false)} onSaved={saved} said={said} /> },
+        ...(can('setup.integrations') || can('setup.agency') ? [{ key: 'domain', label: 'Domains', children: <Domains canManage={data.canManage} said={said} /> }] : []),
         { key: 'rules', label: 'Sending rules', children: <SendingRules data={data} onSaved={saved} said={said} /> },
         { key: 'inboxes', label: 'Team inboxes', children: <Inboxes data={data} adding={adding} onAdded={() => setAdding(false)} /> },
         { key: 'hours', label: 'Office hours', children: <Hours key={JSON.stringify([data.settings.officeHours, data.settings.responseTargetMinutes])} data={data} onSaved={saved} said={said} /> },

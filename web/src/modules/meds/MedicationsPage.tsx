@@ -13,12 +13,13 @@ import { problem } from './parts';
 import { Reports } from './Reports';
 import { CountDrawer, Counts, ReceiveDrawer, StoredList, ToConfirm } from './Stored';
 import type { Person } from './types';
+import { AskAdmin } from '../../platform/denied';
 
 export function MedicationsPage() {
   const { can, meta } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState<'order' | 'receive' | 'count' | null>(null); const on = can('feature.medications');
   const form = useQuery({ queryKey: ['meds', 'form', undefined], queryFn: () => api<{ programs: Person[] }>('/api/meds/form'), enabled: on }); const waiting = useQuery({ queryKey: ['meds', 'confirm'], queryFn: () => api<{ items: unknown[] }>('/api/meds/confirm'), enabled: on });
   const settings = can('setup.agency') || can('meds.manage');
-  if (!on && (meta.agency.settings.meds as { on?: boolean } | undefined)?.on === true) return <Page><Head title="Medications" tab="Medications" /><Nothing title="Your role can’t open medications">An administrator can change what your role allows.</Nothing></Page>;
+  if (!on && (meta.agency.settings.meds as { on?: boolean } | undefined)?.on === true) return <Page><Head title="Medications" tab="Medications" /><Nothing title="Your role can’t open medications"><AskAdmin /></Nothing></Page>;
   if (!on) return <Page><Head title="Medications" tab="Medications" /><Nothing title="Medication administration is off" action={settings ? <Link to="/admin/medications">Medication settings</Link> : undefined}>{settings ? undefined : 'An administrator can turn it on.'}</Nothing></Page>;
   if (form.error) return <Page><Head title="Medications" /><Nothing title={(form.error as { status?: number }).status === 403 ? 'Your role can’t open medications' : 'Medications could not be loaded'} action={<Button onClick={() => void form.refetch()}>Try again</Button>}>{problem(form.error, 'Check the connection and try again.')}</Nothing></Page>;
   if (!form.data) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;

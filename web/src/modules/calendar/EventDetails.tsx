@@ -1,12 +1,13 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { OpenHere } from '../security/RestrictedRecords';
 import { SendConsentButton } from '../consents/SendConsentButton';
 import {
-  CarOutlined,
+  CarOutlined, CloudDownloadOutlined,
   BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
   FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,6 +39,8 @@ import { PaymentModal } from '../billing/MemberPayment';
 import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';
 
+import { KeepVisit } from '../offline/KeepVisit';
+import { dropVisit, useOffline } from '../../lib/offline';
 import { CardThumbs } from '../cards/CardThumbs';
 import { useMemberCards } from '../cards/data';
 import { ScanCardButton } from '../cards/ScanCardButton';
@@ -88,7 +91,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     catch (e) { void message.error(errorText(e)); }
     finally { setOpeningVisit(false); }
   };
-  const nowMs = useNow();
+  const nowMs = useNow(); const offline = useOffline(); const [keeping, setKeeping] = useState(false);
   const reschedule = useReschedule();
   const [rosterOpen, setRosterOpen] = useState(false);
   // Fresh copy from the server (series description, labels the list leaves out).
@@ -129,6 +132,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     );
   }
 
+  const keptHere = offline.visits.find((v) => v.content.event_id === event.id && (v.content.occurrence ?? null) === (event.occurrence ?? null));
   // Arrival and session steps are offered only from the visit's own day, so a future visit cannot be marked done by mistake.
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
@@ -154,14 +158,17 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take payment' }] : []),
     ...(isAppointment && !notYet && event.staff_id === me && ['site', 'member_home', 'community', 'address'].includes(event.location_type ?? '') && !event.status?.startsWith('cancelled') && can('feature.expenses') ? [{ key: 'mileage', icon: <CarOutlined />, label: 'Add mileage' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
-    { key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' },
-    { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+    ...(offline.mayKeep && isAppointment && event.member_id && !closed && nowMs < new Date(event.end_at).getTime() + 86_400_000 && new Date(event.start_at).getTime() < nowMs + 86_400_000 ? [keptHere ? { key: 'offline-drop', icon: <CloudDownloadOutlined />, label: 'Remove from this device' } : { key: 'offline', icon: <CloudDownloadOutlined />, label: 'Make available offline' }] : []),
+    ...(can('feature.print') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
+    ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
     ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
   const onMore = async (key: string) => {
     if (key === 'sensitive-tag') sensitive.items[0]?.onClick();
+    else if (key === 'offline') setKeeping(true);
+    else if (key === 'offline-drop') { await dropVisit(keptHere!.id); void message.success('Visit removed from this device'); }
     else if (key === 'reschedule') reschedule.open(event);
     else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
@@ -218,6 +225,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
       {sensitive.dialog}
+      {keeping && <KeepVisit eventId={event.id} occurrence={event.occurrence ?? null} onClose={() => setKeeping(false)} />}
       {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.instance_id} paymentFor="copay" />}
       <div className="cal-details-bar">
         {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}
@@ -274,6 +282,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       </div>
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
+
+      {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">
@@ -436,7 +446,7 @@ function InviteGuests({ event }: { event: CalEvent }) {
       <Modal open={open} title="Invite guests" okText="Invite" okButtonProps={{ disabled: !staff.length && !emails.length, loading: busy }} onCancel={() => setOpen(false)} onOk={() => void invite()} width={440} zIndex={2200} destroyOnHidden>
         <Form layout="vertical">
           <Form.Item required={!emails.length} label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
-          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Email addresses" /></Form.Item>
+          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffix={null} placeholder="Email addresses" /></Form.Item>
         </Form>
       </Modal>
     </>

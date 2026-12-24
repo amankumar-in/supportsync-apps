@@ -82,7 +82,7 @@ export const ruleOf = (rules: CaseRule[], form: Pick<FormDef, 'id' | 'kind'>) =>
 
 /** Who looks after forms at the agency: somebody who may publish them, an administrator last. */
 export async function stewardOf(ctx: Ctx): Promise<string | null> {
-  const rows = await query<{ user_id: string; key: string; permissions: string[] }>(`select m.user_id, r.key, r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by m.user_id`, [ctx.agency.id]);
+  const rows = await query<{ user_id: string; key: string; permissions: string[] }>(`select m.user_id, coalesce(r.based_on, r.key) as key, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by m.user_id`, [ctx.agency.id]);
   return (rows.find((r) => r.key !== 'agency_admin' && r.permissions.includes('forms.publish')) ?? rows.find((r) => r.key === 'agency_admin'))?.user_id ?? null;
 }
 

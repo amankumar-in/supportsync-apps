@@ -1,4 +1,5 @@
 // What the appointment decided about payment reaches the charge its note makes: self-pay, the copay and the referring provider.
+import { holdersOf } from '../../platform/by-role.js';
 import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -13,7 +14,7 @@ import { dayIn } from '../../lib/agency-date.js';
 export async function billingOwner(ctx: Ctx): Promise<string | null> {
   const set = (billingSettings(ctx).followUpOwnerId as string | null) ?? null;
   if (set) return set;
-  const [found] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('billing_specialist', 'agency_admin') order by (r.key = 'billing_specialist') desc, m.created_at limit 1`, [ctx.agency.id]);
+  const [found] = await holdersOf(ctx.agency.id, ['billing_specialist', 'agency_admin']);
   return found?.user_id ?? null;
 }
 

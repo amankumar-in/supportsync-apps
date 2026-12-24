@@ -3,6 +3,7 @@ import { App, Button, Dropdown, Input, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
+import { useOrigin } from '../../platform/origin';
 import { useSaveRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
@@ -17,6 +18,7 @@ import '../../styles/messaging.css';
 type Tab = 'all' | 'waiting' | 'sms' | 'email' | 'secure' | 'appointments' | 'todo';
 
 export function TemplatesPage() {
+  const origin = useOrigin<TemplateRow>('message_templates', (t) => t.name);
   const { can, option, picklist } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const mayView = can('message_template.view');
   const list = useTemplates(mayView); const overview = useTemplateOverview(mayView); const { data: boot } = useBootstrap(can('conversation.view')); const refresh = useRefreshMessaging(); const save = useSaveRecord('message_template');
   const [q, setQ] = useState(''); const [form, setForm] = useState<FormStart | null>(null); const [standard, setStandard] = useState<Automatic | null>(null); const tab = (params.get('tab') as Tab | null) ?? 'all'; const fields = boot?.mergeFields ?? [];
@@ -59,6 +61,7 @@ export function TemplatesPage() {
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
             { title: 'Status', render: (_, t) => status(worst(t)) },
+            ...origin,
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
             ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
           ]} />

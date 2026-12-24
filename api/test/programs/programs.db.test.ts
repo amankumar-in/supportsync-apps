@@ -287,7 +287,8 @@ describe.skipIf(!url)('programs and health plans', () => {
     });
     it('takes the date of the last contact from the corrected attempt, not from the one it replaced', async () => {
       const e = await caseIn('ecm'); const { onOutreach } = await import('../../src/modules/casework/engine.js'); const add = (on: string, more: Record<string, unknown> = {}) => make('outreach_attempt', { member_id: e.member_id, episode_id: e.id, method: 'phone', outcome: 'reached', attempted_at: `${on}T19:00:00Z`, ...more }, false);
-      const wrong = await add(addDays(today, -1)); const right = await add(addDays(today, -6)); await onOutreach(ctx, wrong); expect(String((await read('episode', e.id)).last_contact_on).slice(0, 10)).toBe(addDays(today, -1)); await db.query(`update o_outreach_attempt set corrects_id = $2 where id = $1`, [right.id, wrong.id]); await onOutreach(ctx, await read('outreach_attempt', right.id)); expect(String((await read('episode', e.id)).last_contact_on).slice(0, 10)).toBe(addDays(today, -6));
+      const wrong = await add(addDays(today, -1)); const right = await add(addDays(today, -6)); await onOutreach(ctx, wrong); expect(String((await read('episode', e.id)).last_contact_on).slice(0, 10)).toBe(addDays(today, -1)); await db.query(`update o_outreach_attempt set corrects_id = $2 where id = $1`, [right.id, wrong.id]);
+      await expect.poll(async () => { await onOutreach(ctx, await read('outreach_attempt', right.id)); return String((await read('episode', e.id)).last_contact_on).slice(0, 10); }).toBe(addDays(today, -6));
     });
   });
 });

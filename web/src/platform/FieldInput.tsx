@@ -1,3 +1,4 @@
+import { DocumentInput } from './DocumentInput';
 import { cinNote, mbiNote } from '../lib/cin';
 import { agencyToday } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
@@ -8,7 +9,7 @@ import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { lazy, Suspense, useContext, useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
-import { useAgencyZone, useMeta } from '../lib/meta';
+import { useAgencyZone, useClockZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
@@ -16,6 +17,7 @@ import { AddressInput } from './AddressInput';
 import { FileInput } from './FileInput';
 import { InPlace } from './in-place';
 import { ListInput } from './ListInput';
+import { StreetInput } from './StreetInput';
 import { ZoneSelect } from '../modules/calendar/shared';
 import { hasShape, Typed } from './Typed';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
@@ -24,9 +26,10 @@ const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean; /** Its name for a screen reader, where no label of a form points at it. */ 'aria-label'?: string }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
+const zoneShort = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value ?? tz;
 export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
-  const tz = useAgencyZone();
-  // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
+  // A time is typed in the zone in which times are shown; a day is the agency's.
+  const agency = useAgencyZone(); const clock = useClockZone(); const tz = showTime ? clock : agency;
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
   return (
@@ -41,6 +44,7 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
       showToday={false}
       renderExtraFooter={() => <Button type="link" size="small" onClick={() => pick(showTime ? agencyNow(tz) : agencyNow(tz).startOf('day'))}>{showTime ? 'Now' : 'Today'}</Button>}
       onChange={(date) => pick(date)}
+      {...(showTime && clock !== agency ? { suffix: <span className="ss-zone">{zoneShort(clock)}</span> } : {})}
     />
   );
 }
@@ -70,7 +74,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   return (
     <Select
       id={id}
-      aria-label={label}
+      aria-label={label ?? (id ? undefined : placeholder ?? def?.label)}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
       allowClear
@@ -192,15 +196,17 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
-    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
+    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffix={null} />;
     case 'lookup':
       if (field.display === 'file') return <FileInput {...(props as InputProps<string>)} initialLabel={initialLabel} />;
+      if (field.ref === 'document') return <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} />;
       return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
+      if (field.type === 'text' && /(^|_)street$/.test(field.key)) return <StreetInput {...(p as object)} field={field.key} maxLength={field.maxLength} value={props.value} onChange={(v) => props.onChange?.(v)} />;
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format) ?? field.pattern?.replace(/9/g, '0')} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
   }
 }

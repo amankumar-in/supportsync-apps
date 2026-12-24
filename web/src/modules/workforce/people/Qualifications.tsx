@@ -18,7 +18,6 @@ interface Training {
   items: Array<{ assignment_id: string; course: { id: string; title: string }; due_date: string | null; status: string; status_label: string; blocking: boolean }>;
   transcript: Array<{ id: string; title: string; completed_on: string; status: string; hours: number | null; expires_on: string | null }>; hours_total: number;
 }
-const LISTS: Record<string, string> = { oig_leie: 'OIG LEIE', sam: 'SAM.gov', medi_cal_suspended: 'Medi-Cal suspended list' };
 
 export function Qualifications({ userId, credentials, enrollments, screenings, canAdd, canEnroll, seesCredentials, seesTraining }: { userId: string; credentials: Credential[]; enrollments: Enrollment[]; screenings: Screening[]; canAdd: boolean; canEnroll: boolean; seesCredentials: boolean; seesTraining: boolean }) {
   const pick = usePick(); const refresh = useWorkforceRefresh(); const [adding, setAdding] = useState<'staff_credential' | 'payer_enrollment' | null>(null);
@@ -47,7 +46,7 @@ export function Qualifications({ userId, credentials, enrollments, screenings, c
           <Section title="Exclusion checks">
             <DataTable opens={null} size="small" rowKey="list" dataSource={screenings} pagination={false} cards={['c', 's']}
               columns={[
-                { title: 'List', key: 'l', render: (_, r) => <b>{LISTS[r.list] ?? pick('wf_screening_list', r.list)}</b> },
+                { title: 'List', key: 'l', render: (_, r) => <b>{pick('wf_screening_list', r.list)}</b> },
                 { title: 'Last checked', key: 'c', render: (_, r) => (r.last_checked ? formatDate(r.last_checked) : 'Never') },
                 { title: 'Status', key: 's', render: (_, r) => (r.result && r.result !== 'clear' && r.result !== 'not_a_match' ? <Status tone="bad">{pick('wf_screening_result', r.result)}</Status> : r.due ? <Status tone="warn">Due</Status> : <Status tone="good">No match</Status>) },
               ]} />

@@ -225,13 +225,13 @@ export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agency
 /** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
 export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un mensaje nuevo de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `${agencyName} le envió un mensaje seguro. Inicie sesión para leerlo y responder.${link ? `\n\nLeer el mensaje: ${link}` : ''}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `${agencyName} sent you a secure message. Sign in to read it and reply.${link ? `\n\nRead message: ${link}` : ''}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
   const sms = lang === 'es' ? `Tiene 1 elemento para revisar ${link}` : `You have 1 item to review ${link}`;
-  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do.\n\nSign in to review: ${link}` };
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
@@ -357,7 +357,7 @@ export interface SendDecision {
   urgentOverride: boolean;
 }
 
-export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”. Staff tell them instead.';
+export const STAFF_ASSISTED = 'The member doesn’t use the app and doesn’t get texts or emails. Tell them by phone or in person.';
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
 export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'staff_assisted', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'own_choice', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
@@ -381,7 +381,7 @@ export function evaluateSend(input: SendInput): SendDecision {
   // Internal notes never leave the agency: no outside rules apply.
   if (channel !== 'note') {
     // 0. Nobody writes to someone who asked for that, on any channel.
-    if (recipient.doNotContact) fail('do_not_contact', `${who} is marked “Do not contact”.`);
+    if (recipient.doNotContact) fail('do_not_contact', `${who} asked not to be contacted.`);
     // 1. Audience: a message to several people may only be an operational notice.
     if ((input.recipients ?? 1) > 1 && purpose !== 'operational') fail('audience', 'Only operational notices may go to more than one person at a time.');
 
@@ -409,7 +409,7 @@ export function evaluateSend(input: SendInput): SendDecision {
     if (outside) {
       // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
       if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
-      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”, so no text can be sent.');
+      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'It isn’t safe to text this member, so no text can be sent.');
       if (recipient.staffAssisted) fail('staff_assisted', STAFF_ASSISTED);
       if (recipient.turnedOff) fail('own_choice', recipient.turnedOff);
       if (recipient.discreet?.problem) fail('discreet', recipient.discreet.problem);
@@ -423,7 +423,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. No texts can be sent to it until a user of the number agrees again and staff record it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This number opted out of texts. You can text it again once the person agrees and you record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
       if (agency.requireVerified && recipient.kind !== 'unknown' && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.

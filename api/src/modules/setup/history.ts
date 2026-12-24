@@ -13,6 +13,7 @@ import { agencyObjects, agencyPicklists } from '../../platform/engine.js';
 import { changesFor } from '../../platform/fields.js';
 import { getObject } from '../../platform/registry.js';
 import { permissionOfKind, restoreSetup, setupItem, withoutSecrets, type SetupChangeRow, type SetupState } from '../../platform/setup-history.js';
+import { settingIsOwn } from './settings-history.js';
 import { toCsv } from '../workforce/service.js';
 import { changeWords, lineWords, plainLines } from './history-words.js';
 import type { ChangeLine } from '../../platform/readable.js';
@@ -27,7 +28,7 @@ export interface HistoryEntry {
 
 /** Shared records that are work and not setup. */
 const WORK = new Set(['organization', 'contact', 'crm_gift', 'facility_readiness', 'streamlined_arrangement', 'destination_contact', 'billing_period', 'medicare_enrollment', 'payer_enrollment']);
-const SETTINGS = 'settings';
+const SETTINGS = 'setting';
 /** Items that come and go. For the others an empty state is the standard one. */
 const COMES_AND_GOES = new Set(['field', 'role', 'team']);
 const mayWatch = (ctx: Ctx) => ctx.can('audit.view') || ctx.can('setup.agency');
@@ -39,7 +40,7 @@ async function source(ctx: Ctx, f: HistoryFilter): Promise<{ sql: string; params
   const written = (await query<{ kind: string }>(`select distinct kind from setup_change where agency_id = $1`, [ctx.agency.id])).map((r) => r.kind).filter((k) => ctx.can(permissionOfKind(k)));
   const records = setupRecords(ctx); const params: unknown[] = [ctx.agency.id]; const p = (v: unknown) => `$${params.push(v)}`;
   const versions = ['agency_id = $1', `kind = any(${p(written)})`];
-  const trail = ['agency_id = $1', 'user_id is not null', mayWatch(ctx) ? `((action = 'setup' and object is distinct from 'setup_change') or (action in ('create','update','delete','restore') and object = any(${p(records)})))` : 'false'];
+  const trail = ['agency_id = $1', 'user_id is not null', mayWatch(ctx) ? `((action = 'setup' and object is distinct from 'setup_change' and not exists (select 1 from setup_change k where k.agency_id = audit_log.agency_id and k.kind = 'setting' and k.user_id = audit_log.user_id and k.at between audit_log.at - interval '5 seconds' and audit_log.at + interval '5 seconds')) or (action in ('create','update','delete','restore') and object = any(${p(records)})))` : 'false'];
   const both = (sql: (n: string) => string, v: unknown) => { const n = p(v); versions.push(sql(n)); trail.push(sql(n)); };
   if (f.kind) { const n = p(f.kind); versions.push(`kind = ${n}`); trail.push(`case when action = 'setup' then '${SETTINGS}' else object end = ${n}`); }
   if (f.item) { const n = p(f.item); versions.push(`item = ${n}`); trail.push(`record_id = ${n}`); }
@@ -51,7 +52,7 @@ async function source(ctx: Ctx, f: HistoryFilter): Promise<{ sql: string; params
     union all
     select 'trail-' || id::text, case when action = 'setup' then '${SETTINGS}' else object end, coalesce(record_id, ''), coalesce(case when action = 'setup' then summary end, record_label, summary, ''), 0, null::jsonb, null::jsonb, reason, 'change', user_id, user_name, at, changes, action, false
     from audit_log where ${trail.join(' and ')}`;
-  return { sql, params, kinds: [...written, ...(mayWatch(ctx) ? [SETTINGS, ...records] : [])] };
+  return { sql, params, kinds: [...new Set([...written, ...(mayWatch(ctx) ? [SETTINGS, ...records] : [])])] };
 }
 
 /** Turns rows into words, with the names of this agency's fields and values. */
@@ -66,7 +67,7 @@ async function reader(ctx: Ctx): Promise<(r: Row) => Promise<HistoryEntry>> {
   return async (r) => {
     const versioned = !r.action; const comes = COMES_AND_GOES.has(r.kind); const lines = versioned ? await changeWords(ctx, r.kind, r.item, r.before, r.after) : trailLines(r);
     const what = r.source === 'restore' || r.action === 'restore' ? 'restored' : r.action === 'delete' || (versioned && comes && !r.after) ? 'deleted' : r.action === 'create' || (versioned && comes && !r.before) ? 'added' : 'changed';
-    const may = versioned && Boolean(setupItem(r.kind)?.apply) && ctx.can(permissionOfKind(r.kind)); const possible = (s: SetupState) => may && (s !== null || !['role', 'team'].includes(r.kind)) && !(r.kind === 'picklist' && s === null && r.item.startsWith('custom.'));
+    const may = versioned && Boolean(setupItem(r.kind)?.apply) && !(r.kind === SETTINGS && settingIsOwn(r.item)) && ctx.can(permissionOfKind(r.kind)); const possible = (s: SetupState) => may && (s !== null || !['role', 'team'].includes(r.kind)) && !(r.kind === 'picklist' && s === null && r.item.startsWith('custom.'));
     return {
       id: r.id, kind: r.kind, kind_label: kindLabel(r.kind), item: r.item, label: r.label, number: r.number, what, lines, note: r.note, source: r.source, user_name: r.user_name, at: r.at,
       words: what === 'added' ? 'Added' : what === 'deleted' ? 'Deleted' : what === 'restored' && versioned && comes && !r.before ? 'Restored' : lines.length ? `${lineWords(lines[0]!)}${lines.length > 1 ? `; ${lines.length - 1} more` : ''}` : '',

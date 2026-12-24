@@ -1,6 +1,7 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { assertClean } from '../modules/documents/storage.js';
+import { settingWords } from '../lib/words.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
 import { inAgency } from '../db/scope.js';
@@ -11,6 +12,9 @@ import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
+import { limitTries } from '../lib/tries.js';
+import '../modules/messaging/domain-actions.js';
+import { noteReached } from '../modules/messaging/own-domain.js';
 import '../modules/messaging/member-files.js';
 import '../modules/messaging/mailboxes.js';
 import '../modules/messaging/calls.js';
@@ -51,8 +55,11 @@ import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
 import type { Ctx } from '../lib/context.js';
-import { recordSetupChange } from '../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../platform/setup-history.js';
 import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
+
+// The rules of the inbox in the setup history.
+registerSetupItem({ kind: 'inbox_rule', label: 'Inbox rule', permission: 'setup.customize' });
 
 const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);
@@ -107,6 +114,8 @@ export async function messagingRoutes(app: FastifyInstance) {
     return messageFigures(ctx, days);
   });
 
+  // The start page of an agency's own address asks whose it is, and the check in Admin opens it to see that the address leads here.
+  app.get('/api/public/own-address', async (request, reply) => { limitTries(request, 'own-address', 60); reply.header('cache-control', 'no-store'); return noteReached((request.headers.host ?? '').toLowerCase().replace(/:443$/, '')); });
   app.get('/api/messaging/counts', async (request) => {
     const ctx = await requireMember(request);
     await chat.markPresent(ctx);
@@ -389,7 +398,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     }).parse(request.body);
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
     await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { ok: true };
   });
 

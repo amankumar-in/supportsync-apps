@@ -51,7 +51,8 @@ export function readNote(html: string): { text: string; html: string | null } {
     if (name === 'span' && !REF.test(ref)) continue;
     if (name === 'a') {
       if (REF.test(ref) && !ref.startsWith('user:')) { const word = `@${ref.split(':')[0]}`; out += `<a data-ref="${ref}">${word}`; text += word; marked = true; hidden = true; open.push('a'); continue; }
-      const href = attr(tag[3]!, 'href'); if (!/^(https?:|mailto:|tel:)/i.test(href)) continue; mark = `<a href="${safe(href)}">`;
+      const href = attr(tag[3]!, 'href'); // A web address, an email or a number, or a screen of the app itself (never a route of the server).
+      if (!/^(https?:|mailto:|tel:)/i.test(href) && !/^\/(?!api\/|[/\\])/.test(href)) continue; mark = `<a href="${safe(href)}">`;
     }
     if (name === 'span') mark = `<span data-ref="${ref}">`;
     if (name === 'ul' && attr(tag[3]!, 'data-check')) mark = '<ul data-check="list">';

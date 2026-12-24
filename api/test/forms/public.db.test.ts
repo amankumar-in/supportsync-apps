@@ -89,7 +89,7 @@ describe.skipIf(!url)('public forms', () => {
   it('puts it back when it cannot be filed, and keeps a discarded one with its reason', async () => {
     const { id, token } = await opened(name); await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: true } }); await send(token, { story: 'one' }); await send(token, { story: 'two' });
     const mine = (await waiting()).filter((e) => e.form_id === id); expect((await act('sol', 'file_public_form', { entry_id: mine[0].id, member_id: member.id })).s).toBe(200);
-    const second = await act('sol', 'file_public_form', { entry_id: mine[1].id, member_id: member.id }); expect(second.b.message).toMatch(/once for each member/); expect((await waiting()).some((e) => e.id === mine[1].id)).toBe(true);
+    const second = await act('sol', 'file_public_form', { entry_id: mine[1].id, member_id: member.id }); expect(second.b.message).toMatch(/already has this form/); expect((await waiting()).some((e) => e.id === mine[1].id)).toBe(true);
     expect((await act('sol', 'discard_public_form', { entry_id: mine[1].id })).b.message).toMatch(/Reason/); expect((await act('sol', 'discard_public_form', { entry_id: mine[1].id, reason: 'ZZTEST twice' })).s).toBe(200);
     expect((await request('sol', 'GET', '/api/forms/received?status=discarded')).b.entries[0].reason).toBe('ZZTEST twice'); expect((await act('sol', 'discard_public_form', { entry_id: mine[1].id, bring_back: true })).s).toBe(200);
   });

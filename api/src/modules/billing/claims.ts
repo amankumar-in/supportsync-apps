@@ -2,6 +2,7 @@
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
 import { beforeLeaving } from '../platform-console/outside.js';
 import { priorAsOriginal, priorLeftOut } from './prior-claims.js';
+import { syncUnitEntries } from '../casework/auth-history.js';
 import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
@@ -938,6 +939,7 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
     await update(ctx, 'service_line', l.id, { status: 'non_billable', voided_at: at, void_reason: reason.slice(0, 250), non_billable_reason: `Voided with claim ${claim.number}`, auth_counted: false, expected: 0, balance: 0 }, reason);
     if (l.authorization_id) auths.add(l.authorization_id);
   }
+  for (const l of await query<{ line_id: string }>(`select distinct line_id from auth_unit_ledger where agency_id = $1 and authorization_id = any($2::uuid[])`, [ctx.agency.id, [...auths]])) await syncUnitEntries(ctx, l.line_id);
   for (const id of auths) await recomputeAuthorization(ctx, id);
   let overpayment: RecordRow | null = null;
   if (n(claim.total_paid) > 0) {
@@ -1098,6 +1100,7 @@ export async function combineLines(ctx: Ctx, claimId: string, lineIds?: string[]
     if (keep!.authorization_id) auths.add(String(keep!.authorization_id));
   }
   if (!combined) throw badRequest('There are no lines with the same date, code, modifiers and staff member to combine.');
+  for (const l of await query<{ line_id: string }>(`select distinct line_id from auth_unit_ledger where agency_id = $1 and authorization_id = any($2::uuid[])`, [ctx.agency.id, [...auths]])) await syncUnitEntries(ctx, l.line_id);
   for (const a of auths) await recomputeAuthorization(ctx, a);
   await recomputeClaim(ctx, claimId);
   const checked = await scrub(ctx, claimId);

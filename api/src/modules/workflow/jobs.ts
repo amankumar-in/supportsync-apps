@@ -9,11 +9,12 @@ import { installApprovalLocks } from './approvals.js';
 import { tickAutomation } from './automation.js';
 import { tickWorkflows } from './runtime.js';
 import { ensureWorkflowTables } from './store.js';
+import { every, once, type Job } from '../../lib/jobs.js';
 
 const LOCK_KEY = LOCKS.workflows;
 let running = false;
 let lastFill = 0;
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export interface TickResult { ran: boolean; workflows?: Awaited<ReturnType<typeof tickWorkflows>>; automation?: Awaited<ReturnType<typeof tickAutomation>>; error?: string }
 
@@ -53,13 +54,12 @@ export function startJobs(log: { info: (o: object, m: string) => void; warn: (o:
       if (result.error) log.warn({ err: result.error }, 'Workflow jobs failed');
       else if (result.ran && (result.workflows!.timers || result.workflows!.reminders || result.workflows!.escalations || result.automation!.dateRuns || result.automation!.scheduleRuns || result.automation!.inactivityRuns || result.automation!.resumed)) log.info({ ...result.workflows, ...result.automation }, 'Workflow jobs did work');
     });
-  timer = setInterval(tick, 60_000);
-  timer.unref();
-  setTimeout(tick, 15_000).unref();
+  timer = every(tick, 60_000);
+  once(tick, 15_000);
   log.info({}, 'Workflow jobs started (every minute)');
 }
 
 export function stopJobs(): void {
-  if (timer) clearInterval(timer);
+  if (timer) timer.stop();
   timer = null;
 }

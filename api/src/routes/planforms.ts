@@ -10,11 +10,12 @@ import '../modules/planforms/boxes.js';
 import '../modules/planforms/methods.js';
 import * as forms from '../modules/planforms/forms.js';
 import { addOwnBlank, blankOf, HAND_KINDS, lateByHand, type HandKind } from '../modules/planforms/hand.js';
+import { every, once, type Job } from '../lib/jobs.js';
 
 const id = z.object({ id: z.string().uuid() });
 const uuid = z.string().uuid();
 const subject = z.object({ memberId: uuid.nullable().optional(), referralId: uuid.nullable().optional(), episodeId: uuid.nullable().optional() });
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export async function planFormRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
@@ -29,9 +30,9 @@ export async function planFormRoutes(app: FastifyInstance) {
       import('../modules/clinical/documentation-rules.js').then((m) => m.documentationTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Documentation rule check failed'));
       import('../modules/clinical/measures.js').then((m) => m.runMeasures()).catch((e: Error) => app.log.error({ error: e.message }, 'Assigned measure check failed'));
     };
-    timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
+    timer = every(tick, 24 * 60 * 60 * 1000);
     // The first run comes a few minutes after start, so a server that restarts often still runs its daily checks.
-    setTimeout(tick, 3 * 60 * 1000).unref();
+    once(tick, 3 * 60 * 1000);
   });
 
   app.get('/api/plan-forms/options', async (request) => forms.options(await requireMember(request), subject.extend({ kind: z.string().max(120).regex(/^[a-z_,]+$/).optional() }).parse(request.query)));

@@ -1,5 +1,6 @@
 // Texting safety: the agency's numbers, what comes in from the provider, opt-outs with how they were said, a call when a text cannot go, and numbers that belong to several people.
 // Nothing leaves this computer; every person is fictional.
+import { phoneWords } from '../../src/modules/messaging/call-instead.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL; const NOW = '2026-12-23T18:00:00Z';
@@ -81,7 +82,9 @@ describe.skipIf(!url)('texting', () => {
     const inbound = await textIn.receiveText({ From: m.phone, To: MAIN, Body: 'Question', MessageSid: `SMe${line}` }); const [p] = await db.query<any>(`select id from msg_participant where thread_id = $1 and kind = 'member'`, [inbound!.threadId]);
     const [failed] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, recipient_participant_id, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,$4,'ZZTEST','failed','["The phone is off."]','[]','{}',$5) returning id`, [agencyId, inbound!.threadId, p.id, m.phone, new Date(NOW)]);
     const one = await act('call_instead_of_message', { message_id: failed!.id }); expect(one.code, JSON.stringify(one.body)).toBe(200); expect((await act('call_instead_of_message', { message_id: failed!.id })).body.task_id).toBe(one.body.task_id);
-    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Do not leave voicemail'); expect(task.description).toContain(m.phone);
+    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Not allowed'); expect(task.description).toContain(phoneWords(m.phone));
+    expect(task.subject).toMatch(/^Call ZZTEST .+: text not delivered$/); expect(task.description_rich).toContain('<strong>Delivery error:</strong> The phone is off.'); expect(task.description_rich).toMatch(/<a href="\/inbox\?c=[0-9a-f-]{36}">Open conversation<\/a>/); expect(task.description).not.toContain('/inbox');
+    if (process.env.PRINT) console.log(JSON.stringify({ subject: task.subject, rich: task.description_rich }));
   });
 
   it('changes nothing when a “1” comes from a phone where two people have a reminder waiting (COMM-195)', async () => {
@@ -102,7 +105,7 @@ describe.skipIf(!url)('texting', () => {
     const [msg] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,'ZZTEST','sent','[]','[]','{}',$4) returning id`, [agencyId, inbound!.threadId, m.phone, NOW]);
     await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, provider_id, meta, scheduled_at, created_at) values ($1,'sms',$2,$2,'ZZTEST','sent',$3,$4,$5,$5)`, [agencyId, m.phone, `SMf${line}`, JSON.stringify({ message_id: msg!.id }), NOW]);
     expect(await (await import('../../src/modules/messaging/sender.js')).recordDeliveryStatus(`SMf${line}`, 'failed', 'The phone is off.')).toBe(true);
-    const [note] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title = 'A message could not be delivered'`, [agencyId, me!.id]); expect(note).toBeDefined();
+    const [note] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title = 'Text not delivered'`, [agencyId, me!.id]); expect(note).toBeDefined();
   });
 
   it('turns an urgent text that meets the limit into a call task (COMM-203)', async () => {

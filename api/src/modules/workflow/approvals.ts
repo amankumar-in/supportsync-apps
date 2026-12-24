@@ -135,7 +135,7 @@ async function approversFor(agencyId: string, object: string, rule: ApproverRule
   const active = new Set(people.filter((p) => p.may).map((p) => p.user_id));
   let ids: Array<string | null | undefined> = [];
   switch (rule.type) {
-    case 'agency_role': ids = people.filter((p) => p.role_key === rule.roleKey).map((p) => p.user_id); break;
+    case 'agency_role': ids = people.filter((p) => p.role_keys.includes(rule.roleKey)).map((p) => p.user_id); break;
     case 'user': ids = [rule.userId]; break;
     case 'supervisor_of_submitter': ids = [await supervisorOf(agencyId, submitterId)]; break;
     case 'supervisor_of_owner': ids = [typeof record.owner_id === 'string' ? await supervisorOf(agencyId, record.owner_id) : null]; break;
@@ -149,8 +149,8 @@ async function approversFor(agencyId: string, object: string, rule: ApproverRule
   const clean = (list: Array<string | null | undefined>) => [...new Set(list.filter((id): id is string => Boolean(id) && active.has(id!) && id !== exclude))];
   let found = clean(ids);
   // Nobody fits (no supervisor on the profile, an empty field): fall back to supervisors, then agency admins, so a request is never stuck with no approver.
-  if (!found.length) found = clean(people.filter((p) => p.role_key === 'supervisor').map((p) => p.user_id));
-  if (!found.length) found = clean(people.filter((p) => p.role_key === 'agency_admin').map((p) => p.user_id));
+  if (!found.length) found = clean(people.filter((p) => p.role_keys.includes('supervisor')).map((p) => p.user_id));
+  if (!found.length) found = clean(people.filter((p) => p.role_keys.includes('agency_admin')).map((p) => p.user_id));
   return found;
 }
 
@@ -262,7 +262,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const vars = { request_id: request.id, approver_id: ctx.user.id, approver_name: ctx.user.name, submitter_id: request.submitted_by, submitter_name: request.submitted_by_name, comment: comment ?? '' };
   if (status === 'pending' && current !== request.current_step) await tellApprovers(ctx.agency.id, process, updated[0], request.steps[current]!);
   if (status !== 'pending') {
-    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}${request.record_label && !process.name.includes(request.record_label) ? ` (${request.record_label})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
+    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Rejected'}: ${process.name}${request.record_label && !process.name.includes(request.record_label) ? ` (${request.record_label})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
     await runProcessActions(process, status === 'approved' ? process.body.onApprove : process.body.onReject, ctx, record, vars, ctx.user.id);
     for (const listener of decidedListeners) await listener(ctx, updated[0], process.key, comment?.trim() || null);
     // A workflow decision tied to this approval is answered by it.

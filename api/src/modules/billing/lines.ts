@@ -1,7 +1,10 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { holdersOf } from '../../platform/by-role.js';
+import { taskLines } from '../../platform/task-lines.js';
 import { hasAgreed, notTakingPart } from '../casework/engagement.js';
+import { syncUnitEntries } from '../casework/auth-history.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
@@ -24,7 +27,7 @@ import { inAgency, openTags } from '../../db/scope.js';
 import { keepOrigin } from './restricted.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
-import type { Ctx } from '../../lib/context.js';
+import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, logFailure } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
@@ -364,6 +367,7 @@ function editionGap(codes: CodeRow[], code: string | null, modifiers: string[], 
 }
 
 const AUTH_HOLDS: Record<string, 'none' | 'dates' | 'units' | 'pending'> = { no_authorization: 'none', outside_authorization_dates: 'dates', authorization_units_used_up: 'units', pending_authorization: 'pending' };
+const STREAMLINED = 'Streamlined, no authorization required';
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
@@ -575,6 +579,15 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
+  // Outreach to a member the agency found itself needs no number where the plan has confirmed that it lets the agency start first (ELIG-199). A plan's own outreach authorization is attached instead.
+  let streamlinedOutreach = false;
+  if (line.is_outreach && !chosen && payer && line.episode_id) {
+    const [episode] = await query<{ populations: unknown }>(`select populations_confirmed as populations from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]);
+    const { arrangementFor } = await import('../casework/auth-use.js');
+    streamlinedOutreach = Boolean(await arrangementFor(ctx, payer.id, Array.isArray(episode?.populations) ? episode.populations as string[] : [], date));
+    if (streamlinedOutreach) facts.contract.auth_required = false;
+  }
+  if (streamlinedOutreach) patch.auth_release = STREAMLINED; else if (line.auth_release === STREAMLINED) patch.auth_release = null;
   const result = checkLine(facts); for (const f of result.findings) f.message = usDays(f.message); if (result.holdDetail) result.holdDetail = usDays(result.holdDetail);
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
   Object.assign(patch, {
@@ -596,6 +609,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   else if (!waitingFlag && !outside) await dropFlag(ctx, line.id, 'An authorization is no longer missing');
   await recomputeAuthorization(ctx, chosen?.id);
   if (previousAuth && previousAuth !== chosen?.id) await recomputeAuthorization(ctx, previousAuth);
+  await syncUnitEntries(ctx, lineId);
   if (rate && contract && !encounterOnly && CASE_RATES.includes(rate.payment_basis) && n(saved.expected) > 0) await linkCaseRate(ctx, saved, contract, rate.payment_basis);
   // With a day's minutes added up, a change of one contact changes the units of the later ones.
   if (contract?.unit_aggregation === 'day_sum' && (String(line.minutes ?? '') !== '' && (units !== n(line.units) || !line.check_status))) for (const o of sameDay.filter(sameCode)) if (OPEN.includes(String(o.status)) && !o.claim_id && String(o.start_time ?? '99:99') > String(line.start_time ?? '99:99')) await recheckLine(ctx, String(o.id));
@@ -608,7 +622,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 /** The person who owns a hold's fix, from the owner named on the finding (BILL-089). */
 async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined): Promise<string | null> {
   const episode = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
-  const byRole = async (role: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id, role]))[0]?.user_id ?? null;
+  const byRole = async (role: string) => (await holdersOf(ctx.agency.id, role))[0]?.user_id ?? null;
   const o = String(owner ?? '').toLowerCase();
   if (o.includes('wrote the note') || o.includes('staff member who')) return (line.rendering_user_id as string) ?? null;
   if (o.includes('care manager')) return (episode?.care_manager_id as string) ?? await byRole('care_manager');
@@ -663,9 +677,9 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
-  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''} Open your list: /billing/fixes. Each charge is rechecked when you save the fix.`;
-  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
-  else await create(ctx, 'task', { subject, description, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+  const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
+  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
+  else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }
 
 /** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */
@@ -1030,6 +1044,7 @@ export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordR
 export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
   // A charge goes out without an authorization only on the plan's own word, recorded beside the reason (ELIG-236).
   const allows = code === 'no_authorization' ? String(basis ?? '').trim() : '';
+  if (code === 'no_authorization') assertCan(ctx, 'billing.release_held');
   if (code === 'no_authorization' && allows.length < 10) throw badRequest('Record the plan rule or the plan’s answer that allows this charge without an authorization.');
   if (!overridableCodes.includes(code)) throw badRequest('This check can’t be accepted manually. Fix the problem it names.');
   const line = await get(ctx, 'service_line', lineId);
@@ -1048,6 +1063,7 @@ export async function setNonBillable(ctx: Ctx, lineId: string, reason: string, v
   const saved = await update(ctx, 'service_line', lineId, { status: 'non_billable', non_billable_reason: reason.slice(0, 250), non_billable_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, non_billable_at: now().toISOString(), hold_reason: null, hold_detail: null, hold_reasons: [], held_at: null, approved_at: null, approved_by: null, auth_counted: false, ...(voided ? { voided_at: now().toISOString(), void_reason: reason.slice(0, 250) } : {}) }, reason);
   await syncHoldTasks(ctx, saved, []);
   await recomputeAuthorization(ctx, line.authorization_id as string);
+  await syncUnitEntries(ctx, lineId);
   if (line.charge_batch_id && voided) await recountChargeBatch(ctx, String(line.charge_batch_id));
   return saved;
 }

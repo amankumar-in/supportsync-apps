@@ -5,6 +5,8 @@
 //   invited      added, has not accepted the invitation yet: a staff record, no way in
 //   active       may sign in
 //   deactivated  may not sign in; records and history stay
+import { settleDuties } from './duties.js';
+import { button, hello, small, text } from '../messaging/mail.js';
 import { waysOf } from '../../auth/devices.js';
 import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
@@ -46,8 +48,9 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
   const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   // The email names no role and no work of the agency, and says that the code comes another way.
-  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: 'Your SupportSync account',
-    body: [`Hello ${name},`, '', `${ctx.agency.name} made an account for you. Open this link to set it up:`, '', `${publicBaseUrl()}/invite/${row!.token}`, '', `You also need a code, which your administrator gives you in person or by phone. The link works for ${INVITATION_DAYS} days.`].join('\n') });
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: `${ctx.user.name} invited you to SupportSync`,
+    body: { lang: 'en', title: `Join ${ctx.agency.name} on SupportSync`, preview: 'Set up your account to get started.', blocks: [hello(name.split(' ')[0]), text(`${ctx.user.name} invited you to join ${ctx.agency.name} on SupportSync. Set up your account to get started.`), button('Set up your account', `${publicBaseUrl()}/invite/${row!.token}`, true),
+      text('You’ll be asked for a code. Your administrator will give it to you in person or by phone.'), small(`This invitation is for ${email} and expires in ${INVITATION_DAYS}\u00a0days.`)] } });
   return { ...row!, code: person ? await joinCode(ctx, person.id) : null };
 }
 
@@ -98,8 +101,7 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
     await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
     throw error;
   }
-  // What the programs ask for (courses, screenings) is assigned at once.
-  if (programs.length) await (await import('./service.js')).syncAssignments(ctx, user.id);
+  await settleDuties(ctx, user.id);
   const invitation = await newInvitation(ctx, email, name, role.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
   return { ...invitation, user_id: user.id };
@@ -126,10 +128,11 @@ export async function staffAccess(ctx: Ctx, userId: string) {
     `select i.id, i.token, i.expires_at, i.created_at, u.name as invited_by from invitation i left join "user" u on u.id = i.invited_by where i.agency_id = $1 and i.email = $2 and i.accepted_at is null and i.revoked_at is null order by i.created_at desc limit 1`, [ctx.agency.id, account.email]);
   const [accepted] = await query<{ accepted_at: string }>(`select accepted_at from invitation where agency_id = $1 and email = $2 and accepted_at is not null order by accepted_at desc limit 1`, [ctx.agency.id, account.email]);
   const [seen] = await queryAs<{ at: string | null }>('sign-in', `select max(updated_at) as at from session where user_id = $1`, [userId]);
-  const [places] = await query<{ site_id: string | null; site: string | null; program_ids: string[] | null; programs: string[] }>(`select p.site_id, s.name as site, p.program_ids, array(select g.name from o_program g where g.agency_id = p.agency_id and g.deleted_at is null and p.program_ids ? g.id::text order by g.name) as programs
+  const [places] = await query<{ site_id: string | null; site: string | null; program_ids: string[] | null; programs: string[]; limit_program_ids: string[] | null; limit_counties: string[] | null; limit_site_ids: string[] | null; limit_programs: string[]; limit_sites: string[] }>(`select p.site_id, s.name as site, p.program_ids, p.limit_program_ids, p.limit_counties, p.limit_site_ids, array(select g.name from o_program g where g.agency_id = p.agency_id and g.deleted_at is null and p.limit_program_ids ? g.id::text order by g.name) as limit_programs, array(select t.name from o_site t where t.agency_id = p.agency_id and t.deleted_at is null and p.limit_site_ids ? t.id::text order by t.name) as limit_sites, array(select g.name from o_program g where g.agency_id = p.agency_id and g.deleted_at is null and p.program_ids ? g.id::text order by g.name) as programs
     from o_staff_profile p left join o_site s on s.id = p.site_id and s.deleted_at is null where p.agency_id = $1 and p.user_id = $2 and p.deleted_at is null`, [ctx.agency.id, userId]);
   return {
     site_id: places?.site ? places.site_id : null, site: places?.site ?? null, program_ids: places?.program_ids ?? [], programs: places?.programs ?? [], can_change_places: ctx.can('workforce.manage'),
+    limit_program_ids: places?.limit_program_ids ?? [], limit_counties: places?.limit_counties ?? [], limit_site_ids: places?.limit_site_ids ?? [], limit_programs: places?.limit_programs ?? [], limit_sites: places?.limit_sites ?? [],
     membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, passkeys: (await waysOf(userId)).passkeys, two_factor: account.two_factor, added_at: account.created_at,
     last_active: seen?.at ?? null, joined_at: accepted?.accepted_at ?? null, never_joined: await neverJoined(ctx.agency.id, account.email), self: userId === ctx.user.id, can_change_role: ctx.can('setup.roles'),
     invitation: open ? { ...open, expired: new Date(open.expires_at) < now() } : null,
@@ -188,6 +191,18 @@ export async function readInvitation(token: string) {
   return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: await hasPassword(row.email) };
 }
 
+/** Somebody the agency added joins by signing in through the agency's own identity provider: it vouches for the person in place of the code and the password. False without an open invitation. */
+export async function joinWithSso(agencyId: string, userId: string, email: string): Promise<boolean> {
+  const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $3 where agency_id = $1 and lower(email) = lower($2) and accepted_at is null and revoked_at is null and expires_at >= $3 returning *`, [agencyId, email, now()]); if (!inv) return false;
+  await joined(inv, { id: userId, name: inv.name }, 'Accepted the invitation by signing in through the agency’s identity provider'); return true;
+}
+/** What follows from an invitation that was accepted. The role is the one on the person's account, which may have changed since the invitation was made. */
+async function joined(inv: OpenInvitation, user: { id: string; name: string }, summary: string): Promise<void> {
+  const at = now(); await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
+  await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
+  await ensureProfiles(inv.agency_id); await audit({ agencyId: inv.agency_id, userId: user.id, userName: user.name, action: 'setup', object: 'user', recordId: user.id, summary });
+}
+
 export async function acceptInvitation(token: string, input: { name?: string; password?: string; code?: string }) {
   const [found] = await query<OpenInvitation>(`select * from invitation where token = $1`, [token]);
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
@@ -214,11 +229,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
     await query(`update invitation set accepted_at = null where id = $1`, [inv.id]);
     throw error;
   }
-  await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
-  // The role is the one on the person's account, which may have changed since the invitation was made.
-  await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
-  await ensureProfiles(inv.agency_id);
-  await audit({ agencyId: inv.agency_id, userId: user.id, userName: input.name ?? user.name, action: 'setup', object: 'user', recordId: user.id, summary: 'Accepted invitation' });
+  await joined(inv, { id: user.id, name: input.name ?? user.name }, 'Accepted invitation');
   return { ok: true, email: inv.email };
 }
 

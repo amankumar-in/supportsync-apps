@@ -22,13 +22,13 @@ export function ClassInvitePublicPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const o = data ?? q.data;
-  if (q.isPending) return <div className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></div>;
-  if (q.error || !o) return <div className="calp-shell"><Result status="warning" title={WORDS.en.gone} subTitle={WORDS.en.goneSub} /></div>;
+  if (q.isPending) return <main className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></main>;
+  if (q.error || !o) return <main className="calp-shell"><Result status="warning" title={WORDS.en.gone} subTitle={WORDS.en.goneSub} /></main>;
   const w = WORDS[o.language] ?? WORDS.en;
   const answer = async (a: 'accepted' | 'declined') => { setBusy(a); setProblem(null); try { setData(await api<Invite>(`/api/public/class/${token}`, { json: { answer: a } })); setChanging(false); } catch (e) { setProblem(e instanceof ApiError ? e.message : w.wrong); } finally { setBusy(null); } };
   const open = !o.over && !o.cancelled;
   return (
-    <div className="calp-shell" lang={o.language}>
+    <main className="calp-shell" lang={o.language}>
       <Card className="calp-card calp-narrow">
         <Typography.Text type="secondary">{o.agency}</Typography.Text>
         <Typography.Paragraph className="ss-gap-top">{w.hello(o.first_name)}{o.neutral ? '' : ` ${w.lead}`}</Typography.Paragraph>
@@ -51,6 +51,6 @@ export function ClassInvitePublicPage() {
           </Space>
         )}
       </Card>
-    </div>
+    </main>
   );
 }

@@ -220,3 +220,12 @@ describe('template library', () => {
     }
   });
 });
+
+describe('workflow templates', () => {
+  it.each(templates.map((t) => [t.name, t] as const))('%s: every step can be reached and every deadline has its own name', (_, t) => {
+    const steps = new Map(t.body.steps.map((s) => [s.key, s])); const seen = new Set<string>(); const todo = [...t.body.phases.flatMap((p) => p.entry), ...t.body.start.flatMap((r) => (r.step ? [r.step] : []))];
+    while (todo.length) { const key = todo.pop()!; if (seen.has(key)) continue; seen.add(key); for (const b of steps.get(key)!.next) if (b.kind !== 'reference') todo.push(b.to); }
+    expect(t.body.steps.filter((s) => !s.informational && !seen.has(s.key)).map((s) => s.title)).toEqual([]);
+    const names = t.body.clocks.map((c) => c.name); expect(names.filter((x, i) => names.indexOf(x) !== i)).toEqual([]);
+  });
+});

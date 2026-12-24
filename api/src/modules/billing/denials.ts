@@ -2,6 +2,7 @@
 // appeal), counted only from rules on the signed contract: a rule that is not entered stays "not entered", never a
 // guess. Each dispute or appeal sent is a dated step with the payer's acknowledgment and decision. An item closes only
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
+import { holdersOf } from '../../platform/by-role.js';
 import { count, usDay, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -377,7 +378,7 @@ export async function filingAlerts(ctx: Ctx): Promise<number> {
   const day = today(ctx); const found = await query<{ id: string; left: number; stage: number; contract_id: string | null; payer_id: string | null; program_id: string | null }>(
     `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3')})`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
   const due = found.map((l) => ({ ...l, now: l.left < 0 ? 3 : l.left <= 3 ? 2 : 1 })).filter((l) => l.now > l.stage); if (!due.length) return 0;
-  const supervisors = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id);
+  const supervisors = (await holdersOf(ctx.agency.id, 'supervisor')).map((r) => r.user_id);
   const cache = new Map<string, string[]>(); const perPerson = new Map<string, typeof due>();
   for (const l of due) { const key = `${l.contract_id}|${l.payer_id}|${l.program_id}`; if (!cache.has(key)) cache.set(key, await billingPeople(ctx, { contractId: l.contract_id, payerId: l.payer_id, programId: l.program_id })); for (const who of new Set([...cache.get(key)!, ...supervisors])) perPerson.set(who, [...(perPerson.get(who) ?? []), l]); }
   for (const [who, list] of perPerson) {
@@ -391,7 +392,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
   const filing = await filingAlerts(ctx);
   const todayIs = today(ctx);
   const warn = billingSettings(ctx).followUpWarnDays;
-  const supervisors = [...new Set([...(await holders(ctx.agency.id, 'billing.write_off')), ...(await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id)])];
+  const supervisors = [...new Set([...(await holders(ctx.agency.id, 'billing.write_off')), ...(await holdersOf(ctx.agency.id, 'supervisor')).map((r) => r.user_id)])];
   let deadlines = 0; let payerLate = 0; let overpayments = 0;
   const due = await query<{ id: string; number: string; deadline: string; stage: number; assignee_id: string | null; basis: string | null }>(
     `select id, number, to_char(deadline, 'YYYY-MM-DD') as deadline, coalesce(deadline_alert_stage, 0)::int as stage, assignee_id, deadline_basis as basis from o_work_item

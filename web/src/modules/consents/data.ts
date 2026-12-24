@@ -8,16 +8,17 @@ export type WordingStatus = 'missing' | 'draft' | 'changed' | 'approved';
 export interface Question { key: string; text: string; answers: string[]; yes: number; consent_type?: string | null }
 export interface Wording { status: WordingStatus; source: string | null; translator_name: string | null; translator_qualification: string | null; publication: string | null; approved_by: string | null; approved_on: string | null }
 interface FormFacts { key: string; state: boolean; name: string; number: string | null; edition: string | null; consent_type: string; valid_months: number | null; active: boolean; version: number | null; verbal_allowed: boolean; wording_source: string | null; questions: Question[]; check_answer: number | null }
-export interface FormRow extends FormFacts { wording: Record<FormLanguage, Wording & { blanks: string[] }> }
+export interface FormRow extends FormFacts { ready: boolean; wording: Record<FormLanguage, Wording & { blanks: string[] }> }
 export interface Entry { key: string; label: string; text: string; long?: boolean }
-export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, string[]> }
+export interface Blank { blank: string; label: string; date: boolean; line: string; start: string; known: boolean }
+export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, Blank[]> }
 
 export const useForms = () => useQuery({ queryKey: ['consent-forms'], queryFn: () => act<{ forms: FormRow[]; starters: string[] }>('list_consent_forms', {}) });
 export const useForm1 = (key: string) => useQuery({ queryKey: ['consent-forms', key], queryFn: () => act<FormView>('get_consent_form', { form_key: key }) });
 
 export interface Criteria { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean }
 export interface WaitingConsent { id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: string | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean }
-export interface OptionForm { key: string; name: string; number: string | null; consent_type: string; types: string[]; state: boolean; on_file: boolean; expected: boolean; waiting: WaitingConsent | null; languages: Record<FormLanguage, { problem: string | null; approved: boolean; blanks: string[] }> }
+export interface OptionForm { key: string; name: string; number: string | null; consent_type: string; types: string[]; state: boolean; on_file: boolean; expected: boolean; /** The state's form is offered first when somebody asks for a release. */ default_release?: boolean; waiting: WaitingConsent | null; languages: Record<FormLanguage, { problem: string | null; approved: boolean; blanks: string[] }> }
 export interface OptionSigner { kind: 'member' | 'helper'; name: string; email?: string | null; phone?: string | null; contact_id?: string | null; relationship?: string | null; own_part2?: boolean; basis?: string | null; blocked?: string | null; /** A child under 12, who signs the sharing form beside the parent. */ signs_too?: boolean }
 export interface ConsentOptions {
   member: { id: string; name: string; phone: string | null; email: string | null; language: FormLanguage; other_language: boolean; interpreter_needed: boolean };

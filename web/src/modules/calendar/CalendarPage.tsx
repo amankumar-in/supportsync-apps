@@ -1,10 +1,11 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { Stopped } from '../../platform/Stopped';
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
-import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -29,7 +30,7 @@ import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar } from './shared';
-import { zoneLongName } from './time';
+import { zoneName } from './time';
 import { addDays, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
 import { SignInBanner } from './OutsideCalendars';
@@ -58,7 +59,7 @@ export function CalendarPage() {
 function CalendarScreen() {
   const { data: boot, isPending, isError, error, refetch } = useBootstrap();
   if (isPending) return <div className="cal-page cal-page-loading"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (isError || !boot) return <div className="ss-page"><Result status="warning" title="Could not load the calendar" subTitle={errorText(error)} extra={<Button type="primary" onClick={() => void refetch()}>Retry</Button>} /></div>;
+  if (isError || !boot) return <div className="ss-page"><Stopped error={error} onRetry={() => void refetch()} /></div>;
   return <Calendar />;
 }
 
@@ -103,7 +104,8 @@ function Calendar() {
   const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
   const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
-  const title = phone ? phoneTitle(shown, range, date) : rangeTitle(shown, range, date, false);
+  // A day in columns has more buttons beside its date: the short form of the date fits there.
+  const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, false);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
   const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
@@ -144,16 +146,16 @@ function Calendar() {
   // ----- Data -----
   const canSchedule = boot!.permissions.calendar_event.create;
   const visibleIds = useMemo(() => [...visible], [visible]);
-  const showTasks = filters.show_tasks !== false;
+  const showTasks = filters.show_tasks !== false; const showExpirations = filters.show_expirations === true;
   const showHolidays = filters.show_holidays !== false;
   const baseParams: Omit<EventsParams, 'from' | 'to'> = useMemo(() => ({
     calendar_ids: mode === 'days' || mode === 'calendars' ? visibleIds : undefined,
     staff_ids: mode === 'staff' ? staffColumns : undefined,
     resource_ids: mode === 'rooms' ? roomColumns : undefined,
     site_ids: settings.site_filter.length ? settings.site_filter : undefined,
-    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : []), ...(filters.reminders?.length ? ['reminders'] : [])],
+    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(showExpirations && mode === 'days' ? ['expirations'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : []), ...(filters.reminders?.length ? ['reminders'] : [])],
     hide_declined: settings.show_declined === false,
-  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, view, settings.show_declined, filters.reminders]);
+  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, showExpirations, view, settings.show_declined, filters.reminders]);
   const calendarsView = mode === 'days' || mode === 'calendars';
   const hoursPeople = useMemo(() => (mode === 'staff' ? staffColumns : mode === 'calendars' ? [...new Set(sideBySide.filter((c) => c.type === 'personal' && c.staff_id).map((c) => c.staff_id!))] : [boot!.me.id]), [mode, staffColumns, sideBySide, boot]);
   const eventsParams: EventsParams | null = view === 'schedule' || (calendarsView && visibleIds.length === 0) ? null : {
@@ -189,7 +191,7 @@ function Calendar() {
   // Someone with no working hours on file has no slots to offer, only an empty day.
   const hoursOf = mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours;
   const openSlots = useMemo(() => (open.data?.staff ?? []).filter((x) => hoursOf?.[x.staff_id]).flatMap((x) => x.slots.map((slot) => ({ staff_id: x.staff_id, ...slot }))), [open.data, hoursOf]);
-  const tasks = useMemo(() => (showTasks ? events.data?.tasks ?? [] : []), [events.data, showTasks]);
+  const tasks = useMemo(() => (showTasks || showExpirations ? events.data?.tasks ?? [] : []), [events.data, showTasks, showExpirations]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
   const look: LookContext = useMemo(() => ({
@@ -243,6 +245,7 @@ function Calendar() {
   const [menuOpen, setMenuOpen] = useState(false); const [importing, setImporting] = useState(false);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
+    if (typeof event.link === 'string') { navigate(event.link); return; }
     if (event.kind === 'task' && event.task_id) { navigate(`/o/task/${event.task_id}`); return; }
     host.showEvent(event);
   }, [host, navigate]);
@@ -466,7 +469,7 @@ function Calendar() {
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
-            { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+            ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             ...(can('data.import') && can('calendar_event.import') && can('calendar_event.create') ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import appointments' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
@@ -505,7 +508,7 @@ function Calendar() {
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          title={phone ? `Times in ${zoneLongName(tz)}` : `Device time zone: ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)} · Calendar time zone: ${zoneLongName(tz)}`}
+          title={phone ? `Times in ${zoneName(tz)}` : `Device time zone: ${zoneName(Intl.DateTimeFormat().resolvedOptions().timeZone)} · Calendar time zone: ${zoneName(tz)}`}
           action={<Button size="small" type="link" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>{phone ? 'Use device' : 'Use device time zone'}</Button>}
         />
       )}

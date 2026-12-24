@@ -46,8 +46,10 @@ async function madeUp(ctx: Ctx, definition: DefinitionRow, body: WorkflowBody): 
   for (const f of object.fields) {
     const read = text.includes(`subject.${f.key}"`) || text.includes(`record.${f.key}"`) || text.includes(`"${f.key}"`); if (!read) continue;
     if (f.type === 'date') values[f.key] = today; else if (f.type === 'datetime') values[f.key] = now().toISOString();
-    else if (f.type === 'user') values[f.key] = ((f.roles ?? []).map((r) => people.find((p) => p.role_key === r)).find(Boolean) ?? people[0])?.user_id ?? null;
+    else if (f.type === 'user') values[f.key] = ((f.roles ?? []).map((r) => people.find((p) => p.role_keys.includes(r))).find(Boolean) ?? people[0])?.user_id ?? null;
   }
+  // The record's own owner is no field of the list, but every record has one.
+  if (/(subject|record)\.owner_id"/.test(text)) values.owner_id ??= people[0]?.user_id ?? null;
   if (object.key === 'member') return { id: member!.id, memberId: member!.id };
   if (member) values.member_id = member.id; const has = (key: string) => object.fields.some((f) => f.key === key);
   if (definition.program_id && has('program_id')) values.program_id = definition.program_id; if (definition.payer_id && has('payer_id')) values.payer_id = definition.payer_id;
@@ -117,8 +119,10 @@ async function runTest(agencyId: string, definition: DefinitionRow, version: Ver
       await from('A new case');
       // Phases that a date or a record starts (a renewal, a move between places) are walked from their own first step.
       for (const phase of version.body.phases) for (const entry of phase.entry) if (!seen.has(entry) && work.some((s) => s.key === entry)) await from(`${phase.title}, started on its own`, entry);
+      // A starting point that fits only some records is walked from there.
+      for (const { step } of version.body.start) if (step && !seen.has(step)) await from(`Starts at “${work.find((s) => s.key === step)?.title ?? step}”`, step);
       // A path that nothing leads to is still tried, and named in the result: a person has to know that no case gets there by itself.
-      const led = new Set(work.flatMap((s) => s.next.filter((b) => b.kind !== 'reference').map((b) => b.to)));
+      const led = new Set(work.flatMap((s) => s.next.filter((b) => b.kind !== 'reference').map((b) => b.to)).concat(version.body.start.flatMap((r) => (r.step ? [r.step] : []))));
       for (const step of work) if (!seen.has(step.key) && !led.has(step.key)) { alone.push(step.title); await from(`From “${step.title}”`, step.key); }
       // An answer that the made-up record never gives (the software reads it from the record by itself) is followed from the step it leads to.
       for (const step of work) {

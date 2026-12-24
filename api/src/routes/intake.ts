@@ -9,16 +9,17 @@ import '../modules/intake/read-text.js';
 import '../modules/intake/program-criteria.js';
 import '../modules/intake/mailbox.js';
 import '../modules/intake/loop.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const id = z.object({ id: z.string().uuid() });
 const uuid = z.string().uuid();
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export async function intakeRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || timer) return;
     const tick = () => { intake.escalateUnopened().then((n) => { if (n) app.log.info({ notices: n }, 'Unopened referrals sent to backups and supervisors'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Referral escalation failed')); };
-    timer = setInterval(tick, 15 * 60 * 1000); timer.unref();
+    timer = every(tick, 15 * 60 * 1000);
   });
 
   app.get<{ Querystring: { view?: string; q?: string; programId?: string } }>('/api/intake/referrals', async (request) => {

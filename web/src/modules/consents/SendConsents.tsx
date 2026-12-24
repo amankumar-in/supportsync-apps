@@ -40,7 +40,8 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const [problem, setProblem] = useState<string | null>(null);
   const forms = choices(options.forms);
   const open = forms.filter((f) => !f.waiting || severalAtOnce(f));
-  const presetForm = preset ? open.find((f) => f.types.includes(preset) || (isAscmiType(preset) && isAscmiType(f.key))) : null;
+  const usual = preset === 'release_of_information' ? open.find((f) => f.default_release && !f.on_file && !f.waiting && (!f.languages.english.problem || !f.languages.spanish.problem)) : undefined;
+  const presetForm = usual ?? (preset ? open.find((f) => f.types.includes(preset) || (isAscmiType(preset) && isAscmiType(f.key))) : null);
   const usable = (f: OptionForm) => !f.languages.english.problem || !f.languages.spanish.problem;
   const start: Values = {
     forms: presetForm ? (usable(presetForm) ? [presetForm.key] : []) : preset === undefined || preset === null ? open.filter((f) => f.expected && !f.on_file && usable(f)).map((f) => f.key) : [],
@@ -98,9 +99,9 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           <Checkbox.Group className="cn-forms">
             {forms.map((f) => (
               <Checkbox key={f.key} value={f.key} disabled={(Boolean(f.waiting) && !severalAtOnce(f)) || !usable(f)}>
-                <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
+                <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.default_release && <Tag variant="outlined">Default release</Tag>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
                 {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{f.languages.english.blanks.length
-                  ? <>Missing: {f.languages.english.blanks.join(', ')}. {can('setup.customize') ? <Link to={`/admin/consent-forms/${f.key}`}>Fill it in</Link> : 'An administrator fills this in.'}</>
+                  ? <>Missing: {f.languages.english.blanks.join(', ')}. {can('setup.customize') ? <Link to={`/admin/consent-forms/${f.key}?fill=english`}>Fill it in</Link> : 'An administrator fills this in.'}</>
                   : shortly(f)}</Typography.Text>}
               </Checkbox>
             ))}

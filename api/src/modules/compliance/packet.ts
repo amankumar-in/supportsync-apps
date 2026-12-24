@@ -1,5 +1,6 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
+import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
 import { htmlWords } from '../../lib/safe-html.js';
 import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
@@ -290,7 +291,7 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   const labels = await labelsFor(ctx); const sections = labels.get('records_section') ?? new Map<string, string>();
   const doc = await PDFDocument.create(); doc.setTitle(`Records ${r.number}`); doc.setProducer('SupportSync'); doc.setCreator('SupportSync');
   const marks: Mark[] = []; const files: Array<{ name: string; data: Buffer }> = []; const separate: string[] = [];
-  const append = async (bytes: Uint8Array | Buffer) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p); };
+  const append = async (bytes: Uint8Array | Buffer) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); keepTags(src); for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p); };
   const member = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const episodes = [...(await sensitiveEpisodes(ctx.agency.id, String(r.member_id))).keys()]; const guarded = guard(member, r.requester === 'member');
   const corrections = await amendmentsOf(ctx, String(r.member_id), items.map((i) => ({ object: i.object, id: i.record_id })));
   const bodies: Array<{ item: Item; bytes?: Uint8Array | Buffer }> = [];
@@ -327,7 +328,7 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   const font = await doc.embedFont(StandardFonts.Helvetica); const total = doc.getPageCount();
   doc.getPages().forEach((p, i) => p.drawText(`${r.number} · Page ${i + 1} of ${total}`, { x: 24, y: 14, size: 8, font, color: rgb(0.4, 0.4, 0.45) }));
   addBookmarks(doc, marks);
-  const pdf = await doc.save();
+  const pdf = await saveTagged(doc);
   if (!files.length) return { data: pdf, mime: 'application/pdf', extension: 'pdf', pages: total, items, separate };
   const names = uniqueNames([`Records ${r.number}.pdf`, ...files.map((f) => f.name)]);
   return { data: buildZip([Buffer.from(pdf), ...files.map((f) => f.data)].map((data, i) => ({ name: names[i]!, data })), now()), mime: 'application/zip', extension: 'zip', pages: total, items, separate };

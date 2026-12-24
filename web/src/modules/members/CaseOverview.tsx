@@ -26,6 +26,7 @@ import { AuthorizationCard } from './AuthorizationCard';
 import { useCase, useHolds, type Overview } from './case';
 import '../../styles/day.css';
 import '../../styles/members.css';
+import { Why } from '../../platform/Why';
 
 const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
 
@@ -36,7 +37,7 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
-  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}</Lead>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
 /** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
@@ -123,7 +124,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Section>
       {holds.length > 0 && (
         <Section title="Holds" count={holds.length}>
-          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{h.kind}</small></span></li>)}</ul>
+          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{[h.kind, h.owner].filter(Boolean).join(' · ')}</small></span></li>)}</ul>
         </Section>
       )}
       <CaseWork episodeId={ep.id} />

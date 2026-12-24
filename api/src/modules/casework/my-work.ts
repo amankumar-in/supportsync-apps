@@ -4,6 +4,7 @@
 // this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
 // Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
 // (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { hasRole } from '../../platform/by-role.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -29,7 +30,7 @@ export async function myWork(ctx: Ctx) {
   const { consentDays = 30, authDays = 30 } = todoSettingsOf(ctx.agency.settings);
   const A = ctx.agency.id;
   // Intake staff and supervisors also see plan assignments and referrals nobody has taken yet.
-  const intake = ['intake_coordinator', 'supervisor', 'agency_admin'].includes(ctx.role.key);
+  const intake = hasRole(ctx, 'intake_coordinator', 'supervisor', 'agency_admin');
   // My caseload: open episodes I lead or back up.
   const caseload = `select e.id from o_episode e where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
 

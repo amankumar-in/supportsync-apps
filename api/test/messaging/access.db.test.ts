@@ -256,7 +256,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const [row] = await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms','+18055550199','+18055550199','ZZTEST','queued','message','{"handed_over":"2026-01-01"}', now() - interval '1 hour') returning id`, [admin.agency.id]);
     for (let i = 0; i < 20; i++) { await sender.deliverDue(50); const [m] = await db.query<{ status: string }>(`select status from outbox_message where id = $1`, [row!.id]); if (m!.status !== 'queued') break; }
     const [m] = await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [row!.id]);
-    expect(m!.status).toBe('failed'); expect(m!.error).toContain('check before sending again');
+    expect(m!.status).toBe('failed'); expect(m!.error).toContain('before you send it again');
   });
 
   it('keeps the words of a secure email as the message and never shows its link to staff', async () => {

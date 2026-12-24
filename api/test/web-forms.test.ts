@@ -21,4 +21,11 @@ describe('forms on the web', () => {
     const text = readFileSync(path.join(web, 'vite.config.ts'), 'utf8'); expect(text).toMatch(/plugins: \[[^\]]*oneForm\(\)/);
     const one = readFileSync(path.join(web, own), 'utf8'); expect(one).toMatch(/name=\{name \?\? own\}/); expect(one).toMatch(/onValuesChange=\{changed\}/);
   });
+  it('takes a date, a number and a list for a required field, and refuses one that is empty', async () => {
+    const { waitsForSave } = await import(path.join(web, 'src/ui/required-rule.ts')); const lib = await import(path.join(web, 'node_modules/@rc-component/async-validator/lib/index.js')); const Schema = lib.default?.default ?? lib.default;
+    const wrong = async (value: unknown, more: object = {}) => { try { await new Schema({ x: [waitsForSave({ required: true, message: 'X is required.', ...more })] }).validate({ x: value }, { suppressWarning: true }); return []; } catch (e) { return (e as { errors: Array<{ message: string }> }).errors.map((m) => m.message); } };
+    for (const value of [new Date(), { $d: 1 }, 5, 0, ['a'], 'a', false]) expect(await wrong(value), String(value)).toEqual([]);
+    for (const value of [undefined, null, '', []]) expect(await wrong(value), String(value)).toEqual(['X is required.']);
+    expect(await wrong('  ', { whitespace: true })).toEqual(['X is required.']);
+  });
 });

@@ -10,7 +10,7 @@ import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
-export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null }
+export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
@@ -70,7 +70,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
     const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
     const detail = `${first.words[0]!.toUpperCase()}${first.words.slice(1)}.${needs.length > 1 ? ` ${needs.length - 1} more before enrollment.` : ''}`;
-    return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail };
+    return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail, rule: `enrollment.${first.key}` };
   }
   if (stage !== 'enrolled') return null;
   const { assessment: a, plan: p, last } = work; const late = (due: unknown) => Boolean(due && String(day(due)) < today);

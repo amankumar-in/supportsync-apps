@@ -37,7 +37,7 @@ const StepBox = memo(function StepBox({ data, selected }: NodeProps<StepNode>) {
       <Handle type="target" position={Position.Left} className="wfb-handle" />
       <div className="wfb-node-title"><Icon name={KIND_ICON[step.kind]} label={KIND_WORDS[step.kind]} /><span className="wfb-node-text">{step.title}</span></div>
       <div className="wfb-node-meta">
-        <span className="wfb-node-role">{role ?? (step.informational ? 'Informational only' : 'No one responsible')}</span>
+        <span className="wfb-node-role">{role ?? (step.informational ? 'Reference only' : 'Unassigned')}</span>
         {step.deadline && <Icon name="late" label="Has a deadline" />}
         {flagged && <Icon name="warning" label="Not confirmed" className="wfb-node-flag" />}
         {exits.length > 0 && <Icon name="next" label={`Continues in another phase: ${exits.join(', ')}`} />}
@@ -63,17 +63,27 @@ function buildLayout(body: WorkflowBody, shown: string[], subject: string, words
   const roles = new Map(body.responsibilities.map((r) => [r.key, r.label]));
   const titles = new Map(body.steps.map((s) => [s.key, s.title]));
 
-  // Place each step in its phase: column and row come from its saved position; steps without one go after the others.
+  // Place each step in its phase: column and row come from its saved position. A step nobody moved stands one column after the steps that lead to it, so a workflow reads from left to right however it was built.
   const cell = new Map<string, { col: number; row: number }>();
   const phaseCols = new Map<string, number>();
   const laneRows = new Map<string, number>();
   for (const phase of phases) {
     const taken = new Set<string>();
     const mine = steps.filter((s) => s.phase === phase.key);
-    let nextCol = Math.max(-1, ...mine.map((s) => s.layout?.col ?? -1)) + 1;
+    const before = new Map(mine.map((s) => [s.key, mine.filter((p) => p.key !== s.key && p.next.some((b) => b.to === s.key && b.kind === 'flow'))]));
+    const cols = new Map<string, number | null>();
+    const colOf = (step: StepDef): number | null => {
+      if (step.layout?.col !== undefined) return Math.max(0, Math.round(step.layout.col));
+      if (cols.has(step.key)) return cols.get(step.key)!;
+      cols.set(step.key, null);
+      const led = before.get(step.key)!.map(colOf).filter((c) => c !== null);
+      const col = led.length ? Math.max(...led) + 1 : phase.entry.includes(step.key) ? 0 : null;
+      cols.set(step.key, col); return col;
+    };
+    let nextCol = Math.max(-1, ...mine.map((s) => colOf(s) ?? -1)) + 1;
     let maxCol = 0;
     for (const step of mine) {
-      const col = Math.max(0, Math.round(step.layout?.col ?? nextCol++));
+      const col = colOf(step) ?? nextCol++;
       let row = Math.max(0, Math.round(step.layout?.row ?? 0));
       while (taken.has(`${step.lane}:${col}:${row}`)) row += 1;
       taken.add(`${step.lane}:${col}:${row}`);
@@ -200,7 +210,7 @@ export function FlowCanvas({ phase, found, onPhase }: { phase: string | null; fo
       )}
       <div className="wfb-legend">
         {(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((kind) => <span key={kind}><Icon name={KIND_ICON[kind]} />{KIND_WORDS[kind]}</span>)}
-        <span><Icon name="warning" className="wfb-node-flag" />Not confirmed</span><span><i className="is-loop" />Goes back</span><span><i className="is-ref" />Only refers to</span>
+        <span><Icon name="warning" className="wfb-node-flag" />Not confirmed</span><span><i className="is-loop" />Goes back</span><span><i className="is-ref" />Reference</span>
       </div>
       {exits.length > 0 && <p className="wfb-exits">Continues in {exits.map((key, i) => { const p = body.phases.find((x) => x.key === key); return p && <span key={key}>{i > 0 && ', '}<button type="button" className="wf-link-button" onClick={() => onPhase(key)}>{p.n}. {p.title}</button></span>; })}</p>}
       <BranchModal target={branch} onClose={() => setBranch(null)} />

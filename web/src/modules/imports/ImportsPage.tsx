@@ -1,6 +1,7 @@
 // Admin › Imports: every file that was imported, what it did, and whether it can still be undone. Precedent: HubSpot's Imports list.
+import { Stopped } from '../../platform/Stopped';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, InputNumber, Modal, Result, Select } from 'antd';
+import { Alert, Button, Form, InputNumber, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDateTime, formatNumber } from '../../lib/format';
@@ -20,7 +21,7 @@ interface List { imports: Listed[]; total: number; types: Array<{ key: string; p
 export function ImportsPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const object = params.get('type'); const [page, setPage] = useState(1); const [starting, setStarting] = useState(false); const [settings, setSettings] = useState(false); const allowed = can('data.import');
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['imports', object, page], enabled: allowed, queryFn: () => act<List>('list_imports', { object, page }), refetchInterval: (q) => (q.state.data?.imports.some((b) => ['checking', 'running', 'undoing'].includes(b.status)) ? 3000 : false) });
-  if (!allowed) return <Page><Result status="403" title="Access denied" /></Page>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  if (!allowed) return <Page><Stopped kind="refused" /></Page>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
     <Page>
       <Head title="Imports" actions={<>{can('setup.customize') && <Button icon={<Icon name="settings" />} aria-label="Import settings" onClick={() => setSettings(true)} />}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New import</Button></>} />

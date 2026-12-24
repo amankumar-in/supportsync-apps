@@ -1,4 +1,5 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import { settingWords } from '../lib/words.js';
 import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
@@ -179,7 +180,7 @@ export async function visitRoutes(app: FastifyInstance) {
     // Consent wording is shown to members only with a named approval and its date. Changing the wording clears an earlier approval unless a new one comes with it.
     if (body.consentText && JSON.stringify(body.consentText) !== JSON.stringify(current.consentText ?? VISIT_DEFAULTS.consentText) && body.consentApprovedBy === undefined) { next.consentApprovedBy = null; next.consentApprovedOn = null; }
     await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed video visit settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed video visit settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { settings: visitSettings({ settings: { ...ctx.agency.settings, visits: next } }) };
   });
 

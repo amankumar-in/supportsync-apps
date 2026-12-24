@@ -30,6 +30,7 @@ import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
+import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page } from '../ui/Page';
 
@@ -58,7 +59,9 @@ function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name:
 function ColumnChooser({ def, columns, pinned, rows, group, onGroup, onChange, onReset }: { /** Columns that stay in sight beside the first one. */ pinned?: { of: string[]; first: string; set: (keys: string[]) => void }; rows?: { size: 'small' | 'middle'; set: (size: 'small' | 'middle') => void }; def: ObjectDef; columns: string[]; group: string | null; /** Left out where the list is short. */ onGroup?: (field: string | null) => void; onChange: (columns: string[]) => void; onReset: () => void }) {
   const all = [...def.fields.filter((f) => f.type !== 'json'), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
   const [search, setSearch] = useState('');
-  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase()));
+  // The shown ones stand first, in the order of the list. The rest follow by name.
+  const place = (f: FieldDef) => { const i = columns.indexOf(f.key); return i < 0 ? columns.length : i; };
+  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase())).sort((a, b) => place(a) - place(b) || a.label.localeCompare(b.label));
   const toggle = (key: string, on: boolean) => onChange(on ? [...columns, key] : columns.filter((k) => k !== key));
   const move = (key: string, delta: number) => {
     const index = columns.indexOf(key);
@@ -235,6 +238,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // Columns this person pinned follow the first one and stay in sight.
   const pinned = wide ? (pins[place] ?? []).filter((k) => shown.includes(k) && k !== shown[0]) : []; const inSight = pinned.length ? [shown[0]!, ...pinned, ...shown.slice(1).filter((k) => !pinned.includes(k))] : shown;
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const origin = useOrigin<RecordRow>(inRecord ? null : originGroup(object), (r) => r._name).map(({ filters: _f, onFilter: _o, ...c }) => ({ ...c, onCell: () => ({ 'data-label': c.title }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement> }));
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
@@ -281,6 +285,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
+  if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),
@@ -309,7 +314,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   };
   const groupField = byGroup ? fieldOf(def, byGroup)! : null; const sums = layout === 'table' && !inRecord ? summed(shown.map((k) => fieldOf(def, k))) : [];
   const totals = useAggregate(object, { ...scope, groupBy: byGroup ? [byGroup] : [], sums: sums.map((f) => f.key), ...(byGroup ? { inOrder: order[0]!.dir } : {}) }, Boolean(byGroup || sums.length));
-  const groupName = (v: string) => (v === '' ? `No ${groupField!.label.toLowerCase()}` : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
+  const groupName = (v: string) => (v === '' ? (groupField!.type === 'user' || groupField!.type === 'lookup' ? `No ${groupField!.label.toLowerCase()}` : 'Not recorded') : groupField!.type === 'picklist' ? option(groupField!.picklist, v)?.label ?? v : groupField!.type === 'boolean' ? (v === 'true' ? 'Yes' : 'No') : totals.data?.labels[v] ?? 'Not available');
   const marks = byGroup && totals.data ? groupMarks(totals.data.rows.map((r) => ({ key: r.groups[0] ?? '', count: r.value, sums: r.sums })), shut, (page - 1) * pageSize, data?.records.length ?? 0) : null;
   const flip = (key: string) => { setShut(shut.includes(key) ? shut.filter((k) => k !== key) : [...shut, key]); setPage(1); };
   const heading = (keys: number[] | undefined) => keys?.map((i) => { const g = marks!.groups[i]!; return { key: g.key, name: groupName(g.key), count: g.count, shut: shut.includes(g.key), sums: sums.flatMap((f) => (g.sums?.[f.key] ? [{ field: f, value: g.sums[f.key]! }] : [])), flip: () => flip(g.key) }; });
@@ -381,7 +386,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<FilterBuilder object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
+        content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
         <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Drop>

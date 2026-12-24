@@ -1,8 +1,9 @@
 // The notification centre: everything that needs the person's attention, with read, unread, snooze
 // and archive, and their choices of how to hear about each kind of event.
+import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Result, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -65,7 +66,7 @@ function Centre() {
       if (!n.read_at) await update({ ids: [n.id], read: true });
     } catch (e) { message.error(errorText(e)); } finally { setSending(false); }
   };
-  if (error) return <Result status="warning" title="Could not load notifications" subTitle={errorText(error)} extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
+  if (error) return <Stopped error={error} onRetry={() => void refetch()} />;
   const snoozed = (n: Notice) => Boolean(n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()));
   const why = (n: Notice) => modal.info({ title: 'Why you got this', content: <><p>{n.rule.label}</p><p className="msg-quiet">Rule {n.rule.id}, {n.severity === 'urgent' ? 'urgent' : 'normal'}</p></>, okText: 'Close' });
   const more = (n: Notice) => [
@@ -140,22 +141,14 @@ export function NotificationPreferences() {
     try { await pushOff(); message.success('Browser notifications off'); await refetch(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  if (error) return <Result status="warning" title="Could not load preferences" subTitle={errorText(error)} />;
+  if (error) return <Stopped error={error} />;
+  // Events of one kind stand together under its name.
+  const groups = [...new Set((data?.events ?? []).map((e) => e.group))]; const listed = groups.flatMap((g) => { const own = (data?.events ?? []).filter((e) => e.group === g); return [{ ...own[0]!, key: `group:${g}`, heading: true }, ...own.map((e) => ({ ...e, heading: false }))]; });
+  const under = (row: { heading: boolean }) => (row.heading ? { colSpan: 0 } : {});
   const pushReady = Boolean(data?.push.configured && supported && data.push.subscriptions > 0);
   return (
     <Space orientation="vertical" size="middle" className="ss-full">
       {data && !data.email.connected && <Alert type="warning" showIcon title="Email is not connected" description="No emails are sent until SupportSync connects email for your agency." />}
-      <Card title="Delivery" loading={isLoading}>
-        <DataTable opens={null} size="small" rowKey="key" pagination={false} dataSource={data?.events ?? []} scroll={{ x: 'max-content' }} columns={[
-          { title: 'Event', dataIndex: 'label', render: (v: string, row) => <Space orientation="vertical" size={0}><span>{v}</span><span className="msg-quiet">{row.group}</span></Space> },
-          { title: 'In app', dataIndex: 'in_app', align: 'center', render: (v: boolean, row) => <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: in app`} /> },
-          { title: 'Email', dataIndex: 'email', render: (v: string, row) => <Select size="small" value={v} options={EMAIL_CHOICES} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { email: next } } })} aria-label={`${row.label}: email`} /> },
-          { title: 'Text', dataIndex: 'text', render: (v: string, row) => <Select size="small" value={v} options={TEXT_CHOICES} disabled={!data?.text.phone} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { text: next } } })} aria-label={`${row.label}: text`} /> },
-          { title: 'Browser', dataIndex: 'push', align: 'center', render: (v: boolean, row) => <Tooltip title={pushReady ? undefined : 'Turn on browser notifications first'}><Switch size="small" checked={v} disabled={!pushReady} onChange={(next) => void save({ events: { [row.key]: { push: next } } })} aria-label={`${row.label}: browser notification`} /></Tooltip> },
-        ]} />
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails, texts and browser notifications never include details.</Typography.Paragraph>
-      </Card>
-      <Card title="Texts to my phone" loading={isLoading}>{data && <NoticePhone text={data.text} onChanged={() => void refetch()} />}</Card>
       <Card title="Summaries and quiet hours" loading={isLoading}>
         <Space size="large" wrap align="start">
           <label className="notice-field"><span>Summary time</span><Select value={data?.digestHour ?? 8} onChange={(v) => void save({ digestHour: v })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: dayjs().hour(h).minute(0).format('h:mm A') }))} className="notice-email-select" /></label>
@@ -175,6 +168,17 @@ export function NotificationPreferences() {
           : !supported ? <Alert type="info" showIcon title="This browser doesn’t support notifications" />
           : data.push.subscriptions > 0 ? <Space wrap><Tag color="success" icon={<BellOutlined />}>On in {data.push.subscriptions} {data.push.subscriptions === 1 ? 'browser' : 'browsers'}</Tag><Button loading={busy} onClick={() => void enablePush()}>Turn on in this browser</Button><Button danger loading={busy} onClick={() => void disablePush()}>Turn off in this browser</Button></Space>
           : <Button type="primary" icon={<BellOutlined />} loading={busy} onClick={() => void enablePush()}>Turn on in this browser</Button>}
+      </Card>
+      <Card title="Texts to my phone" loading={isLoading}>{data && <NoticePhone text={data.text} onChanged={() => void refetch()} />}</Card>
+      <Card title="How you hear about each event" loading={isLoading}>
+        <DataTable opens={null} size="small" rowKey="key" pagination={false} dataSource={listed} scroll={{ x: 'max-content' }} columns={[
+          { title: 'Event', dataIndex: 'label', onCell: (row) => (row.heading ? { colSpan: 5 } : {}), render: (v: string, row) => (row.heading ? <b className="notice-group">{row.group}</b> : v) },
+          { title: 'In app', dataIndex: 'in_app', align: 'center', onCell: under, render: (v: boolean, row) => !row.heading && <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: in app`} /> },
+          { title: 'Email', dataIndex: 'email', onCell: under, render: (v: string, row) => !row.heading && <Select size="small" value={v} options={EMAIL_CHOICES} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { email: next } } })} aria-label={`${row.label}: email`} /> },
+          { title: 'Text', dataIndex: 'text', onCell: under, render: (v: string, row) => !row.heading && <Select size="small" value={v} options={TEXT_CHOICES} disabled={!data?.text.phone} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { text: next } } })} aria-label={`${row.label}: text`} /> },
+          { title: 'Browser', dataIndex: 'push', align: 'center', onCell: under, render: (v: boolean, row) => !row.heading && <Tooltip title={pushReady ? undefined : 'Turn on browser notifications first'}><Switch size="small" checked={v} disabled={!pushReady} onChange={(next) => void save({ events: { [row.key]: { push: next } } })} aria-label={`${row.label}: browser notification`} /></Tooltip> },
+        ]} />
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails, texts and browser notifications never include details.</Typography.Paragraph>
       </Card>
     </Space>
   );

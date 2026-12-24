@@ -77,7 +77,15 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
 export async function startVisitNote(ctx: Ctx, id: string) {
   const { visit } = await staffVisit(ctx, id);
   const existing = await noteOf(ctx, visit);
-  if (existing) return existing;
+  if (existing) {
+    // The session was opened from this note (from-note.ts): what the visit knows is added to it now, and nothing the author wrote is changed.
+    const [n] = await query<{ narrative: string | null; participants: string | null; contact_method: string | null }>(`select narrative, participants, contact_method from o_note where id = $1 and agency_id = $2 and status = 'draft' and visit_id is null`, [existing.id, ctx.agency.id]);
+    if (n) {
+      const facts = await visitFacts(ctx, visit); const typed = (visit as CareVisit).staff_notes?.trim(); const who = facts.attendees.map((a) => `${a.name} (${a.role}${a.how === 'Audio only' ? ', audio only' : ''})`).join('; ').slice(0, 250);
+      await updateRecord(ctx, 'note', existing.id, { visit_id: visit.id, visit_facts: facts, ...(typed && !n.narrative?.includes(typed) ? { narrative: [n.narrative?.trim(), typed].filter(Boolean).join('\n\n') } : {}), ...(!n.participants && who ? { participants: who } : {}), ...(!n.contact_method ? { contact_method: visit.place === 'in_person' ? 'in_person' : visit.modality === 'audio_only' ? 'phone' : 'video' } : {}) }, { system: true, reason: 'Session of this note' });
+    }
+    return existing;
+  }
   if (!visit.member_id) throw badRequest('This visit has no member, so it has no note.');
   const facts = await visitFacts(ctx, visit);
   const [episode] = visit.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2`, [visit.episode_id, ctx.agency.id]) : [];

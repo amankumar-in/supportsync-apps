@@ -16,7 +16,6 @@
 .tk-member.ant-select { min-width: 190px; }
 .tk-quick { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); color: var(--ant-color-text-secondary); }
 .tk-quick-hint.ant-typography { white-space: nowrap; font-size: 12px; }
-.tk-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--ant-border-radius-lg); background: var(--ant-color-primary-bg); }
 .tk-note.ant-typography { font-size: 12px; }
 .tk-list { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
 .tk-list-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
@@ -156,7 +155,6 @@
 .tk-section-name { font-size: 14px; }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
 .tk-subgroup { padding-inline-start: var(--ss-16); }
-.tk-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-sunken); }
 .tk-bulk-pick.ant-select { width: calc(var(--ss-side) / 2); }
 .tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 52px; color: var(--ant-color-text-tertiary); }
 .tk-inline-add .ant-input { padding-inline: 0; }

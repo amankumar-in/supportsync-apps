@@ -6,6 +6,8 @@ import type { Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { featureOf } from '../ai/gate.js';
+import { AI_FEATURES } from '../platform-console/switches.js';
 import { processorProblem } from '../platform-console/processors.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { processor, providerReady } from './provider.js';
@@ -35,7 +37,8 @@ defineAction({
   name: 'get_assistant_settings', title: 'Get assistant settings', effect: 'read', permission: ['setup.agency'], description: 'Whether the assistant is on, for which roles, its monthly limit and use, and the AI provider.', input: z.object({}),
   run: async (ctx) => {
     const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]); const by = await query(`select u.name, sum(r.input_tokens + r.output_tokens)::float as tokens, count(*)::int as requests from assistant_run r left join "user" u on u.id = r.user_id where r.agency_id = $1 and r.started_at >= $2 group by u.name order by tokens desc limit 50`, [ctx.agency.id, monthStart()]);
-    return { settings: assistantSettings(ctx.agency), problem: await assistantProblem(ctx), used: await usedTokens(ctx.agency.id, monthStart()), roles, people: by, provider: processor(), fictional_only: isFictionalOnly(ctx.agency) };
+    const kinds = await query<{ kind: string | null; tokens: number; requests: number }>(`select kind, sum(input_tokens + output_tokens)::float as tokens, count(*)::int as requests from assistant_run where agency_id = $1 and started_at >= $2 group by kind`, [ctx.agency.id, monthStart()]); const features = Object.entries(AI_FEATURES).map(([key, [name]]) => { const mine = kinds.filter((k) => featureOf(k.kind ?? 'assistant') === key); return { name, tokens: mine.reduce((n, k) => n + k.tokens, 0), requests: mine.reduce((n, k) => n + k.requests, 0) }; }).filter((f) => f.requests > 0).sort((a, b) => b.tokens - a.tokens);
+    return { settings: assistantSettings(ctx.agency), problem: await assistantProblem(ctx), used: await usedTokens(ctx.agency.id, monthStart()), roles, people: by, features, provider: processor(), fictional_only: isFictionalOnly(ctx.agency) };
   },
 });
 defineAction({

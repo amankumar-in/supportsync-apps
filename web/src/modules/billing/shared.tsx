@@ -14,6 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page, Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { toneOf } from '../../ui/tone';
+import { AskAdmin } from '../../platform/denied';
 
 // ----- Words -----
 export const errorText = (error: unknown, fallback = 'Something went wrong. Try again.') => (error instanceof Error && error.message ? error.message : fallback);
@@ -119,10 +120,10 @@ export function AdjustmentLine({ adjustment }: { adjustment: Adjustment }) {
 
 // ----- States -----
 export function NoAccess({ what }: { what: string }) {
-  return <Nothing title={`Your role cannot ${what}`} action={<Link to="/"><Button>Home</Button></Link>}>An administrator can change your role.</Nothing>;
+  return <Nothing title={`Your role cannot ${what}`} action={<Link to="/"><Button>Home</Button></Link>}><AskAdmin /></Nothing>;
 }
 export function LoadError({ error, onRetry, title = 'Could not load this' }: { error: unknown; onRetry?: () => void; title?: string }) {
-  if (isForbidden(error)) return <Nothing title="Your role cannot see this">An administrator can change your role.</Nothing>;
+  if (isForbidden(error)) return <Nothing title="Your role cannot see this"><AskAdmin /></Nothing>;
   return <Nothing title={title} action={onRetry ? <Button onClick={onRetry}>Try again</Button> : undefined}>{errorText(error)}</Nothing>;
 }
 /** Loading, error and loaded states of one query in one place. */

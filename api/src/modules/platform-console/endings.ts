@@ -1,6 +1,7 @@
 // What happens to work in progress when a module ends. Records stay and can be read and exported; background work of the module stops;
 // what was still open is counted, shown before the change is confirmed, and given to the agency's administrators as a task on the day
 // it ends. Work the agency must still finish by law or contract stays possible until it is done. Nothing stops in silence. Research: CONS-134, CONS-202 to CONS-207.
+import { holdersOf } from '../../platform/by-role.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -78,7 +79,7 @@ export async function runEndings(agencyId?: string): Promise<number> {
     const e = await endingOf(a.id, m.key); const made = await query(`insert into pc_ending (agency_id, module, ended_on, open, told_at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [a.id, m.key, (a.settings.entitlements as Entitlements).modules[m.key]?.to ?? dayIn(a.timezone), JSON.stringify(e.open), now()]); if (!made.length) continue; n++;
     if (m.key === 'messaging') await query(`update o_broadcast set status = 'cancelled', updated_at = $2 where agency_id = $1 and status in ('scheduled', 'sending') and deleted_at is null`, [a.id, now()]);
     await audit({ agencyId: a.id, userId: null, userName: 'SupportSync', action: 'setup', summary: `${e.name} ended. ${e.stops}` }); const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); const { notifyMany } = await import('../messaging/notify.js'); const { addDays } = await import('../../lib/agency-date.js'); const ctx = await systemCtx(a.id);
-    const people = await query<{ user_id: string; key: string }>(`select m.user_id, r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'privacy_officer') order by m.created_at`, [a.id]); const admin = people.find((p) => p.key === 'agency_admin');
+    const people = await holdersOf(a.id, ['agency_admin', 'privacy_officer']); const admin = people.find((p) => p.role === 'agency_admin');
     const left = e.open.map((o) => `${o.label} (${o.n})`).join(', '); if (admin && e.open.length) await createTask(ctx, { subject: `Decide on open work in ${e.name}: ${left}`.slice(0, 240), assignee_id: admin.user_id, due_date: addDays(dayIn(a.timezone), 7), source: 'SupportSync', source_key: `module_end:${m.key}:${dayIn(a.timezone)}`, priority: 'high' });
     await notifyMany(a.id, [...new Set(people.map((p) => p.user_id))], { kind: 'warning', title: `${e.name} ended for your agency`, body: `${e.stays} ${e.stops}`, link: '/setup/package' });
   } }); return n;

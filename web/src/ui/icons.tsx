@@ -101,7 +101,9 @@ export const FileProtectOutlined = bridge('file-protect', FileLock);
 export const FileSearchOutlined = bridge('file-search', FileMagnifyingGlass);
 export const FileTextOutlined = bridge('file-text', FileText);
 export const FileWordOutlined = bridge('file-word', FileDoc);
-export const FilterFilled = bridge('filter', FunnelSimple, 'fill');
+const Funnel = bridge('filter', FunnelSimple, 'fill');
+/** Ant Design's own button over a column of a table: it holds nothing but this icon. */
+export const FilterFilled = (p: AntIconProps) => <Funnel aria-label="Filter" {...p} />;
 export const FilterOutlined = bridge('filter', FunnelSimple);
 export const FlagOutlined = bridge('flag', Flag);
 export const FolderAddOutlined = bridge('folder-add', FolderSimplePlus);
