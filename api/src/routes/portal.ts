@@ -18,7 +18,7 @@ import { portalAddCard, portalBilling, portalPay, portalPlan, portalPlanCheck, p
 import type { Paper } from '../modules/billing/member-papers.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { env } from '../env.js';
+import { memberSite } from '../modules/portal/links.js';
 import { sendUpload } from '../modules/messaging/files.js';
 import * as release from '../modules/portal/release.js';
 import { now } from '../lib/clock.js';
@@ -331,7 +331,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const ctx = await staff(request, member(request), 'edit');
     if (body.kind === 'link' && body.send === true) { const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx)); if (unsafe) throw conflict(unsafe); }
     const made = await portal.createInvite(ctx, member(request), body);
-    const url = `${env.WEB_ORIGINS[0] ?? ''}${made.path}`;
+    const url = `${memberSite(ctx.agency)}${made.path}`;
     // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.
     let emailed = false;
     if (body.kind === 'link' && body.send === true && body.email) {

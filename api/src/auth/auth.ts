@@ -14,6 +14,7 @@ import { createOTP } from '@better-auth/utils/otp';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import { db, query, queryAs } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
+import { askedAt } from '../lib/own-addresses.js';
 import { env } from '../env.js';
 
 const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')), place: placeOf(request?.headers) });
@@ -66,7 +67,8 @@ export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   basePath: '/api/auth',
   secret: env.BETTER_AUTH_SECRET,
-  trustedOrigins: env.WEB_ORIGINS,
+  // A page at an agency's own address is trusted for requests to that address only.
+  trustedOrigins: async (request) => { const at = request && askedAt({ host: request.headers.get('host') ?? undefined }); return at ? [...env.WEB_ORIGINS, `https://${at.host}`] : env.WEB_ORIGINS; },
   database: drizzleAdapter(db, { provider: 'pg', schema }),
   emailAndPassword: {
     enabled: true,

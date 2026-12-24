@@ -1,10 +1,12 @@
 // Where a request that changes something came from. The browser sends the sign-in cookie along from every page of the same registrable domain, also from the public website and from pages that are
 // not ours. So the cookie counts only when the request came from the app itself (WEB_ORIGINS) or from a page of this server. One check for every route: whoever reads the session finds none.
+// An agency's own address for its member website counts for requests to that same address only (own-addresses.ts).
 // Public forms, webhooks and signed links work without the cookie and stay as they are.
 // Signing in, signing out and a new password are refused from elsewhere altogether, with or without a cookie, before Better Auth asks the same.
 import type { FastifyRequest } from 'fastify';
 import { env } from '../env.js';
 import { HttpError } from './errors.js';
+import { isOwnPage } from './own-addresses.js';
 
 const own = new Set([...env.WEB_ORIGINS, env.BETTER_AUTH_URL].map((a) => new URL(a).origin));
 const foreign = new WeakSet<object>();
@@ -12,7 +14,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 
 /** A program that is no browser sends neither header; it also has no cookie that a page could borrow. "null" is a page that hides where it is. */
 export function fromElsewhere(headers: FastifyRequest['headers']): boolean {
-  const origin = first(headers.origin); if (origin) return !own.has(origin);
+  const origin = first(headers.origin); if (origin) return !own.has(origin) && !isOwnPage(origin, headers);
   const site = first(headers['sec-fetch-site']); return site !== null && site !== 'same-origin' && site !== 'none';
 }
 

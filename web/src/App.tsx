@@ -21,6 +21,8 @@ import './portal/staff';
 import './modules/assistant';
 import './modules/guidance';
 
+import { OWN_ADDRESS } from './config';
+import { OwnHome } from './portal/OwnHome';
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
 import { ClosedPage } from './shell/Service';
@@ -155,7 +157,7 @@ export function App() {
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/sign-in" element={<SignInPage />} />
+            <Route path="/sign-in" element={OWN_ADDRESS ? <OwnHome /> : <SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
             <Route path="/export-format" element={<ExportFormatPage />} />
@@ -192,9 +194,9 @@ export function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
-            <Route path="/console/*" element={<><ScreenLock /><ConsoleApp /></>} />
+            <Route path="/console/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
-            <Route path="/*" element={<><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
+            <Route path="/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
           </Routes>
         </Suspense>
         </RouteBoundary>

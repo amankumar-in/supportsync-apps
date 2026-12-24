@@ -24,7 +24,9 @@ import { query } from './db/client.js';
 import { across, enterWay, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
 import { now } from './lib/clock.js';
+import { askedAt, MEMBER_ROUTES } from './lib/own-addresses.js';
 import { dropForeignCookie } from './lib/same-site.js';
+import { freshOwnAddresses } from './modules/messaging/own-domain.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError, logFailure, unauthenticated } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
@@ -47,6 +49,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // A signed link carries what it is about (an unsubscribe link holds the email address), so a part of an address can be long.
   const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
+  // An agency's own address opens its member website only; work of staff and the console answer at ours.
+  app.addHook('onRequest', async (request, reply) => { await freshOwnAddresses(); if (askedAt(request.headers) && !MEMBER_ROUTES.test(request.url)) return reply.code(404).send({ code: 'not_found', message: 'Not found.' }); });
   app.addHook('onRequest', async (request) => { dropForeignCookie(request); });
   // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
   const scopes = new WeakMap<object, Scope>();
