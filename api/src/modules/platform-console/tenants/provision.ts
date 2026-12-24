@@ -1,6 +1,8 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { handOverLink } from '../../../auth/held-link.js';
+import { reachesOutside } from '../outside.js';
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
@@ -8,7 +10,7 @@ import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
-import { badRequest, fieldError } from '../../../lib/errors.js';
+import { badRequest, notFound, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
@@ -223,6 +225,16 @@ export async function resendInvitation(agencyId: string, userId: string, operato
   const url = `${publicBaseUrl()}/invite/${invitation.token}`;
   await emailInvitation(agencyId, agency.name, user!, url);
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `The invitation for ${user!.name} was sent again.` });
+  return url;
+}
+
+/** A new password link for an administrator of an agency whose email is held, to hand over. */
+export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<string> {
+  const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+  if (!member) throw notFound('Person');
+  if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
+  const url = await handOverLink(userId);
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });
   return url;
 }
 

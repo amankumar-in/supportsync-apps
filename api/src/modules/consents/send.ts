@@ -276,7 +276,7 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
   const scan = paper?.verbal?.scan_id ?? null;
   const base = {
     member_id: request.member_id, episode_id: request.episode_id, signers: p.signers, signer_name: signers.map((s) => s.name).join(', '), signer_relationship: p.signer_relationship, legal_rep_authority: p.legal_rep_authority, determined_by: p.determined_by, collected_by: p.requested_by, child_treatment: (await treatmentOf(ctx.agency.id, request.id))?.answer ?? null,
-    method, signature_request_id: request.id, document_id: scan ?? request.signed_document_id ?? null, witness: first.method === 'verbal' ? first.verbal?.witness ?? null : null, recording_ref: first.method === 'verbal' ? first.verbal?.recording_reference ?? null : null,
+    method, signature_request_id: request.id, document_id: scan ?? request.signed_document_id ?? null, witness: first.method === 'verbal' ? first.verbal?.witness ?? null : null, recording_ref: first.method === 'verbal' ? first.verbal?.recording_reference ?? null : null, recording_agreed: first.method === 'verbal' && Boolean(first.verbal?.recording_reference),
     language: p.language, template_id: p.template_id, template_version: p.template_version, title: p.title,
   };
   const basis = (await keptBasis(ctx.agency.id, request.id))?.words ?? null;

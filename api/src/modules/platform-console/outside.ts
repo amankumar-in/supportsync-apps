@@ -17,9 +17,3 @@ export async function reachesOutside(agencyId: string, door: Door): Promise<bool
 export async function beforeLeaving(agencyId: string, door: Door): Promise<void> {
   if (!(await reachesOutside(agencyId, door))) throw new HttpError(409, 'fictional', 'This agency holds fictional records only, so nothing was sent.');
 }
-
-/** The only emails a demo or practice agency really sends: its own staff's way in. Never to a member or helper. */
-export async function isStaffSignIn(row: { kind: string | null; user_id: string | null; agency_id: string }): Promise<boolean> {
-  if (row.kind === 'staff_invitation' || row.kind === 'invitation') return true;
-  return row.kind === 'password_reset' && Boolean(row.user_id) && (await query(`select 1 from membership where user_id = $1 and agency_id = $2`, [row.user_id, row.agency_id])).length > 0;
-}

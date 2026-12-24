@@ -869,7 +869,7 @@ defineObject({
     date('guardianship_changed_on', 'Guardianship change date'),
     date('revocation_signed_on', 'Revocation signed date'), date('revocation_received_on', 'Revocation received date'), date('revocation_effective_on', 'Revocation effective date', { readOnly: true }), pick('revocation_method', 'Revocation method', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Superseded date', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'consent', { readOnly: true }), date('ended_on', 'End date'), text('ended_reason', 'End reason'),
-    ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), text('witness', 'Witness'),
+    ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), bool('recording_agreed', 'Everyone on the call agreed to the recording'), text('witness', 'Witness'),
     bool('child_treatment', 'Child gets substance use treatment', { sensitive: true, help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
     text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Worked out from the records when it was signed. It is never changed.' }),
     pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
@@ -878,7 +878,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Consent', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'title', 'form_number', 'form_edition', 'language', 'template_id', 'template_version', 'status', 'declined', 'declined_on'] },
     { key: 'scope', label: 'Scope', columns: 2, fields: ['contact_choice', 'contact_phone', 'categories', 'recipient_name', 'recipient_organization_id', 'purpose'] },
-    { key: 'sign', label: 'Signature', columns: 3, fields: ['signers', 'signer_name', 'signer_relationship', 'legal_rep_authority', 'determined_by', 'method', 'signed_on', 'received_on', 'expires_on', 'expiry_event', 'guardianship_changed_on', 'collected_by', 'document_ref', 'document_sha256', 'recording_ref', 'witness', 'form_response_id'] },
+    { key: 'sign', label: 'Signature', columns: 3, fields: ['signers', 'signer_name', 'signer_relationship', 'legal_rep_authority', 'determined_by', 'method', 'signed_on', 'received_on', 'expires_on', 'expiry_event', 'guardianship_changed_on', 'collected_by', 'document_ref', 'document_sha256', 'recording_agreed', 'recording_ref', 'witness', 'form_response_id'] },
     { key: 'end', label: 'Revocation', columns: 3, fields: ['revocation_signed_on', 'revocation_received_on', 'revocation_effective_on', 'revocation_method', 'superseded_on', 'superseded_by_id', 'ended_on', 'ended_reason', 'reminder_on', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'type', 'status', 'signed_on', 'expires_on', 'method', 'collected_by'],
@@ -898,7 +898,7 @@ defineObject({
       if (spoken) {
         if (!plan.ok) throw badRequest(plan.why!);
         if (value('template_id') && (await ctx.query<{ verbal_allowed: boolean | null }>(`select verbal_allowed from o_document_template where id = $1 and agency_id = $2`, [value('template_id'), ctx.agencyId]))[0]?.verbal_allowed === false) throw badRequest('This form does not allow a verbal consent.');
-        await staffWitness(ctx.agencyId, value<string>('witness'), value<string>('recording_ref'), ctx.userName);
+        await staffWitness(ctx.agencyId, value<string>('witness'), value<string>('recording_ref'), ctx.userName, value<boolean>('recording_agreed'));
       }
       const declined = value<boolean>('declined') === true;
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');

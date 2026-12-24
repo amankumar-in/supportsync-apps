@@ -1,5 +1,7 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { handOverLink } from '../auth/held-link.js';
+import { emailStaysIn } from '../modules/messaging/sender.js';
 import { placesOf } from '../auth/places.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
@@ -129,10 +131,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const body = z.object({ signOutEverywhere: z.boolean().default(true) }).parse(request.body ?? {});
     const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!target) throw notFound('Person');
-    await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
+    const link = await emailStaysIn(ctx.agency.id, target.email) ? await handOverLink(target.user_id) : null;
+    if (!link) await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
     if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
-    return { ok: true, email: target.email };
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `${link ? 'Made a password reset link for' : 'Sent a password reset link to'} ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
+    return { ok: true, email: target.email, ...(link ? { link } : {}) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {

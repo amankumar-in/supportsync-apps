@@ -55,7 +55,17 @@ export function AccessTab({ userId }: { userId: string }) {
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
-  const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => run('reset', () => api(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } }), 'Password reset link sent') });
+  const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => sendReset() });
+  // Where email is held, nothing goes out: the link is shown here to hand over.
+  const sendReset = async () => {
+    setBusy('reset');
+    try {
+      const r = await api<{ link?: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } });
+      if (r.link) modal.info({ title: 'No email was sent', content: <><p>Give {a.name} this link. It works once, for 30 minutes.</p><Input readOnly value={r.link} aria-label="Password link" onFocus={(e) => e.target.select()} /><Button className="ss-gap-top" onClick={() => void navigator.clipboard.writeText(r.link!).then(() => message.success('Link copied'), () => message.error('Could not copy. Select the link and copy it.'))}>Copy link</Button></>, okText: 'Done' });
+      else void message.success('Password reset link sent');
+      await refresh();
+    } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); } finally { setBusy(null); }
+  };
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
   const renew = () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { json: {} }), 'New invitation link created');
 

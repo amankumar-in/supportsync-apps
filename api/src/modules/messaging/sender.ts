@@ -11,7 +11,7 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
+import { reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
@@ -75,6 +75,10 @@ const deliveredListeners: Array<(event: Delivered) => Promise<void>> = [];
 export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { deliveredListeners.push(listener); };
 /** For tests: the registered listeners. */
 export const __test_delivered = deliveredListeners;
+
+const isTestAddress = (address: string) => (env.MAIL_TEST_RECIPIENTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).includes(address.toLowerCase());
+/** Whether an email from this agency to this address would stay in the simulator, so that its link has to be handed over on screen. */
+export const emailStaysIn = async (agencyId: string, address: string) => !(await reachesOutside(agencyId, 'email')) && !(isTestAddress(address) && Boolean(adapterFor('email')?.live));
 
 async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<void> {
   const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
@@ -151,16 +155,15 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       }
     }
   }
-  // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
-  const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
-  const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
-  // Made-up people have made-up addresses. A demo or practice agency emails only the test addresses the server's configuration names, and only those of a message's recipients.
-  const tests = new Set((env.MAIL_TEST_RECIPIENTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)); const listed = (a: string) => tests.has(a.toLowerCase());
+  // While email or texting is held for an agency, nothing reaches an address outside the server's test list: not a way to sign in, not a setup step.
+  const held = !(await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'));
+  // Made-up people have made-up addresses. Such an agency emails only the test addresses the server's configuration names, and only those of a message's recipients.
+  const listed = isTestAddress;
   const testing = held && channel === 'email' && listed(address) && Boolean(adapterFor('email')?.live);
   if (testing) copies = { cc: copies.cc.filter((c) => listed(c.address)), bcc: copies.bcc.filter((c) => listed(c.address)) };
   const adapter = held && !testing ? simulators[channel] : adapterFor(channel);
   // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
-  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true && !setup) {
+  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
     const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel);
     if (without) return finish(row, 'blocked', { error: without });
   }

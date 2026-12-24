@@ -19,13 +19,13 @@ interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
   child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
-  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
+  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; recording_agreed: boolean; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
   child_treatment: null, signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
-  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null, document_id: null,
+  document_ref: '', witness: '', recording_ref: '', recording_agreed: false, notes: '', episode_id: null, signature_request_id: null, document_id: null,
 });
 const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
 
@@ -142,7 +142,8 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
         child_treatment: ascmi && panel.member.under_own_age ? draft.child_treatment : null, signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
         legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
-        document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
+        document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null,
+        recording_agreed: draft.method === 'verbal' && Boolean(draft.recording_ref.trim()) && draft.recording_agreed, notes: draft.notes.trim() || null,
       });
       message.success('Consent recorded');
       refresh(); onClose();
@@ -343,6 +344,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                   <Form.Item label="Date received" htmlFor="clc-received-on"><DateInput id="clc-received-on" value={draft.received_on ?? undefined} onChange={(v) => set({ received_on: v })} /></Form.Item>
                   <Form.Item label="Witness" htmlFor="clc-witness"><Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} /></Form.Item>
                   {draft.method === 'verbal' && <Form.Item label="Recording reference" htmlFor="clc-recording"><Input id="clc-recording" maxLength={250} value={draft.recording_ref} onChange={(e) => set({ recording_ref: e.target.value })} /></Form.Item>}
+                  {draft.method === 'verbal' && draft.recording_ref.trim() && <Form.Item><Checkbox checked={draft.recording_agreed} onChange={(e) => set({ recording_agreed: e.target.checked })}>Everyone on the call agreed to the recording</Checkbox></Form.Item>}
                 </div>
                 <Form.Item label="Notes" htmlFor="clc-consent-notes"><Input.TextArea id="clc-consent-notes" rows={2} maxLength={2000} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} /></Form.Item>
               </>
