@@ -13,6 +13,7 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { MEMBER_WIDE } from '../../objects/consent-types.js';
 import { createTask, settingsOf, sys, todayOf } from './common.js';
 import {
   addDays, addYears, ageOn, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiPermissionText, ascmiProblems, ascmiRevocationForm, consentStatus, disclosureCategories, isAscmi, mayShare, toDay,
@@ -35,6 +36,13 @@ function facts(row: Row, dob: string | null): ConsentFacts {
 }
 const memberConsents = (ctx: Ctx, memberId: string) => query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, memberId]);
 
+/** Consents about the whole member that closed with a case, because their own words name it. Whoever may read consents learns that there is one, with its dates, so that nobody shares or asks by mistake; never its kind, its words or its number. */
+const closedConsents = async (ctx: Ctx, memberId: string, seen: Row[]): Promise<Row[]> => {
+  const all = await openTags('consent check', () => query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive_tags is not null and type = any($3) order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, memberId, [...MEMBER_WIDE]]));
+  const ids = new Set(seen.map((r) => r.id)); return all.filter((r) => !ids.has(r.id));
+};
+const CLOSED_DECIDES = 'A restricted consent on file decides this. Ask someone who can open it, or the privacy officer.';
+
 /** Which ASCMI form applies, with the permissions on it exactly as printed. Staff answer all three questions; nothing is guessed. */
 export function ascmiChoice(criteria: { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown }) {
   let type;
@@ -56,7 +64,8 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
   const today = todayOf(ctx);
   const rows = await memberConsents(ctx, memberId);
   const dob = toDay(member.date_of_birth);
-  const consents = rows.map((row): Row & { status: ConsentStatus } => ({ ...row, status: consentStatus(facts(row, dob), today, settings.consentReminderDays) }));
+  const live = (row: Row): Row & { status: ConsentStatus } => ({ ...row, status: consentStatus(facts(row, dob), today, settings.consentReminderDays) });
+  const consents = rows.map(live); const closed = (await closedConsents(ctx, memberId, rows)).map(live);
   const ascmi = consents.find((c) => isAscmi(c.type) && ['active', 'expiring'].includes(c.status)) ?? consents.find((c) => isAscmi(c.type) && c.signed_on) ?? null;
   const turns18 = dob && ageOn(dob, today) < minorRules.adultAge ? addYears(dob, minorRules.adultAge) : null;
   return {
@@ -64,14 +73,17 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
     member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, minor: dob ? ageOn(dob, today) < minorRules.adultAge : null, turns18On: turns18, under_own_age: Boolean(dob) && underOwnAge(ageOn(dob!, today)), adult_age: minorRules.adultAge, own_age: minorRules.ownConsentAge },
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }
+      : closed.some((c) => isAscmi(c.type) && c.signed_on && ['active', 'expiring'].includes(c.status)) ? { status: 'active', message: 'A restricted consent is on file. Ask someone who can open it.' }
       : { status: 'not_signed', message: 'No ASCMI form is on file. Services are not held up; offer the form to the member.' },
     // Not having a consent never blocks care. It limits what may be shared.
     checklist: settings.consentChecklist.map((type) => {
-      const latest = consents.find((c) => c.type === type);
+      const latest = consents.find((c) => c.type === type); const kept = closed.find((c) => c.type === type);
+      if (kept && (!latest || !['active', 'expiring'].includes(latest.status))) return { type, status: kept.status, consentId: null, signedOn: toDay(kept.signed_on), expiresOn: toDay(kept.expires_on) };
       return { type, status: latest?.status ?? 'not_signed', consentId: latest?.id ?? null, signedOn: latest?.signed_on ?? null, expiresOn: latest?.expires_on ?? null };
     }),
     // Where a signed permission for substance use information is not in force, and why.
     sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (r.choices as Record<string, string> | null)?.SUD_PART2 !== 'No / Does not apply to me' && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),
+    restricted: closed.map((c) => ({ status: c.status, signed_on: toDay(c.signed_on), declined_on: toDay(c.declined_on), expires_on: toDay(c.expires_on), ended_on: toDay(c.revocation_effective_on ?? c.ended_on ?? c.superseded_on) })),
     // What staff answered about treatment is read only by those who may see restricted records.
     consents: ctx.can('phi.sensitive') ? consents : consents.map(({ child_treatment: _hidden, ...c }) => c as (typeof consents)[number]),
   };
@@ -129,13 +141,17 @@ export interface DiscloseRequest { memberId: string; category: DisclosureCategor
 export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<ShareDecision & { category: DisclosureCategory; on: string }> {
   if (!(disclosureCategories as readonly string[]).includes(request.category)) throw badRequest('Choose the kind of information.');
   const on = request.on ?? todayOf(ctx);
-  const rows = (await memberConsents(ctx, request.memberId)).filter((c) => !request.consentId || c.id === request.consentId);
+  const seen = await memberConsents(ctx, request.memberId); const rows = seen.filter((c) => !request.consentId || c.id === request.consentId);
   const [who] = await query<{ date_of_birth: string | null }>(`select date_of_birth::text as date_of_birth from o_member where id = $1 and agency_id = $2`, [request.memberId, ctx.agency.id]);
   const known = rows.map((r) => facts(r, who?.date_of_birth ?? null));
-  let decision = mayShare(known, {
+  const born = who?.date_of_birth ?? null; const about = {
     category: request.category, on, purpose: request.purpose, recipient_name: request.recipientName, recipient_organization_id: request.recipientOrganizationId,
     out_of_state: request.outOfState, housing_consent_required: settingsOf(ctx).housingConsentRequired,
-  });
+  };
+  let decision = mayShare(known, about);
+  // One that closed with a case counts as well. Where it changes the answer nobody shares on it unread: somebody who can open it decides.
+  const closed = request.consentId ? [] : await closedConsents(ctx, request.memberId, seen);
+  if (closed.length) { const whole = mayShare([...known, ...closed.map((r) => facts(r, born))], about); if (whole.allowed !== decision.allowed || (!whole.allowed && whole.reason !== decision.reason)) decision = { allowed: false, reason: CLOSED_DECIDES, basis: 'none', consent_id: null, next: 'privacy_review' }; }
   // Why a parent’s yes does not count is read only by staff who may see restricted records.
   if (decision.reason === SUD_HOLD_WORDS.only_member && !ctx.can('phi.sensitive')) decision = { ...decision, reason: 'No signed permission on file covers this kind of information.' };
   return { ...decision, category: request.category, on };
@@ -231,9 +247,11 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
   return { reminders, statusChanges };
 }
 
+/** Runs a check on consents about the whole member, also on those whose words closed them with a case. For an answer of yes or no with its dates. */
+export const withClosedConsents = <T>(type: string, run: () => Promise<T>): Promise<T> => (MEMBER_WIDE.has(type) ? openTags('consent check', run) : run());
 /** Whether a consent of one type is in force for a member today. Used by video and phone visits before they start. */
 export async function consentInForce(agencyId: string, memberId: string, type: string, today: string, reminderDays = 30): Promise<{ id: string; signedOn: string | null; method: string | null } | null> {
-  const rows = await query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = $3 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [agencyId, memberId, type]);
+  const rows = await withClosedConsents(type, () => query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = $3 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [agencyId, memberId, type]));
   const live = rows.find((row) => ['active', 'expiring'].includes(consentStatus(facts(row, null), today, reminderDays)));
   return live ? { id: String(live.id), signedOn: toDay(live.signed_on), method: (live.method as string | null) ?? null } : null;
 }

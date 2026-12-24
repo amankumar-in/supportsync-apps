@@ -1016,16 +1016,23 @@ async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<str
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
   if (!id && isCompanyAgency(ctx.agency) && holdsMember(key)) throw forbidden('The sales workspace holds no member information.');
-  if (whole.base.aboutMemberOnly && isUuid(input.episode_id)) {
-    const [now] = id && isUuid(id) && input.type === undefined ? await query<RecordRow>(`select * from ${tableOf(whole.base)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]) : [];
-    if (whole.base.aboutMemberOnly({ ...now, ...input }) && await isTagged(ctx, 'episode', String(input.episode_id), true)) input = { ...input, episode_id: null };
+  // What is about the whole member stays readable and loses the case, unless its own words give away what the case is about.
+  let wide = false; let told: string[] = [];
+  if (whole.base.aboutMemberOnly) {
+    const [now] = id && isUuid(id) ? await query<RecordRow>(`select * from ${tableOf(whole.base)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]) : []; const row = { ...now, ...input };
+    const words = await whole.base.tellsRestricted?.(ctx.agency.id, row); told = words?.tags ?? [];
+    // Changed by somebody who has the member's records open: what they add about the case closes it. Nobody else learns by saving whether there is a case.
+    if (words?.tells && !now?.sensitive_tags && isUuid(row.member_id)) told = [...new Set([...told, ...openedFor(row.member_id)])];
+    wide = whole.base.aboutMemberOnly(row) && !words?.tells;
+    if (wide && isUuid(input.episode_id) && await isTagged(ctx, 'episode', String(input.episode_id), true)) input = { ...input, episode_id: null };
   }
   const { linked, opened } = await inheritedTags(ctx, whole, input);
   // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
   const own = whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
   // A record that this person opened, and may therefore change. Moved to a program with a tag, or linked to a tagged record, it gets that tag on top of what it has.
   const [had] = id && whole.fieldMap.has('sensitive_tags') && isUuid(id) && openedTags() ? await query<{ tags: string[] }>(`select sensitive_tags as tags from ${tableOf(whole.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id]) : [];
-  const all = own ? [...new Set([...linked, own])] : linked; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
+  // The request a form was signed on and its signed copy belong to the case; the form itself does not.
+  const all = [...new Set([...(wide && whole.base.tellsRestricted ? [] : linked), ...(own ? [own] : []), ...told])]; const tags = had && all.every((t) => had.tags.includes(t)) ? [] : all; const seen = Boolean(had);
   // A person must have opened the tagged case themself; only the product's own work gets in by the named way. A record without a member (a request of a lead) has nothing
   // else the database could know it by, so there it is enough that the person opened everything it links to.
   const run = () => ((options.system && linked.length) || (tags.length && (!linked.length || (opened && !whole.fieldMap.has('member_id')))) ? openTags('inherit', () => write(ctx, key, id, input, options, tags, seen)) : write(ctx, key, id, input, options, tags, seen));

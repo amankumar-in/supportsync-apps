@@ -10,7 +10,7 @@ const ICD: Array<[RegExp, DisclosureCategory]> = [
   [/^(F1[0-689]|Z71\.[45]|Z72\.2|Z79\.891)/, 'sud_part2'], [/^(F64|Z87\.890)/, 'gender_affirming_care'], [/^(F7[0-9]|F84|Q90)/, 'idd'], [/^(B20|Z21|R75|O98\.7|Z20\.6)/, 'hiv'],
   [/^(O|Z3[0-3]|Z64\.0|N96|Z97\.5)/, 'reproductive_health'], [/^(Z14|Z15)/, 'genetic'], [/^Z59/, 'housing'], [/^Z65\.[0-3]/, 'criminal_legal'], [/^(F(?!17)|R45\.851|Z91\.5|T14\.91)/, 'mental_health'],
 ];
-const WORDS: Array<[RegExp, DisclosureCategory]> = [
+export const SENSITIVE_WORDS: Array<[RegExp, DisclosureCategory]> = [
   [/buprenorphine|suboxone|subutex|sublocade|methadone|naltrexone|vivitrol|disulfiram|acamprosate|opioid use|alcohol (use|depend)|substance use|drug (screen|abuse)|drugs of abuse|toxicology|urine drug|cocaine|amphetamine use/i, 'sud_part2'],
   [/\bhiv\b|human immunodeficiency|antiretroviral|biktarvy|genvoya|descovy|truvada|dolutegravir|emtricitabine|tenofovir|cd4 count/i, 'hiv'],
   [/abortion|mifepristone|misoprostol|contracepti|birth control|levonorgestrel|etonogestrel|medroxyprogesterone|intrauterine device|pregnan/i, 'reproductive_health'],
@@ -25,7 +25,7 @@ export function categoryOf(entry: Pick<Entry, 'kind' | 'name' | 'code' | 'system
   if (entry.kind === 'family') return 'genetic';
   if (entry.system === 'icd10' && entry.code) { const hit = ICD.find(([re]) => re.test(entry.code!.toUpperCase())); if (hit) return hit[1]; }
   const text = [entry.name, entry.data.indication, entry.data.reason, entry.data.problem, entry.data.detail].filter(Boolean).join(' ');
-  const hit = WORDS.find(([re]) => re.test(text));
+  const hit = SENSITIVE_WORDS.find(([re]) => re.test(text));
   if (hit) return hit[1];
   return entry.sensitive ? 'unsorted' : 'general_medical';
 }

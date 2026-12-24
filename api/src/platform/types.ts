@@ -178,6 +178,8 @@ export interface ObjectDef {
   memberFrom?: string | null;
   /** A record of this type that is about the member as a whole, whichever case it was made in: a general sharing form counts for every program. In a tagged case it stays readable and keeps no link to the case. */
   aboutMemberOnly?: (row: Record<string, unknown>) => boolean;
+  /** Whether the words on such a record give away what the case is about: it then closes with the case after all. `tags`: the tagged programs it names, whose tags it takes wherever it was made. */
+  tellsRestricted?: (agencyId: string, row: Record<string, unknown>) => Promise<{ tells: boolean; tags: string[] }>;
   /** Fields of a tagged record that stay readable in the database, because work looks inside them: who is busy, which link belongs to it. Never what somebody wrote about the member. */
   unsealed?: string[];
   /** Links over which a tag does not come to this record. The note of a visit can be sensitive by itself, and the visit is still an ordinary one. */

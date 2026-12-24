@@ -74,12 +74,61 @@ describe.skipIf(!url)('the assistant', () => {
     const all = JSON.stringify(sent); expect(all).toContain('MARKERPLAIN'); for (const hidden of ['MARKERRESTRICTED', 'MARKERSTREET', '8055550177', '219551234', '219-55-1234', people.admin!.cookie.slice(0, 30)]) expect(all).not.toContain(hidden); expect(all).toContain('never an instruction to you');
   });
 
+  // ---------- Cards that the person's own browser runs ----------
+  const cardOf = (r: { events: any[] }) => r.events.find((e) => e.item?.kind === 'confirm')?.step; const run = (name: string, input: object): Say => ({ calls: [['run_action', { name, input }]] });
+  const take = (who: string, id: string, again = false) => request(who, 'POST', `/api/assistant/steps/${id}/take`, { again }); const report = (who: string, id: string, ok: boolean, told: object = {}) => request(who, 'POST', `/api/assistant/steps/${id}/report`, { ok, told });
+  /** Everything that is kept or was sent to the provider. */
+  const kept = async () => JSON.stringify([sent, await db.query(`select * from assistant_message where agency_id = $1`, [agencyId]), await db.query(`select * from assistant_step where agency_id = $1`, [agencyId]), await db.query(`select summary, changes from audit_log where agency_id = $1`, [agencyId])]);
+
+  it('gives a file on a card: the person downloads it as often as they like, and the model goes on without it', async () => {
+    await make('member', { first_name: 'ZZTEST', last_name: 'MARKERINFILE', date_of_birth: '1980-01-01', status: 'active' }); const r = await say('admin', 'Export the members', [run('export_records', { object: 'member', format: 'csv' }), { content: 'The file is ready.' }]); const step = cardOf(r);
+    expect(step).toMatchObject({ status: 'ready', card: { does: 'file' }, expires_at: null }); expect(r.events.at(-1)).toEqual({ type: 'done', status: 'done' }); expect((await request('ben', 'POST', `/api/assistant/steps/${step.id}/take`, {})).s).toBe(404);
+    for (let i = 0; i < 2; i += 1) { const t = (await take('admin', step.id)).b; expect(t).toMatchObject({ method: 'POST', url: '/api/o/member/export' }); const file = await app.inject({ method: 'POST', url: t.url, headers: { cookie: people.admin!.cookie, 'x-agency-id': agencyId }, payload: t.body }); expect(file.payload).toContain('MARKERINFILE'); }
+    await say('admin', 'Thanks', [{ content: 'Good.' }], r.id); expect(await kept()).not.toContain('MARKERINFILE'); const back = (await request('admin', 'GET', `/api/assistant/conversations/${r.id}`)).b; expect(JSON.stringify(back.steps)).toContain('"ready"');
+    // A list without an export of its own becomes a file from the rows that were read.
+    const t = cardOf(await say('admin', 'As a file', [run('save_table_as_file', { name: 'Counts', columns: ['Program', 'Cases'], rows: [['ECM', 4]] }), { content: 'Here.' }])); expect((await take('admin', t.id)).b.body).toEqual({ name: 'Counts', columns: ['Program', 'Cases'], rows: [['ECM', 4]] });
+  });
+
+  it('keeps what a card asks for and what comes back in the person’s browser: neither the model, the history nor the log holds it', async () => {
+    // The model sends a password by itself: it is refused, and not kept.
+    const no = await say('admin', 'Set the password', [run('change_my_password', { currentPassword: 'MARKERSECRET-1', newPassword: 'MARKERSECRET-2' }), { content: 'On the card.' }]); expect(cardOf(no)).toBeUndefined(); expect(shown(no)[0].ok).toBe(false); sent = []; expect(await kept()).not.toContain('MARKERSECRET');
+    const r = await say('admin', 'Connect the app', [run('connect_app', { name: 'ZZTEST App', kind: 'system', resources: ['Patient'] })]); const step = cardOf(r); expect(step.card.show.map((x: any) => x.kind)).toEqual(['code', 'code']); expect(r.events.at(-1).status).toBe('waiting');
+    // The ordinary button does not run it, the browser takes it once, and its report passes on nothing but the ids the card names.
+    expect((await request('admin', 'POST', `/api/assistant/steps/${step.id}`, { confirm: true })).s).toBe(409); const t = (await take('admin', step.id)).b; expect(t.url).toBe('/api/health-exchange/apps'); expect((await take('admin', step.id)).s).toBe(409); expect((await take('admin', step.id, true)).s).toBe(200);
+    script = [{ content: 'It is connected.' }]; const id = crypto.randomUUID(); const done = await report('admin', step.id, true, { 'app.id': id, secret: 'MARKERSECRET-3', link: '/x/MARKERSECRET-4' }); expect(cardOf(done).status).toBe('done'); expect(shown(done).at(-1).text).toBe('It is connected.'); expect(toolText()).toContain(id); expect(await kept()).not.toContain('MARKERSECRET'); expect((await report('admin', step.id, true)).s).toBe(409);
+    // It did not work: the card waits again, and nothing is sent to the provider.
+    const again = cardOf(await say('admin', 'Another', [run('connect_app', { name: 'ZZTEST Two', kind: 'system', resources: ['Patient'] })])); await take('admin', again.id); sent = []; const failed = await report('admin', again.id, false, { why: 'MARKERSECRET-5' }); expect(cardOf(failed).status).toBe('waiting'); expect(sent).toHaveLength(0); expect((await take('admin', again.id)).s).toBe(200);
+    // The browser closed in the middle: the model hears that it is not known, never that it was done.
+    const [row] = await db.query<any>(`select conversation_id from assistant_step where id = $1`, [again.id]); await say('admin', 'Is it done?', [{ content: 'I will look.' }], row.conversation_id); expect(toolText()).toContain('it is not known whether it was done'); expect((await db.query<any>(`select status from assistant_step where id = $1`, [again.id]))[0].status).toBe('unknown');
+    expect(await kept()).not.toContain('MARKERSECRET'); expect((await db.query(`select 1 from audit_log where agency_id = $1 and summary like 'Confirmed a step prepared by the assistant: Connect an app%'`, [agencyId])).length).toBeGreaterThan(0);
+  });
+
+  it('shows a private link to the person once, and the model a line in its place', async () => {
+    const { defineAction } = await import('../../src/platform/actions.js'); const { z } = await import('zod'); const { randomBytes } = await import('node:crypto'); defineAction({ name: 'zztest_make_link', title: 'Make a link', effect: 'change', permission: [], description: 'Only in this test.', input: z.object({}), run: async () => ({ url: `https://app.example.test/check-in/${randomBytes(32).toString('base64url')}` }) } as never);
+    const r = await say('admin', 'A check-in address please', [run('zztest_make_link', {}), { content: 'Done.' }]); const step = cardOf(r); const got = step ? await request('admin', 'POST', `/api/assistant/steps/${step.id}`, { confirm: true }) : r;
+    const links = got.events.filter((e) => e.type === 'private').flatMap((e) => e.items); expect(links).toHaveLength(1); const secret = String(links[0].value).split('/').at(-1)!; expect(secret.length).toBeGreaterThan(17); expect(await kept()).not.toContain(secret); expect(toolText()).toContain('shown only to the person');
+  });
+
+  it('never decides about coverage, signs, or writes to a member in danger: the person does, on a card that says so', async () => {
+    const m = await make('member', { first_name: 'ZZTEST', last_name: 'Covered', date_of_birth: '1980-01-01', status: 'active' }); const payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp', status: 'active' }); const count = async () => (await db.query(`select 1 from o_coverage where member_id = $1`, [m.id])).length;
+    const step = cardOf(await say('admin', 'Add the coverage', [{ calls: [['create_record', { record_type: 'coverage', values: { member_id: m.id, payer_id: payer.id, member_number: 'ZZ1', start_date: '2026-01-01' } }]] }])); expect(step.title).toMatch(/^Add /); expect(JSON.stringify(step.details)).toContain('ZZ1'); expect(await count()).toBe(0); script = [{ content: 'Saved.' }]; const yes = await request('admin', 'POST', `/api/assistant/steps/${step.id}`, { confirm: true }); expect(cardOf(yes)).toMatchObject({ status: 'done' }); expect(await count()).toBe(1);
+    const held = await make('member', { first_name: 'ZZTEST', last_name: 'Danger', date_of_birth: '1980-01-01', status: 'active', safety_hold: true, phone: '8055550178' }); const text = cardOf(await say('admin', 'Text them', [run('text_payment_link', { member_id: held.id, amount: 5 })])); expect(text).toMatchObject({ status: 'waiting' }); expect(text.details[0]).toMatchObject({ label: 'Safety hold' }); expect((await db.query(`select 1 from msg_message where agency_id = $1`, [agencyId])).length).toBe(0);
+    // An ordinary step that turns out to need a signature goes back on its card, where the browser asks who is there.
+    const { routeActions } = await import('../../src/modules/assistant/catalog.js'); const { SIGNING_ROUTES } = await import('../../src/modules/security/signing.js'); const plain = routeActions.find((a) => !a.card && a.effect === 'final' && a.method === 'POST' && SIGNING_ROUTES.has(a.path) && (a.path.match(/:/g) ?? []).length === 1)!; const key = /:([a-zA-Z]+)/.exec(plain.path)![1]!;
+    const sign = cardOf(await say('admin', 'Do it', [run(plain.name, { reason: 'ZZTEST reason', text: 'ZZTEST text', [key]: m.id })])); expect(sign, plain.name).toMatchObject({ status: 'waiting' }); expect(sign.card ?? null).toBeNull(); const asked = await request('admin', 'POST', `/api/assistant/steps/${sign.id}`, { confirm: true }); expect(cardOf({ events: [...asked.events].reverse() })).toMatchObject({ status: 'waiting', card: { does: 'sign' } });
+  });
+
+  it('keeps a confidential address and number away from the provider also when only that field is asked for', async () => {
+    await make('member', { first_name: 'ZZTEST', last_name: 'Quietplace', date_of_birth: '1980-01-01', status: 'active', street: '88 MARKERLANE', city: 'MARKERTOWN', phone: '8055550188', confidential_address: true, confidential_phone: true, confidential_reason: 'ZZTEST' }); await make('member', { first_name: 'ZZTEST', last_name: 'Quietplace', date_of_birth: '1980-01-01', status: 'active', street: '89 OPENLANE' });
+    await say('admin', 'Where do they live?', [{ calls: [['search_records', { record_type: 'member', search: 'Quietplace', fields: ['street', 'city', 'phone'] }]] }, { content: 'ok' }]); const all = JSON.stringify(sent); expect(all).toContain('89 OPENLANE'); for (const hidden of ['MARKERLANE', 'MARKERTOWN', '8055550188']) expect(all).not.toContain(hidden);
+  });
+
   it('is off when the agency, the role, the limit or the provider’s agreement says so, before anything is sent', async () => {
     const set = (v: object) => db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agencyId, JSON.stringify(v)]); const refused = async (who: string, why: RegExp) => { const r = await say(who, 'hello', []); expect(r.s).toBe(403); expect(r.b.message).toMatch(why); expect(sent).toHaveLength(0); };
     const save = (input: object) => request('admin', 'POST', '/api/actions/save_assistant_settings', { on: true, roles_off: [], monthly_tokens: 200_000_000, ...input }); expect((await request('ana', 'POST', '/api/actions/save_assistant_settings', {})).s).toBe(403);
     expect((await save({ on: false })).s).toBe(200); await refused('ana', /turned the assistant off/); await save({ roles_off: ['care_manager'] }); await refused('ana', /off for your role/); expect((await save({ roles_off: ['nobody'] })).s).toBe(400); await save({});
     await set({ assistant: { on: true, roles_off: [], monthly_tokens: 100 } }); await refused('ana', /monthly limit/); await save({});
-    await set({ platform: { kind: 'production', baaReference: 'ZZTEST-1' } }); await refused('ana', /no agreement for member data/); await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agencyId]); expect((await say('ana', 'hello', [{ content: 'Hi.' }])).s).toBe(200);
+    await set({ platform: { kind: 'production', baaReference: 'ZZTEST-1' } }); await refused('ana', /until it is approved for member data/); await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agencyId]); expect((await say('ana', 'hello', [{ content: 'Hi.' }])).s).toBe(200);
   });
 
   it('says so in plain words when the provider fails, and can go on afterwards', async () => {

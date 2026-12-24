@@ -1,9 +1,9 @@
 // Assistant catalog: lead conversion and lead capture forms (/api/crm).
-import { route, skip } from '../catalog.js';
+import { FILE, card, route, takes } from '../catalog.js';
 
 route('POST /api/crm/leads/:id/convert', 'convert_lead', 'Convert a lead', 'final', 'Turns a lead into a member with a referral, or into a partner organization and contact. A lead converts once. id: the lead.', { fields: { mode: 'member or partner', programId: 'program for the referral, required for member', existingMemberId: 'use this member instead of creating one', payerId: 'health plan id', existingOrganizationId: 'use this organization', createOpportunity: 'also create an opportunity' } });
 route('PATCH /api/crm/lead-forms/:id', 'update_lead_form', 'Change a public lead form', 'final', 'Changes a public lead capture form or turns it on or off. id: the form.', { fields: { config: 'what the public form shows', active: 'whether the public can use it' } });
-
-skip('file upload', 'POST /api/crm/business-card');
-skip('tries a form out on the screen where it is made', 'POST /api/crm/lead-forms/test');
-skip('shows the public form link token', 'GET /api/crm/lead-forms', 'POST /api/crm/lead-forms');
+card('POST /api/crm/business-card', 'read_business_card', 'Read a business card', 'Reads the photo of a business card for a new contact. What was read is shown on the card.', { does: 'upload', button: 'Read card', asks: [FILE('Photo', 'image/*', 'photo')], show: [{ key: '*', label: 'Read from the card', kind: 'text' }] }, { input: takes({}) });
+route('POST /api/crm/lead-forms/test', 'test_lead_form', 'Try out a website form', 'read', 'Says which fields the answers to a website form would write. Saves nothing.');
+route('GET /api/crm/lead-forms', 'list_lead_forms', 'List website forms', 'read', 'The agency’s public forms with their questions, whether they are on and whether they still need approval.');
+route('POST /api/crm/lead-forms', 'create_lead_form', 'Create a website form', 'change', 'Creates a public form for inquiries or referrals. Read an existing one first for the shape of config. The link and the code for a website are on the form’s own page: open /crm/forms afterwards.');
