@@ -1,7 +1,7 @@
 // Text phrases in a note or form: type a period and a name, choose it, and the text goes in. Precedent: Epic SmartPhrases.
 import { useQuery } from '@tanstack/react-query';
 import { Input, Mentions } from 'antd';
-import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react';
 import { act } from '../../cards/data';
 import { BLANK, expand, nextBlank } from './expand';
 
@@ -28,7 +28,7 @@ export function PhraseArea({ value, onChange, autoSize = { minRows: 3, maxRows: 
   };
   return (
     <Mentions
-      onKeyDownCapture={onTab}
+      onKeyDownCapture={onTab as unknown as KeyboardEventHandler<HTMLTextAreaElement>}
       {...rest} prefix="." split=" " autoSize={autoSize} value={value} onChange={(v) => onChange(expand(value, v, phrases))}
       validateSearch={(text) => /^[a-z0-9_-]{0,30}$/i.test(text)} filterOption={(text, o) => String(o.value).startsWith(text.toLowerCase())} notFoundContent={null}
       options={phrases.map((p) => ({ value: p.shortcut, label: <span className="cln-phrase"><strong>.{p.shortcut}</strong><span>{p.text}</span></span> }))}

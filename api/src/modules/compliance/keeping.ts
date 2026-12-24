@@ -42,7 +42,7 @@ export async function ensureRetention(agencyId?: string): Promise<void> {
   }
 }
 
-const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
+const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'corrective_plan', 'chart_audit', 'chart_checklist', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
 /** The line of the schedule a type of record falls under. The agency's own files and setup fall under none. */
 export function classOf(object: string): RecordClass | null {
   const def = getObject(object); if (!def) return null;

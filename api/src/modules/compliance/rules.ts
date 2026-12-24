@@ -6,6 +6,8 @@ import { addBusinessDays, addCalendarDays, addMonths, isBusinessDay, type Busine
 
 export interface ComplianceSettings {
   privacy_officer_id: string | null; backup_officer_id: string | null;
+  /** Whom to reach in an incident, besides the two above. */
+  incident_contacts: Array<{ role: string; name: string; phone: string; email?: string | null }>;
   /** Grievance clocks in calendar days. None is built in: the health plan contract decides. */
   ack_days: number | null; resolution_days: number | null; expedited_hours: number | null;
   /** Records requests. Health and Safety Code 123110: 5 working days to inspect, 15 days for copies; 45 CFR 164.524: 30 days. */
@@ -43,7 +45,7 @@ export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_da
 
 export const DEFAULTS: ComplianceSettings = {
   part2_mode: false,
-  privacy_officer_id: null, backup_officer_id: null, ack_days: null, resolution_days: null, expedited_hours: null,
+  privacy_officer_id: null, backup_officer_id: null, incident_contacts: [], ack_days: null, resolution_days: null, expedited_hours: null,
   inspect_business_days: LAW.inspect_business_days, copies_days: LAW.copies_days, accounting_business_days: 10, accounting_leaves_out_tpo: true, amendment_days: LAW.amendment_days, breach_days: LAW.breach_days,
   triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, signal_times: 3, signal_opens: 20, signal_rows: 500, signal_matches: 3, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
 };
@@ -168,8 +170,9 @@ export function addWorkingHours(day: string, minutes: number, hours: number, cal
 }
 
 /** The next date of a recurring duty, counted from the date it was due so a late completion does not move the cycle. */
+export const everyMonths = (frequency: string): number | null => ({ monthly: 1, quarterly: 3, semiannual: 6, yearly: 12, two_years: 24, three_years: 36 } as Record<string, number>)[frequency] ?? null;
 export function nextDuty(due: string, frequency: string, done: string): string | null {
-  const months = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12, two_years: 24, three_years: 36 }[frequency];
+  const months = everyMonths(frequency);
   if (!months) return null;
   let n = months; while (addMonths(due, n) <= done) n += months;
   return addMonths(due, n);

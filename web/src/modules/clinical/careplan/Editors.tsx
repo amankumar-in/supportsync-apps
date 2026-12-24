@@ -7,7 +7,7 @@ import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, ListWords, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText } from '../api';
-import { searchBox } from '../../../ui/Choose';
+import { Choose, searchBox } from '../../../ui/Choose';
 import { act } from '../../cards/data';
 import { OBJECTIVE_STATUS, queryRows, saveRow, type ActionRow, type Finding, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
 

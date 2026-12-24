@@ -25,7 +25,7 @@ import { tr, type Answers } from '../forms-eval';
 import { NewReferralDrawer } from '../referrals/NewReferral';
 import { LoadError, MemberLink, memberPath, useAsk, usePickLabel } from '../shared';
 import { useCorrections } from './Corrections';
-import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView, type SignatureCheck } from './data';
+import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView, type SignatureCheck, type NoteRow } from './data';
 import { AmendModal, ReferenceDrawer, SignDialog, VersionsDrawer } from './EditorParts';
 import { AttachAssessment, BillingModal, PrivacyModal } from './NoteDialogs';
 import { NewNote } from './NewNote';

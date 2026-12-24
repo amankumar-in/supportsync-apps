@@ -48,7 +48,7 @@ export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteVie
 }
 
 const withCredentials = (name: string | null | undefined, credentials: string | null | undefined) => `${name ?? ''}${credentials ? `, ${credentials}` : ''}`;
-export function NoteSignatures({ note, cosigner, member }: { note: NoteRow; /** Who will co-sign, while nobody has. */ cosigner: string | null; member: ReturnType<typeof useMemberSignature> }) {
+export function NoteSignatures({ note, cosigner, member }: { note: NoteRow; /** Who will co-sign, while nobody has. */ cosigner: string | null; member?: ReturnType<typeof useMemberSignature> }) {
   const { personName, meta } = useMeta(); if (note.status === 'closed_unsigned') return null; const signed = Boolean(note.signed_at); const mine = note.author_id === meta.user.id; const waiting = note.status === 'pending_cosign';
   return (
     <section className="pl-signatures">
@@ -56,7 +56,7 @@ export function NoteSignatures({ note, cosigner, member }: { note: NoteRow; /** 
       <div>
         <div className={signed ? 'is-signed' : undefined}><b>{signed ? withCredentials(note.signer_name, note.signature_credentials) : withCredentials(personName(note.author_id), mine ? meta.membership.credentials : null)}</b><span>Author</span><span>{signed ? `Signed ${formatDateTime(note.signed_at)}` : 'Not signed'}</span></div>
         {(note.cosigned_at || waiting || cosigner) && <div className={note.cosigned_at ? 'is-signed' : undefined}><b>{note.cosigned_at ? withCredentials(note.cosigner_name, note.cosigner_credentials) : note._labels?.cosigner_id ?? cosigner ?? 'A supervisor'}</b><span>Co-signature</span><span>{note.cosigned_at ? `Signed ${formatDateTime(note.cosigned_at)}` : waiting ? 'Waiting' : 'After the author'}</span>{note.cosign_comment && <span>{note.cosign_comment}</span>}</div>}
-        {member.state && <SignatureLines lines={member.state.lines} may={member.state.may} />}
+        {member?.state && <SignatureLines lines={member.state.lines} may={member.state.may} />}
       </div>
     </section>
   );

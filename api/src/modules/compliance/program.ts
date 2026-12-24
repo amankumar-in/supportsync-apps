@@ -1,18 +1,21 @@
 // The compliance program: corrective actions, recurring duties, policies and their acknowledgments, legal holds, the
 // retention schedule and access reviews.
-import { randomUUID } from 'node:crypto';
-import { agencyToday } from '../../lib/agency-date.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, forbidden } from '../../lib/errors.js';
 import { query, queryAs } from '../../db/client.js';
+import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
+import { SENSITIVE_TAGS, TAG_KEYS, type SensitiveTag } from '../../platform/sensitive.js';
 import { aboutRow, covers } from '../../platform/holds.js';
 import { allObjects } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, num, pick, text } from '../../objects/helpers.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
-import { manages, tell, type Ask, type Step } from './flow.js';
+import { manages, type Ask, type Step } from './flow.js';
 import { classOf, periodText, type Term, type Unit } from './keeping.js';
 import { nextDuty } from './rules.js';
 import { officerFor } from './settings.js';
@@ -41,15 +44,65 @@ export async function actionTask(ctx: Ctx, r: RecordRow): Promise<void> {
 }
 
 // ---------- Duties ----------
-export async function completeDuty(ctx: Ctx, id: string, input: { done_on: string; note?: string | null }): Promise<RecordRow> {
+/** The recurring duties a compliance program usually has. The agency adds them with one click and changes what does not fit; none is a legal period. */
+export const STANDARD_DUTIES: Array<{ key: string; name: string; area: string; frequency: string; evidence: string; remind: number }> = [
+  { key: 'access_review', name: 'Review who has access', area: 'security', frequency: 'quarterly', evidence: 'Signed access review', remind: 14 },
+  { key: 'restore_drill', name: 'Test restoring from a backup', area: 'security', frequency: 'quarterly', evidence: 'Result of the test', remind: 14 },
+  { key: 'alert_test', name: 'Test the security alerts', area: 'security', frequency: 'quarterly', evidence: 'Result of the test', remind: 14 },
+  { key: 'contact_test', name: 'Test the incident contacts', area: 'privacy', frequency: 'yearly', evidence: 'Who answered, and when', remind: 14 },
+  { key: 'tabletop', name: 'Practice a privacy incident', area: 'privacy', frequency: 'yearly', evidence: 'Notes of the exercise', remind: 30 },
+  { key: 'risk_analysis', name: 'Security risk analysis', area: 'security', frequency: 'yearly', evidence: 'Signed risk analysis', remind: 60 },
+  { key: 'provider_review', name: 'Review outside service providers', area: 'privacy', frequency: 'yearly', evidence: 'List of providers with their agreements', remind: 30 },
+  { key: 'disposal_review', name: 'Review records due for disposal', area: 'privacy', frequency: 'yearly', evidence: 'Signed list of what was reviewed', remind: 30 },
+];
+defineAction({
+  name: 'add_standard_duties', title: 'Add the standard compliance duties', effect: 'change', permission: ['compliance.manage'], description: 'Adds the recurring duties most compliance programs have, such as access reviews, restore tests and the yearly risk analysis. Those on file are left as they are. The first date is one period from today.',
+  input: z.object({ assignee_id: z.string().min(1).max(80).describe('Who the duties are given to.') }),
+  run: async (ctx, i) => {
+    if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw fieldError('assignee_id', 'Assigned to: choose a person who works at the agency.');
+    const have = new Set((await query<{ standard_key: string }>(`select standard_key from o_compliance_duty where agency_id = $1 and deleted_at is null and standard_key is not null`, [ctx.agency.id])).map((r) => r.standard_key)); let added = 0; const today = agencyToday(ctx);
+    for (const d of STANDARD_DUTIES) if (!have.has(d.key)) { await sysCreate(ctx, 'compliance_duty', { name: d.name, area: d.area, frequency: d.frequency, evidence: d.evidence, remind_days: d.remind, standard_key: d.key, next_due: nextDuty(today, d.frequency, today), assignee_id: i.assignee_id, active: true }); added += 1; }
+    return { added };
+  },
+});
+export async function completeDuty(ctx: Ctx, id: string, input: { done_on: string; note?: string | null; document_id?: string | null }): Promise<RecordRow> {
   const r = await getRecord(ctx, 'compliance_duty', id);
   must(manages(ctx) || r.assignee_id === ctx.user.id, 'This duty is assigned to another person.');
   if (input.done_on > agencyToday(ctx)) throw badRequest('Completed date cannot be in the future.');
-  const due = String(r.next_due).slice(0, 10); const next = nextDuty(due, String(r.frequency), input.done_on);
-  await closeTask(ctx, `compliance_duty:${id}:${due}`);
-  const line = { due, done_on: input.done_on, by: ctx.user.name, note: input.note?.trim() || null, late: input.done_on > due };
-  return sysUpdate(ctx, 'compliance_duty', id, { last_done_on: input.done_on, completions: [line, ...((r.completions as unknown[]) ?? [])], ...(next ? { next_due: next } : { active: false }) }, 'Duty completed');
+  if (r.evidence && !input.document_id && !input.note?.trim()) throw fieldError('document_id', `This duty needs evidence: ${String(r.evidence)}. Add the file, or say where it is kept.`);
+  if (input.document_id && !(await query(`select 1 from o_document where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.document_id])).length) throw fieldError('document_id', 'The file was not found. Upload it again.');
+  return finishDuty(ctx, r, input);
 }
+async function finishDuty(ctx: Ctx, r: RecordRow, input: { done_on: string; note?: string | null; document_id?: string | null }): Promise<RecordRow> {
+  const due = String(r.next_due).slice(0, 10); const next = nextDuty(due, String(r.frequency), input.done_on);
+  await closeTask(ctx, `compliance_duty:${r.id}:${due}`); await closeTask(ctx, `compliance_duty:${r.id}:${due}:late`);
+  const line = { due, done_on: input.done_on, by: ctx.user.name, note: input.note?.trim() || null, document_id: input.document_id ?? null, late: input.done_on > due };
+  return sysUpdate(ctx, 'compliance_duty', r.id, { last_done_on: input.done_on, completions: [line, ...((r.completions as unknown[]) ?? [])], ...(next ? { next_due: next } : { active: false }) }, 'Duty completed');
+}
+
+// ---------- Calendar ----------
+export interface CalendarEntry { day: string; title: string; kind: string; owner: string | null; path: string; late: boolean; planned: boolean }
+defineAction({
+  name: 'show_compliance_calendar', title: 'Compliance calendar', effect: 'read', permission: ['compliance.manage'], description: 'What the compliance program has to do between two dates: duties with every repeat, policy reviews, chart audits, corrective action plans and the reviews of the retention schedule.',
+  input: z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('First day.'), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Last day, at most two years later.') }),
+  run: async (ctx, i) => {
+    if (i.to < i.from || Date.parse(i.to) - Date.parse(i.from) > 750 * 86_400_000) throw badRequest('Choose at most two years.'); const today = agencyToday(ctx); const out: CalendarEntry[] = [];
+    // What is late stays on the calendar in the first month until it is done.
+    const add = (day: string, x: Omit<CalendarEntry, 'day' | 'late'>) => { const late = !x.planned && day < today; if (day <= i.to && (day >= i.from || (late && i.from <= today))) out.push({ day, late, ...x }); };
+    for (const d of await query<{ id: string; name: string; frequency: string; next_due: string; owner: string | null }>(`select d.id, d.name, d.frequency, d.next_due::text as next_due, u.name as owner from o_compliance_duty d left join "user" u on u.id = d.assignee_id where d.agency_id = $1 and d.deleted_at is null and d.active is not false`, [ctx.agency.id])) {
+      add(d.next_due, { title: d.name, kind: 'Duty', owner: d.owner, path: `/o/compliance_duty/${d.id}`, planned: false });
+      for (let day = nextDuty(d.next_due, d.frequency, d.next_due); day && day <= i.to; day = nextDuty(day, d.frequency, day)) add(day, { title: d.name, kind: 'Duty', owner: d.owner, path: `/o/compliance_duty/${d.id}`, planned: true });
+    }
+    const rest = await query<{ day: string; title: string; kind: string; owner: string | null; path: string }>(`select x.day::text as day, x.title, x.kind, x.path, u.name as owner from (
+        select review_due as day, name as title, 'Policy review' as kind, assignee_id, '/o/policy/' || id as path from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and review_due is not null
+        union all select due_on, name, 'Chart audit', assignee_id, '/compliance/audits/' || id from o_chart_audit where agency_id = $1 and deleted_at is null and status = 'open' and due_on is not null
+        union all select next_on, name, 'Chart audit', reviewer_id, '/o/chart_checklist/' || id from o_chart_checklist where agency_id = $1 and deleted_at is null and active is not false and frequency is not null and next_on is not null
+        union all select due_on, name, 'Corrective action plan', assignee_id, '/compliance/plans/' || id from o_corrective_plan where agency_id = $1 and deleted_at is null and status = 'open'
+      ) x left join "user" u on u.id = x.assignee_id where x.day <= $2::date`, [ctx.agency.id, i.to]);
+    for (const x of rest) add(x.day, { title: x.title, kind: x.kind, owner: x.owner, path: x.path, planned: false });
+    return { today, entries: out.sort((a, b) => a.day.localeCompare(b.day) || a.title.localeCompare(b.title)) };
+  },
+});
 
 // ---------- Policies ----------
 export async function publishPolicy(ctx: Ctx, id: string, input: { effective_on: string; reack: boolean }): Promise<RecordRow> {
@@ -148,31 +201,61 @@ export async function retentionExtras(ctx: Ctx, r: RecordRow) {
 }
 
 // ---------- Access reviews ----------
-export interface ReviewedPerson { user_id: string; name: string; role: string; special: string[]; last_seen: string | null; decision: 'keep' | 'change' | null; note: string | null }
+/** Access that ends by itself: an approval for a sensitive tag with a last day, or an emergency opening still running. */
+export interface Grant { what: string; ends_on: string; past: boolean }
+export interface ReviewedPerson { user_id: string; name: string; role: string; programs?: string[]; special: string[]; tags?: string[]; grants?: Grant[]; flags?: string[]; last_seen: string | null; decision: 'keep' | 'change' | 'remove' | null; note: string | null }
+export const NO_SIGN_IN_DAYS = 60; export const TAG_UNUSED_DAYS = 90;
 export async function startAccessReview(ctx: Ctx): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
   if ((await query(`select 1 from o_access_review where agency_id = $1 and deleted_at is null and signed_at is null`, [ctx.agency.id])).length) throw conflict('An access review is already open.');
-  const rows = await queryAs<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>('sign-in', 
-    `select m.user_id, u.name, r.name as role, r.permissions, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
+  const today = agencyToday(ctx); const at = now(); const ago = (days: number) => new Date(at.getTime() - days * 86_400_000);
+  const rows = await queryAs<{ user_id: string; name: string; role: string; role_id: string; permissions: string[]; last_seen: Date | null; since: Date }>('sign-in',
+    `select m.user_id, u.name, r.name as role, r.id as role_id, r.permissions, m.created_at as since, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
+  const [approvals, openings, used, emergencies, programs] = await Promise.all([
+    query<{ tag: SensitiveTag; role_id: string | null; user_id: string | null; approved: boolean; ends_on: string | null; decided_at: Date }>(`select tag, role_id, user_id, approved, ends_on::text as ends_on, decided_at from tag_approval where agency_id = $1 and ended_at is null`, [ctx.agency.id]),
+    query<{ user_id: string }>(`select distinct user_id from tag_opening where agency_id = $1 and used_at >= $2`, [ctx.agency.id, ago(TAG_UNUSED_DAYS)]),
+    query<{ user_id: string; at: Date }>(`select user_id, max(at) as at from audit_log where agency_id = $1 and user_id is not null group by 1`, [ctx.agency.id]),
+    query<{ user_id: string; expires_at: Date }>(`select user_id, max(expires_at) as expires_at from emergency_access where agency_id = $1 and ended_at is null and expires_at > $2 group by 1`, [ctx.agency.id, at]),
+    query<{ user_id: string; names: string[] }>(`select sp.user_id, array_agg(p.name order by p.name) as names from o_staff_profile sp join o_program p on p.agency_id = sp.agency_id and p.deleted_at is null and coalesce(sp.program_ids, '[]'::jsonb) ? p.id::text where sp.agency_id = $1 and sp.deleted_at is null group by 1`, [ctx.agency.id]),
+  ]);
   const watched = ['phi.sensitive', 'phi.break_glass', 'data.export', 'compliance.manage', 'audit.view'];
-  const people: ReviewedPerson[] = rows.map((p) => ({ user_id: p.user_id, name: p.name, role: p.role, special: watched.filter((w) => p.permissions.includes(w)), last_seen: p.last_seen?.toISOString() ?? null, decision: null, note: null }));
-  return sysCreate(ctx, 'access_review', { started_on: agencyToday(ctx), reviewer_id: ctx.user.id, people, people_count: people.length, change_count: 0 });
+  const people: ReviewedPerson[] = rows.map((p) => {
+    const seen = [p.last_seen, used.find((x) => x.user_id === p.user_id)?.at ?? null].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const own = TAG_KEYS.map((tag) => approvals.find((a) => a.tag === tag && a.user_id === p.user_id) ?? approvals.find((a) => a.tag === tag && a.role_id === p.role_id)).filter((a): a is (typeof approvals)[number] => a?.approved === true);
+    const emergency = emergencies.find((x) => x.user_id === p.user_id);
+    const grants: Grant[] = [...own.filter((a) => a.ends_on).map((a) => ({ what: SENSITIVE_TAGS[a.tag], ends_on: a.ends_on!, past: a.ends_on! < today })), ...(emergency ? [{ what: 'Emergency access', ends_on: dayIn(ctx.agency.timezone, emergency.expires_at), past: false }] : [])];
+    const long = own.filter((a) => a.decided_at <= ago(TAG_UNUSED_DAYS));
+    const flags = [
+      ...((seen ?? p.since) < ago(NO_SIGN_IN_DAYS) ? [seen ? `No sign-in for ${NO_SIGN_IN_DAYS} days` : 'Never signed in'] : []), ...(grants.some((g) => g.past) ? ['Access past its end date'] : []),
+      ...(long.length && !openings.some((o) => o.user_id === p.user_id) ? [`Sensitive records not opened for ${TAG_UNUSED_DAYS} days`] : []),
+    ];
+    return { user_id: p.user_id, name: p.name, role: p.role, programs: programs.find((x) => x.user_id === p.user_id)?.names ?? [], special: watched.filter((w) => p.permissions.includes(w) || p.permissions.includes('*')), tags: own.map((a) => SENSITIVE_TAGS[a.tag]), grants, flags, last_seen: seen?.toISOString() ?? null, decision: null, note: null };
+  });
+  // Those with something to look at come first.
+  people.sort((a, b) => (b.flags!.length ? 1 : 0) - (a.flags!.length ? 1 : 0) || a.name.localeCompare(b.name));
+  return sysCreate(ctx, 'access_review', { started_on: today, reviewer_id: ctx.user.id, people, people_count: people.length, change_count: 0, remove_count: 0 });
 }
-export async function decideAccess(ctx: Ctx, id: string, userId: string, decision: 'keep' | 'change', note: string | null): Promise<RecordRow> {
+export async function decideAccess(ctx: Ctx, id: string, userId: string, decision: 'keep' | 'change' | 'remove', note: string | null): Promise<RecordRow> {
+  must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
   const r = await getRecord(ctx, 'access_review', id);
   if (r.signed_at) throw conflict('This access review is signed.');
   if (userId === ctx.user.id) throw badRequest('Another person must review your own access.');
-  if (decision === 'change' && !note?.trim()) throw badRequest('Say what must change.');
+  if (decision !== 'keep' && !note?.trim()) throw badRequest(decision === 'remove' ? 'Say why the access must end.' : 'Say what must change.');
   const people = (r.people as ReviewedPerson[]).map((p) => (p.user_id === userId ? { ...p, decision, note: note?.trim() || null } : p));
-  return sysUpdate(ctx, 'access_review', id, { people, change_count: people.filter((p) => p.decision === 'change').length }, 'Access reviewed');
+  return sysUpdate(ctx, 'access_review', id, { people, change_count: people.filter((p) => p.decision === 'change').length, remove_count: people.filter((p) => p.decision === 'remove').length }, 'Access reviewed');
 }
+/** What was signed, in one fixed order, so that the same review always has the same fingerprint. */
+export const reviewFingerprint = (number: unknown, people: ReviewedPerson[], signer: string, at: string): string => createHash('sha256').update(JSON.stringify([String(number), signer, at, people.map((p) => [p.user_id, p.name, p.role, p.programs ?? [], p.special, p.tags ?? [], (p.grants ?? []).map((g) => [g.what, g.ends_on]), p.flags ?? [], p.last_seen, p.decision, p.note])])).digest('hex');
 export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot sign an access review.');
   const r = await getRecord(ctx, 'access_review', id); const people = r.people as ReviewedPerson[];
   if (r.signed_at) throw conflict('This access review is signed.');
   const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on everyone first (${left} left).`);
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and x.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
-  for (const p of people.filter((x) => x.decision === 'change')) await createTask(ctx, { subject: `Change access for ${p.name}`, assignee_id: admin?.user_id ?? ctx.user.id, due_date: null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: 'high' });
-  return sysUpdate(ctx, 'access_review', id, { signed_at: now().toISOString(), signer_name: ctx.user.name }, 'Access review signed');
+  for (const p of people.filter((x) => x.decision === 'change' || x.decision === 'remove')) await createTask(ctx, { subject: `${p.decision === 'remove' ? 'Remove' : 'Change'} access for ${p.name}`, assignee_id: admin?.user_id ?? ctx.user.id, due_date: p.decision === 'remove' ? agencyToday(ctx) : null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: p.decision === 'remove' ? 'urgent' : 'high' });
+  const at = now().toISOString();
+  const saved = await sysUpdate(ctx, 'access_review', id, { signed_at: at, signer_name: ctx.user.name, fingerprint: reviewFingerprint(r.number, people, ctx.user.name, at) }, 'Access review signed');
+  // The signed review is the evidence of the recurring duty, so nobody records the same work twice.
+  for (const d of await query<{ id: string }>(`select id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and standard_key = 'access_review'`, [ctx.agency.id])) await finishDuty(ctx, await getRecord(ctx, 'compliance_duty', d.id, { system: true }), { done_on: agencyToday(ctx), note: `Access review ${String(r.number)}` });
+  return saved;
 }
-void tell;
