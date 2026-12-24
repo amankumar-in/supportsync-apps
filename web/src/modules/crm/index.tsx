@@ -7,7 +7,7 @@ import { HiddenLeads } from './HiddenLeads';
 import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility } from './LeadSide';
-import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
+import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam, ReferralVolume } from './PartnerTabs';
 import { Relationships } from './Relationships';
 import { RestrictedLeads } from './RestrictedLeads';
 
@@ -25,7 +25,7 @@ registerRecordLayout('organization', [
 ]);
 registerRecordExtras('contact', (record) => ({
   actions: record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null,
-  tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }], side: <CampaignsOf object="contact" id={record.id} />,
+  tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }, ...(record.type === 'referral_partner' ? [{ key: 'referrals', label: 'Referrals', children: <ReferralVolume record={record} of="contact" /> }] : [])], side: <CampaignsOf object="contact" id={record.id} />,
 }));
 registerRecordExtras('campaign', (record) => ({ tabs: [{ key: 'people', label: 'People', children: <CampaignPeople campaign={record} /> }, { key: 'results', label: 'Results', children: <CampaignResults campaign={record} /> }] }));
 registerRecordLayout('campaign', [

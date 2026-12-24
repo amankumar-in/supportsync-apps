@@ -26,6 +26,7 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), project_id uuid not null references ob_project(id) on delete cascade, key text, stage text not null, stage_position integer not null, position integer not null,
      title text not null, description text, side text not null, link text, auto_key text, required boolean not null default true, assignee_name text, assignee_email text, due_on date,
      status text not null default 'not_started', completed_at timestamptz, completed_by text, automatic boolean not null default false, updated_at timestamptz not null)`,
+  `alter table ob_project add column if not exists handover jsonb`,
   `create index if not exists ob_task_project_idx on ob_task (project_id, stage_position, position)`,
   `create table if not exists ob_note (id uuid primary key default gen_random_uuid(), project_id uuid not null references ob_project(id) on delete cascade, task_id uuid references ob_task(id) on delete cascade, at timestamptz not null, by_name text not null, side text not null, internal boolean not null default false, body text not null)`,
   // Plans made before these two steps opened the right page.
@@ -49,7 +50,7 @@ export async function saveTemplate(stages: TemplateStage[], operator: Operator):
 const SELECT = `select p.*, a.name as agency_name, a.settings, a.timezone, u.name as owner_name from ob_project p join agency a on a.id = p.agency_id left join "user" u on u.id = p.owner_id`;
 const tasksOf = (projectId: string) => query<TaskRow>(`select * from ob_task where project_id = $1 order by stage_position, position, due_on`, [projectId]);
 
-export async function startProject(input: { agencyId: string; startOn?: string | null; targetOn?: string | null; ownerId?: string | null; contactName?: string | null; contactEmail?: string | null }, operator: Operator): Promise<string> {
+export async function startProject(input: { agencyId: string; startOn?: string | null; targetOn?: string | null; ownerId?: string | null; contactName?: string | null; contactEmail?: string | null; handover?: unknown }, operator: Operator): Promise<string> {
   const [has] = await query<{ id: string }>(`select id from ob_project where agency_id = $1`, [input.agencyId]);
   if (has) return has.id;
   const template = await getTemplate();
@@ -64,8 +65,8 @@ export async function startProject(input: { agencyId: string; startOn?: string |
   };
   const goLiveDay = template.flatMap((s) => s.tasks).find((x) => x.auto === 'production_on')?.day ?? last;
   const id = await transaction(async (q) => {
-    const [row] = await q<{ id: string }>(`insert into ob_project (agency_id, started_on, target_on, owner_id, contact_name, contact_email, token, created_at, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-      [input.agencyId, start, input.targetOn || addBusinessDays(start, goLiveDay, calendar), input.ownerId ?? operator.user.id, input.contactName ?? null, input.contactEmail ?? null, randomBytes(24).toString('base64url'), now(), operator.user.id]);
+    const [row] = await q<{ id: string }>(`insert into ob_project (agency_id, started_on, target_on, owner_id, contact_name, contact_email, token, created_at, created_by, handover) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      [input.agencyId, start, input.targetOn || addBusinessDays(start, goLiveDay, calendar), input.ownerId ?? operator.user.id, input.contactName ?? null, input.contactEmail ?? null, randomBytes(24).toString('base64url'), now(), operator.user.id, input.handover ? JSON.stringify(input.handover) : null]);
     for (const [si, stage] of template.entries()) for (const [ti, x] of stage.tasks.entries()) {
       await q(`insert into ob_task (project_id, key, stage, stage_position, position, title, description, side, link, auto_key, required, assignee_name, assignee_email, due_on, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [row!.id, x.key, stage.name, si, ti, x.title, x.description ?? null, x.side, x.link ?? null, x.auto ?? null, x.required !== false, x.side === 'client' ? input.contactName ?? null : null, x.side === 'client' ? input.contactEmail ?? null : null, due(x.day), now()]);
@@ -113,7 +114,7 @@ function present(project: ProjectRow, tasks: TaskRow[]) {
   const counted = tasks.filter((x) => x.status !== 'not_needed');
   const done = counted.filter((x) => x.status === 'done').length;
   const late = tasks.filter((x) => isOpen(x.status) && x.due_on && x.due_on < today);
-  const { settings: _settings, token: _token, ...rest } = project;
+  const { settings: _settings, token: _token, handover: _handover, ...rest } = project as ProjectRow & { handover?: unknown };
   return { ...rest, kind: platformInfo({ settings: project.settings }).kind, health: projectHealth(tasks, project.target_on, today, project.status === 'complete'), done, total: counted.length, late: late.length, late_client: late.filter((x) => x.side === 'client').length, next: tasks.find((x) => isOpen(x.status)) ?? null, stage: tasks.find((x) => isOpen(x.status))?.stage ?? null, today };
 }
 
@@ -136,7 +137,7 @@ export async function projectView(where: { agencyId?: string; token?: string }, 
   if (project.status === 'active') await refreshProject(project.id, project.agency_id);
   const tasks = await tasksOf(project.id);
   const notes = await query<{ id: string; task_id: string | null; at: Date; by_name: string; side: Side; internal: boolean; body: string }>(`select id, task_id, at, by_name, side, internal, body from ob_note where project_id = $1 and ($2 or not internal) order by at desc limit 300`, [project.id, side === 'supportsync']);
-  return { project: present(project, tasks), tasks, notes, link: side === 'supportsync' && project.token ? `${publicBaseUrl()}/onboarding/${project.token}` : null };
+  return { project: present(project, tasks), tasks, notes, handover: side === 'supportsync' ? (project as { handover?: unknown }).handover ?? null : null, link: side === 'supportsync' && project.token ? `${publicBaseUrl()}/onboarding/${project.token}` : null };
 }
 export const projectByToken = (token: string) => find({ token });
 export const hasProject = async (agencyId: string) => (await query(`select 1 from ob_project where agency_id = $1 and status <> 'complete'`, [agencyId])).length > 0;

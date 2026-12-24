@@ -195,6 +195,7 @@ function Onboarding({ id, manage, onQuestionnaire }: { id: string; manage: boole
                 {!dialog && <Problem error={problem} />}
                 {p.status === 'on_hold' && <Alert type="warning" showIcon className="ss-gap-bottom" title={`On hold${p.hold_reason ? `: ${p.hold_reason}` : ''}`} />}
                 <PlanSummary view={data as ProjectView} />
+                {(data as ProjectView).handover && <Card size="small" title="From sales" className="ss-gap-bottom"><Descriptions size="small" column={1} items={(data as ProjectView).handover!.items.map(([label, said]) => ({ key: label, label, children: said }))} /></Card>}
                 {(data as ProjectView).link && <Card size="small" className="ss-gap-bottom"><CopyLink label="Onboarding link for the client" url={(data as ProjectView).link!} />{manage && <Button type="link" size="small" onClick={() => void save(base, 'PATCH', { new_link: true }, 'New link created')}>Replace link</Button>}</Card>}
                 <PlanBoard view={data as ProjectView} side="supportsync" onQuestionnaire={onQuestionnaire} actions={{ changeTask: (task, patch) => direct(`/tasks/${task}`, 'PATCH', patch), addNote: (n) => direct('/notes', 'POST', n), ...(manage ? { addTask: (t) => direct('/tasks', 'POST', t), removeTask: (t) => direct(`/tasks/${t}`, 'DELETE') } : {}) }} />
                 <Section title="Comments"><Comments staff notes={(data as ProjectView).notes.filter((n) => !n.task_id)} onAdd={(body, internal) => direct('/notes', 'POST', { body, internal })} /></Section>

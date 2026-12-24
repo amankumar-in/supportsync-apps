@@ -59,6 +59,12 @@ export const openFor = (agency: AgencyLike, module: string, day: string): boolea
 
 export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'switched_off'; message: string }
 const READS = /\.view$/;
+/** SupportSync's own sales workspace (SCRM-014): it holds business contacts, so it has no record types about members, coverage, referrals or care. */
+const COMPANY_CLOSED = new Set(['care', 'clinical', 'billing', 'foster', 'exchange']);
+export const isCompanyAgency = (agency: { settings?: Record<string, unknown> | null }) => (agency.settings?.platform as { company?: boolean } | undefined)?.company === true;
+export function closedInCompany(key: string): boolean { const def = getObject(key); return Boolean(def && (COMPANY_CLOSED.has(def.group) || def.fields.some((f) => f.key === 'member_id' && f.required))); }
+/** Whether a record of this type would be about a member, which the sales workspace never stores. Libraries of those areas hold nobody and may be seeded. */
+export const holdsMember = (key: string): boolean => key === 'member' || key === 'referral' || Boolean(getObject(key)?.fields.some((f) => f.key === 'member_id' && f.required));
 /** What stays possible whatever is off: seeing sensitive records with the right to, consent and records requests, holds, the audit trail and the agency's own export. */
 const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || p === 'data.export';
 const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };
@@ -81,6 +87,7 @@ export const STATUSES = { active: 'Active', read_only: 'Read-only', suspended: '
 export function heldPermissions(agency: AgencyLike, permissions: Iterable<string>, readOnly: string | null = null): { permissions: Set<string>; withheld: Map<string, Why> } {
   const all = new Set(permissions); const withheld = new Map<string, Why>(); const take = (p: string, why: Why) => { withheld.set(p, why); all.delete(p); }; const reason = (agency.settings?.platform as { suspendedReason?: string } | undefined)?.suspendedReason; const seen = new Map<string, Holding>(); const packed = Boolean(entitlementsOf(agency));
   for (const p of [...all]) {
+    if (isCompanyAgency(agency) && closedInCompany(p.slice(0, p.indexOf('.')))) { take(p, { code: 'not_in_package', message: 'The sales workspace holds no member information.' }); continue; }
     const m = moduleOfPermission(p); if (FLOOR(p)) continue;
     if (readOnly && !READS.test(p)) { take(p, { code: 'switched_off', message: readOnly }); continue; }
     if (agency.status === 'read_only' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is read-only.${reason ? ` ${reason}` : ''}` }); continue; }

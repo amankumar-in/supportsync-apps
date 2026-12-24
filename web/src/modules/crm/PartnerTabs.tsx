@@ -29,8 +29,8 @@ interface Volume { exact: boolean; quarters: Array<{ start: string; band: string
 const monthOf = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const quarter = (start: string) => `Q${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1} ${start.slice(0, 4)}`;
 
-function ReferralVolume({ record }: { record: RecordRow }) {
-  const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', { organization_id: record.id }) }); const v = q.data;
+export function ReferralVolume({ record, of = 'organization' }: { record: RecordRow; of?: 'organization' | 'contact' }) {
+  const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', of === 'contact' ? { contact_id: record.id } : { organization_id: record.id }) }); const v = q.data;
   const words = (x: { band: string; count?: number }) => (x.count === undefined ? option('referral_volume', x.band)?.label ?? x.band : x.count.toLocaleString('en-US'));
   return (
     <Section title="Referral volume" className="crm-tab">

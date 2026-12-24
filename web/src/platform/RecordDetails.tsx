@@ -1,5 +1,5 @@
 // The fields of a record: the filled ones, by section, each changed where it stands (precedent: Salesforce inline edit). The form in Edit holds the same rules.
-import { youngerThan } from '../lib/format';
+import { formatDateTime, youngerThan } from '../lib/format';
 import { App, Button, Collapse, Descriptions, Tooltip, Typography } from 'antd';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
@@ -69,6 +69,17 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
 }
 
 /** `said`: fields the page's own head already states. */
+/** When the record was made and last changed, by whom, and the ID that never changes (SCRM-012). */
+function Stamps({ record }: { record: RecordRow }) {
+  const by = (key: 'created_by' | 'updated_by') => (record._labels as Record<string, string> | undefined)?.[key];
+  const line = (word: string, at: unknown, who: string | undefined) => (at ? `${word} ${formatDateTime(String(at))}${who ? ` by ${who}` : ''}` : null);
+  return (
+    <Typography.Paragraph type="secondary" className="ss-gap-top">
+      {[line('Created', record.created_at, by('created_by')), line('Last changed', record.updated_at, by('updated_by'))].filter(Boolean).join('. ')}. Record ID <Typography.Text type="secondary" copyable>{record.id}</Typography.Text>
+    </Typography.Paragraph>
+  );
+}
+
 export function RecordDetails({ def, record, said = [], canEdit, onOwner }: { def: ObjectDef; record: RecordRow; said?: string[]; canEdit: boolean; onOwner: () => void }) {
   const { can } = useMeta(); const [all = false, setAll] = usePreference<boolean>('show_empty_fields');
   const left = sectionsOf(def, record, can).map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) }));
@@ -101,6 +112,7 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner }: { de
         }))}
       />
       {empty > 0 && !def.kept && <Button type="text" className="rd-empty" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}
+      <Stamps record={record} />
     </>
   );
 }

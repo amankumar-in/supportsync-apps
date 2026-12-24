@@ -3,10 +3,11 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, fieldError, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, forbidden, logFailure, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
-import { agencyPicklists } from '../../platform/engine.js';
+import { agencyPicklists, updateRecord } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
 import { getPicklist, slug } from '../../platform/registry.js';
 import { latestNumber, refuseStale } from '../../platform/setup-history.js';
 import type { PicklistOption } from '../../platform/types.js';
@@ -88,6 +89,27 @@ defineAction({
     if (by_label) return save(ctx, key, [...options].sort((a, b) => Number(/^other\b/i.test(a.label)) - Number(/^other\b/i.test(b.label)) || a.label.localeCompare(b.label)));
     const wanted = values ?? []; const moved = wanted.map((v) => options.find((o) => o.value === v)); if (!wanted.length || new Set(wanted).size !== wanted.length || moved.some((o) => !o)) throw conflict('The list changed since you opened it. Reload and try again.');
     let n = 0; return save(ctx, key, options.map((o) => (wanted.includes(o.value) ? moved[n++]! : o)));
+  },
+});
+// SCRM-173: before a value is retired its records can be moved to another one, each through the engine, so rules and the audit trail see it.
+defineAction({
+  name: 'replace_picklist_value', title: 'Replace a picklist value on records', effect: 'final', permission, description: 'Puts another value of the list on every record that holds this value. Stages are changed on the records themselves.',
+  input: z.object({ key: KEY, value: VALUE, with: VALUE.describe('The active value the records get.') }),
+  run: async (ctx, i) => {
+    if (STAGE_LISTS[i.key]) throw badRequest('A stage is changed on the records themselves.');
+    const list = await listOf(ctx, i.key); const from = list.options.find((o) => o.value === i.value); const to = list.options.find((o) => o.value === i.with);
+    if (!from) throw notFound('Value'); if (!to || to.active === false || to.value === from.value) throw fieldError('with', 'Choose another active value.');
+    let changed = 0; let left = 0;
+    for (const { object, field } of await fieldsWith(ctx.agency.id, i.key)) {
+      const many = field.type === 'multipicklist'; const column = field.custom ? (many ? `t.custom->'${field.key}'` : `t.custom->>'${field.key}'`) : `t."${field.key}"`;
+      const has = many ? (field.custom ? `${column} ? $2` : `$2 = any(${column})`) : `${column} = $2`;
+      const rows = await query<{ id: string; held: unknown }>(`select t.id, ${column} as held from ${tableOf(object.key)} t where t.agency_id = $1 and t.deleted_at is null and ${has}`, [ctx.agency.id, from.value]);
+      for (const row of rows) {
+        const next = many ? [...new Set((row.held as string[]).map((v) => (v === from.value ? to.value : v)))] : to.value;
+        try { await updateRecord(ctx, object.key, row.id, { [field.key]: next }, { system: true, quiet: true, reason: `Picklist value ${from.label} replaced by ${to.label}` }); changed++; } catch (error) { left++; logFailure('Replacing a picklist value on one record')(error); }
+      }
+    }
+    return { changed, left };
   },
 });
 defineAction({
