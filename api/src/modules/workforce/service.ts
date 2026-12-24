@@ -967,7 +967,24 @@ export async function runWorkforceReminders(): Promise<number> {
       const step = left < 0 ? 0 : [...settings.trainingReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'training', String(a.id), `${due}:${step}`))) continue;
       await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${count(left, 'day')}: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
+      // The supervisor is copied at the last reminder before the due date, and again once it is overdue (WORK-088).
+      if (left >= 0 && step === Math.min(...settings.trainingReminderDays)) await tell(agency.id, a.supervisor_id as string | null, 'Training is almost due for a staff member you supervise', `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix');
       if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
+    }
+    // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
+    const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
+      `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and r.key = 'trainee' join "user" u on u.id = s.supervisee_id
+        where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
+      [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
+    for (const p of ending) {
+      const left = daysBetween(today, p.ends);
+      const step = [...settings.placementReminderDays].sort((x, y) => x - y).find((d) => left <= d);
+      if (step === undefined || !(await once(agency.id, 'placement', p.user_id, `${p.ends}:${step}`))) continue;
+      const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status = 'active'`, [agency.id]);
+      for (const who of new Set([p.user_id, ...p.supervisors, ...admins.map((a) => a.user_id)])) {
+        await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${p.ends}. Sign-in is turned off after that day unless the placement is extended.`, '/workforce/supervision'); sent += 1;
+      }
     }
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);

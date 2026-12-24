@@ -16,6 +16,8 @@ export interface WorkforceSettings {
   credentialRules: Record<string, CredentialRule>;
   /** Days before a training is due when the learner is reminded. Research default, not confirmed. */
   trainingReminderDays: number[];
+  /** Days before a trainee's placement ends when the trainee, supervisor and agency admins are warned. Research default, not confirmed. */
+  placementReminderDays: number[];
   /** Days an uploaded certificate that waits for verification keeps access open. Research default, not confirmed. */
   pendingCertificateGraceDays: number;
   /** Days between CAQH profile attestations. No value is assumed until the agency enters one. */
@@ -43,14 +45,14 @@ export interface WorkforceSettings {
 }
 
 export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
-  reminderDays: [90, 60, 30, 7], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14,
+  reminderDays: [90, 60, 30, 7], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], placementReminderDays: [30, 14, 3], pendingCertificateGraceDays: 14,
   caqhAttestationDays: null, recredentialMonths: 36, screeningEveryDays: 30, screeningLists: ['oig_leie', 'sam', 'medi_cal_suspended'],
   supervisionCategories: ['individual_supervision', 'group_supervision'], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null, supervisionRules: {}, supervisionSetting: null, scope: {}, timeOffNeedsApproval: true, confirmations: {},
 };
 
 /** Settings whose values came from research or are proposals: each shows "not confirmed" until confirmed. */
 export const CONFIRMABLE: Record<string, string> = {
-  reminderDays: 'Credential reminder lead times', trainingReminderDays: 'Training reminder lead times', pendingCertificateGraceDays: 'Days a certificate waiting for verification keeps access open',
+  reminderDays: 'Credential reminder lead times', trainingReminderDays: 'Training reminder lead times', placementReminderDays: 'Placement end warning lead times', pendingCertificateGraceDays: 'Days a certificate waiting for verification keeps access open',
   caqhAttestationDays: 'Days between CAQH attestations', recredentialMonths: 'Months between recredentialing reviews', screeningEveryDays: 'Days between exclusion checks',
   supervisionHours: 'Weekly supervision figures', credentialRules: 'What an expired credential blocks',
 };

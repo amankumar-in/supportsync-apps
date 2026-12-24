@@ -53,14 +53,14 @@ export async function peopleRoutes(app: FastifyInstance) {
   // Credentials, exclusion checks, payer enrollment.
   app.get('/api/workforce/credentials', async (request) => {
     const ctx = await requireMember(request);
-    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage')) throw forbidden();
+    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage') && !ctx.can('credentialing.read')) throw forbidden();
     return people.credentialDashboard(ctx);
   });
   app.post<{ Params: { id: string } }>('/api/workforce/credentials/:id/verify', async (request) =>
     people.verifyCredential(await requireMember(request), idParam.parse(request.params).id, z.object({ verified: z.boolean(), source: z.string().max(300).nullish(), expiry_date: day.nullish(), license_type: z.enum(LICENSE_TYPES).nullish(), license_standing: z.enum(['licensed', 'waivered', 'registered', 'clinical_trainee']).nullish() }).parse(request.body)));
   app.get('/api/workforce/screening', async (request) => {
     const ctx = await requireMember(request);
-    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage')) throw forbidden();
+    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage') && !ctx.can('credentialing.read')) throw forbidden();
     return people.screeningOverview(ctx);
   });
   app.post('/api/workforce/screening/round', async (request) =>
@@ -71,7 +71,7 @@ export async function peopleRoutes(app: FastifyInstance) {
     people.reviewScreening(await requireMember(request), idParam.parse(request.params).id, z.object({ result: z.enum(['not_a_match', 'confirmed_match']), note: z.string().max(1000) }).parse(request.body)));
   app.get('/api/workforce/enrollments', async (request) => {
     const ctx = await requireMember(request);
-    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage')) throw forbidden();
+    if (!ctx.can('credentialing.manage') && !ctx.can('workforce.manage') && !ctx.can('credentialing.read')) throw forbidden();
     return people.enrollmentDashboard(ctx);
   });
 
@@ -154,7 +154,7 @@ export async function peopleRoutes(app: FastifyInstance) {
     if (!ctx.can('workforce.manage') && !ctx.can('credentialing.manage') && !ctx.can('training.manage')) throw forbidden();
     const days = z.array(z.number().int().min(0).max(365)).min(1).max(6);
     const body = z.object({
-      reminderDays: days, credentialRules: z.record(z.string().max(60), z.enum(['warn', 'block_schedule', 'block_sign', 'block_both'])), trainingReminderDays: days,
+      reminderDays: days, credentialRules: z.record(z.string().max(60), z.enum(['warn', 'block_schedule', 'block_sign', 'block_both'])), trainingReminderDays: days, placementReminderDays: days,
       pendingCertificateGraceDays: z.number().int().min(0).max(365), caqhAttestationDays: z.number().int().min(1).max(730).nullable(), recredentialMonths: z.number().int().min(1).max(120).nullable(),
       screeningEveryDays: z.number().int().min(1).max(365), screeningLists: z.array(z.string().max(60)).max(10), supervisionCategories: z.array(z.string().max(60)).max(20),
       minSupervisionHoursPerWeek: z.number().min(0).max(40).nullable(), maxWorkHoursPerWeek: z.number().min(0).max(100).nullable(), timeOffNeedsApproval: z.boolean(), scope: z.partialRecord(z.enum(SCOPE_LEVELS), z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4,7}$/, 'Choose procedure codes.')).min(1).max(300)), supervisionSetting: z.enum(['exempt', 'non_exempt']).nullable(), supervisionRules: z.record(z.string().max(60), z.object({ min: z.number().min(0).max(40).nullable(), max: z.number().min(0).max(100).nullable() })),

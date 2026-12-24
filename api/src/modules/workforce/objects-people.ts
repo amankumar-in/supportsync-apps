@@ -168,7 +168,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Override', columns: 3, fields: ['number', 'user_id', 'item', 'ends_on', 'approved_by', 'reason'] }],
   listColumns: ['number', 'user_id', 'item', 'ends_on', 'approved_by'],
   defaultSort: { field: 'ends_on', dir: 'desc' },
-  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null : `t.user_id = ${param(ctx.user.id)}`),
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('credentialing.read') ? null : `t.user_id = ${param(ctx.user.id)}`),
   hooks: {
     beforeSave: async (ctx, next) => {
       if (next.user_id === ctx.userId) throw badRequest('Another staff member approves an override for you.');
@@ -206,7 +206,7 @@ defineObject({
   defaultSort: { field: 'expiry_date', dir: 'asc' },
   // A person sees their own items and those of the people they supervise. Background and health checks are among
   // them, so the whole list is for the people who manage credentialing or staff records.
-  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('credentialing.read') ? null
     : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null))`),
   hooks: {
     beforeSave: async (ctx, next, existing) => {
