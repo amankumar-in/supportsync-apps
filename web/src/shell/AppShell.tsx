@@ -1,3 +1,4 @@
+import { lockScreen } from '../lib/lock';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
