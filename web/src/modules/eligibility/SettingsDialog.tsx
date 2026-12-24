@@ -13,7 +13,7 @@ import { errorText } from './shared';
 /** Loss of coverage, a change of plan and payers that disagree always need a decision. */
 const QUIET = ['coverage_end_date', 'regained_coverage', 'new_other_coverage', 'medicare_started', 'medicare_ended', 'share_of_cost', 'details', 'not_verified', 'plan_file_ended'];
 const clock = (h: number) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`; const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: clock(h) }));
-const EVERY = [{ value: 'none', label: 'No run of its own' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'before_visit', label: 'Before a visit' }];
+const EVERY = [{ value: 'none', label: 'No separate schedule' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'before_visit', label: 'Before a visit' }];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, value) => ({ value, label }));
 interface RuleForm { id?: string; payer_id?: string; program_id?: string | null; every?: string; day?: number | null; days_before?: number | null; hour?: number; interval_days?: number | null; on?: boolean }
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
