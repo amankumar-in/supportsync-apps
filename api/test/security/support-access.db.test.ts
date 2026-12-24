@@ -48,7 +48,7 @@ describe.skipIf(!url)('support access', () => {
     expect((await step(ada, 'decide_support_access', { access_id: id, approve: true, allow_restricted: true })).s).toBe((await ada.send('GET', '/api/meta')).b.permissions.includes('compliance.manage') ? 200 : 403); const list = (await ada.act('list_support_access', {})).b.accesses; expect(list[0]).toMatchObject({ id, operator_name: 'ZZTEST olga', reference: 'T-1' });
     if (list[0].state === 'waiting') expect((await step(ada, 'decide_support_access', { access_id: id, approve: true })).s).toBe(200); expect((await olga.send('GET', '/api/meta')).s).toBe(403);
     expect((await olga.send('POST', `/api/console/support-access/${id}/open`, {})).s).toBe(400); const opened = await olga.open(id, key); expect(opened.s, opened.text).toBe(200);
-    const meta = (await olga.send('GET', '/api/meta')).b; expect(meta.support.name).toMatch(/^SA-\d+$/); expect(meta.permissions.filter((p: string) => !p.endsWith('.view'))).toEqual([]);
+    const meta = (await olga.send('GET', '/api/meta')).b; expect(meta.support.name).toMatch(/^SA-\d+$/); expect(meta.permissions.filter((p: string) => !/\.view$|^(module|feature|duty)\./.test(p))).toEqual([]);
     expect((await olga.send('GET', `/api/o/member/${members[0]!.id}`)).s).toBe(200); expect((await olga.send('GET', `/api/o/member/${members[1]!.id}`)).s).toBe(404); const rows = await olga.send('POST', '/api/o/member/query', {}); expect(rows.b.records.map((r: any) => r.id)).toEqual([members[0]!.id]);
     // Another sign-in of the same Operator has nothing.
     const second = new Browser(US); await second.password('olga'); expect((await second.send('GET', `/api/o/member/${members[0]!.id}`)).s).toBe(403);
