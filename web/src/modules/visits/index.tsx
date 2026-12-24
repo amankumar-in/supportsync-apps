@@ -1,5 +1,5 @@
 // Visits: today's list, sessions, the staff visit screen and dictations. The member's join page is a public route (see App.tsx).
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({

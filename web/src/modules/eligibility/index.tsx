@@ -1,9 +1,11 @@
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerBulkAction, registerModule, registerRecordExtras } from '../registry';
 import { CheckChosen } from './CheckChosen';
 import '../../styles/eligibility.css';
-import { MemberCoverageTab } from './MemberCoverage';
-import { PayerEligibilityTab, SendTestCheckButton } from './PayerEligibility';
+import { SendTestCheckButton } from './PayerEligibility';
+
+const MemberCoverageTab = later(() => import('./MemberCoverage'), 'MemberCoverageTab');
+const PayerEligibilityTab = later(() => import('./PayerEligibility'), 'PayerEligibilityTab');
 
 // Members: a warning when coverage is not verified this month or was not active, and a tab to check and review it.
 registerRecordExtras('member', (record) => ({

@@ -9,6 +9,7 @@ import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
 import { guardConsole, safeLogger } from './lib/safe-log.js';
 import { startJobs } from './lib/jobs.js';
+import { leave } from './lib/leaving.js';
 import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { prepareKeys, startKeyJobs } from './platform/keys.js';
@@ -46,10 +47,7 @@ startClockSync(app.log);
 startKeyJobs(app.log);
 }
 
-const shutdown = async () => {
-  await app.close();
-  await pool.end();
-  process.exit(0);
-};
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+// The host replaces this server (SIGTERM): it leaves slowly. Ctrl+C on a developer's computer ends it at once.
+const stop = (times?: { answer: number; finish: number }) => void leave(() => app.close(), () => pool.end(), times).finally(() => process.exit(0));
+process.on('SIGTERM', () => stop());
+process.on('SIGINT', () => stop({ answer: 0, finish: 2_000 }));

@@ -1,9 +1,10 @@
 // Health record exchange: the outside records queue and review page, the member's tab, and connected apps in Admin.
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
-import { MemberRecordsTab } from './MemberRecords';
 import '../../styles/compliance.css';
 import '../../styles/health-exchange.css';
+
+const MemberRecordsTab = later(() => import('./MemberRecords'), 'MemberRecordsTab');
 
 registerModule({ routes: [
   { path: '/clinical/outside-records', element: lazy(() => import('./OutsideRecordsPage').then((m) => ({ default: m.OutsideRecordsPage }))) },

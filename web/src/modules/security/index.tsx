@@ -1,5 +1,5 @@
 // Emergency access: the button on the member list and the banner on a member opened that way.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerListAction, registerModule, registerRecordExtras } from '../registry';
 import { EmergencyAccessButton, EmergencyBanner } from './EmergencyAccess';
 import { RestrictedEntry } from './RestrictedRecords';

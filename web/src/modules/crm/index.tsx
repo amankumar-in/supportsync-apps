@@ -1,9 +1,9 @@
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerBulkAction, registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { NearMe } from './NearMe';
 import { TextFromPhone } from '../../platform/TextFromPhone';
 import { AcceptFromQueue } from './AcceptFromQueue';
-import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './Campaign';
+import { AddToCampaign, CampaignsOf } from './Campaign';
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { HiddenLeads } from './HiddenLeads';
@@ -11,10 +11,18 @@ import { LeadAttempts } from './LeadAttempts';
 import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility } from './LeadSide';
-import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam, ReferralVolume } from './PartnerTabs';
-import { PartnerAgreements } from '../partners/AgreementsTab';
-import { Relationships } from './Relationships';
+import { SendToCareTeam } from './PartnerTabs';
 import { RestrictedLeads } from './RestrictedLeads';
+
+const CampaignPeople = later(() => import('./Campaign'), 'CampaignPeople');
+const CampaignResults = later(() => import('./Campaign'), 'CampaignResults');
+const PartnerBranches = later(() => import('./PartnerTabs'), 'PartnerBranches');
+const PartnerPeople = later(() => import('./PartnerTabs'), 'PartnerPeople');
+const PartnerReferrals = later(() => import('./PartnerTabs'), 'PartnerReferrals');
+const PartnerRequests = later(() => import('./PartnerTabs'), 'PartnerRequests');
+const ReferralVolume = later(() => import('./PartnerTabs'), 'ReferralVolume');
+const PartnerAgreements = later(() => import('../partners/AgreementsTab'), 'PartnerAgreements');
+const Relationships = later(() => import('./Relationships'), 'Relationships');
 
 registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadAttempts lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({

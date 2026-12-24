@@ -1,19 +1,21 @@
 // A program's own page: what it is, its rules by health plan, the services the agency may give, and its places. Precedent: a program record in Salesforce Health Cloud and a
 // program setup page in CaseWorthy, where rules, services and enrollment capacity stand beside the program's details.
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Status } from '../../ui/Page';
 import { registerListAction, registerRecordExtras, registerRecordLayout } from '../registry';
-import { ConsentBasisPanel } from '../consents/ConsentBasis';
-import { Capacity } from './Capacity';
-import { CaseStatuses } from './CaseStatuses';
-import { CaseWork } from './case/CaseWork';
 import { CloseAfterDenial } from './case/Decisions';
-import { Rules } from './Rules';
-import { Services } from './Services';
-import { StarterPrograms } from './StarterPrograms';
 import '../../styles/programs.css';
+
+const ConsentBasisPanel = later(() => import('../consents/ConsentBasis'), 'ConsentBasisPanel');
+const Capacity = later(() => import('./Capacity'), 'Capacity');
+const CaseStatuses = later(() => import('./CaseStatuses'), 'CaseStatuses');
+const CaseWork = later(() => import('./case/CaseWork'), 'CaseWork');
+const Rules = later(() => import('./Rules'), 'Rules');
+const Services = later(() => import('./Services'), 'Services');
+const StarterPrograms = later(() => import('./StarterPrograms'), 'StarterPrograms');
 
 function Standing({ program }: { program: RecordRow }) { const { field, option } = useMeta(); const o = option(field('program', 'status')?.picklist ?? '', program.status); return o ? <Status tone={program.status === 'active' ? 'good' : 'none'}>{o.label}</Status> : null; }
 

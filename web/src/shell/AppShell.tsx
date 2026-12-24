@@ -45,6 +45,7 @@ import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_S
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
+import { loadPage, loadParts } from '../lib/ahead';
 import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar, FileBar } from './BulkBar';
 import { ServiceLines } from './Service';
@@ -99,6 +100,12 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [can]);
+  // The page behind a link is there by the time it is pressed, and the parts of a record are there before one is opened.
+  useEffect(() => {
+    const near = (e: Event) => { const link = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href]'); if (link && link.origin === window.location.origin) loadPage(link.pathname, moduleRoutes()); };
+    document.addEventListener('pointerover', near, { passive: true }); document.addEventListener('focusin', near); const stop = loadParts();
+    return () => { document.removeEventListener('pointerover', near); document.removeEventListener('focusin', near); stop(); };
+  }, []);
   const onScreen = /^\/o\/(member|episode|referral|lead|organization|contact|opportunity)\/([0-9a-f-]{36})/.exec(location.pathname);
   const linked = createObject === 'task' && onScreen ? { key: `${onScreen[1]}_id`, id: onScreen[2]! } : null;
   const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;

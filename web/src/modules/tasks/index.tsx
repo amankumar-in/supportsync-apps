@@ -1,5 +1,5 @@
 // Tasks: the one to-do list. Manual tasks and the tasks workflows make for their steps live together.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { Navigate } from 'react-router';
 import { registerModule } from '../registry';
 

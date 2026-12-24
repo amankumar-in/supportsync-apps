@@ -5,22 +5,15 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { defineAction } from '../../platform/actions.js';
 import type { Ctx } from '../../lib/context.js';
-import { listRecords } from '../../platform/engine.js';
+import { visibleIds } from '../../platform/engine.js';
 
 interface Waiting { member_id: string; service_date: string }
 
 /** Charges this person may see that wait for a check of the member's coverage. */
 async function waiting(ctx: Ctx): Promise<Waiting[]> {
-  const held = await query<{ id: string }>(
-    `select id from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and 'coverage_not_verified' = any(hold_reasons) order by service_date desc limit 2000`, [ctx.agency.id]);
-  if (!held.length) return [];
-  const mine = new Set(held.map((h) => h.id)); const rows: Waiting[] = [];
-  for (let page = 1; page <= 100; page++) {
-    const open = await listRecords(ctx, 'service_line', { filters: [{ field: 'status', op: 'eq', value: 'held' }], page, pageSize: 100 });
-    for (const r of open.records) if (mine.has(String(r.id))) rows.push({ member_id: String(r.member_id), service_date: String(r.service_date).slice(0, 10) });
-    if (open.records.length < 100) break;
-  }
-  return rows;
+  const held = await query<Waiting & { id: string }>(
+    `select id, member_id, to_char(service_date, 'YYYY-MM-DD') as service_date from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and 'coverage_not_verified' = any(hold_reasons) order by service_date desc limit 2000`, [ctx.agency.id]);
+  const mine = await visibleIds(ctx, 'service_line', held.map((h) => h.id)); return held.filter((h) => mine.has(h.id)).map(({ member_id, service_date }) => ({ member_id, service_date }));
 }
 
 /** One entry per month of service: who to ask about, and the date to ask for. */

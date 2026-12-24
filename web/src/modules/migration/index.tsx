@@ -1,8 +1,9 @@
 // Moving an agency from the system it used before, and the records it brought along.
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
-import { PriorList } from './PriorRecords';
 import '../../styles/imports.css';
+
+const PriorList = later(() => import('./PriorRecords'), 'PriorList');
 
 registerModule({ routes: [
   { path: '/migrations', element: lazy(() => import('./MigrationsPage').then((m) => ({ default: m.MigrationsPage }))) }, { path: '/migrations/:id', element: lazy(() => import('./MigrationPage').then((m) => ({ default: m.MigrationPage }))) },

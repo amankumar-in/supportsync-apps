@@ -1,12 +1,17 @@
 // Compliance screens: registers with a case page each, the program, and what other screens show from them.
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras } from '../registry';
 import { DisclosureActions, DisclosureNotice, useEntryStates } from './Disclosures';
 import { useTimeLeft } from './timeLeft';
 import { LogAttempts } from './LogAttempts';
-import { DutyHistory, PolicyAcks, ProgramActions, ReviewPeople } from './ProgramActions';
-import { MemberActions, MemberTab } from './MemberCompliance';
+import { ProgramActions } from './ProgramActions';
+import { MemberActions } from './MemberCompliance';
 import '../../styles/compliance.css';
+
+const DutyHistory = later(() => import('./ProgramActions'), 'DutyHistory');
+const PolicyAcks = later(() => import('./ProgramActions'), 'PolicyAcks');
+const ReviewPeople = later(() => import('./ProgramActions'), 'ReviewPeople');
+const MemberTab = later(() => import('./MemberCompliance'), 'MemberTab');
 
 const Page = lazy(() => import('./CompliancePage').then((m) => ({ default: m.CompliancePage })));
 registerModule({ routes: [

@@ -14,6 +14,7 @@ import { BrowserRouter } from 'react-router';
 import { App } from './App';
 import { ApiError } from './lib/api';
 import { refreshOnChange } from './lib/refresh';
+import { showChangesAtOnce } from './lib/at-once';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,7 +26,7 @@ const queryClient = new QueryClient({
   },
 });
 
-refreshOnChange(queryClient);
+refreshOnChange(queryClient); showChangesAtOnce(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();

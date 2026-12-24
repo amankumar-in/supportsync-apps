@@ -32,10 +32,10 @@ function targetOf(pathname: string, search: string, meta: Meta, pages: Set<strin
 export function Star({ title, pages }: { title: string; pages: Set<string> }) {
   const { pathname, search } = useLocation(); const { meta } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const { data } = useFavorites(); const [busy, setBusy] = useState(false);
   const target = useMemo(() => targetOf(pathname, search, meta, pages), [pathname, search, meta, pages]); if (!target || !data || pathname === '/') return null;
-  const on = data.some((f) => same(f, target));
+  const was = data.some((f) => same(f, target)); const on = busy !== was; // The star turns as it is pressed, and back when that fails.
   const flip = async () => {
     setBusy(true);
-    try { await act(on ? 'remove_favorite' : 'add_favorite', 'path' in target ? { ...target, ...(on ? {} : { label: title }) } : target); await client.invalidateQueries({ queryKey: ['favorites'] }); }
+    try { await act(was ? 'remove_favorite' : 'add_favorite', 'path' in target ? { ...target, ...(was ? {} : { label: title }) } : target); await client.invalidateQueries({ queryKey: ['favorites'] }); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not change your favorites.'); } finally { setBusy(false); }
   };
   const label = on ? 'Remove from favorites' : 'Add to favorites';

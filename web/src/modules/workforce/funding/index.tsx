@@ -1,5 +1,5 @@
 // Funding: grants after award. Registers the funding screens: the grants home, the grant page, possible duplicate funding and settings.
-import { lazy } from 'react';
+import { lazy } from '../../../lib/ahead';
 import { registerModule } from '../../registry';
 import '../../../styles/workforce.css';
 

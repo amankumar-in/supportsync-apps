@@ -1,10 +1,11 @@
 // Workflows on a case, the work they create, the builders in Setup, automation rules and approvals.
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import '../../styles/workflow.css';
 import { registerModule, registerRecordExtras } from '../registry';
 import { RecordApprovalBanner, SubmitForApprovalButton } from './approvals/RecordApproval';
 import { RuleButtons } from './automation/RuleButtons';
-import { WorkflowTab } from './WorkflowTab';
+
+const WorkflowTab = later(() => import('./WorkflowTab'), 'WorkflowTab');
 
 for (const object of ['episode', 'referral']) {
   registerRecordExtras(object, (record) => ({ tabs: [{ key: 'workflow', label: 'Workflow', children: <WorkflowTab object={object} recordId={record.id} /> }] }));

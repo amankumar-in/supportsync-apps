@@ -24,6 +24,14 @@ const oneIconFamily = (): Plugin => ({
   },
 });
 
+/** Our icons are drawn bold, regular and filled (src/ui/Icon.tsx). Phosphor brings three more drawings of each, which nobody ever sees: they stay out of the files that people load. */
+export const usedWeights = (code: string): string => {
+  const [head, ...drawings] = code.split(/(?=\n  \[\n    "(?:bold|duotone|fill|light|regular|thin)",)/); if (drawings.length !== 6) return code;
+  const last = drawings[5]!; const end = last.lastIndexOf('\n]);'); drawings[5] = last.slice(0, end);
+  return head + drawings.filter((d) => /"(bold|fill|regular)"/.test(d.slice(0, 24))).map((d) => d.replace(/,?$/, ',')).join('') + last.slice(end);
+};
+const threeWeights = (): Plugin => ({ name: 'three-weights', apply: 'build', transform: (code, id) => (/@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/]/.test(id) ? { code: usedWeights(code), map: null } : null) });
+
 /** One form for the whole app: screens that import from 'antd' get src/ui/antd.tsx, which names every form and clears a server's message when its field changes. */
 // With forward slashes, as Vite writes every path. With Windows' own the file imported itself, and each page stayed blank.
 const library = fileURLToPath(new URL('./src/ui/antd.tsx', import.meta.url)).replaceAll('\\', '/');
@@ -54,7 +62,7 @@ const pagePolicy = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [oneIconFamily(), oneForm(), ownWords(), pagePolicy(), react()],
+  plugins: [oneIconFamily(), oneForm(), ownWords(), threeWeights(), pagePolicy(), react()],
   optimizeDeps: { rolldownOptions: { plugins: [oneIconFamily()] } },
   define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared
@@ -65,6 +73,8 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
+        // What we do not write ourselves changes rarely. In a file of its own it stays in the browser from one release to the next.
+        codeSplitting: { groups: [{ name: 'library', test: /node_modules[\\/](react|react-dom|scheduler|react-router|antd|@ant-design|@rc-component|@tanstack|@phosphor-icons|dayjs)[\\/]/ }] },
         // The PDF reader's worker ships as .mjs, which a plain static file server sends as a download type, and a
         // browser refuses to run a module script that is not served as JavaScript. Emitting it as .js keeps PDF pages
         // drawing wherever the built site is hosted.

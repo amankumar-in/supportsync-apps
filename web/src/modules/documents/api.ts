@@ -145,6 +145,7 @@ export const bulkDocuments = (body: Record<string, unknown>) => api<{ results: A
 
 /** What kind of preview a file gets. */
 export function previewKind(doc: Pick<DocumentRow, 'mime'>): 'pdf' | 'image' | 'text' | 'audio' | 'video' | 'none' {
+  if (!doc.mime) return 'none'; // A record of a document whose file was never added.
   if (doc.mime === 'application/pdf') return 'pdf';
   if (['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'].includes(doc.mime)) return 'image';
   if (doc.mime.startsWith('text/')) return 'text';
@@ -156,4 +157,4 @@ export function previewKind(doc: Pick<DocumentRow, 'mime'>): 'pdf' | 'image' | '
 /** A named server action (platform/actions.ts). */
 export const act = <T = unknown>(name: string, input: Record<string, unknown> = {}) => api<T>(`/api/actions/${name}`, { json: input });
 /** Files the server turns into readable text and tables for the preview. */
-export const isOffice = (doc: Pick<DocumentRow, 'mime'>) => doc.mime.includes('wordprocessingml') || doc.mime.includes('spreadsheetml') || doc.mime === 'text/csv';
+export const isOffice = (doc: Pick<DocumentRow, 'mime'>) => Boolean(doc.mime) && (doc.mime.includes('wordprocessingml') || doc.mime.includes('spreadsheetml') || doc.mime === 'text/csv');

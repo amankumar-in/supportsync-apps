@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
 import { CustomerAccount } from './CustomerAccount';
 import { OpportunityPapers } from './OpportunityPapers';
