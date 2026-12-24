@@ -272,8 +272,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
-
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
@@ -283,6 +281,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
+
+      {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
 
       <div className="cal-details-body">
         {where}

@@ -200,7 +200,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
         {event.member_id && <Form.Item required label="Asked by"><Segmented aria-label="Asked by" value={askedBy ?? ''} onChange={(v) => setAskedBy(String(v))} options={(picklist('appointment_rescheduled_by')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
-        {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
+        {event.member_id && <Typography.Paragraph type="secondary" className="cal-note">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
       </Form>
     </Modal>
   );

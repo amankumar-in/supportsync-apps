@@ -166,7 +166,7 @@ defineObject({
   description: 'Public booking page',
   nameField: 'name',
   fields: [
-    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL slug', { required: true, unique: true, maxLength: 60 }),
+    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL ending', { required: true, unique: true, maxLength: 60 }),
     area('description', 'Introduction'), json('staff_ids', 'Staff'), ref('program_id', 'Program', 'program'), json('appointment_type_ids', 'Appointment types'),
     pick('mode', 'Booking mode', 'booking_mode', { default: 'request', required: true }), pick('assignment', 'Assignment', 'booking_assignment', { default: 'one', required: true }),
     pick('client_rule', 'Eligible bookers', 'booking_client_rule', { default: 'anyone' }), pick('access', 'Who can open it', 'booking_access', { default: 'public' }),
@@ -192,10 +192,17 @@ defineObject({
   listColumns: ['name', 'slug', 'mode', 'assignment', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // A visit type with "Online booking" off cannot be added to a booking page. Pages that already offer it keep it.
+      const kept = new Set((existing?.appointment_type_ids as string[] | null | undefined) ?? []);
+      const added = Array.isArray(next.appointment_type_ids) ? (next.appointment_type_ids as unknown[]).map(String).filter((id) => !kept.has(id)) : [];
+      if (added.length) {
+        const [off] = await ctx.query<{ name: string }>(`select name from o_appointment_type where agency_id = $1 and id::text = any($2::text[]) and coalesce(online_bookable, false) = false limit 1`, [ctx.agencyId, added]);
+        if (off) throw badRequest(`“${off.name}” has Online booking turned off. Turn it on in the appointment type, or choose another type.`);
+      }
       if (typeof next.slug === 'string') {
         next.slug = next.slug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
+        if (!next.slug || String(next.slug).length < 3) throw badRequest('The URL ending needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
       // A booking that is confirmed right away needs a proven email or phone.

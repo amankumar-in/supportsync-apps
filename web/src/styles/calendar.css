@@ -338,6 +338,7 @@
 .cal-details-repeat { font-size: 13px; display: flex; gap: 6px; align-items: center; }
 .cal-details-tags { margin-top: 4px; }
 .cal-details-flow { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px 28px; }
+.cal-details-safety { padding: 4px 0 8px 28px; }
 .cal-details-body { display: grid; gap: 8px; }
 .cal-details-row { display: grid; grid-template-columns: 16px 1fr; gap: 12px; align-items: start; }
 .cal-details-icon { color: var(--ant-color-text-secondary); padding-top: 3px; font-size: 14px; }
