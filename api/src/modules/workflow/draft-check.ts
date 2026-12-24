@@ -46,7 +46,7 @@ async function madeUp(ctx: Ctx, definition: DefinitionRow, body: WorkflowBody): 
   for (const f of object.fields) {
     const read = text.includes(`subject.${f.key}"`) || text.includes(`record.${f.key}"`) || text.includes(`"${f.key}"`); if (!read) continue;
     if (f.type === 'date') values[f.key] = today; else if (f.type === 'datetime') values[f.key] = now().toISOString();
-    else if (f.type === 'user') values[f.key] = ((f.roles ?? []).map((r) => people.find((p) => p.role_key === r)).find(Boolean) ?? people[0])?.user_id ?? null;
+    else if (f.type === 'user') values[f.key] = ((f.roles ?? []).map((r) => people.find((p) => p.role_keys.includes(r))).find(Boolean) ?? people[0])?.user_id ?? null;
   }
   // The record's own owner is no field of the list, but every record has one.
   if (/(subject|record)\.owner_id"/.test(text)) values.owner_id ??= people[0]?.user_id ?? null;

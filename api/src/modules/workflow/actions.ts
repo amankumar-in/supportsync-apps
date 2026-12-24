@@ -94,7 +94,7 @@ const how = (env: ActionEnv) => (env.access === 'person' ? {} : { system: true }
 const norm = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 export function poolMembers(people: Person[], pool: Pool): Person[] {
-  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
+  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_keys.includes(pool.roleKey)) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
 }
 
 const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;

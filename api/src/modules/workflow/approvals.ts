@@ -135,7 +135,7 @@ async function approversFor(agencyId: string, object: string, rule: ApproverRule
   const active = new Set(people.filter((p) => p.may).map((p) => p.user_id));
   let ids: Array<string | null | undefined> = [];
   switch (rule.type) {
-    case 'agency_role': ids = people.filter((p) => p.role_key === rule.roleKey).map((p) => p.user_id); break;
+    case 'agency_role': ids = people.filter((p) => p.role_keys.includes(rule.roleKey)).map((p) => p.user_id); break;
     case 'user': ids = [rule.userId]; break;
     case 'supervisor_of_submitter': ids = [await supervisorOf(agencyId, submitterId)]; break;
     case 'supervisor_of_owner': ids = [typeof record.owner_id === 'string' ? await supervisorOf(agencyId, record.owner_id) : null]; break;
@@ -149,8 +149,8 @@ async function approversFor(agencyId: string, object: string, rule: ApproverRule
   const clean = (list: Array<string | null | undefined>) => [...new Set(list.filter((id): id is string => Boolean(id) && active.has(id!) && id !== exclude))];
   let found = clean(ids);
   // Nobody fits (no supervisor on the profile, an empty field): fall back to supervisors, then agency admins, so a request is never stuck with no approver.
-  if (!found.length) found = clean(people.filter((p) => p.role_key === 'supervisor').map((p) => p.user_id));
-  if (!found.length) found = clean(people.filter((p) => p.role_key === 'agency_admin').map((p) => p.user_id));
+  if (!found.length) found = clean(people.filter((p) => p.role_keys.includes('supervisor')).map((p) => p.user_id));
+  if (!found.length) found = clean(people.filter((p) => p.role_keys.includes('agency_admin')).map((p) => p.user_id));
   return found;
 }
 

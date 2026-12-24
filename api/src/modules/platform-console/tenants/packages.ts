@@ -1,5 +1,6 @@
 // Packages: a named, versioned list of modules. Editing a package makes a new version; agencies keep the version they have
 // until someone moves them. No prices are kept here: they are on the signed order.
+import { holdersOf } from '../../../platform/by-role.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import { addDays, dayIn } from '../../../lib/agency-date.js';
@@ -59,7 +60,7 @@ export async function previewPackage(agencyId: string, input: { packageKey: stri
 }
 async function save(agencyId: string, e: Entitlements): Promise<void> { await query(`update agency set settings = jsonb_set(settings, '{entitlements}', $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(e), now()]); }
 /** The administrators and the privacy officer hear of a change that takes something away before it takes effect. */
-async function tell(agencyId: string, title: string, body: string): Promise<void> { const people = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'privacy_officer')`, [agencyId]); const { notifyMany } = await import('../../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title, body, link: '/setup/package' }); }
+async function tell(agencyId: string, title: string, body: string): Promise<void> { const people = await holdersOf(agencyId, ['agency_admin', 'privacy_officer']); const { notifyMany } = await import('../../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title, body, link: '/setup/package' }); }
 
 export async function assignPackage(agencyId: string, input: { packageKey: string; from?: string | null; to?: string | null; orderRef?: string | null; reason?: string | null }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId); const raw = agency.settings.entitlements as Entitlements | undefined; if (raw && !input.reason?.trim()) throw badRequest('Reason is required.'); const today = dayIn(agency.timezone); const from = input.from || today; if (input.to && input.to < from) throw badRequest('The end date must be after the start date.'); if (input.to && input.to < today) throw badRequest('The end date has passed.');

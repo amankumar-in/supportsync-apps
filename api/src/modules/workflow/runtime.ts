@@ -1,6 +1,7 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
@@ -287,7 +288,7 @@ export class Run {
         case 'agency_role':
         case 'team':
         case 'users': {
-          const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_key === resolver.roleKey : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
+          const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_keys.includes(resolver.roleKey) : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
           const picked = await pickFrom(agencyId, pool, resolver.pick ?? 'least_loaded', rotation);
           if (picked) return { userId: picked, via: resolver.type };
           break;
@@ -885,7 +886,7 @@ export class Run {
   }
 
   async canOverride(ctx: Ctx): Promise<boolean> {
-    if (ctx.can('setup.customize') || this.setup.settings.overrideRoles.includes(ctx.role.key)) return true;
+    if (ctx.can('setup.customize') || hasRole(ctx, ...this.setup.settings.overrideRoles)) return true;
     if (!this.body.responsibilities.some((r) => r.key === 'supervisor')) return false;
     return (await this.resolveRole('supervisor')).userId === ctx.user.id;
   }

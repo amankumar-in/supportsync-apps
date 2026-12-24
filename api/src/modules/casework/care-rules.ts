@@ -1,6 +1,7 @@
 // Rules that keep a case honest while it moves: one care management program at a time, no outreach stage without a care manager and a
 // coverage answer, enrollment confirmed by a person, a decline with the member's own reason, and a death that stops everything.
 // Sources: research phases 2 to 4 and 14 (docs/ehr-flow.md) and the PHM guide's rule that ECM and Complex Care Management exclude each other.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -57,7 +58,7 @@ export async function outreachGaps(q: Q, agencyId: string, episode: Record<strin
   const rules = await rulesFor(q, agencyId, episode.program_id);
   // One lead and one backup. Where nobody else could stand in, the case shows that instead of stopping.
   if (episode.care_manager_id && !episode.backup_care_manager_id && careManaged(rules) && !(await standInFor(q, agencyId, String(episode.care_manager_id)))) {
-    const others = await q(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and r.key in ('care_manager', 'supervisor') limit 1`, [agencyId, episode.care_manager_id]); if (others.length) gaps.push('name a backup care manager');
+    const others = await q(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and coalesce(r.based_on, r.key) in ('care_manager', 'supervisor') limit 1`, [agencyId, episode.care_manager_id]); if (others.length) gaps.push('name a backup care manager');
   }
   if (!episode.dual_confirmation && (await dualPlan(q, agencyId, String(episode.member_id), episode.program_id))) gaps.push('record who at the plan confirmed ECM');
   if (!(await asksCoverage(q, agencyId, rules, episode.payer_id))) return gaps;
@@ -66,13 +67,13 @@ export async function outreachGaps(q: Q, agencyId: string, episode: Record<strin
 /** What is not verified on a new case, as one task with an owner. It ends when the facts are there (PROG-050). */
 export async function askForFacts(ctx: Ctx, episode: RecordRow): Promise<void> {
   const key = `episode:${episode.id}:facts`; const open = await unknownFacts(query, ctx.agency.id, episode); if (!open.length) return closeTask(ctx, key);
-  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]); const ask = open.map((f) => f.ask).join(' and ');
+  const [who] = await holdersOf(ctx.agency.id, 'intake_coordinator'); const ask = open.map((f) => f.ask).join(' and ');
   await createTask(ctx, { subject: `Add the ${ask} for case ${String(episode.number)}`, assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: key });
 }
 
 /** The coverage answer is missing: one task for the person who does intake. The case shows the hold; notes, tasks and outreach go on. */
 export async function askForCoverage(ctx: Ctx, episode: RecordRow): Promise<void> {
-  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [who] = await holdersOf(ctx.agency.id, 'intake_coordinator');
   await createTask(ctx, { subject: `Check coverage for case ${String(episode.number)}`, assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: `episode:${episode.id}:coverage` });
 }
 export const coverageAnswered = (ctx: Ctx, episodeId: string) => closeTask(ctx, `episode:${episodeId}:coverage`);

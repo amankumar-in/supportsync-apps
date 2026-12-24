@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { hasRole } from '../platform/by-role.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { typedKey } from '../lib/typed-key.js';
 import { settingWords } from '../lib/words.js';
@@ -499,7 +500,7 @@ export async function setupRoutes(app: FastifyInstance) {
   /** Supervisor dashboard: counts only (CM-S19). */
   app.get<{ Querystring: { scope?: string; program?: string; site?: string } }>('/api/home/supervisor', async (request) => {
     const ctx = await requireMember(request);
-    if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
+    if (!(hasRole(ctx, 'supervisor') || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
     return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null, request.query.site ? z.string().uuid().parse(request.query.site) : null);
   });
 

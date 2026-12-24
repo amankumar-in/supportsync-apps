@@ -36,7 +36,7 @@ draftKind('stay', {
 const Denial = z.object({ cause: text(600), do_first: z.array(text(220)).max(4), letter: text(3000) });
 const Rejection = z.object({ cause: text(600), do_first: z.array(text(220)).min(1).max(4) });
 /** Who works the denial: its assignee, else the agency's first billing specialist. */
-const WORKER = `coalesce(w.assignee_id, (select b.user_id from membership b join role r on r.id = b.role_id and r.key = 'billing_specialist' where b.agency_id = w.agency_id and b.status = 'active' order by b.created_at limit 1))`;
+const WORKER = `coalesce(w.assignee_id, (select b.user_id from membership b join role r on r.id = b.role_id and coalesce(r.based_on, r.key) = 'billing_specialist' where b.agency_id = w.agency_id and b.status = 'active' order by b.created_at limit 1))`;
 draftKind('denial', {
   find: async (agency) => query<Found>(
     `select w.id::text as material, ${WORKER} as owner_id, w.member_id, 'work_item' as record_type, w.id::text as record_id from o_work_item w where w.agency_id = $1 and w.deleted_at is null and (w.type = 'denial' and w.remittance_line_id is not null or w.type = 'rejection' and coalesce(w.payer_reason_text, w.payer_reason_codes) is not null) and w.status = 'open' and ${WORKER} is not null and w.created_at > $2::timestamptz - interval '30 days' order by w.created_at desc limit 10`, [agency.id, now()]),

@@ -474,7 +474,7 @@ const flagged = (severity: string, notifySupervisor?: boolean) => Boolean(notify
 async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Promise<string | null> {
   const [row] = await query<{ user_id: string }>(
     `select m.user_id from staff_account m join role r on r.id = m.role_id left join o_episode e on e.id = $3 and e.agency_id = m.agency_id
-      where m.agency_id = $1 and m.status = 'active' and r.key = $2
+      where m.agency_id = $1 and m.status = 'active' and $2 = any(held_role_keys(m.agency_id, m.user_id))
       order by (m.user_id = e.care_manager_id or m.user_id = e.supervisor_id) desc nulls last, m.created_at limit 1`, [ctx.agency.id, roleKey, episodeId]);
   return row?.user_id ?? null;
 }

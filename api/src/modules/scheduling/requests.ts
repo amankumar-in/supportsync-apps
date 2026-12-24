@@ -1,6 +1,7 @@
 // The appointment requests queue: times asked for on a booking page (held on the calendar as "requested") and appointments
 // asked for in the member app. Staff accept, propose another time or decline. The requester is told in neutral words: the
 // outcome, the time and how to reach the agency. The reason for a decline stays with staff.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -48,7 +49,7 @@ const assertStaff = (ctx: Ctx) => { if (!ctx.can('calendar_event.edit')) throw f
 export async function openRequest(ctx: Ctx, input: { member_id: string; reason: string | null; preferred: string | null; asked_by: string; tell: string | null }): Promise<string> {
   const saved = await createRecord(ctx, 'appointment_request', { member_id: input.member_id, reason: input.reason, preferred: input.preferred, asked_by: input.asked_by, status: 'open' }, { system: true });
   // With no care manager yet, the people who take in new members hear about it.
-  const tellIds = input.tell ? [input.tell] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator'`, [ctx.agency.id])).map((m) => m.user_id);
+  const tellIds = input.tell ? [input.tell] : (await holdersOf(ctx.agency.id, 'intake_coordinator')).map((m) => m.user_id);
   if (tellIds.length) await notifyUsers(ctx.agency.id, tellIds, { kind: 'booking', title: 'Appointment request from the member website', body: input.preferred ? `Good days or times: ${input.preferred}`.slice(0, 200) : null, link: '/approvals?tab=scheduling&list=booking' });
   return saved.id;
 }
