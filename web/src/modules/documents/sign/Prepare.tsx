@@ -319,7 +319,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
         {pdf.error ? <Nothing title="Document could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing>
-          : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
+          : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>
       {editing && <RecipientDrawer value={editing} detail={detail} ordered={settings.order_mode === 'sequential'} asks={boxes.filter((b) => b.name && b.signer !== editing.local && !['date', 'formula', 'payment'].includes(b.type))} identity={identityWords} onClose={() => setEditing(null)} onSave={(next) => { setRecipients((l) => (l.some((x) => x.local === next.local) ? l.map((x) => (x.local === next.local ? next : x)) : [...l, next])); if (!fills(next.role)) setBoxes((l) => l.filter((b) => b.signer !== next.local)); setEditing(null); touch(); }} />}
       <Modal open={anchor !== null} title="Place by words in the text" okText="Add fields" onCancel={() => setAnchor(null)} onOk={() => { if ((anchor ?? '').trim().length < 2) { setAnchorTried(true); return; } void help(anchor!.trim()); setAnchor(null); }}>

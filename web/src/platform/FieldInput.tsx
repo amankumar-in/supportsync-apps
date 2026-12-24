@@ -69,7 +69,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? chosen.get(value) ?? '…' });
   return (
     <Select
-      id={id}
+      id={id} aria-label={id ? undefined : placeholder ?? getObject(object)?.label}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
       allowClear

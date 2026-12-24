@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as fontkit from 'fontkit';
 
 interface Outline { transform(a: number, b: number, c: number, d: number, e: number, f: number): Outline; toSVG(): string }
-interface Face { unitsPerEm: number; layout(text: string): { glyphs: Array<{ path: Outline }>; positions: Array<{ xAdvance: number; xOffset: number; yOffset: number }>; advanceWidth: number } }
+interface Face { unitsPerEm: number; hasGlyphForCodePoint(code: number): boolean; layout(text: string): { glyphs: Array<{ path: Outline }>; positions: Array<{ xAdvance: number; xOffset: number; yOffset: number }>; advanceWidth: number } }
 
 /** One form for each letter and space, so that the same words always measure the same. */
 export const simplified = (s: string) => s.normalize('NFC').replace(/[−‑]/g, '-').replace(/\t/g, '    ').replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/[\u200b\ufeff]/g, '');
@@ -90,6 +90,26 @@ export function anyLine(value: string, size: number): AnyLine {
     laid.glyphs.forEach((g, i) => { const p = laid.positions[i]!; const d = g.path.transform(s, 0, 0, -s, x + p.xOffset * s, -p.yOffset * s).toSVG(); if (d) svg.push(d); x += p.xAdvance * s; });
   }
   return { svg: svg.join(''), width: x, rtl };
+}
+
+/** The handwriting a typed signature can have. The page of the signer shows the same letters. */
+const HANDS = ['dancing-script', 'caveat', 'great-vibes'] as const;
+/** A typed name in the handwriting chosen (1 to 3), or null when these letters are not in it. */
+export function handLine(value: string, style: number, size: number): { svg: string; width: number } | null {
+  const hand = HANDS[style - 1]; if (!hand) return null;
+  const folder = path.join(path.dirname(find.resolve(`@fontsource/${hand}/latin-400.css`)), 'files'); const [latin, more] = ['latin', 'latin-ext'].map((part) => faceOf(path.join(folder, `${hand}-${part}-400-normal.woff`))) as [Face, Face];
+  // Neighbouring letters of one font stay together, so that they join as they should.
+  const runs: Array<{ face: Face; text: string }> = [];
+  for (const c of simplified(value)) {
+    const code = c.codePointAt(0)!; const face = [latin, more].find((f) => f.hasGlyphForCodePoint(code)); if (!face) return null;
+    const last = runs.at(-1); if (last?.face === face) last.text += c; else runs.push({ face, text: c });
+  }
+  let x = 0; const svg: string[] = [];
+  for (const { face, text } of runs) {
+    const s = size / face.unitsPerEm; const laid = face.layout(text);
+    laid.glyphs.forEach((g, i) => { const p = laid.positions[i]!; const d = g.path.transform(s, 0, 0, -s, x + p.xOffset * s, -p.yOffset * s).toSVG(); if (d) svg.push(d); x += p.xAdvance * s; });
+  }
+  return { svg: svg.join(''), width: x };
 }
 
 /** The part of a PDF page that is needed here: the same in both PDF libraries in use. */

@@ -10,6 +10,7 @@
 .sg-words-title { margin: var(--ss-24) 0 0; font-size: 16px; }
 .sg-words-help { margin: 0; color: var(--ant-color-text-secondary); }
 .ss-sign-greeting { margin: 0 0 var(--ss-16); font-size: 16px; white-space: pre-line; text-wrap: pretty; }
+.ss-sign-greeting.is-thanks { text-align: center; }
 /* On a staff screen the drawer has the head and the edges. */
 .ss-sign.is-inside { background: none; }
 .ss-sign.is-inside .ss-sign-main { padding: 0; }
@@ -69,19 +70,20 @@
 .ss-sign-field image { pointer-events: none; }
 
 .ss-sign-modal .ant-modal-content, .ss-sign-modal .ant-modal-container { padding: 16px; }
-.ss-sign-modal-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ss-sign-modal-foot { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ss-sign-modal-foot .ant-btn { min-height: 48px; margin: 0 !important; }
 .ss-sign-modal .ant-tabs-tab { min-height: 44px; }
 .ss-sign-pad-wrap { display: grid; gap: 8px; }
 .ss-sign-pad { width: 100%; height: auto; aspect-ratio: 3 / 1; background: #fff; border: 2px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); touch-action: none; cursor: crosshair; display: block; }
 .ss-sign-pad-foot { display: flex; justify-content: flex-end; }
 .ss-sign-pad-foot .ant-btn { min-height: 44px; }
-.ss-sign-styles.ant-radio-group { display: grid; gap: 8px; margin-top: 12px; width: 100%; }
+.ss-sign-styles.ant-radio-group { display: grid; gap: 8px; margin: 12px 0; width: 100%; }
 .ss-sign-styles .ant-radio-wrapper { min-height: 52px; align-items: center; padding: 4px 12px; margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
-.ss-sign-typed { font-size: 26px; color: #0b1a5c; white-space: nowrap; }
-.ss-sign-font-1 { font-family: 'Snell Roundhand', 'Brush Script MT', 'Segoe Script', cursive; font-style: italic; }
-.ss-sign-font-2 { font-family: 'Bradley Hand', 'Lucida Handwriting', 'Segoe Print', cursive; }
-.ss-sign-font-3 { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
+.ss-sign-typed { font-size: 32px; line-height: 1.3; color: var(--ant-color-text); white-space: nowrap; }
+.ss-sign-font-0 { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
+.ss-sign-font-1 { font-family: 'Dancing Script', cursive; }
+.ss-sign-font-2 { font-family: 'Caveat', cursive; }
+.ss-sign-font-3 { font-family: 'Great Vibes', cursive; }
 .ss-sign-upload-preview { margin-top: 12px; padding: 8px; background: #fff; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); }
 .ss-sign-upload-preview img { max-width: 100%; max-height: 140px; display: block; margin: 0 auto; }
 
@@ -183,7 +185,8 @@
 .ss-sign-words-field { margin-top: 12px; border-radius: 8px; }
 .ss-sign-words-field button { width: 100%; min-height: 64px; padding: 8px 14px; text-align: start; font: inherit; font-weight: 600; color: var(--ant-color-text); background: var(--ant-color-warning-bg); border: 2px solid var(--ant-color-warning); border-radius: 8px; cursor: pointer; }
 .ss-sign-words-field button.is-done { background: transparent; border-color: var(--ant-color-border); }
-.ss-sign-words-field img { max-height: 56px; max-width: 100%; }
+/* A drawn or uploaded signature is dark ink, so it keeps its paper on a dark page. */
+.ss-sign-words-field img { max-height: 56px; max-width: 100%; padding: 4px 8px; background: #fff; border-radius: var(--ant-border-radius); }
 .ss-sign-words-field button span { font-size: var(--ss-text-title); font-weight: 400; }
 .ss-sign-words-date { margin: 8px 0 0; font-size: 15px; color: var(--ant-color-text-secondary); }
 .ss-sign-after .ant-btn { height: auto; min-height: 48px; padding-block: 8px; white-space: normal; }

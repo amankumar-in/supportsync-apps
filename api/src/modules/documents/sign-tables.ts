@@ -7,6 +7,7 @@ registerDdl(
      add column if not exists attached jsonb, add column if not exists identity_want text, add column if not exists host_id text, add column if not exists stepup_user text, add column if not exists meaning text, add column if not exists sample_at timestamptz, add column if not exists not_sent text`,
   // The consent basis as it was when this person signed (documents/basis.ts). Written once, with the signature.
   `alter table sig_signer add column if not exists basis jsonb`,
+  `alter table sig_signer add column if not exists signature_style int`,
   // Set on a link given during a video visit: it ends with that visit.
   `alter table sig_signer add column if not exists visit_id uuid`,
   // Who is asked only when an answer says so, who waits some days before they are asked, and the code the sender tells somebody.
