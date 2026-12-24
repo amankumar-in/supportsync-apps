@@ -25,3 +25,5 @@ export function plainWords(where: string, ...texts: Array<string | null | undefi
 }
 /** "December 22, 2026", for letters. */
 export const longDay = (v: unknown) => (v ? new Date(`${String(v).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
+/** What is said of a required field left empty. A label that is a question cannot be followed by "is required". */
+export const isRequired = (label: string) => (label.trim().endsWith('?') ? 'Answer this question.' : `${label} is required.`);

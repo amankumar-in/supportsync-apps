@@ -18,6 +18,7 @@ import { officerFor } from '../compliance/settings.js';
 import { systemCtx } from '../workflow/store.js';
 import { REFERRAL_CONSENT, referralQuestions, takeWebReferral, type Lang } from '../intake/web-referral.js';
 import { takeInquiry } from './inquiries.js';
+import { isRequired } from '../../lib/words.js';
 
 registerDdl(
   // Made here and not in the routes, which load later: a new, empty database had the changes before the table.
@@ -185,7 +186,7 @@ export async function readAnswers(agencyId: string, config: FormConfig, raw: Rec
     if (!shown(q, facts)) continue;
     const given = q.hidden ? (q.param && typeof raw[q.key] === 'string' ? raw[q.key] : null) ?? q.value : raw[q.key];
     const value = typeof given === 'string' ? given.trim().slice(0, q.key === 'need' ? 4000 : 200) : given;
-    if (empty(value)) { if (q.required && !(q.once && answeredBefore.includes(q.key))) throw fieldError(q.key, `${q.label || fields.find((f) => f.key === q.key)?.label || q.key} is required.`); continue; }
+    if (empty(value)) { if (q.required && !(q.once && answeredBefore.includes(q.key))) throw fieldError(q.key, isRequired(q.label || fields.find((f) => f.key === q.key)?.label || q.key)); continue; }
     facts[q.key] = value;
   }
   if (!facts.phone && !facts.email) throw badRequest('Enter a phone number or an email so we can reach you.');

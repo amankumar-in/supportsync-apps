@@ -23,6 +23,7 @@ import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
+import { isRequired } from '../lib/words.js';
 
 // ---------- An agency's version of each record type ----------
 
@@ -1095,7 +1096,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: isRequired(field.label) });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
@@ -1106,7 +1107,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

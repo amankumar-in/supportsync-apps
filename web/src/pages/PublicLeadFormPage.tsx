@@ -9,11 +9,12 @@ import { LeadFormFields, type AskedQuestion } from '../modules/crm/LeadFormField
 import { buildTheme } from '../theme';
 import { Nothing, Notice } from '../ui/Page';
 import '../styles/crm.css';
+import { isRequired } from '../lib/required';
 
 /** The words of the page around the questions. The referral form also comes in Spanish, which no one has reviewed. */
 const WORDS = {
-  en: { referralHeading: 'Ask for help or refer someone', first: 'First name', required: (l: string) => `${l} is required.`, personFirst: 'First name of the person who needs help', emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', notice: 'Privacy notice', send: 'Send', thanks: 'Thank you. We will contact you soon.', number: 'Your number is', failed: 'Could not send. Try again.', other: 'Español' },
-  es: { referralHeading: 'Pida ayuda o refiera a alguien', first: 'Nombre', required: (l: string) => `${l}: falta esta respuesta.`, personFirst: 'Nombre de la persona que necesita ayuda', emergency: 'Este formulario no es para emergencias. En una emergencia, llame al 911. En una crisis de salud mental, llame o envíe un texto al 988.', consent: 'Falta su consentimiento.', notice: 'Aviso de privacidad', send: 'Enviar', thanks: 'Gracias. Nos comunicaremos con usted pronto.', number: 'Su número es', failed: 'No se pudo enviar. Inténtelo otra vez.', other: 'English' },
+  en: { referralHeading: 'Ask for help or refer someone', first: 'First name', required: isRequired, personFirst: 'First name of the person who needs help', emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', notice: 'Privacy notice', send: 'Send', thanks: 'Thank you. We will contact you soon.', number: 'Your number is', failed: 'Could not send. Try again.', other: 'Español' },
+  es: { referralHeading: 'Pida ayuda o refiera a alguien', first: 'Nombre', required: (l: string) => (l.endsWith('?') ? 'Falta esta respuesta.' : `${l}: falta esta respuesta.`), personFirst: 'Nombre de la persona que necesita ayuda', emergency: 'Este formulario no es para emergencias. En una emergencia, llame al 911. En una crisis de salud mental, llame o envíe un texto al 988.', consent: 'Falta su consentimiento.', notice: 'Aviso de privacidad', send: 'Enviar', thanks: 'Gracias. Nos comunicaremos con usted pronto.', number: 'Su número es', failed: 'No se pudo enviar. Inténtelo otra vez.', other: 'English' },
 };
 
 interface PublicForm { lang: 'en' | 'es'; agency: string; primaryColor: string | null; kind: 'member' | 'partner' | 'referral'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[] }

@@ -3,6 +3,7 @@ import { Checkbox, Form, Input, InputNumber, Radio, Select } from 'antd';
 import { BirthDate } from '../../platform/BirthDate';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
+import { isRequired } from '../../lib/required';
 
 export interface AskedQuestion { key: string; label: string; type: string; required: boolean; hidden: boolean; param?: string; showIf?: { key: string; value: string | string[] }; once?: boolean; options?: Array<{ value: string; label: string }> }
 const COMPLETE: Record<string, string> = { last_name: 'family-name', company: 'organization', job_title: 'organization-title', phone: 'tel', email: 'email', zip: 'postal-code' };
@@ -22,7 +23,7 @@ function control(q: AskedQuestion, lang: 'en' | 'es') {
 
 /** Hooks into the form around it: a question that depends on an answer appears when that answer is chosen. */
 export interface FormWords { lang: 'en' | 'es'; first: string; required: (label: string) => string }
-const ENGLISH: FormWords = { lang: 'en', first: 'First name', required: (label) => `${label} is required.` };
+const ENGLISH: FormWords = { lang: 'en', first: 'First name', required: isRequired };
 
 export function LeadFormFields({ questions, words = ENGLISH }: { questions: AskedQuestion[]; words?: FormWords }) {
   const form = Form.useFormInstance(); const answers = Form.useWatch([], form) as Record<string, unknown> | undefined;
@@ -30,15 +31,19 @@ export function LeadFormFields({ questions, words = ENGLISH }: { questions: Aske
   // One way to reach the person is needed, whichever they like. The server refuses a form without one.
   const reach = questions.filter((q) => ['phone', 'email'].includes(q.key) && visible(q)); const either = reach.length === 2 && !reach.some((q) => q.required);
   const missing = () => ({ validator: async () => { if (either && !reach.some((q) => String(form.getFieldValue(q.key) ?? '').trim())) throw new Error('Enter a phone number or an email.'); } });
-  return (
-    <>
-      <Form.Item name="first_name" label={words.first} rules={[{ required: true, whitespace: true, message: words.required(words.first) }]}><Input maxLength={100} autoComplete="given-name" /></Form.Item>
-      {questions.filter(visible).map((q) => (
+  // Who is filling out the form is asked before the first name, so that a person's two names stay together.
+  const before = questions[0]?.key === 'sender' ? 1 : 0;
+  const ask = (list: AskedQuestion[]) => list.filter(visible).map((q) => (
         <Form.Item key={q.key} name={q.key} required={either && reach.includes(q) ? true : undefined} dependencies={either && q === reach.at(-1) ? [reach[0]!.key] : undefined} label={q.type === 'boolean' ? undefined : either && q === reach[0] ? `${q.label} or ${reach[1]!.label.toLowerCase()}` : q.label} valuePropName={q.type === 'boolean' ? 'checked' : 'value'}
           rules={[...(either && q === reach.at(-1) ? [missing] : []), ...(q.required || (reach.length === 1 && q === reach[0]) ? [{ required: true, message: words.required(q.label) }] : []), ...(q.type === 'email' ? [{ type: 'email' as const, message: 'Enter a valid email address.' }] : [])]}>
           {q.type === 'boolean' ? <Checkbox>{q.label}</Checkbox> : control(q, words.lang)}
         </Form.Item>
-      ))}
+      ));
+  return (
+    <>
+      {ask(questions.slice(0, before))}
+      <Form.Item name="first_name" label={words.first} rules={[{ required: true, whitespace: true, message: words.required(words.first) }]}><Input maxLength={100} autoComplete="given-name" /></Form.Item>
+      {ask(questions.slice(before))}
     </>
   );
 }

@@ -11,6 +11,7 @@ import { fieldError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord } from '../../platform/engine.js';
 import { queueOutbox } from '../scheduling/tables.js';
+import { isRequired } from '../../lib/words.js';
 
 export type Lang = 'en' | 'es';
 type Both = [string, string];
@@ -105,7 +106,7 @@ export async function takeInboundReferral(ctx: Ctx, input: InboundReferral): Pro
 /** The web page's part: read the answers by its own questions, then hand them to the intake. */
 export async function takeWebReferral(ctx: Ctx, form: { config: { programs?: string[]; ownerId?: string | null }; created_by: string | null }, raw: Record<string, unknown>, lang: Lang, consent: string): Promise<{ reference: string | null }> {
   const i = lang === 'es' ? 1 : 0; const word = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-  const missing = (key: string, label: string) => fieldError(key, lang === 'es' ? `${label}: falta esta respuesta.` : `${label} is required.`);
+  const missing = (key: string, label: string) => fieldError(key, lang === 'es' ? (label.endsWith('?') ? 'Falta esta respuesta.' : `${label}: falta esta respuesta.`) : isRequired(label));
   const sender = SENDERS.find(([value]) => value === raw.sender); if (!sender) throw missing('sender', SENDER[i]);
   const self = sender[0] === 'self';
   const first = word(raw.first_name, 100); if (!first) throw missing('first_name', lang === 'es' ? 'Nombre' : 'First name');
