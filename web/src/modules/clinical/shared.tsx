@@ -126,12 +126,14 @@ export function PrintPage({ title, sub, back, watermark, noHealth, children }: {
  * Counts as one line of text. Used where a screen has a few numbers worth saying; a count that drills down is a link.
  * Queue counts belong on the tabs or the filter itself, not in a row of boxes.
  */
+// "1 appointment", not "1 appointments": the counted word of a label loses its plural when the count is one.
+const oneOf = (label: string) => label.replace(/\b(appointment|no-show|session|hour|case|assessment|plan|referral|task|note|member|day|visit|contact)s\b/, '$1');
 export function StatLine({ items }: { items: Array<{ label: string; value: ReactNode; tone?: 'warn' | 'bad'; hint?: string; onClick?: () => void } | null | false | undefined> }) {
   const shown = items.filter(Boolean) as Array<{ label: string; value: ReactNode; tone?: 'warn' | 'bad'; hint?: string; onClick?: () => void }>;
   return (
     <p className="cl-statline">
       {shown.map((item) => {
-        const body = <><strong className={`ss-num${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</strong> {item.label}</>;
+        const body = <><strong className={`ss-num${item.tone ? ` is-${item.tone}` : ''}`}>{item.value}</strong> {item.value === 1 ? oneOf(item.label) : item.label}</>;
         return item.onClick
           ? <button key={item.label} type="button" className="cl-statline-link" title={item.hint} onClick={item.onClick}>{body}</button>
           : <span key={item.label} title={item.hint}>{body}</span>;

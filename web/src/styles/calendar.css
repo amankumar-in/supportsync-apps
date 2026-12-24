@@ -223,7 +223,7 @@
 .cal-now { position: absolute; left: -1px; right: 0; top: calc(var(--t) * var(--hh) * 1px / 60); height: 2px; background: var(--ss-coral); z-index: 35; pointer-events: none; }
 .cal-now-dot { position: absolute; left: -6px; top: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--ss-coral); }
 .cal-now-faint { opacity: 0.25; height: 1px; }
-.cal-empty-hint { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); background: var(--ant-color-bg-elevated); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 8px 14px; box-shadow: var(--ant-box-shadow-tertiary); z-index: 5; pointer-events: auto; max-width: 90%; text-align: center; }
+.cal-empty-hint { align-self: center; margin: 8px; background: var(--ant-color-bg-elevated); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 8px 14px; box-shadow: var(--ant-box-shadow-tertiary); max-width: 90%; text-align: center; }
 .cal-quick-allday-anchor { position: absolute; left: 50%; top: 120px; width: 1px; height: 1px; }
 .cal-quick-pop .ant-popover-inner { padding: 12px 14px; }
 .cal-tg-staff .cal-tg-colheads, .cal-tg-rooms .cal-tg-colheads, .cal-tg-staff .cal-tg-cols, .cal-tg-rooms .cal-tg-cols, .cal-tg-staff .cal-tg-banners, .cal-tg-rooms .cal-tg-banners { grid-template-columns: repeat(var(--n), minmax(140px, 1fr)); }
@@ -338,6 +338,7 @@
 .cal-details-repeat { font-size: 13px; display: flex; gap: 6px; align-items: center; }
 .cal-details-tags { margin-top: 4px; }
 .cal-details-flow { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px 28px; }
+.cal-details-safety { padding: 4px 0 8px 28px; }
 .cal-details-body { display: grid; gap: 8px; }
 .cal-details-row { display: grid; grid-template-columns: 16px 1fr; gap: 12px; align-items: start; }
 .cal-details-icon { color: var(--ant-color-text-secondary); padding-top: 3px; font-size: 14px; }

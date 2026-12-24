@@ -10,6 +10,7 @@ import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { zoneName } from '../modules/calendar/time';
 import type { FieldDef, RecordRow } from '../lib/types';
 
 const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.RichTextView })));
@@ -29,6 +30,9 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
   }
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;
+
+  // A stored zone (America/Los_Angeles) reads by its name.
+  if (/time_zone$/.test(field.key)) return <>{zoneName(String(value))}</>;
 
   switch (field.type) {
     case 'picklist': {

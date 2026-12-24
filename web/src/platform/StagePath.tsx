@@ -39,7 +39,7 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
       {(now || here?.guidance) && (
         <div className="sp-line">
           {here?.guidance && !isClosed && <p>{here.guidance}</p>}
-          {now && <button type="button" onClick={() => setOpen(true)}>{now.days === 0 ? `In ${here?.label ?? 'this stage'} since today` : `${span(now.days)} in ${here?.label ?? 'this stage'}`}<Icon name="right" size={12} /></button>}
+          {now && <button type="button" onClick={() => setOpen(true)}>{now.days === 0 ? `${here?.label ?? 'This stage'} since today` : `${span(now.days)} in ${here?.label ?? 'this stage'}`}<Icon name="right" size={12} /></button>}
           {may && !isClosed && <Dropdown trigger={['click']} menu={{ items: options.filter((o) => o !== here && mayGo(here, o)).map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><Button className="sp-move">Move to<Icon name="down" size={12} /></Button></Dropdown>}
         </div>
       )}

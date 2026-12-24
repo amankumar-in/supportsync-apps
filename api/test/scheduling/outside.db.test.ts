@@ -59,7 +59,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     setNow('2027-02-25T18:00:00Z');
     await access.ensurePersonalCalendar(ana); await access.ensurePersonalCalendar(ben);
     memberId = (await make('member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', care_manager_id: ana.user.id })).id;
-    typeId = (await make('appointment_type', { name: 'Care visit', default_duration: 60, min_notice_minutes: 1440 })).id;
+    typeId = (await make('appointment_type', { online_bookable: true, name: 'Care visit', default_duration: 60, min_notice_minutes: 1440 })).id;
     const every = [{ start: '08:00', end: '18:00' }];
     for (const p of [ana, ben]) await make('staff_availability', { name: 'Hours', staff_id: p.user.id, time_zone: LA, hours: { mon: every, tue: every, wed: every, thu: every, fri: every }, ...(p === ben ? { max_per_day: 2 } : {}) });
     const { encryptSecret } = await import('../../src/modules/scheduling/crypto.js');
@@ -170,7 +170,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
   });
 
   it('never books one person twice from two booking pages at the same moment, and keeps their daily limit', async () => {
-    const open = (await make('appointment_type', { name: 'Intro', default_duration: 60 })).id;
+    const open = (await make('appointment_type', { online_bookable: true, name: 'Intro', default_duration: 60 })).id;
     for (const s of ['one', 'two']) await make('booking_page', { active: true, name: `Page ${s}`, slug: `page-${s}`, staff_ids: [ben.user.id], appointment_type_ids: [open], mode: 'instant', assignment: 'one', min_notice_minutes: 0, window_days: 60 });
     await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [ben.agency.id]);
     const input = (h: number) => ({ appointment_type_id: open, start: at(9, h), first_name: 'Zztest', last_name: 'Visitor', email: 'zztest@example.test' }) as any;
@@ -184,7 +184,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
 
   it('offers an in-person time only when a room for it is free, and books the room', async () => {
     const room = (await make('schedule_resource', { name: 'Interview room', type: 'room', capacity: 2 })).id;
-    const type = (await make('appointment_type', { name: 'Interview', default_duration: 60, default_location_type: 'site', allowed_rooms: [room] })).id;
+    const type = (await make('appointment_type', { online_bookable: true, name: 'Interview', default_duration: 60, default_location_type: 'site', allowed_rooms: [room] })).id;
     await make('booking_page', { active: true, name: 'Interviews', slug: 'interviews', staff_ids: [ben.user.id], appointment_type_ids: [type], mode: 'instant', assignment: 'one', min_notice_minutes: 0, window_days: 60 });
     await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [ben.agency.id]);
     await actions.createEvent(ana, { kind: 'event', title: 'Team meeting', room_id: room, start_at: at(11, 9), end_at: at(11, 10) });

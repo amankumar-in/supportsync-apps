@@ -14,7 +14,7 @@ import { useCalActions } from '../actions';
 import { calendarApi, useCalContext } from '../api';
 import { useCalHost } from '../host';
 import { ColorDot, DayPicker, StaffSelect, TimeSelect } from '../shared';
-import { dayOf, durationText, instantAt, minuteOf, minutesBetween, shortDate, timeOf, timeRange, today, type Day, type TimeFormat } from '../time';
+import { dayOf, durationText, instantAt, minuteOf, minutesBetween, shortDate, timeOf, timeRange, today, type Day, type TimeFormat, zoneLabel } from '../time';
 import type { CalEvent } from '../types';
 
 /** The current moment, refreshed on a timer so waiting times tick without a reload. */
@@ -77,10 +77,13 @@ export function EventType({ event }: { event: CalEvent }) {
 /** "9 – 9:45 AM" with the length underneath or beside it. */
 export function EventTime({ event, tz, format, withDate }: { event: CalEvent; tz: string; format: TimeFormat; withDate?: boolean }) {
   if (event.all_day) return <span className="calf-time"><strong>{withDate ? shortDate(event.start_date ?? dayOf(event.start_at, tz), true) : 'All day'}</strong></span>;
+  // An appointment kept in another zone reads in its own zone, with the reader's time beside it.
+  const at = event.time_zone && event.time_zone !== tz ? event.time_zone : tz;
   return (
     <span className="calf-time">
-      {withDate && <span className="calf-time-date">{shortDate(dayOf(event.start_at, tz), true)}</span>}
-      <strong className="ss-num">{timeRange(event.start_at, event.end_at, tz, format)}</strong>
+      {withDate && <span className="calf-time-date">{shortDate(dayOf(event.start_at, at), true)}</span>}
+      <strong className="ss-num">{timeRange(event.start_at, event.end_at, at, format)}{at !== tz ? ` ${zoneLabel(at, event.start_at)}` : ''}</strong>
+      {at !== tz && <Typography.Text type="secondary" className="calf-time-len">Your time: {timeRange(event.start_at, event.end_at, tz, format)}</Typography.Text>}
       <Typography.Text type="secondary" className="calf-time-len">{durationText(minutesBetween(event.start_at, event.end_at))}</Typography.Text>
     </span>
   );
@@ -200,7 +203,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
         {event.member_id && <Form.Item required label="Asked by"><Segmented aria-label="Asked by" value={askedBy ?? ''} onChange={(v) => setAskedBy(String(v))} options={(picklist('appointment_rescheduled_by')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
-        {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
+        {event.member_id && <Typography.Paragraph type="secondary" className="cal-note">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
       </Form>
     </Modal>
   );

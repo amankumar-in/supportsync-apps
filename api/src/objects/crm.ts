@@ -136,7 +136,7 @@ defineObject({
     { key: 'main', label: 'Lead', columns: 2, fields: ['number', 'type', 'first_name', 'last_name', 'company', 'job_title', 'status', 'rating', 'owner_id', 'queue_id', 'assigned_by'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
-    { key: 'need', label: 'Needs', columns: 2, fields: ['program_id', 'interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
+    { key: 'need', label: 'What they need', columns: 2, fields: ['program_id', 'interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
     { key: 'source', label: 'Source', columns: 2, fields: ['source', 'source_detail', 'campaign_id', 'referred_by_org_id', 'referred_by_contact_id'] },
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['response_due_at', 'first_response_at', 'contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_organization_id', 'converted_opportunity_id', 'converted_on', 'closed_on', 'details_removed_on', 'tags'] },

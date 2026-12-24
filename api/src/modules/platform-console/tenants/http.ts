@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../../env.js';
 import { query } from '../../../db/client.js';
+import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
@@ -89,8 +90,10 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { company: false, requests: [] };
     const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
     await getRecord(ctx, 'opportunity', id);
-    const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
-    return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    return across('sales', async () => {
+      const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
+      return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    });
   });
   // The order form and BAA of a sale: the file, its signature request and whether both sides have signed (SCRM-234, 235).
   app.get('/api/sales/papers', async (request) => {
@@ -112,7 +115,8 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { agencies: [], requests: [], renewal: null };
     const id = z.uuid().parse((request.query as { organization?: string }).organization);
     await getRecord(ctx, 'organization', id); assertCan(ctx, 'opportunity.view');
-    return (await import('../sales/account.js')).accountOf(ctx.agency.id, id);
+    const { accountOf } = await import('../sales/account.js');
+    return across('sales', () => accountOf(ctx.agency.id, id));
   });
   app.post('/api/sales/requests', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -121,7 +125,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const body = z.object({ opportunityId: z.uuid(), days: z.number().int().min(1).max(90), warnDays: z.number().int().min(1).max(30).optional(), note: z.string().max(1000).nullish() }).parse(request.body);
     await getRecord(ctx, 'opportunity', body.opportunityId);
     reply.code(201);
-    return { id: await openRequest('demo', body, ctx.user) };
+    return { id: await across('sales', () => openRequest('demo', body, ctx.user)) };
   });
 
   // ---- onboarding projects ----
