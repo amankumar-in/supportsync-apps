@@ -118,7 +118,7 @@ function CarePage({ kind }: { kind: Kind }) {
         {g?.carePlan && <Side label="Care plan"><Link to={`/care-plans/${g.carePlan.id}`}>{g.carePlan.number}, version {g.carePlan.version}</Link></Side>}
         {later.length > 0 && <Side label="Other transitions">{later.map((x) => <div key={x.id}><Link to={`/clinical/hospital-follow-ups/${x.id}`}><MedicineBoxOutlined /> {x.number}</Link>{x.on ? `, ${formatDate(x.on)}` : ''}</div>)}</Side>}
         {closed && <Side label="Closed">{formatDate(r.closed_on)}, {personName(String(r.closed_by))}<div className="ss-longtext">{s('closing_note')}</div></Side>}
-        {d.open_points.length > 0 && <Side label="Open before closing"><ul className="cls-plain">{d.open_points.map((x) => <li key={x}>{x}</li>)}</ul>{!can('notes.cosign') && <Typography.Text type="secondary">A supervisor can close it with these items open.</Typography.Text>}</Side>}
+        {d.open_points.length > 0 && <Side label="Open before closing"><ul className="cls-plain">{d.open_points.map((x) => <li key={x}>{x}</li>)}</ul>{!can('notes.cosign') && <Typography.Text type="secondary">A supervisor can close it with these open.</Typography.Text>}</Side>}
         {d.qualifies && <Side label="Rule source">{d.source}</Side>}
         {support && <SupportForm kind={kind} id={r.id} support={support} onClose={() => setSupport(null)} onSaved={reload} />}
         {recon && <ReconcileModal reconciliation={recon} meds={((recon.items as Array<{ medication_id: string; name: string }> | null) ?? []).map((m) => ({ id: m.medication_id, name: m.name }) as unknown as RecordRow)} onClose={() => setRecon(null)} onDone={() => { setRecon(null); reload(); }} />}

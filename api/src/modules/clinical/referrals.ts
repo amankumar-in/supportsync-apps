@@ -122,7 +122,7 @@ export async function addReferralStatus(ctx: Ctx, id: string, input: { status: s
   const referral = await getRecord(ctx, 'referral_out', id); if (referral.plan_tracked !== true) return ownStatus(ctx, referral, { ...input, source: 'staff', byName: ctx.user.name });
   const history = ((referral.status_history ?? []) as LoopEntry[]); const on = input.on ?? todayOf(ctx);
   const { problems, warnings } = loopEntryProblems(history, { status: input.status, on, closure_reason: input.closureReason }, { today: todayOf(ctx), plan_authorized: true, authorization_decision_on: toDay(referral.authorization_decision_on) });
-  if (input.closureReason && !['declined', 'loop_closed'].includes(input.status)) problems.push('A closure reason goes only with Declined or Referral Loop Closed.');
+  if (input.closureReason && !['declined', 'loop_closed'].includes(input.status)) problems.push('Closure reason applies only to Declined or Referral Loop Closed.');
   if (problems.length) throw badRequest(problems.join(' '));
   return { referral: await loopEntry(ctx, referral, { status: input.status, on, reason: input.closureReason ?? null, note: input.note ?? null }), warnings, closureReasonLabel: input.status === 'loop_closed' ? loopClosureReasons[String(input.closureReason)]! : null };
 }
@@ -145,8 +145,8 @@ export async function planDecided(ctx: Ctx, id: string, d: { status: string; on:
 /** The agency's own path. `source` says whether staff or the receiving organization answered, and `byName` who. */
 export async function ownStatus(ctx: Ctx, referral: RecordRow, input: { status: string; on?: string; reason?: string | null; outcome?: string | null; note?: string | null; source: 'staff' | 'receiver'; byName: string }) {
   const list = await statuses(ctx.agency.id); const option = list.find((o) => o.value === input.status && o.active !== false); const on = input.on ?? todayOf(ctx); const history = (referral.status_history ?? []) as OwnEntry[]; const last = history.at(-1);
-  if (!option) throw fieldError('status', 'Status is required.'); if (!open(referral)) throw badRequest('This referral is closed. A new need is a new linked referral.');
-  if (!referral.sent_on) throw badRequest('This referral is a draft. Send it first.'); if (option.value === 'draft') throw fieldError('status', 'A referral that was sent does not become a draft again.');
+  if (!option) throw fieldError('status', 'Status is required.'); if (!open(referral)) throw badRequest('This referral is closed. Create a new linked referral for a new need.');
+  if (!referral.sent_on) throw badRequest('This referral is a draft. Send it first.'); if (option.value === 'draft') throw fieldError('status', 'A sent referral can’t go back to draft.');
   if (on > todayOf(ctx)) throw fieldError('on', 'The status date cannot be in the future.'); if (last && on < last.on) throw fieldError('on', 'The status date cannot be earlier than the previous entry.');
   if (option.required?.includes('decline_reason') && !input.reason?.trim()) throw fieldError('reason', 'Reason is required.');
   const outcome = input.outcome ?? (option.closed && option.outcome === 'won' ? 'connected' : null); if (option.required?.includes('outcome') && !outcome) throw fieldError('outcome', 'Reason is required.');
@@ -164,7 +164,7 @@ export async function recordReferralOutcome(ctx: Ctx, id: string, input: { outco
   assertCan(ctx, 'referral_out.edit');
   const referral = await getRecord(ctx, 'referral_out', id);
   if (referral.plan_tracked === true) throw badRequest('This referral follows the state’s referral statuses. Record a status instead of an outcome.');
-  if (!open(referral)) throw badRequest('The outcome is already recorded. A new need is a new linked referral.');
+  if (!open(referral)) throw badRequest('The outcome is already recorded. Create a new linked referral for a new need.');
   const list = await statuses(ctx.agency.id); const good = input.outcome === 'connected';
   return ownStatus(ctx, referral, { status: stepFor(list, good ? 'closed_resolved' : 'closed_unresolved', (o) => Boolean(o.closed) && (o.outcome === (good ? 'won' : 'lost') || !o.outcome)), on: input.date, outcome: input.outcome, note: input.notes, source: 'staff', byName: ctx.user.name });
 }

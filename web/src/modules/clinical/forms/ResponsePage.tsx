@@ -60,8 +60,8 @@ export function ResponsePage() {
 function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
   const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Somebody else';
-  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: 'You can view it. New answers appear as they’re saved.',
-    action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. Saved answers are kept.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
+  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: 'You can read along. New answers appear as they are saved.',
+    action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
 }
 
 interface Unit { key: string; title: string; attr: 'page' | 'section'; fields: FormField[] }

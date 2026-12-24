@@ -90,7 +90,7 @@ export function clocksOf(r: Record<string, unknown>, today: string, agencyDays: 
   const all = stayClocks({ path: pathOf(r), discharge, contactOn, visitOn: toDay(r.pcp_visit_on), closedOn: toDay(r.closed_on), movedTo, agencyContactDays: agencyDays, today });
   // On the pregnancy pathway the visits are on the pregnancy record, and a moderate one has its contact there too.
   if (pathOf(r) === 'maternal_high') return all.filter((c) => c.key !== 'visit');
-  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'Agency target. The state’s contact deadline is on the pregnancy record.' } : c));
+  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'The agency’s own target. The state’s contact clock is on the pregnancy record.' } : c));
   return all;
 }
 
@@ -225,7 +225,7 @@ defineAction({
   run: async (ctx, i) => {
     assertCan(ctx, `${i.record_type}.edit`); const r = await getRecord(ctx, i.record_type, i.record_id); if (!isOpen(r)) throw badRequest('This record is closed. Reopen it first.');
     const item = supportsFor(i.record_type, r).find((s) => s.key === i.support); if (!item) throw badRequest('This support is not on the checklist.');
-    if (i.status === 'received' && !i.detail) throw badRequest('Details are required. Enter what the member received and when.');
+    if (i.status === 'received' && !i.detail) throw badRequest('Details is required: say what the member received and when.');
     if (i.referral_id && (await getRecord(ctx, 'referral_out', i.referral_id)).member_id !== r.member_id) throw badRequest('Referral: choose one for this member.');
     const line: SupportLine = { key: i.support, status: i.status, detail: i.detail || null, on: todayOf(ctx), by: ctx.user.name, referral_id: i.referral_id ?? null };
     await sysUpdate(ctx, i.record_type, r.id, { supports: [...lines(r).filter((l) => l.key !== i.support), line] }, `${item.label}: ${WORDS[i.status]}`); return { id: r.id };
@@ -242,9 +242,9 @@ function openPoints(kind: Kind, r: Record<string, unknown>): string[] {
     if (!r.follow_up_done_on && pathOf(r) !== 'lower') out.push('No live contact with the member');
     if (['high', 'review', 'lower'].includes(pathOf(r)) && !r.pcp_visit_on && !r.visit_moved_to_id) out.push('No completed provider visit');
     if (!r.screened_on) out.push('Not screened for risk'); if (!r.summary_received_on) out.push('No discharge summary'); if (!r.licensed_med_review_on) out.push('No licensed medication reconciliation after discharge');
-  } else { if (!r.contact_on) out.push('No live contact after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting for rescreening'); }
+  } else { if (!r.contact_on) out.push('No live contact after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting to be screened again'); }
   const unsettled = list.filter((s) => { const l = have.find((x) => x.key === s.key); return kind === PREG ? !settled(l) : l && !settled(l); });
-  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports unresolved` : `Not settled: ${unsettled.map((s) => s.label).join('; ')}`);
+  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports not settled` : `Not settled: ${unsettled.map((s) => s.label).join('; ')}`);
   if (kind === STAY && !have.length) out.push('Services and supports not reviewed');
   return out;
 }

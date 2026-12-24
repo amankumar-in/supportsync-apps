@@ -49,7 +49,7 @@ export function PlanDialog({ ask, object, id, onClose, onSaved }: { ask: PlanAsk
   );
   if (ask === 'inquiry') return (
     <FormDialog<Record<string, string>> title="Record inquiry" ok="Save inquiry" initial={{ on: today }} onClose={onClose} onSave={(v) => save('record_plan_inquiry', { ...v, note: v.note?.trim() || null })}>
-      <Form.Item name="on" label="Date asked" rules={[required('Date asked')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="asked_by" label="Asked by, if not you"><Input maxLength={200} /></Form.Item><Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="on" label="Date asked" rules={[required('Date asked')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="method" label="Method" rules={[required('Method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="asked_by" label="Requested by (if not you)"><Input maxLength={200} /></Form.Item><Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
     </FormDialog>
   );
   if (ask === 'notice') return (
