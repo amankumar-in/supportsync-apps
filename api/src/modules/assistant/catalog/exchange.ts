@@ -3,7 +3,7 @@ import { FILE, card, route, takes } from '../catalog.js';
 
 route('GET /api/exchange/options', 'get_plan_file_options', 'Get plan data file options', 'read', 'Returns file kinds, health plans, file setups, connections and what this person may do.');
 route('GET /api/exchange/schemas', 'get_plan_file_layouts', 'Get plan file layouts', 'read', 'Returns every column, format and code list of the statewide files.');
-route('GET /api/exchange/overview', 'get_plan_file_overview', 'Get plan data file overview', 'read', 'Returns files waiting for work, the expected-file calendar and recent files.');
+route('GET /api/exchange/overview', 'get_plan_file_overview', 'Get the plan files that are due', 'read', 'Returns the plan files due this month or overdue, files waiting for work and recent files, by health plan.');
 route('GET /api/exchange/settings', 'get_plan_file_settings', 'Get plan data file settings', 'read', 'Returns the plan data file settings.');
 route('PUT /api/exchange/settings', 'update_plan_file_settings', 'Change plan data file settings', 'final', 'Changes settings, including whether a second person must approve files.', { fields: { reviewScore: 'match score that sends a row to review', taskAssigneeId: 'staff user id', staff: 'per staff user id: type and phone', csServiceByProgram: 'service per program id' } });
 route('GET /api/exchange/profiles/:id', 'get_plan_file_setup', 'Get a plan file setup', 'read', 'Returns a health plan\'s file setup, its problems and example file names. id: the file setup.');
@@ -30,7 +30,7 @@ route('POST /api/exchange/files/:id/acknowledge', 'record_plan_file_receipt', 'R
 route('POST /api/exchange/files/:id/cancel', 'cancel_plan_data_file', 'Cancel a plan data file', 'final', 'Cancels an outgoing file, with a reason. id: the file.');
 route('PATCH /api/exchange/rows/:id', 'edit_plan_file_row', 'Edit a plan file row', 'draft', 'Changes one value in a row of a file being prepared, or leaves the row out. id: the row.', { fields: { column: 'column id', excluded: 'true to leave the row out' } });
 route('GET /api/exchange/files', 'list_plan_data_files', 'List plan data files', 'read', 'Lists received and sent plan files with filters.', { fields: { payerId: 'health plan id', q: 'file name or number' } });
-route('GET /api/exchange/files/:id', 'get_plan_data_file', 'Get a plan data file', 'read', 'Returns one file with its summary, history and versions. id: the file.');
+route('GET /api/exchange/files/:id', 'get_plan_data_file', 'Get a plan data file', 'read', 'Returns one file with its status, what the plan answered or why the plan rejected it, issues, history and versions. id: the file.');
 route('GET /api/exchange/files/:id/rows', 'list_plan_data_file_rows', 'List a plan file\'s rows', 'read', 'Lists the rows of a file with problems and matches. id: the file.');
 route('GET /api/exchange/members/:id/plan-data', 'get_member_plan_data', 'Get member data from plans', 'read', 'Returns what health plans have sent about one member, as received. id: the member.');
 route('POST /api/exchange/jobs/export', 'export_records_with_column_map', 'Export records with column map', 'final', 'Makes an export file of records using an outgoing column map and keeps it for download.', { fields: { mappingId: 'column map id' } });

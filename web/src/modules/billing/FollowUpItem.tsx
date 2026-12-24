@@ -164,7 +164,7 @@ function Ways({ work, fault, canSetup }: { work: FollowUpWork; fault: string | n
       <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Deadline', 'Deadline rule']} columns={[
         { title: 'Option', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Check: {fault}</span>}</> },
         { title: 'Deadline', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule on file</Status> : <DeadlineTag date={w.deadline} warnDays={14} />) },
-        { title: 'Deadline rule', key: 'b', render: (_, w) => <span className="bl-needs">{w.basis}</span> },
+        { title: 'Deadline rule', key: 'b', render: (_, w) => <span className="bl-needs">{w.state === 'no_rule' && work.contract ? null : w.basis}</span> },
       ]} />
       {missing && <p className="ss-quiet">{work.contract && canSetup ? <>Add missing deadline rules to the <Link to={placeOf('payer_contract', work.contract.id)}>contract</Link>.</> : 'An administrator adds missing deadline rules to the contract.'}</p>}
     </Section>

@@ -45,13 +45,13 @@ function CodeForm({ title, address, who, send, open }: { title: string; address?
   const finish = () => (sent ? run('open', () => open(form.getFieldsValue(true) as { code: string; name: string; email: string })) : mail());
   return (
     <div className="calb-checkin calb-intro pn-gate">
-      <h1>{title}</h1><p>{sent ? <>We sent a code to <strong>{sent}</strong>.{!address && ' If this email is registered, you will get a code.'}</> : address ? <>We will email a code to <strong>{address}</strong>.</> : 'We will email you a code.'}</p>
+      <h1>{title}</h1><p>{sent ? address ? <>We sent a code to <strong>{sent}</strong>.</> : <>If <strong>{sent}</strong> is registered, a code is on its way.</> : address ? <>We will email a code to <strong>{address}</strong>.</> : 'We will email you a code.'}</p>
       <Notice of={[problem ? { tone: 'bad', title: problem } : again && { tone: 'info', title: 'A new code is on its way' }]} />
       <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={() => void finish()} className="pn-form">
         {!address && !sent && <Form.Item name="email" label="Email" rules={[required('Email'), { type: 'email', message: 'Enter an email address.' }]}><Input type="email" autoComplete="email" maxLength={254} /></Form.Item>}
-        {sent && <Form.Item name="code" label="Code" rules={[required('Code')]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus /></Form.Item>}
+        {sent && <Form.Item name="code" label="Verification code" rules={[required('Verification code')]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus /></Form.Item>}
         {sent && who && <Form.Item name="name" label="Your full name" rules={[required('Your full name')]}><Input autoComplete="name" maxLength={120} /></Form.Item>}
-        <Button type="primary" htmlType="submit" block loading={busy === (sent ? 'open' : 'send')}>{sent ? 'Open' : 'Send code'}</Button>
+        <Button type="primary" htmlType="submit" block loading={busy === (sent ? 'open' : 'send')}>{sent ? address ? 'View referral' : 'Sign in' : 'Send code'}</Button>
         {sent && <Button type="link" block loading={busy === 'send'} onClick={() => void mail(true)}>Send a new code</Button>}
         {sent && !address && <Button type="link" block onClick={() => { setSent(null); setProblem(null); setAgain(false); }}>Use another email</Button>}
       </Form>
@@ -147,7 +147,7 @@ function NewReferral({ session, agency, onOver, back }: { session: string; agenc
           <div className="bl-form-row"><Form.Item name="person_first_name" label="First name" rules={[required('First name')]}><Input maxLength={100} autoComplete="off" /></Form.Item><Form.Item name="person_last_name" label="Last name" rules={[required('Last name')]}><Input maxLength={100} autoComplete="off" /></Form.Item></div>
           <div className="bl-form-row"><Form.Item name="person_dob" label="Date of birth" rules={[required('Date of birth')]}><DayInput /></Form.Item><Form.Item name="person_cin" label="Medi-Cal ID (CIN)"><Input maxLength={20} autoComplete="off" /></Form.Item></div>
           <div className="bl-form-row"><Form.Item name="person_phone" label="Phone"><Input type="tel" maxLength={40} autoComplete="off" /></Form.Item><Form.Item name="person_language" label="Preferred language"><Select allowClear placeholder="Select" showSearch={searchBox(languages.length)} options={languages} /></Form.Item></div>
-          <Form.Item name="member_aware" label="Does the person know about this referral?" rules={[{ required: true, message: 'Answer this question.' }]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></Form.Item>
+          <Form.Item name="member_aware" label="Does the person know about this referral?" rules={[{ required: true, message: 'This answer is required.' }]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></Form.Item>
         </Section>
         <Section title="Request">
           <Form.Item name="program_id" label="Program" rules={[required('Program')]}><Select placeholder="Select" showSearch={searchBox(programs.length)} options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
