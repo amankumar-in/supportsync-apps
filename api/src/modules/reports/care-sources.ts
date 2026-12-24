@@ -33,7 +33,7 @@ registerDdl(
 );
 
 const FORM_DUE = {
-  key: 'plan_form_due', label: 'Plan form due', plural: 'Plan forms due', group: 'care', hidden: true, sections: [], phi: true, nameField: 'form', listColumns: ['member_id', 'form', 'due_on', 'sent_on'], defaultSort: { field: 'due_on', dir: 'asc' }, dateField: 'due_on',
+  key: 'plan_form_due', label: 'Plan form to send', plural: 'Plan forms to send', group: 'care', hidden: true, sections: [], phi: true, nameField: 'form', listColumns: ['member_id', 'form', 'due_on', 'sent_on'], defaultSort: { field: 'due_on', dir: 'asc' }, dateField: 'due_on',
   fields: [link('member_id', 'Member', 'member'), link('episode_id', 'Episode', 'episode'), link('payer_id', 'Health plan', 'payer'), link('program_id', 'Program', 'program'), link('site_id', 'Site', 'site'), field('care_manager_id', 'Care manager', 'user'), field('stage', 'Stage', 'picklist', { picklist: 'episode_stage' }),
     field('form', 'Form', 'text'), field('due_on', 'Due date', 'date'), field('sent_on', 'Date sent', 'date'), link('plan_form_id', 'Plan form', 'plan_form'), field('form_status', 'Form status', 'picklist', { picklist: 'plan_form_status' })],
 } as unknown as ObjectDef;

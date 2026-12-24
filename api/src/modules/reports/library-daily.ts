@@ -42,7 +42,7 @@ const STATES: Array<[value: string, label: string]> = [['non_billable', 'Not bil
 const STATE: CalcSpec = { id: 'state', label: 'State', formula: 'IF([status] = "paid" AND [balance] > 0, "part", IF([status] <> "on_claim", [status], IF([claim_id.status] = "draft" OR [claim_id.status] = "approved" OR [claim_id.status] = "submitted" OR [claim_id.status] = "accepted" OR [claim_id.status] = "rejected", [claim_id.status], "other")))' };
 const revenue: Part = {
   object: 'service_line', filters: [LIVE, f('service_date', 'relative', 'last_90_days')], calcs: [STATE], buckets: [{ id: 'state', label: 'Status', source: 'calc:state', other: 'Closed without payment', ranges: STATES.filter(([v]) => v !== 'other').map(([v, label]) => ({ label, values: [v] })) }],
-  rows: [g('bucket:state')], cols: [g('service_date', 'month')], measures: [count('Services'), money('charge', 'charge', 'Charge amount'), money('balance', 'balance', 'Outstanding')], chart: chart('bar', 'count'),
+  rows: [g('bucket:state')], cols: [g('service_date', 'month')], measures: [count('Services'), money('charge', 'charge', 'Charge amount'), money('balance', 'balance', 'Outstanding')], chart: chart('stacked_bar', 'count'),
   columns: cols('number', 'service_date', 'member_id', 'payer_id', 'service_code', 'charge', 'paid', 'balance', 'status', 'claim_id'), detailSort: [{ field: 'service_date', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
 };
 
@@ -75,7 +75,7 @@ const use = (rows: string[]): Part => ({
 const FORM_COLUMNS = cols('member_id', 'form', 'due_on', 'program_id', 'payer_id', 'care_manager_id', 'form_status', 'plan_form_id');
 export const DAILY_REPORTS: LibraryReport[] = [
   // ----- What a plan is still waiting for -----
-  report('plan_forms_due', 'Plan forms due and overdue', 'Care management', 'Assessments, care plans and discontinuations that a health plan has not been sent yet, by the due date of the case.', {
+  report('plan_forms_due', 'Plan forms due and overdue', 'Care management', 'Assessments, care plans and discontinuation forms not sent to the health plan yet, by due date.', {
     object: 'plan_form_due', filters: [f('sent_on', 'is_empty')], calcs: [dueCalc('due_on')], rows: [g('form')], cols: [g('calc:due_status')], measures: [count('Forms')], chart: chart('stacked_bar'), columns: FORM_COLUMNS, detailSort: [{ field: 'due_on', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, careManager: 'care_manager_id' },
     prompts: [{ field: 'payer_id' }, { field: 'program_id' }, { field: 'care_manager_id' }, { field: 'form_status' }],
   }),
@@ -107,7 +107,7 @@ export const DAILY_REPORTS: LibraryReport[] = [
     chart: chart('bar', 'collected'), columns: cols('member_id', 'service_date', 'due', 'collected', 'missing', 'collected_on', 'collected_by', 'method', 'site_id'), detailSort: [{ field: 'service_date', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'service_date', careManager: 'collected_by' }, highlights: [{ target: 'missing', op: 'gt', value: 0, color: 'gold' }],
     prompts: [{ field: 'collected_by' }, { field: 'site_id' }, { field: 'method' }, { field: 'member_id' }],
   }),
-  report('revenue_by_status', 'Revenue by status', 'Billing', 'Every service of the period by where its money stands, from held charges to paid, denied and written off.', revenue),
+  report('revenue_by_status', 'Revenue by status', 'Billing', 'Services by billing status, from held and ready to bill to paid, denied and written off.', revenue),
   // ----- Open balances -----
   report('ar_detail', 'Accounts receivable detail', 'Billing', 'Claims with an open balance, one by one, by payer.', claimDetail(OPEN_WITH_PAYER)),
   report('ar_detail_all', 'Accounts receivable detail, zero balances included', 'Billing', 'Every claim that was sent, also those with nothing left to pay.', claimDetail(SENT_CHARGES)),
@@ -135,10 +135,10 @@ export const DAILY_REPORTS: LibraryReport[] = [
     prompts: [{ field: 'code', op: 'starts_with' }, { field: 'position' }, { field: 'service_code', op: 'starts_with' }, { field: 'payer_id' }, { field: 'site_id' }, { field: 'rendering_user_id' }],
   }),
   // ----- Members -----
-  report('member_list', 'Member list', 'Members', 'Members with their current coverage and episode. Add any field of the three, filter it, and save the result as a list to work from.', {
+  report('member_list', 'Member list', 'Members', 'Members with their current coverage and episode.', {
     object: 'member', filters: [f('status', 'eq', 'active')], rows: [], measures: [count('Members')], chart: chart('table'),
     columns: cols('number', 'last_name', 'first_name', 'date_of_birth', 'phone', 'county', 'spoken_language', 'current_coverage.payer_id', 'current_coverage.member_number_text', 'current_coverage.end_date', 'current_episode.program_id', 'current_episode.stage', 'current_episode.care_manager_id', 'current_episode.enrolled_on'),
-    detailSort: [{ field: 'last_name', dir: 'asc' }, { field: 'first_name', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
+    detailSort: [{ field: 'last_name', dir: 'asc' }, { field: 'first_name', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, payer: 'current_coverage.payer_id', program: 'current_episode.program_id', careManager: 'current_episode.care_manager_id' },
     prompts: [{ field: 'current_coverage.payer_id', label: 'Payer' }, { field: 'current_episode.program_id', label: 'Program' }, { field: 'current_episode.stage', label: 'Stage' }, { field: 'current_episode.care_manager_id', label: 'Care manager' }, { field: 'county' }, { field: 'spoken_language' }],
   }),
   report('member_visits', 'Member visits', 'Members', 'Visits that took place in the last 30 days, with the first and last one of each member.', {

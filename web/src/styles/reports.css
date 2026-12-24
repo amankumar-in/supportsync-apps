@@ -104,6 +104,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .rp-asks { display: flex; flex-wrap: wrap; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .rp-ask-more { align-self: end; }
 .rp-ask { display: grid; gap: var(--ss-4); width: 14rem; font-size: var(--ss-text-small); }
+@media (max-width: 767px) { .rp-ask { width: calc(50% - var(--ss-12) / 2); min-width: 0; } }
 
 /* ----- Dashboards ----- */
 .rp-who { display: grid; flex: 1; min-width: 0; }
@@ -149,7 +150,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .rp-failed p { margin: 0; color: var(--ant-color-text-secondary); }
 .ss-widget-body { flex: 1; min-height: 0; display: flex; flex-direction: column; transition: opacity 0.2s; }
 .ss-widget-loading { opacity: 0.6; }
-.ss-widget-visual { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ss-widget-visual { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
 .ss-widget-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ss-widget-scroll .ss-rt-wrap { border: 0; }
 .ss-widget-note { margin: var(--ss-4) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }

@@ -315,7 +315,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
-  dashboard('revenue', 'Revenue', 'Where the money of the last services stands: recorded, held, sent, paid, denied and still open.', [], [
+  dashboard('revenue', 'Revenue', 'Services, charges, payments and open balances.', [], [
     metric('Services recorded', 'service_line', [f('voided_at', 'is_empty')], { dashboardFields: { date: 'service_date' } }, true),
     metric('Charges without a rate', 'service_line', [f('voided_at', 'is_empty'), f('charge', 'is_empty'), f('status', 'not_in', ['non_billable', 'encounter_only'])], { dashboardFields: { date: 'service_date' } }),
     metric('Paid', 'service_line', [f('voided_at', 'is_empty')], { measures: [{ id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }], dashboardFields: { date: 'service_date' } }, true),

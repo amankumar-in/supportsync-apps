@@ -90,8 +90,8 @@ export function ReportsHomePage() {
         columns={[
           { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, i) => <div className="rp-name"><Link to={pathOf(i)} className="ss-row-link">{i.name}</Link>{status(i)}{i.viewOf && !i.filtersOnly ? <small>View of {nameOf.get(i.viewOf)}</small> : i.description && <small>{i.description}</small>}</div> },
           ...(mixed ? [{ title: 'Type', key: 'kind', width: 130, render: (_: unknown, i: Item) => kindName(i) }] : []),
-          ...(filed || mixed ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
-          ...(filed ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
+          ...((filed || mixed) && pool.some((i) => i.folder) ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
+          ...(tab === 'reports' ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
           ...(tab === 'dashboards' ? [{ title: 'Home page of', key: 'roles', width: 260, render: (_: unknown, i: Item) => i.roles.map(roleName).join(', ') }] : []),
           ...(!mixed ? [{ title: 'Owner', key: 'owner', width: 160, render: (_: unknown, i: Item) => i.owner ?? (i.library ? 'SupportSync' : '') }] : []),
           { title: 'Last used', key: 'used', width: 130, sorter: (a, b) => String(a.used ?? '').localeCompare(String(b.used ?? '')), render: (_, i) => (i.used ? formatDate(i.used) : 'Never') },
