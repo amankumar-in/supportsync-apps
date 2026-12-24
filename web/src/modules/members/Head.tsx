@@ -18,11 +18,14 @@ import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
 import { useCase, useHolds } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
-import { AddStickyNote, MemberPhoto } from './ChartNotes';
+import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
+import { MemberSummary } from './MemberSummary';
 
+/** Full years on a day. */
+export const yearsOld = (born: string, today: string) => Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5, 10) < born.slice(5, 10) ? 1 : 0);
 /** Young children are read in years, months and days. */
-function ageWords(born: string, today: string, years: number | null) {
+export function ageWords(born: string, today: string, years: number | null) {
   if (years === null) return '';
   if (years >= 6) return count(years, 'year');
   const a = new Date(`${born.slice(0, 10)}T00:00:00Z`); const b = new Date(`${today}T00:00:00Z`);
@@ -58,7 +61,7 @@ function About({ member }: { member: RecordRow }) {
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
       {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
-      {Boolean(member.safety_hold) && <Tooltip title={String(member.safety_notes ?? 'No messages are sent to this member.')}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Tooltip>}
+      {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
       {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
       {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
@@ -74,11 +77,19 @@ function About({ member }: { member: RecordRow }) {
   );
 }
 
-/** Date of birth, allergies and a safety hold, for a screen that is about a member but is not the record: a conversation, a visit. */
+/** Who the member is, for a screen that is about a member but is not the record: a note, a care plan, a form, a visit, a conversation, a claim. Alerts and a safety hold are never folded; the rest is one press away. */
 export function MemberFacts({ id }: { id: string }) {
-  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; if (!member) return null;
-  const a = chart?.allergies;
-  return <span className="pg-who">{member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}</span> : null}{a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}</span>;
+  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; const alerts = useAlerts(member ? id : undefined); if (!member) return null;
+  const a = chart?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const age = born ? ageWords(born, agencyToday(), yearsOld(born, agencyToday())) : '';
+  return (
+    <span className="pg-who">
+      {born && <span>Born {formatDate(born)}, {age}</span>}
+      {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+      {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
+      {alerts.map((n) => <span key={n.id} className="is-alert"><Icon name="warning" />{n.text}</span>)}
+      <MemberSummary member={member} />
+    </span>
+  );
 }
 
 function Buttons({ member }: { member: RecordRow }) {
@@ -89,6 +100,7 @@ function Buttons({ member }: { member: RecordRow }) {
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
       {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} aria-label="Log contact" onClick={() => setContact(true)}><span className="pg-word">Log contact</span></Button>}
+      <Link to={`/o/member/${member.id}/search`} aria-label="Search chart"><Button icon={<Icon name="search" />} tabIndex={-1} aria-hidden /></Link>
       <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="note" />}>New note</Button></Link>
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
@@ -107,6 +119,7 @@ function Folded({ member }: { member: RecordRow }) {
       {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.enrolled_on ? 'Graduation review' : 'Close case'}</Button></Link>}
       {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
       <AddStickyNote memberId={member.id} />
+      {can('audit.view') && <Link to={`/o/member/${member.id}/opened`}><Button icon={<Icon name="view" />}>Who opened this record</Button></Link>}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );

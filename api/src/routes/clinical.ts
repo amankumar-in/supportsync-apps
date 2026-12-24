@@ -6,6 +6,7 @@ import '../modules/clinical/plan-start.js';
 import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
+import '../modules/members/chart-view.js';
 import '../modules/members/addresses.js';
 import '../modules/members/relationships.js';
 import '../modules/casework/assignment.js';

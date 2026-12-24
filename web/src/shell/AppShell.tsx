@@ -1,3 +1,4 @@
+import { useUnsavedNotice } from '../lib/unsaved';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
@@ -116,6 +117,7 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
+  useUnsavedNotice();
   const { meta, can } = useMeta();
   const location = useLocation();
   const navigate = useNavigate();

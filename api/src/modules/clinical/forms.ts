@@ -407,6 +407,12 @@ export async function getResponse(ctx: Ctx, id: string) {
   return { ...presentResponse(ctx, shown, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
 }
 
+/** The answers of a form that this person may read, for the search in a chart: a sensitive answer they may not see is left out, not masked. */
+export async function readableAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Promise<Answers> {
+  const open = ctx.can('phi.sensitive') && !assistantScope() ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !allFields(def).some((f) => f.key === key && f.sensitive)));
+  return hideLookups(ctx, def, open);
+}
+
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
 /** Saves answers on a draft (autosave). A copy is kept in the version history every few minutes. */
 export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null; confirmed?: string[] } = {}) {
