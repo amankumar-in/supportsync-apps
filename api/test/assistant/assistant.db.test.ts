@@ -128,6 +128,8 @@ describe.skipIf(!url)('the assistant', () => {
     const save = (input: object) => request('admin', 'POST', '/api/actions/save_assistant_settings', { on: true, roles_off: [], monthly_tokens: 200_000_000, ...input }); expect((await request('ana', 'POST', '/api/actions/save_assistant_settings', {})).s).toBe(403);
     expect((await save({ on: false })).s).toBe(200); await refused('ana', /turned the assistant off/); await save({ roles_off: ['care_manager'] }); await refused('ana', /off for your role/); expect((await save({ roles_off: ['nobody'] })).s).toBe(400); await save({});
     await set({ assistant: { on: true, roles_off: [], monthly_tokens: 100 } }); await refused('ana', /monthly limit/); await save({});
+    // A real agency signs in with passkeys, so this session counts as one.
+    await db.query(`update session_fact set method = 'passkey' where user_id = $1`, [people.ana!.id]);
     await set({ platform: { kind: 'production', baaReference: 'ZZTEST-1' } }); await refused('ana', /until it is approved for member data/); await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agencyId]); expect((await say('ana', 'hello', [{ content: 'Hi.' }])).s).toBe(200);
   });
 
