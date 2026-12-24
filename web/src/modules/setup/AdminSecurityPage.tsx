@@ -13,6 +13,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { SingleSignOn } from './SingleSignOn';
+import { ProgramAccess } from './ProgramAccess';
 import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { Head, Page } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
@@ -36,6 +37,7 @@ export function AdminSecurityPage() {
       <Tabs activeKey={params.get('tab') ?? 'policy'} onChange={(t) => setParams(t === 'policy' ? {} : { tab: t }, { replace: true })} items={[
         { key: 'policy', label: 'Policy', children: <PolicyTab /> },
         { key: 'single-sign-on', label: 'Single sign-on', children: <SingleSignOn /> },
+        ...(can('setup.users') ? [{ key: 'member-access', label: 'Member access', children: <ProgramAccess /> }] : []),
         { key: 'people', label: 'Users', children: <PeopleTab /> },
         { key: 'history', label: 'Sign-in history', children: <HistoryTab /> },
         { key: 'after-hours', label: 'After-hours access', children: <AfterHoursTab /> },
