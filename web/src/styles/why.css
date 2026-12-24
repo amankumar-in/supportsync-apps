@@ -6,4 +6,4 @@
 .why dl div { display: flex; gap: var(--ss-8); }
 .why dt { flex: 0 0 88px; color: var(--ant-color-text-secondary); }
 .why dd { margin: 0; overflow-wrap: anywhere; }
-.why-open.ant-btn { padding-inline: 4px; }
+.why-open.ant-btn { height: auto; padding: 0 4px; font-weight: 400; line-height: inherit; vertical-align: baseline; }
