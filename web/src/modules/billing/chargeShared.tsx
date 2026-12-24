@@ -28,10 +28,10 @@ export const chargeWords = (c: Charge) => `${codeText(c) || 'No code'}, ${format
 
 const UNITS = ['units_changed', 'unit_rule_missing'];
 /** One finding as a line of the page's notice: what is wrong, who fixes it, and the place where it is fixed. */
-export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: boolean; onCorrect: (field: string) => void; onAccept?: (f: Finding) => void; other?: ReactNode }): Situation {
+export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: boolean; onCorrect: (field: string) => void; onAccept?: (f: Finding) => void; other?: ReactNode; /** The agency's own words for a hold reason (Billing setup, Lists). */ tells?: (reason: string) => string | undefined }): Situation {
   const fix = fixFor(f, charge, { canCorrect: o.canCorrect });
   return {
-    tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: f.owner ? `To fix: ${f.owner}` : undefined,
+    tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: [f.level === 'hold' && o.tells?.(f.reason), f.owner && `To fix: ${f.owner}`].filter(Boolean).join(' ') || undefined,
     action: <>{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
   };
 }

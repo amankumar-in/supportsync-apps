@@ -9,6 +9,7 @@ import { count } from '../lib/words.js';
 import * as pay from '../modules/billing/processor.js';
 import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
+import '../modules/billing/code-dates.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -23,6 +24,7 @@ import { assertCan, requireMember as signedIn } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
+import { payerDaysSql } from '../modules/billing/payer-rules.js';
 import { codesHidden, withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
@@ -272,8 +274,8 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- National code tables, kept by edition -----
   app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));
   app.get<{ Params: { set: string } }>('/api/billing/code-sets/:set/codes', async (request) => {
-    const q = z.object({ q: z.string().max(80).optional(), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(request.query);
-    return searchCodes(await requireMember(request), z.string().max(40).parse(request.params.set), q.q, q.on ?? null);
+    const q = z.object({ q: z.string().max(80).optional(), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), show: z.enum(['used', 'all', 'hidden']).optional() }).parse(request.query);
+    return searchCodes(await requireMember(request), z.string().max(40).parse(request.params.set), q.q, q.on ?? null, q.show);
   });
   app.post('/api/billing/code-sets', async (request, reply) => {
     const body = z.object({ set: z.string().max(40), edition: z.string().max(120), effective_from: z.string(), source: z.string().max(300).nullish(), license_reference: z.string().max(300).nullish(), text: z.string().max(8_000_000), preview: z.boolean().optional() }).parse(request.body);
@@ -434,7 +436,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const settings = billingSettings(ctx);
     const counts = await query<Row>(
       `select count(*) filter (where status = 'ready' and claim_id is null and ($4::boolean is not true or approved_at is not null))::int as ready, count(*) filter (where status in ('ready', 'encounter_only') and claim_id is null and approved_at is null and $4::boolean)::int as to_approve, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
-              count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + $3::int))::int as deadline_risk,
+              count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3')}))::int as deadline_risk,
               coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null and ($4::boolean is not true or approved_at is not null)), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
          from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays, settings.chargeApproval]);
     const claimCounts = await query<Row>(`select status, count(*)::int as count, coalesce(sum(total_charge) filter (where primary_claim_id is null and coalesce(frequency, '1') <> '8'), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('draft', 'approved', 'rejected', 'submitted', 'accepted') group by 1`, [ctx.agency.id]);

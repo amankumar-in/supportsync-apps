@@ -11,7 +11,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
-import { billingPeople } from './payer-rules.js';
+import { billingPeople, payerDaysSql } from './payer-rules.js';
 import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, type BusinessCalendar } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { notify, systemCtx } from '../workflow/store.js';
@@ -375,7 +375,7 @@ async function holders(agencyId: string, permission: string): Promise<string[]> 
  */
 export async function filingAlerts(ctx: Ctx): Promise<number> {
   const day = today(ctx); const found = await query<{ id: string; left: number; stage: number; contract_id: string | null; payer_id: string | null; program_id: string | null }>(
-    `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + $3::int)`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
+    `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3')})`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
   const due = found.map((l) => ({ ...l, now: l.left < 0 ? 3 : l.left <= 3 ? 2 : 1 })).filter((l) => l.now > l.stage); if (!due.length) return 0;
   const supervisors = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id);
   const cache = new Map<string, string[]>(); const perPerson = new Map<string, typeof due>();
@@ -478,10 +478,10 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
   const amount = round2(n(c.amount));
   const { assertPeriodOpen, recomputeLine } = await import('./posting.js');
   const { recomputeClaim } = await import('./claims.js');
-  await assertPeriodOpen(ctx, input.on);
+  const postedOn = await assertPeriodOpen(ctx, input.on);
   const saved = await update(ctx, 'overpayment_case', caseId, { status: 'repaid', return_method: input.method.trim(), returned_on: input.on, proof: input.proof.trim() }, `Returned ${money(amount)} to the payer`);
   if (c.service_line_id || c.claim_id) {
-    await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: input.on, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
+    await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: postedOn, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
       reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: input.proof.trim().slice(0, 120), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
     if (c.service_line_id) await recomputeLine(ctx, String(c.service_line_id));
     if (c.claim_id) await recomputeClaim(ctx, String(c.claim_id));

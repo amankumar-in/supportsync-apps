@@ -2,6 +2,7 @@
 // status category (received, accepted, pending, paid, denied, not found) and, once paid, the amount and check number.
 // Until a clearinghouse connection is signed and set up, the answer comes from a simulator that replies from what the
 // payer would plausibly know (see simulate277). The request and the answer are always stored as they are.
+import { payerDaysSql } from './payer-rules.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -160,8 +161,7 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
 /** Asks about every sent claim with no answer after the agency's follow-up days, one payer at a time. */
 export async function inquireNoResponse(ctx: Ctx): Promise<{ asked: number; results: Awaited<ReturnType<typeof inquireStatus>>['results'] }> {
   const settings = billingSettings(ctx);
-  const before = new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString();
-  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz`, [before], 'order by t.submitted_at asc limit 500');
+  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz - make_interval(days => ${payerDaysSql('no_response', 't.payer_id', 'agency_day($1, $2::timestamptz)', '$3')})`, [now().toISOString(), settings.noResponseDays], 'order by t.submitted_at asc limit 500');
   const byPayer = new Map<string, string[]>();
   for (const c of waiting) { const list = byPayer.get(c.payer_id) ?? []; list.push(c.id); byPayer.set(c.payer_id, list); }
   const results: Awaited<ReturnType<typeof inquireStatus>>['results'] = [];

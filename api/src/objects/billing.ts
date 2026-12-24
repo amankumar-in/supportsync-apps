@@ -312,7 +312,7 @@ defineObject({
     pick('type', 'Type', 'work_item_type', { required: true }), pick('status', 'Status', 'work_item_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     ref('claim_id', 'Claim', 'claim', { required: true }), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
     text('payer_reason_codes', 'Payer reason codes'), text('payer_reason_text', 'Payer reason'), pick('root_cause', 'Root cause', 'denial_root_cause'), money('amount', 'Amount'),
-    date('received_on', 'Date received'), date('notice_on', 'Remittance date', { readOnly: true }), date('deadline', 'Due date'), user('assignee_id', 'Assigned to'), area('action_taken', 'Action taken'), date('follow_up_on', 'Follow-up date'),
+    date('received_on', 'Date received'), date('notice_on', 'Remittance date', { readOnly: true }), date('deadline', 'Due date'), user('assignee_id', 'Assigned to'), area('action_taken', 'Action taken'), date('follow_up_on', 'Follow-up date'), pick('follow_up_reason', 'Follow-up reason', 'follow_up_reason'),
     area('suggestion', 'Suggested action', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved date', { readOnly: true }),
     pick('outcome_code', 'Resolution', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Final root cause', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned', { readOnly: true, default: 0 }),
     text('deadline_basis', 'Deadline type', { readOnly: true }), num('deadline_alert_stage', 'Deadline alert stage', { readOnly: true, default: 0 }),
@@ -321,7 +321,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Follow-up', columns: 3, fields: ['number', 'type', 'status', 'priority', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'amount', 'assignee_id'] },
     { key: 'reason', label: 'Reason', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'notice_on', 'deadline', 'submission_id'] },
-    { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'appeal_reference', 'overturned', 'recovered', 'outcome_code', 'close_cause', 'outcome', 'resolved_at'] },
+    { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'follow_up_reason', 'appeal_reference', 'overturned', 'recovered', 'outcome_code', 'close_cause', 'outcome', 'resolved_at'] },
   ],
   listColumns: ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'deadline', 'assignee_id'],
   hooks: {
@@ -757,7 +757,8 @@ definePicklist('medicare_scope', 'Enrollment type', [o('agency', 'Group (billing
 definePicklist('medicare_practitioner_type', 'Practitioner type', [o('physician', 'Physician'), o('nurse_practitioner', 'Nurse practitioner'), o('physician_assistant', 'Physician assistant'), o('clinical_nurse_specialist', 'Clinical nurse specialist'), o('nurse_midwife', 'Certified nurse-midwife'),
   o('clinical_psychologist', 'Clinical psychologist'), o('clinical_social_worker', 'Clinical social worker'), o('marriage_family_therapist', 'Marriage and family therapist'), o('mental_health_counselor', 'Mental health counselor'), o('other', 'Other')]);
 definePicklist('payer_rule_kind', 'Rule type', [o('telehealth_video', 'Telehealth, video'), o('telehealth_audio', 'Telehealth, audio only'), o('incident_to', 'Service under supervision'), o('abn', 'ABN on file'),
-  o('required_modifier', 'Required modifier'), o('rendering_provider', 'Provider reported on the line'), o('no_npi', 'Staff without an NPI'), o('taxonomy', 'Taxonomy code'), o('place_of_service', 'Place of service'), o('code_choice', 'Community Supports code')], true);
+  o('required_modifier', 'Required modifier'), o('rendering_provider', 'Provider reported on the line'), o('no_npi', 'Staff without an NPI'), o('taxonomy', 'Taxonomy code'), o('place_of_service', 'Place of service'), o('code_choice', 'Community Supports code'),
+  o('referring_provider', 'Referring provider required'), o('filing_alert', 'Warning before the filing deadline'), o('no_response', 'No answer to a claim')], true);
 definePicklist('abn_option', 'Option selected', [o('1', 'Option 1: receive the service, bill Medicare'), o('2', 'Option 2: receive the service, do not bill Medicare'), o('3', 'Option 3: decline the service')], true);
 
 defineObject({
@@ -798,11 +799,11 @@ defineObject({
   nameTemplate: '{kind}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('kind', 'Rule type', 'payer_rule_kind', { required: true }), pick('place_of_service', 'Place of service', 'place_of_service'), text('modifiers', 'Modifiers', { maxLength: 20 }),
-    ref('contract_id', 'Contract', 'payer_contract'), pick('report_as', 'What is reported', 'payer_rule_report'), text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('contact_method', 'Contact method', 'outreach_method'), pick('applies_to', 'Applies to', 'payer_rule_staff'),
+    ref('contract_id', 'Contract', 'payer_contract'), pick('report_as', 'What is reported', 'payer_rule_report'), text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('contact_method', 'Contact method', 'outreach_method'), pick('applies_to', 'Applies to', 'payer_rule_staff'), num('days', 'Days', { min: 1, max: 365 }),
     pick('status', 'Status', 'payer_rule_status'), text('confirmed_by_name', 'Confirmed by (name at the plan)', { maxLength: 120 }), date('confirmed_on', 'Confirmed on'),
     date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('source', 'Source', { maxLength: 300 }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Payer coding rule', columns: 3, fields: ['payer_id', 'contract_id', 'kind', 'report_as', 'service_code', 'contact_method', 'applies_to', 'place_of_service', 'modifiers', 'status', 'confirmed_by_name', 'confirmed_on', 'effective_from', 'effective_to', 'source', 'notes'] }],
+  sections: [{ key: 'main', label: 'Payer coding rule', columns: 3, fields: ['payer_id', 'contract_id', 'kind', 'report_as', 'service_code', 'contact_method', 'applies_to', 'days', 'place_of_service', 'modifiers', 'status', 'confirmed_by_name', 'confirmed_on', 'effective_from', 'effective_to', 'source', 'notes'] }],
   listColumns: ['payer_id', 'kind', 'report_as', 'place_of_service', 'modifiers', 'status', 'effective_from', 'effective_to', 'source'],
   hooks: { beforeSave: (_ctx, next, existing) => {
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
@@ -817,6 +818,7 @@ defineObject({
       if (status === 'confirmed' && (!String(v('confirmed_by_name') ?? '').trim() || !v('confirmed_on'))) throw badRequest('A rule confirmed by the plan needs the name of the person at the plan and the date.');
       if (kind.startsWith('telehealth') && !v('place_of_service') && !v('modifiers')) throw badRequest('A telehealth rule needs a place of service, modifiers, or both.');
       if (kind === 'required_modifier' && !v('modifiers')) throw badRequest('Modifiers is required.');
+      if (['filing_alert', 'no_response'].includes(kind) && !(Number(v('days')) > 0)) throw badRequest('Days is required.');
       if (kind === 'place_of_service' && (!v('place_of_service') || !v('contact_method'))) throw badRequest('A place of service rule needs the contact method and the place of service.');
       const allowed: Record<string, string[]> = { rendering_provider: ['person', 'billing_only'], no_npi: ['billing_only', 'supervisor', 'hold'], taxonomy: ['both', 'billing', 'rendering', 'none'], code_choice: ['per_15', 'per_day_code'], incident_to: ['person', 'supervisor', 'person_and_supervisor'] };
       if (allowed[kind] && (v('report_as') || kind !== 'incident_to') && !allowed[kind].includes(String(v('report_as') ?? ''))) throw badRequest('Choose what is reported for this rule.');

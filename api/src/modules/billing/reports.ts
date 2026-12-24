@@ -1,4 +1,5 @@
 // Work queues and holds. The month end is in month-checklist.ts and month-end.ts, and billing's reports are in the report library (modules/reports).
+import { payerDaysSql } from './payer-rules.js';
 import { openOn } from './figures.js';
 import { mine } from './access.js';
 import { count } from '../../lib/words.js';
@@ -41,16 +42,17 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   const base = (sql: string) => `select count(*)::int as count, coalesce(sum(${sql}), 0)::float as amount`;
   /** Claims in one state, with the money still open on them: a charge that two payers have counts once. */
   const claims = (which: string, since: string, params: unknown[] = []) => one(`select count(*)::int as count, ${openOn(which)} as amount, agency_day($1, min(c.${since}))::text as oldest from o_claim c where c.agency_id = $1 and c.deleted_at is null and ${which}`, params);
-  const noAnswerBefore = new Date(now().getTime() - s.noResponseDays * 86400000).toISOString();
+  // A payer may have its own days, by a dated payer rule.
+  const WARN = payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3'); const late = (at: string, agencyDays: string) => `c.submitted_at < ${at}::timestamptz - make_interval(days => ${payerDaysSql('no_response', 'c.payer_id', `agency_day($1, ${at}::timestamptz)`, agencyDays)})`; const at = now().toISOString();
   const [held, holdKids, deadline, ready, draft, approved, rejected, noAnswer, toSend, waiting999, toPost, unmatched, deposits, denials, under, appeals, writeOffs, overpay, balance] = await Promise.all([
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held'`),
     q<{ key: string; count: number; amount: number; oldest: string | null }>(ctx, `select coalesce(hold_reason, 'other') as key, count(*)::int as count, coalesce(sum(charge), 0)::float as amount, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by 2 desc`),
-    one(`${base('coalesce(expected, charge)')}, min(filing_deadline)::text as oldest, count(*) filter (where filing_deadline < $2::date)::int as overdue from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline <= ($2::date + $3::int)`, [day, s.filingWarnDays]),
+    one(`${base('coalesce(expected, charge)')}, min(filing_deadline)::text as oldest, count(*) filter (where filing_deadline < $2::date)::int as overdue from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline <= ($2::date + ${WARN})`, [day, s.filingWarnDays]),
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'encounter_only') and claim_id is null`),
     claims("c.status = 'draft'", 'created_at'),
     claims("c.status = 'approved'", 'approved_at'),
     claims("c.status = 'rejected'", 'updated_at'),
-    claims("c.status in ('submitted', 'accepted') and c.submitted_at < $2::timestamptz", 'submitted_at', [noAnswerBefore]),
+    claims(`c.status in ('submitted', 'accepted') and ${late('$2', '$3')}`, 'submitted_at', [at, s.noResponseDays]),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
     one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
     one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and to_post`),
@@ -67,10 +69,10 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   // One charge or claim can sit in several queues (on hold and near its deadline; denied and with money open). The total counts it once.
   const [stake] = await q<{ total: number }>(ctx, `select (
       (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null
-          and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + $3::int))))
-      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and c.submitted_at < $4::timestamptz) or (c.status = 'adjudicated' and c.balance > 0.005)
+          and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + ${WARN}))))
+      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and ${late('$4', '$5')}) or (c.status = 'adjudicated' and c.balance > 0.005)
             or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed')))`)}
-    )::float as total`, [day, s.filingWarnDays, noAnswerBefore]);
+    )::float as total`, [day, s.filingWarnDays, at, s.noResponseDays]);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
   return {
@@ -85,7 +87,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
       row('batches', 'claims', 'Batches not sent', 'Prepared files waiting to be sent or uploaded, and files that failed to send.', 'Billing specialist', toSend),
       row('waiting999', 'payer', 'Waiting for the file acknowledgment (999)', 'Sent files the payer has not acknowledged.', 'Billing specialist', waiting999),
       row('rejected', 'payer', 'Rejected claims', 'Turned back before processing. Correct and send again as the same claim.', 'Billing specialist', rejected),
-      row('no_answer', 'payer', `No answer after ${count(s.noResponseDays, 'day')}`, 'Sent claims with no decision. Check status with the payer.', 'Billing specialist', noAnswer),
+      row('no_answer', 'payer', `No answer after ${count(s.noResponseDays, 'day')}`, 'Sent claims with no decision, after the payer’s own days where a payer rule gives them. Check status with the payer.', 'Billing specialist', noAnswer),
       row('to_post', 'payments', 'Remittances to post', 'Payer payments not fully posted to the ledger.', 'Payment poster', toPost),
       row('unmatched', 'payments', 'Remittance lines with no match', 'Lines the payer sent that did not match a claim and charge.', 'Payment poster', unmatched),
       row('deposits', 'payments', 'Not matched to a bank deposit', 'Posted remittances still waiting for their deposit.', 'Payment poster', deposits),

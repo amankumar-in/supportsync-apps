@@ -18,6 +18,7 @@ import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
 import { htmlWords } from '../lib/safe-html.js';
+import { markHidden } from './hidden-options.js';
 import {
   readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
@@ -73,7 +74,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const [objects, picklists, people, teams, agencies] = await Promise.all([
       objectsFor(ctx),
-      agencyPicklists(ctx.agency.id),
+      agencyPicklists(ctx.agency.id).then((lists) => markHidden(ctx.agency.id, lists)),
       query(
         `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],

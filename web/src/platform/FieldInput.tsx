@@ -104,7 +104,7 @@ const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.s
 export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select' }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && !o.hidden && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
       id={id}

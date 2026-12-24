@@ -223,6 +223,10 @@ export interface PicklistOption {
   label: string;
   color?: string;
   active?: boolean;
+  /** Left out of the lists people choose from, and still valid (`hidden-options.ts`). */
+  hidden?: boolean;
+  /** What a reason means in plain words, shown beside it to the person who works on it. */
+  tells?: string;
   /** A program added in the console after the agency made the list its own: it joins the end of that list. */
   added?: boolean;
   /** A value the agency added to a billing list: the built-in value that rules and reports treat it as. */

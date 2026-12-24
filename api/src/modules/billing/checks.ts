@@ -139,7 +139,7 @@ export interface LineFacts {
   /** The contract's or the agency's billing provider is not in effect on the date of service. */
   providerProblem?: string | null;
   /** What the payer's recorded rules ask of this charge (payer-rules.ts). */
-  payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null } | null;
+  payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null; /** The payer wants a referring provider, and none is on the charge. */ referringMissing?: boolean } | null;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The day's units stand on an earlier charge, because the contract adds up the day. */ countedIn?: string | null; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
@@ -309,6 +309,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else if (pr?.npi === 'supervisor_missing') add('supervisor_missing', 'hold', 'supervising_provider', 'This payer wants the service reported with the supervising practitioner, and none is on the charge or on the staff member’s supervision record.', 'Supervisor');
   else if (pr?.npi === 'supervisor_no_npi') add('supervisor_no_npi', 'hold', 'supervising_provider', `${pr.supervisor ?? 'The supervising practitioner'} has no NPI on their staff record, and this payer wants them on the claim.`, 'Credentialing');
   if (pr?.missingModifiers.length) add('payer_modifier_missing', 'hold', 'payer_rule_missing', `This payer’s rule needs modifier ${pr.missingModifiers.join(', ')}, and the charge already carries four modifiers.`, 'Billing specialist');
+  if (pr?.referringMissing) add('referring_missing', 'hold', 'payer_rule_missing', 'This payer wants the referring provider on the claim. Add it to the charge.', 'Billing specialist');
   if (pr?.codeOption) add('payer_code_option', 'hold', 'payer_rule_missing', pr.codeOption, 'Billing specialist');
   if (f.providerProblem) add('billing_provider_not_in_effect', 'hold', 'setup_incomplete', f.providerProblem, 'Agency administrator');
 

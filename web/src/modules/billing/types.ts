@@ -5,7 +5,7 @@ import type { FacilityValues } from './facilityShared';
 
 export interface Finding { code: string; level: 'refuse' | 'hold' | 'warning' | 'info'; reason?: string | null; message: string; owner?: string | null; overridable?: boolean; overridden?: boolean }
 export interface FilingState { state?: string; deadline?: string | null; final_deadline?: string | null; reduce_percent?: number; /** Each step of the payer's rule: in full, then less, then nothing. */ steps?: Array<{ until: string; reduce_percent: number }> }
-export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
+export interface CheckResults { /** Fields a rule of the agency filled in. */ set_by?: Array<{ name: string; version: number; field: string; value: unknown }>; verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
   approved_at?: string | null; held_at?: string | null; service_to?: string | null; line_note?: string | null; claim_form?: string | null; start_time?: string | null; end_time?: string | null; non_billable_at?: string | null; charge_label?: string | null; site_id?: string | null; referring_provider_id?: string | null; outreach_attempt_id?: string | null;

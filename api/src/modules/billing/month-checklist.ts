@@ -1,5 +1,6 @@
 // What is still open for a billing month, counted up to its last day, with what stayed open from earlier months. Each item is worked, or accepted with a note.
 // An accepted item comes back the month after. Its note goes with it while nothing was added; a new one needs a new note. Precedent: the close checklist of the leading practice systems.
+import { payerDaysSql } from './payer-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -43,12 +44,12 @@ async function counted(ctx: Ctx, from: string, to: string): Promise<Array<Pick<M
     ...(s.chargeApproval ? [{ key: 'charges_to_approve', group: 'Services and charges' as const, label: 'Charges to review', ...(await one('o_service_line', 't.service_date', `${unbilled} and t.status in ('ready', 'encounter_only') and t.approved_at is null`)) }] : []),
     { key: 'held_charges', group: 'Services and charges', label: 'Charges on hold', count: sum('count'), earlier: sum('earlier'), parts: held.map((h) => ({ key: h.reason, label: reasons.find((o) => o.value === h.reason)?.label ?? 'Other', count: h.count })) },
     { key: 'ready_charges', group: 'Services and charges', label: 'Charges ready but not on a claim', ...(await one('o_service_line', 't.service_date', `${unbilled} and t.status in ('ready', 'encounter_only')${s.chargeApproval ? ' and t.approved_at is not null' : ''}`)) },
-    { key: 'open_funding_flags', group: 'Services and charges', label: 'Services a plan and a grant may both pay for', ...(await one('o_funding_flag', day('t.raised_at'), `${live} and t.status in ('open', 'proposed', 'approved')`)) },
+    { key: 'open_funding_flags', group: 'Services and charges', label: 'Possible duplicate funding', ...(await one('o_funding_flag', day('t.raised_at'), `${live} and t.status in ('open', 'proposed', 'approved')`)) },
     { key: 'draft_claims', group: 'Claims', label: 'Draft claims', ...(await one('o_claim', 't.service_from', `${live} and t.status = 'draft'`)) },
-    { key: 'approved_not_sent', group: 'Claims', label: 'Approved claims not sent', ...(await one('o_claim', 't.service_from', `${live} and t.status = 'approved'`)) },
-    { key: 'no_acknowledgment', group: 'Claims', label: `Sent claim files with no acknowledgment after ${count(ACK_DAYS, 'day')}`, ...(await one('o_claim_submission', day('t.sent_at'), `${live} and t.status = 'transmitted' and t.interchange_control is not null and t.sent_at < $4::timestamptz and exists (select 1 from o_claim c where c.id = t.claim_id and c.status = 'submitted')`, [before(ACK_DAYS)])) },
+    { key: 'approved_not_sent', group: 'Claims', label: 'Approved claims not submitted', ...(await one('o_claim', 't.service_from', `${live} and t.status = 'approved'`)) },
+    { key: 'no_acknowledgment', group: 'Claims', label: `Submitted claim files with no acknowledgment after ${count(ACK_DAYS, 'day')}`, ...(await one('o_claim_submission', day('t.sent_at'), `${live} and t.status = 'transmitted' and t.interchange_control is not null and t.sent_at < $4::timestamptz and exists (select 1 from o_claim c where c.id = t.claim_id and c.status = 'submitted')`, [before(ACK_DAYS)])) },
     { key: 'rejected_claims', group: 'Claims', label: 'Rejected claims not corrected', ...(await one('o_claim', 't.service_from', `${live} and t.status = 'rejected'`)) },
-    { key: 'no_response', group: 'Claims', label: `Sent claims with no answer after ${count(s.noResponseDays, 'day')}`, ...(await one('o_claim', day('t.submitted_at'), `${live} and t.status in ('submitted', 'accepted') and t.submitted_at < $4::timestamptz`, [before(s.noResponseDays)])) },
+    { key: 'no_response', group: 'Claims', label: `Sent claims with no answer after ${count(s.noResponseDays, 'day')}`, ...(await one('o_claim', day('t.submitted_at'), `${live} and t.status in ('submitted', 'accepted') and t.submitted_at < $4::timestamptz - make_interval(days => ${payerDaysSql('no_response', 't.payer_id', 'agency_day($1, $4::timestamptz)', '$5')})`, [before(0), s.noResponseDays])) },
     { key: 'return_files', group: 'Claims', label: 'Differences between plan return files and billing', ...differ },
     { key: 'unposted_remittance_lines', group: 'Payments', label: 'Remittance lines not posted or not matched', ...(await one('o_remittance_line', '(select r.payment_date from o_remittance r where r.id = t.remittance_id)', `${live} and not coalesce(t.posted, false)`)) },
     { key: 'unreconciled_remittances', group: 'Payments', label: 'Remittances not matched to a bank deposit', ...(await one('o_remittance', 't.payment_date', `${live} and coalesce(t.status, 'new') <> 'reconciled'`)) },

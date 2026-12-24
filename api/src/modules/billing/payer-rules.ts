@@ -19,6 +19,11 @@ export async function rulesOf(ctx: Ctx, payerId: unknown, contractId: unknown, d
   const list = await rows(ctx, 'payer_coding_rule', 't.payer_id = $2 and (t.contract_id is null or t.contract_id = $3)', [payerId, contractId ?? null], 'order by (t.contract_id is not null) desc, t.effective_from desc, t.created_at desc');
   return list.filter((r) => ruleInForce(r, date));
 }
+/** A number of days that one payer has for itself (its own warning before the filing deadline, its time to answer a claim), as SQL: the dated rule in effect on the day, else the agency's number. */
+export const payerDaysSql = (kind: 'filing_alert' | 'no_response', payer: string, day: string, agencyDays: string, agency = '$1'): string => `coalesce((select r.days::int from o_payer_coding_rule r where r.agency_id = ${agency} and r.payer_id = ${payer} and r.contract_id is null and r.deleted_at is null and r.kind = '${kind}' and r.days > 0
+  and coalesce(r.status, '') in ('confirmed', 'agency_policy') and r.effective_from <= ${day}::date and (r.effective_to is null or r.effective_to >= ${day}::date) order by r.effective_from desc, r.created_at desc limit 1), ${agencyDays}::int)`;
+/** The same for one payer whose rules are at hand. */
+export const daysOfRule = (rules: Row[], kind: 'filing_alert' | 'no_response', agencyDays: number): number => { const own = rules.find((r) => r.kind === kind && !r.contract_id && Number(r.days) > 0); return own ? Number(own.days) : agencyDays; };
 export const words = (v: unknown): string[] => String(v ?? '').split(/\s+/).filter(Boolean);
 const PHONE = ['phone', 'text', 'email'];
 

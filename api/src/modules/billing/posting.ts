@@ -16,6 +16,7 @@ import { addDays } from './deadlines.js';
 import { causeFromCategory, playbookFor, ways } from './denials.js';
 import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
+import { nextMonth } from './month-figures.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
 import { postingActions } from './posting-setup.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
@@ -30,11 +31,13 @@ export async function safePick(ctx: Ctx, list: string, value: string | null, fal
   return ok(value) ? value : ok(fallback) ? fallback : null;
 }
 
-/** Postings cannot be dated inside a month that has been closed. */
-/** Closing a month closes every month before it, also those of the time before the agency started closing. */
-export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
-  const closed = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
-  if (closed[0]) throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
+/** Closing a month closes every month before it, also those of the time before the agency started closing. Answers with the day the entry gets in the ledger. */
+export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<string> {
+  const [closed] = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'order by t.period desc limit 1');
+  if (!closed) return date;
+  // The agency may let late entries go to the first day of the month that is open (CUST-188). Dates of receipt and service stay as they were.
+  if (billingSettings(ctx).lateEntries === 'move') return `${nextMonth(String(closed.period))}-01`;
+  throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 
 /** Payer money that is on no charge yet (payer-credit.ts). It counts as posted on the remittance it came with. */
@@ -234,8 +237,7 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
 /** Posts every matched, unposted line of a remittance. */
 export async function postRemittance(ctx: Ctx, remittanceId: string, options: { postingDate?: string; lineIds?: string[] } = {}): Promise<{ remittance: RecordRow; posted: number; unmatched: number; /** Lines whose figures don't add up: nobody said what the difference is, or it is a posting error. */ held: number; denials: number; underpayments: number }> {
   const remit = await get(ctx, 'remittance', remittanceId);
-  const postedOn = options.postingDate ?? today(ctx);
-  await assertPeriodOpen(ctx, postedOn);
+  const postedOn = await assertPeriodOpen(ctx, options.postingDate ?? today(ctx));
   const lines = await rows(ctx, 'remittance_line', 't.remittance_id = $2 and not coalesce(t.posted, false)', [remittanceId], 'order by coalesce(t.is_reversal, false) desc, t.created_at asc');
   let posted = 0; let unmatched = 0; let held = 0; let denials = 0; let underpayments = 0;
   const claims = new Map<string, string | null>();

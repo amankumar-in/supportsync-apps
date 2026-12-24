@@ -283,7 +283,7 @@ async function allocate(ctx: Ctx, memberId: string, amount: number, asked: Recei
 }
 
 async function post(ctx: Ctx, receipt: Row, applied: Applied[], unapplied: number): Promise<void> {
-  const base = { posted_on: isoDate(receipt.received_on), member_id: receipt.member_id, reference: receipt.number };
+  const base = { posted_on: await assertPeriodOpen(ctx, String(isoDate(receipt.received_on))), member_id: receipt.member_id, reference: receipt.number };
   for (const a of applied) {
     const line = await get(ctx, 'service_line', a.line_id);
     await entry(ctx, { ...base, type: 'patient_payment', amount: a.amount, service_line_id: line.id, claim_id: line.claim_id ?? null, reason_text: `Receipt ${receipt.number}` });

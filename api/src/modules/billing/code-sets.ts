@@ -99,16 +99,17 @@ export async function listCodeSets(ctx: Ctx) {
   if (!(ctx.can('service_code.view') || ctx.can('payer_contract.view') || ctx.can('claim.view'))) throw forbidden('Your role does not include billing setup.');
   const editions = await query<{ id: string; code_set: string; edition: string; effective_from: string; source: string | null; license_reference: string | null; row_count: number; loaded_by_name: string | null; loaded_at: Date }>(
     `select id, code_set, edition, to_char(effective_from, 'YYYY-MM-DD') as effective_from, source, license_reference, row_count, loaded_by_name, loaded_at from code_set_edition where agency_id = $1 order by effective_from desc, loaded_at desc`, [ctx.agency.id]);
-  const today = agencyToday(ctx);
+  const today = agencyToday(ctx); const icd = await import('../clinical/icd10.js'); const codes = await icd.ensureCodes();
   return {
     can_load: ctx.can('service_code.create') || ctx.can('setup.agency'),
-    sets: CODE_SETS.map((s) => {
+    can_hide: ctx.can('setup.agency') || ctx.can('service_code.edit'),
+    sets: [{ key: 'icd10', label: 'Diagnosis codes (ICD-10-CM)', about: 'Diagnoses on notes, charges and claims.', license: null, shipped: true, built_in: 0, in_force: { edition: icd.RELEASE, effective_from: null as string | null, rows: codes }, editions: [] as Array<Record<string, unknown>> }, ...CODE_SETS.map((s) => {
       const mine = editions.filter((e) => e.code_set === s.key);
       const current = mine.find((e) => e.effective_from <= today) ?? null;
       return { key: s.key, label: s.label, about: s.about, license: s.license ?? null, built_in: s.builtIn ? Object.keys(s.builtIn).length : 0,
         in_force: current ? { edition: current.edition, effective_from: current.effective_from, rows: current.row_count } : s.builtIn ? { edition: 'Built into SupportSync', effective_from: null, rows: Object.keys(s.builtIn).length } : null,
         editions: mine.map((e) => ({ ...e, loaded_at: e.loaded_at.toISOString(), starts_later: e.effective_from > today })) };
-    }),
+    })],
   };
 }
 
@@ -184,13 +185,19 @@ export async function loadEdition(ctx: Ctx, input: EditionInput, options: { prev
 }
 
 /** Looks codes up in the edition in force on a date. */
-export async function searchCodes(ctx: Ctx, setKey: string, q: string | undefined, on?: string | null) {
+export async function searchCodes(ctx: Ctx, setKey: string, q: string | undefined, on?: string | null, show: 'used' | 'all' | 'hidden' = 'used') {
+  const { hiddenCodes, DIAGNOSES } = await import('./code-dates.js'); const hidden = await hiddenCodes(ctx.agency.id, setKey); const fits = (code: string) => (show === 'all' ? true : hidden.has(code) === (show === 'hidden'));
+  if (setKey === DIAGNOSES) {
+    const icd = await import('../clinical/icd10.js'); const at = on ?? agencyToday(ctx);
+    const found = show === 'hidden' ? (await Promise.all([...hidden].sort().map((c) => icd.codeOn(c, at)))).filter((c) => c !== null) : q && q.trim().length > 1 ? await icd.searchCodes(q, at, 200) : [];
+    const codes = found.filter((c) => fits(c.code)).map((c) => ({ code: c.code, description: c.description, ended: false, hidden: hidden.has(c.code) })); return { set: setKey, edition: icd.RELEASE, as_of: at, count: codes.length, codes };
+  }
   const set = setOf(setKey);
   await primeCodeSets(ctx.agency.id);
   const day = on ?? agencyToday(ctx);
   const edition = (cache.get(ctx.agency.id)?.get(set.key) ?? []).find((e) => e.effective_from <= day);
   const all: Array<{ code: string; description: string; ended: boolean }> = edition ? [...edition.rows].map(([code, r]) => ({ code, description: r.description, ended: Boolean(r.end && r.end < day) })) : Object.entries(set.builtIn ?? {}).map(([code, description]) => ({ code, description, ended: false }));
   const needle = q?.trim().toLowerCase();
-  const codes = all.filter((c) => !needle || c.code.toLowerCase().startsWith(needle) || c.description.toLowerCase().includes(needle)).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
-  return { set: set.key, edition: edition?.edition ?? (set.builtIn ? 'Built into SupportSync' : null), as_of: day, count: codes.length, codes: codes.slice(0, 200) };
+  const codes = all.filter((c) => fits(c.code)).filter((c) => !needle || c.code.toLowerCase().startsWith(needle) || c.description.toLowerCase().includes(needle)).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return { set: set.key, edition: edition?.edition ?? (set.builtIn ? 'Built into SupportSync' : null), as_of: day, count: codes.length, codes: codes.slice(0, 200).map((c) => ({ ...c, hidden: hidden.has(c.code) })) };
 }

@@ -13,10 +13,10 @@ import { Count, Head, MoreActions, Notice, Nothing, Page, Section, Status } from
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { useSecondPerson } from './SecondPerson';
-import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, useExportMenu } from './shared';
+import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, required, useExportMenu } from './shared';
 
-interface Month { period: string; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
-interface Months { months: Month[]; next_to_close: string | null; last_closed: string | null }
+interface Month { period: string; /** The financial year it belongs to, and its period in it. */ year: string; number: number; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
+interface Months { months: Month[]; financial_year_start: number; late_entries: 'refuse' | 'move'; next_to_close: string | null; last_closed: string | null }
 interface Item { key: string; group: string; label: string; count: number; earlier: number; parts?: Array<{ key: string; label: string; count: number }>; state: 'clear' | 'accepted' | 'carried' | 'open'; note: { period: string; note: string; count: number; by: string; at: string } | null; done: boolean }
 interface Version { version: number; closed_by_name: string; closed_at: string; reopened_by_name: string | null; reopened_at: string | null; reopen_reason: string | null }
 interface Checklist { period: string; from: string; to: string; status: string; closedAt: string | null; closedBy: string | null; acceptedExceptions: string | null; closed_with: string | null; ready: boolean; items: Item[]; versions: Version[] }
@@ -36,7 +36,7 @@ const WHERE: Record<string, string> = {
 };
 const GROUPS = ['Services and charges', 'Claims', 'Payments', 'Follow-up'];
 const TABS = ['checklist', 'totals', 'unbilled'] as const; type Tab = (typeof TABS)[number];
-type Asking = { kind: 'close' | 'reopen' | 'export' | 'accounts' } | { kind: 'accept'; item: Item };
+type Asking = { kind: 'close' | 'reopen' | 'export' | 'accounts' | 'year' } | { kind: 'accept'; item: Item };
 
 export function MonthClosePage() {
   const { can, meta, personName } = useMeta(); const alone = useAlone(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState<Asking | null>(null);
@@ -54,11 +54,11 @@ export function MonthClosePage() {
   const outOfOrder = picked?.status === 'open' && months.data?.next_to_close && period !== months.data.next_to_close ? months.data.next_to_close : null; const canClose = mayClose && picked?.status === 'open' && !outOfOrder;
   const more = [
     ...(mayExport ? [{ key: 'packet', label: closed ? 'Month-end packet' : 'Draft of the packet', onClick: () => save({ kind: 'packet' }) }] : []), ...(mayExport && f && !f.lists_hidden ? (files(`/api/billing/months/${period}/file`, () => ({ kind: 'unbilled' })).map((m) => ({ ...m, key: 'unbilled', label: 'Export unbilled services' }))) : []),
-    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
+    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Financial year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
   return (
     <Page className="ss-list">
-      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of financial year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
         {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>} />
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
@@ -83,6 +83,9 @@ export function MonthClosePage() {
       {asking?.kind === 'reopen' && <ReasonModal onClose={() => setAsking(null)} request={{ title: `Reopen ${name}`, okText: 'Reopen month', about: 'Entries can then be dated in this month again. The packet it was closed with is kept.', onSubmit: async (reason) => { await act('reopen_billing_month', { period, reason }); done('Month reopened'); } }} />}
       {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'Every month before it closes with it. Nothing can be posted with a date in these months after that.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
         <Form.Item name="comment" label="Comment for the packet"><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item></FormDialog>}
+      {asking?.kind === 'year' && <FormDialog<{ first_month: number; late_entries: 'refuse' | 'move' }> title="Financial year" ok="Save" initial={{ first_month: months.data?.financial_year_start ?? 1, late_entries: months.data?.late_entries ?? 'refuse' }} onClose={() => setAsking(null)} onSave={async (v) => { await act('save_financial_year', v); done('Financial year saved'); }}>
+        <Form.Item name="first_month" label="First month" extra="Each month is one period." rules={[required('First month')]}><Select options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: monthName(`2026-${String(i + 1).padStart(2, '0')}`).split(' ')[0] }))} /></Form.Item>
+        <Form.Item name="late_entries" label="Entries dated in a closed month"><Choose options={[{ value: 'refuse', label: 'Refuse' }, { value: 'move', label: 'Move to the open month' }]} /></Form.Item></FormDialog>}
       {asking?.kind === 'export' && period && <ExportDialog period={period} onClose={() => setAsking(null)} onAccounts={() => setAsking({ kind: 'accounts' })} />}
       {asking?.kind === 'accounts' && <AccountsDialog onClose={() => setAsking(null)} onSaved={() => done('Accounts saved')} />}
     </Page>
@@ -119,7 +122,7 @@ function Totals({ f, by: asked, onBy }: { f: Figures; by: string | null; onBy: (
     <Section title="Funding sources"><DataTable rowKey="source" opens={null} pagination={false} dataSource={f.sources} scroll={{ x: 'max-content' }} cards={['Services', 'Delivered', 'Billed', 'Paid']} locale={{ emptyText: <Nothing title="No services" /> }} columns={[
       { title: 'Funding source', key: 's', render: (_, r) => <b>{r.source}</b> }, { title: 'Services', key: 'n', align: 'right', dataIndex: 'services' }, { title: 'Delivered', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Billed', key: 'b', align: 'right', render: (_, r) => <Money value={r.billed} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, r) => <Money value={r.paid} /> }]} /></Section>
     {f.loose.length > 0 && <Section title="Money on no charge"><DataTable rowKey={(r) => `${r.type}|${r.payer}`} opens={null} pagination={false} dataSource={f.loose} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount']} columns={[{ title: 'Type', key: 'l', render: (_, r) => <b>{r.label}</b> }, { title: 'Payer', key: 'p', dataIndex: 'payer' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }]} /></Section>}
-    {f.flags.length > 0 && <Section title="Services a plan and a grant may both pay for" count={f.flags.length}><DataTable<Flag> rowKey="number" opens={{ to: () => '/funding/flags' }} pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={f.flags} scroll={{ x: 'max-content' }} cards={['Grant', 'Service', 'Amount', 'Outcome']} columns={[
+    {f.flags.length > 0 && <Section title="Possible duplicate funding" count={f.flags.length}><DataTable<Flag> rowKey="number" opens={{ to: () => '/funding/flags' }} pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={f.flags} scroll={{ x: 'max-content' }} cards={['Grant', 'Service', 'Amount', 'Outcome']} columns={[
       { title: 'Flag', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Raised', key: 'd', render: (_, r) => formatDate(r.raised_on) }, { title: 'Grant', key: 'g', dataIndex: 'grant' }, { title: 'Service', key: 's', render: (_, r) => r.service ?? 'Restricted' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => r.amount !== null && <Money value={r.amount} /> }, { title: 'Outcome', key: 'o', dataIndex: 'outcome' }, { title: 'Reason', key: 'w', render: (_, r) => r.note ?? '' }, { title: 'Decided by', key: 'b', render: (_, r) => r.by ?? '' }]} /></Section>}
   </>;
 }

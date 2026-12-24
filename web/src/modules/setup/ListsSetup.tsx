@@ -105,18 +105,19 @@ function NewValues({ data, onClose, onSaved }: PanelProps) {
   </Drawer>;
 }
 
-interface ValueForm { moves_to?: string[]; required?: string[]; roles?: string[]; in_stage?: string | null; counts_as?: string | null; label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
+interface ValueForm { moves_to?: string[]; required?: string[]; roles?: string[]; in_stage?: string | null; counts_as?: string | null; label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string; tells?: string }
 function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: Value }) {
   const [form] = Form.useForm<ValueForm>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const uses = useQuery({ queryKey: ['picklist-uses', data.key, o.value, data.version], queryFn: () => act<Uses>('get_picklist_value_uses', { key: data.key, value: o.value }) });
   const u = uses.data;
   return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
-    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, counts_as: o.counts_as ?? null, moves_to: o.moves_to ?? [], required: o.required ?? [], roles: o.roles ?? [], in_stage: o.in_stage ?? null }} onValuesChange={() => setDirty(true)}
-      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
+    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, tells: o.tells, counts_as: o.counts_as ?? null, moves_to: o.moves_to ?? [], required: o.required ?? [], roles: o.roles ?? [], in_stage: o.in_stage ?? null }} onValuesChange={() => setDirty(true)}
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.with_words ? { tells: v.tells?.trim() || null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
       <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
       {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
       {data.counts_as && o.own && <CountsAs of={data.counts_as} />}
       {!data.renamed_only && <>
+      {data.with_words && <Form.Item name="tells" label="What to do" extra="Shown to the biller on a charge with this hold"><Input.TextArea maxLength={300} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
       {data.in_stages && <Form.Item name="in_stage" label="Stage of the case"><Select allowClear placeholder="Any stage" options={data.in_stages} /></Form.Item>}
       {data.stage_rules && <>
         <Form.Item name="moves_to" label="Can move to"><MovesTo options={data.options} self={o.value} /></Form.Item>

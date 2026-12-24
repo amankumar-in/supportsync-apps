@@ -34,15 +34,24 @@ const accountSettings = (ctx: Ctx) => billingSettings(ctx) as unknown as Account
 async function lastClosed(ctx: Ctx): Promise<string | null> { return ((await rows(ctx, 'billing_period', `t.status = 'closed'`, [], 'order by t.period desc limit 1'))[0]?.period as string) ?? null; }
 
 defineAction({
-  name: 'list_billing_months', title: 'List billing months', effect: 'read', permission: ['reports.view'], description: 'Lists the last 24 months with whether each is open or closed, by whom, and which one closes next.', input: z.object({}),
+  name: 'list_billing_months', title: 'List billing months', effect: 'read', permission: ['reports.view'], description: 'Lists the last 24 months with their financial year and period, whether each is open or closed, by whom, and which one closes next.', input: z.object({}),
   run: async (ctx) => {
-    const known = await rows(ctx, 'billing_period', 'true', [], 'order by t.period desc');
+    const known = await rows(ctx, 'billing_period', 'true', [], 'order by t.period desc'); const { financialYearStart: start, lateEntries } = billingSettings(ctx);
     const last = await lastClosed(ctx); const now = today(ctx).slice(0, 7);
     const [first] = await query<{ m: string | null }>(`select to_char(min(d), 'YYYY-MM') as m from (select min(service_date) as d from o_service_line where agency_id = $1 and deleted_at is null union all select min(posted_on) from o_billing_transaction where agency_id = $1 and deleted_at is null) x`, [ctx.agency.id]);
     const months: string[] = []; const floor = Number(now.slice(0, 4)) - 2 + now.slice(4);
     for (let p = [first?.m ?? now, floor].sort().pop()!; p <= now; p = nextMonth(p)) months.unshift(p);
-    return { next_to_close: last ? nextMonth(last) : null, last_closed: last, months: months.map((p) => { const r = known.find((k) => k.period === p); return { period: p, status: r?.status === 'closed' || (last && p <= last) ? 'closed' : p === now ? 'current' : 'open', closed_by: r?.closed_by ?? null, closed_at: r?.closed_at ?? null, reopen_reason: r?.status === 'open' ? r?.reopen_reason ?? null : null }; }) };
+    return { financial_year_start: start, late_entries: lateEntries, next_to_close: last ? nextMonth(last) : null, last_closed: last, months: months.map((p) => { const r = known.find((k) => k.period === p); return { period: p, ...financialPeriod(p, start), status: r?.status === 'closed' || (last && p <= last) ? 'closed' : p === now ? 'current' : 'open', closed_by: r?.closed_by ?? null, closed_at: r?.closed_at ?? null, reopen_reason: r?.status === 'open' ? r?.reopen_reason ?? null : null }; }) };
   },
+});
+/** The financial year a month belongs to, named by the years it touches, and which period of it the month is. */
+export function financialPeriod(period: string, start: number): { year: string; number: number } {
+  const [y, m] = [Number(period.slice(0, 4)), Number(period.slice(5))]; const first = m >= start ? y : y - 1; return { year: start === 1 ? String(y) : `${first}-${String(first + 1).slice(2)}`, number: ((m - start + 12) % 12) + 1 };
+}
+defineAction({
+  name: 'save_financial_year', title: 'Save the financial year', effect: 'change', permission: ['setup.agency'], description: 'Sets the month the financial year starts with (its 12 periods are the months), and what happens to an entry dated in a closed month.',
+  input: z.object({ first_month: z.number({ error: 'First month is required.' }).int().min(1).max(12).describe('The first month, 1 for January.'), late_entries: z.enum(['refuse', 'move'], 'Choose what happens to late entries.').describe('refuse: the entry needs a date in an open month. move: it goes to the first day of the open month, and keeps the date the money was received.') }),
+  run: async (ctx, i) => { await saveBillingSettings(ctx, { financialYearStart: i.first_month, lateEntries: i.late_entries }); return i; },
 });
 defineAction({
   name: 'check_month_close', title: 'Check month before closing', effect: 'read', permission: ['reports.view'], description: 'Counts what is still open for a month, with what stayed open from earlier months, the notes of accepted items, and each time the month was closed.', input: z.object({ period: month }),
@@ -149,7 +158,7 @@ function packetParts(ctx: Ctx, d: Packet): PaperPart[] {
       { title: 'Money on no charge', header: ['Type', 'Payer', 'Amount'], types: ['text', 'text', 'currency'], rows: f.loose.map((l) => [l.label, l.payer, l.amount]) }] },
     { title: 'Aging', lines: [`Open balances on ${longDay(f.to)}, by days since the date of service.`], tables: [{ header: ['Payer', ...f.aging.steps, 'Total'], types: ['text', ...f.aging.steps.map(() => 'currency'), 'currency'], rows: f.aging.rows.length ? [...f.aging.rows.map((r) => [r.payer, ...r.amounts, r.total]), ['Total', ...f.aging.steps.map((_, i) => add(f.aging.rows, (r) => r.amounts[i]!)), add(f.aging.rows, (r) => r.total)]] : [], total: true, empty: 'No open balances' }] },
     { title: 'Funding sources', lines: ['A service shared by several sources counts as a service with each, and its amounts by their shares.'], tables: [{ header: ['Funding source', 'Services', 'Delivered', 'Billed', 'Paid'], types: ['text', 'number', 'currency', 'currency', 'currency'], rows: f.sources.map((s) => [s.source, s.services, s.amount, s.billed, s.paid]), empty: 'No services' }] },
-    { title: 'Services a plan and a grant may both pay for', lines: all ? [] : ['Left out: your role does not open every record.'], tables: all ? [{ header: ['Flag', 'Raised', 'Grant', 'Service', 'Amount', 'Outcome', 'Reason', 'Decided by'], types: ['text', 'date', 'text', 'text', 'currency', 'text', 'text', 'text'], rows: f.flags.map((x) => [x.number, x.raised_on, x.grant, x.service ?? 'Restricted', x.amount, x.outcome, x.note, x.by]) }] : [] },
+    { title: 'Possible duplicate funding', lines: all ? [] : ['Left out: your role does not open every record.'], tables: all ? [{ header: ['Flag', 'Raised', 'Grant', 'Service', 'Amount', 'Outcome', 'Reason', 'Decided by'], types: ['text', 'date', 'text', 'text', 'currency', 'text', 'text', 'text'], rows: f.flags.map((x) => [x.number, x.raised_on, x.grant, x.service ?? 'Restricted', x.amount, x.outcome, x.note, x.by]) }] : [] },
     { title: 'Accepted items', lines: d.comment ? [`Comment: ${d.comment}`] : [], tables: [{ header: ['Item', 'Open', 'From earlier months', 'Note', 'Accepted by', 'Accepted'], types: ['text', 'number', 'number', 'text', 'text', 'text'], rows: accepted.map((i) => [i.parts?.length ? `${i.label} (${i.parts.map((p) => `${p.label} ${p.count}`).join(', ')})` : i.label, i.count, i.earlier, i.note?.note ?? 'Not accepted yet', i.note?.by ?? '', i.note ? usDay(dayIn(ctx.agency.timezone, new Date(i.note.at))) : '']), empty: 'Nothing was open' }] },
     { title: 'Unbilled services', lines: [`${count(f.unbilled.count, 'service')} up to ${longDay(f.to)} not billed by that day, ${dollars(f.unbilled.amount)} in charges.`, ...(all ? (f.unbilled.count > f.unbilled.rows.length ? [`The first ${f.unbilled.rows.length} are listed.`] : []) : ['The list is left out: your role does not open every record.'])], tables: all ? [{ header: UNBILLED_HEAD, types: UNBILLED_TYPES, rows: unbilledRows(f) }] : [] },
   ];

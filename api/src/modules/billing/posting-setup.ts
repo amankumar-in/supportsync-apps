@@ -26,7 +26,7 @@ export async function postingActions(ctx: Ctx, payerId: unknown): Promise<(reaso
   const by = new Map(list.map((r) => [r.reason, r.action])); return (reason) => by.get(reason) ?? null;
 }
 
-export const ACTION_WORDS: Record<PostingAction, string> = { contractual: 'post as a contractual adjustment', case_rate: 'post as paid under the case rate', member: 'leave it with the member or the next payer', denial: 'send it to the denials' };
+export const ACTION_WORDS: Record<PostingAction, string> = { contractual: 'post as a contractual adjustment', case_rate: 'post as paid under the case rate', member: 'leave it with the member or the next payer', denial: 'send it to the denials', ignore: 'ignore it' };
 const about = (r: Row, payer: string | null) => `${String(r.reason)} from ${payer ?? 'every payer'}: ${ACTION_WORDS[r.action as PostingAction]}`;
 const payerName = async (ctx: Ctx, id: unknown): Promise<string | null> => (id ? String((await get(ctx, 'payer', String(id))).name) : null);
 async function rule(ctx: Ctx, id: string): Promise<Row> { const [r] = await query<Row>(`select * from billing_posting_rule where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!r) throw notFound('Posting rule'); return r; }
@@ -45,7 +45,7 @@ defineAction({
 
 defineAction({
   name: 'ask_posting_rule', title: 'Add a posting rule', effect: 'draft', permission: PERMISSION, description: 'Proposes how one reason code of a payer, or of every payer, is posted. It is used after a second person approves it.',
-  input: z.object({ payer_id: z.uuid().nullish().describe('The payer. Left out: every payer.'), reason: z.string('Reason code is required.').trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Reason code is required.').describe('The adjustment reason code, for example 45.'), action: z.enum(['contractual', 'case_rate', 'member', 'denial'], 'Choose how it is posted.').describe('What posting does with it.'), note: z.string('Source is required.').trim().min(3, 'Source is required.').max(500).describe('Where the payer says so: a contract, a letter or a remittance.') }),
+  input: z.object({ payer_id: z.uuid().nullish().describe('The payer. Left out: every payer.'), reason: z.string('Reason code is required.').trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Reason code is required.').describe('The adjustment reason code, for example 45.'), action: z.enum(['contractual', 'case_rate', 'member', 'denial', 'ignore'], 'Choose how it is posted.').describe('What posting does with it. ignore: nothing is posted for it, and its amount stays on the balance.'), note: z.string('Source is required.').trim().min(3, 'Source is required.').max(500).describe('Where the payer says so: a contract, a letter or a remittance.') }),
   run: async (ctx, i) => {
     const payer = await payerName(ctx, i.payer_id); if (!CARC[i.reason]) throw fieldError('reason', `${i.reason} is not on the list of adjustment reason codes.`);
     const same = await query<Row>(`select status, action from billing_posting_rule where agency_id = $1 and coalesce(payer_id::text, '') = $2 and reason = $3 and status in ('proposed', 'approved')`, [ctx.agency.id, i.payer_id ?? '', i.reason]);

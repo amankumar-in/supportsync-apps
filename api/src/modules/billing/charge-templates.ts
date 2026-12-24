@@ -10,6 +10,7 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
 import { codeStatus } from './checks.js';
+import { refuseOutside } from './code-dates.js';
 import { createCharge, loadCodes } from './lines.js';
 
 registerDdl(
@@ -19,7 +20,15 @@ registerDdl(
   `create unique index if not exists favorite_code_one on favorite_code (agency_id, coalesce(user_id, ''), kind, code, modifiers)`,
 );
 interface Template { id: string; user_id: string | null; name: string; program_id: string | null; lines: Array<z.output<typeof line>>; active: boolean }
-const line = z.object({ service_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]\d{3}[A-Z0-9]$/, 'Enter a 5-character procedure code.').describe('Procedure code.'), modifiers: z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2}$/, 'Enter 2 letters or digits.')).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).max(999).nullable().default(null).describe('Units. Null: worked out from the minutes and the unit rule.'), place_of_service: z.string().max(2).nullable().default(null).describe('Place of service code.'), telehealth: z.boolean().default(false).describe('Telehealth.') });
+const line = z.object({ service_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]\d{3}[A-Z0-9]$/, 'Enter a 5-character procedure code.').describe('Procedure code.'), modifiers: z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2}$/, 'Enter 2 letters or digits.')).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).max(999).nullable().default(null).describe('Units. Null: worked out from the minutes and the unit rule.'), place_of_service: z.string().max(2).nullable().default(null).describe('Place of service code.'), telehealth: z.boolean().default(false).describe('Telehealth.'),
+  pointers: z.array(z.number().int().min(1).max(4)).max(4).default([]).describe('Which diagnoses of the visit this service points to, 1 for the first, the main one first. Empty: all of them.') });
+const LETTERS = ['A', 'B', 'C', 'D'];
+/** The diagnoses one service points to, in its own order. */
+function pointed(l: { service_code: string; pointers?: number[] }, diagnoses: string[]): string[] {
+  if (!l.pointers?.length || !diagnoses.length) return diagnoses; const missing = l.pointers.find((p) => !diagnoses[p - 1]);
+  if (missing) throw fieldError('diagnoses', `${l.service_code} points to diagnosis ${LETTERS[missing - 1]}. Enter ${missing} diagnoses, or change the template.`);
+  return [...new Set(l.pointers)].map((p) => diagnoses[p - 1]!);
+}
 /** Every code and its modifiers must be in the code library before one charge is made, so a set is added whole or not at all. */
 async function known(ctx: Ctx, lines: Array<{ service_code: string; modifiers: string[] }>, path: string): Promise<void> {
   const codes = await loadCodes(ctx);
@@ -39,7 +48,7 @@ defineAction({
 });
 defineAction({
   name: 'save_charge_template', title: 'Save a charge template', effect: 'change', permission: ['service_line.create'], description: 'Makes or changes a template of services entered together. No diagnosis and no amount: those come from the visit and the rates.',
-  input: z.object({ template_id: z.uuid().optional().describe('The template to change. Left out: a new one.'), name: z.string().trim().min(1, 'Name is required.').max(120).describe('Name.'), program_id: z.uuid().nullable().optional().describe('Program the charges are for.'), shared: z.boolean().default(false).describe('true: all staff. false: only you.'), active: z.boolean().default(true).describe('false: kept but not offered.'), lines: z.array(line).min(1, 'Add at least one service.').max(20).describe('The services.') }),
+  input: z.object({ template_id: z.uuid().optional().describe('The template to change. Left out: a new one.'), name: z.string().trim().min(1, 'Name is required.').max(120).describe('Name.'), program_id: z.uuid().nullable().optional().describe('Program the charges are for.'), shared: z.boolean().default(false).describe('true: all staff. false: only you.'), active: z.boolean().default(true).describe('false: kept but not offered.'), lines: z.array(line).min(1, 'Add at least one service.').max(50, 'A template can have 50 services at most.').describe('The services.') }),
   run: async (ctx, i) => {
     const before = i.template_id ? await mine(ctx, i.template_id) : null; if ((i.shared || (before && !before.user_id)) && !forAll(ctx)) throw forbidden('Your role cannot change templates for all staff.'); await known(ctx, i.lines, 'lines');
     const v = [i.name, i.program_id ?? null, JSON.stringify(i.lines), i.active, i.shared ? null : before?.user_id ?? ctx.user.id, now()];
@@ -55,8 +64,8 @@ defineAction({
   name: 'add_template_charges', title: 'Add charges from a template', effect: 'final', permission: ['service_line.create'], description: 'Adds one charge for each service of a template, for one member and day. Each is checked like any charge; one with a problem is held.',
   input: z.object({ template_id: z.uuid('Template is required.').describe('The template.'), member_id: z.uuid('Member is required.').describe('The member.'), service_date: z.iso.date('Date of service is required.').describe('Date of service.'), diagnoses: z.array(z.string().trim().toUpperCase().max(8)).max(4).default([]).describe('Diagnosis codes from the visit.'), rendering_user_id: z.string().nullable().optional().describe('Who gave the services.'), minutes: z.number().min(0).max(1440).nullable().optional().describe('Minutes, for services billed by time.'), payer_id: z.uuid().nullable().optional().describe('Payer, when not the member’s first.'), program_id: z.uuid().nullable().optional().describe('Program. Left out: the template’s.'), episode_id: z.uuid().nullable().optional().describe('Episode.'), place_of_service: z.string().max(2).nullable().optional().describe('Place of service, when the template has none.') }),
   run: async (ctx, { template_id: id, ...i }) => {
-    const t = await mine(ctx, id); if (!t.active) throw fieldError('template_id', 'This template is turned off.'); await known(ctx, t.lines, 'template_id'); await getRecord(ctx, 'member', i.member_id); const charges = [];
-    for (const l of t.lines) charges.push(await createCharge(ctx, { ...i, program_id: i.program_id ?? t.program_id, service_code: l.service_code, modifiers: l.modifiers, ...(l.units !== null ? { units: l.units } : {}), place_of_service: l.place_of_service ?? i.place_of_service ?? null, telehealth: l.telehealth }));
+    const t = await mine(ctx, id); if (!t.active) throw fieldError('template_id', 'This template is turned off.'); await known(ctx, t.lines, 'template_id'); await getRecord(ctx, 'member', i.member_id); const lines = t.lines.map((l) => ({ ...l, dx: pointed(l, i.diagnoses) })); for (const l of lines) await refuseOutside(ctx, i.service_date, { code: l.service_code, modifiers: l.modifiers, place: l.place_of_service, diagnoses: l.dx }); const charges = [];
+    for (const l of lines) charges.push(await createCharge(ctx, { ...i, diagnoses: l.dx, program_id: i.program_id ?? t.program_id, service_code: l.service_code, modifiers: l.modifiers, ...(l.units !== null ? { units: l.units } : {}), place_of_service: l.place_of_service ?? i.place_of_service ?? null, telehealth: l.telehealth }));
     return { charges: charges.map((c) => ({ id: c.id, number: c.number, status: c.status, service_code: c.service_code })) };
   },
 });
