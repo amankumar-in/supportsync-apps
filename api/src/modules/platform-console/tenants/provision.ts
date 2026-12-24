@@ -97,6 +97,8 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.copyOf) await query(`insert into o_payer (agency_id, name, short_name, type, status, created_at, updated_at) select $1, name, short_name, type, status, $3, $3 from o_payer where agency_id = $2 and deleted_at is null`, [id, input.copyOf, now()]);
     let setup: Provisioned['setup'] = null;
     if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true, exact: Boolean(input.copyOf) }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
+    // After the setup of a pack, which may carry the role as another agency has it.
+    if (input.kind === 'production') await (await import('../../../platform/staff-roles.js')).adminWithoutCases(id);
     if (input.demoRecords) await seedDemo(id, made.roles);
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });

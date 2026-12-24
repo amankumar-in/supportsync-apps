@@ -38,7 +38,7 @@ export const STEP_UP_ROUTES = new Set([
   'POST /api/health-exchange/apps/:id/secret', 'POST /api/compliance/holds', 'POST /api/billing/batches/:id/transmit', 'POST /api/members/:id/portal/grants/:grant/approve',
 ]);
 /** The same for named actions. Opening a record in an emergency is never slowed down; its review is asked for. */
-export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device']);
+export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device', 'add_staff_role', 'remove_staff_role', 'set_access_end']);
 const STEP_UP_MINUTES = 15;
 const risky = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return url === '/api/actions/:name' ? STEP_UP_ACTIONS.has((request.params as { name?: string }).name ?? '') : STEP_UP_ROUTES.has(`${request.method} ${url}`); };
 async function provenLately(request: FastifyRequest): Promise<boolean> {

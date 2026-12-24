@@ -29,8 +29,8 @@ const SYS = { system: true } as const;
  * A role that can do something the person giving it cannot (an administrator role given by someone who only adds
  * staff) needs the permission to manage roles. Otherwise anyone who may invite could make themselves an administrator.
  */
-export async function assertMayGrantRole(ctx: Ctx, roleId: string): Promise<{ id: string; name: string }> {
-  const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [roleId, ctx.agency.id]);
+export async function assertMayGrantRole(ctx: Ctx, roleId: string): Promise<{ id: string; name: string; key: string; based_on: string | null }> {
+  const [role] = await query<{ id: string; name: string; key: string; based_on: string | null; permissions: string[] }>(`select id, name, key, based_on, permissions from role where id = $1 and agency_id = $2 and retired_at is null`, [roleId, ctx.agency.id]);
   if (!role) throw badRequest('Select a role.');
   if (!ctx.can('setup.roles') && role.permissions.some((p) => !ctx.can(p))) throw forbidden(`The ${role.name} role has permissions you do not have. Someone who can manage roles must assign it.`);
   return role;

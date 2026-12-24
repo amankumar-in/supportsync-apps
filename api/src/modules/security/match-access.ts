@@ -45,7 +45,7 @@ const usable = (o: Opening | null): boolean => Boolean(o && (o.closes_at ? new D
 const latest = async (matchId: string): Promise<Opening | null> => { const all = await query<Opening>(`select * from restricted_opening where match_id = $1 order by created_at desc`, [matchId]); return all.find(usable) ?? all.find((o) => o.kind === 'request' && !o.decision) ?? all[0] ?? null; };
 /** Who decides: the privacy officer or the backup, else a person whose role may. Never the person who asks. */
 async function decider(ctx: Ctx): Promise<string | null> {
-  const people = new Set((await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'privacy.grant_sensitive' = any(r.permissions) and m.user_id <> $2 order by m.created_at`, [ctx.agency.id, ctx.user.id])).map((p) => p.user_id));
+  const people = new Set((await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'privacy.grant_sensitive' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2 order by m.created_at`, [ctx.agency.id, ctx.user.id])).map((p) => p.user_id));
   const officer = await officerFor(ctx.agency.id, [ctx.user.id]); return officer && people.has(officer) ? officer : [...people][0] ?? null;
 }
 /** The privacy officer gets a task and a notice without a name in it. */

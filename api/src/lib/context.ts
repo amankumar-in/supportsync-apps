@@ -1,3 +1,5 @@
+import { dayIn } from './agency-date.js';
+import { MORE_ROLES, type Reach, type RolePart, together } from '../platform/staff-roles.js';
 import { createHash } from 'node:crypto';
 import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
@@ -29,7 +31,7 @@ export interface Ctx {
   user: SessionUser;
   agency: AgencyRow;
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
-  role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all' };
+  role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string }> };
   permissions: Set<string>;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
   withheld?: Map<string, Why>;
@@ -79,7 +81,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
-            r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
@@ -92,8 +94,10 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const agency = row.agency as AgencyRow; request.ownAgency = agency.id; if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name });
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
+  const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');
+  if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
-  const { permissions, withheld } = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  const { permissions, withheld } = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
@@ -109,14 +113,14 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   }
   // Administrators are never held, so an agency cannot lock itself out.
   const hours = policy.accessHours;
-  if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !hours.exemptRoles.includes(row.role_id as string) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
+  if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !all.roles.some((r) => hours.exemptRoles.includes(r.id)) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
     throw new HttpError(403, 'outside_hours', 'Your agency does not allow access at this time.');
   }
   return {
     user,
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
-    role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
+    role: roleOfRow(row, all),
     permissions,
     withheld,
     can: (permission) => permissions.has(permission),
@@ -125,6 +129,11 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     ...(typeof request.headers['x-window'] === 'string' ? { window: request.headers['x-window'].slice(0, 64) } : {}),
   };
 }
+
+/** All roles of a person put together, from a row with the columns of `role` and `MORE_ROLES`. */
+export const rolesOfRow = (row: Record<string, unknown>, timezone: string) => together({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, based_on: (row.based_on as string | null) ?? null, permissions: row.permissions as string[], record_access: row.record_access as Reach }, row.more_roles as RolePart[], timezone);
+/** The main role names the person's work; the others only add to what they may do. */
+export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: all.record_access, held: all.roles.map(({ id, key, name }) => ({ id, key, name })), ...(all.roles.length > 1 ? { reach: all.reach } : {}) });
 
 /** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
 export function refusal(ctx: Ctx, permission: string, message?: string): HttpError {

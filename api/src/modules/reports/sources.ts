@@ -79,6 +79,7 @@ export async function reportPicklists(agencyId: string, objects?: Map<string, Re
 /** For the report builder: the sources this person may read, with the choices of their lists, and what reports work out for a record type. */
 export async function sourcesFor(ctx: Ctx) {
   const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); const worked = Object.fromEntries(Object.entries(facts(now())).filter(([key]) => ctx.can(`${key}.view`)).map(([key, list]) => [key, list.map(({ key: k, label, type, readOnly }) => ({ key: k, label, type, readOnly }))]));
-  if (!mine.length) return { objects: [], picklists: {}, facts: worked };
+  // The lists of the audit trail say what happened at the agency, so they go only to who may read it.
+  if (!mayRead(ctx, 'audit_entry')) return { objects: mine.map(([, x]) => x.def), picklists: {}, facts: worked };
   const lists = await reportPicklists(ctx.agency.id); return { objects: mine.map(([, s]) => s.def), picklists: Object.fromEntries(['audit_action', 'audit_object'].map((k) => [k, lists.get(k) ?? []])), facts: worked };
 }

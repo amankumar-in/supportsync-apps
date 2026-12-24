@@ -32,7 +32,7 @@ export async function assertAssistant(ctx: Ctx): Promise<void> { const why = awa
 defineAction({
   name: 'get_assistant_settings', title: 'Get assistant settings', effect: 'read', permission: ['setup.agency'], description: 'Whether the assistant is on, for which roles, its monthly limit and use, and the AI provider.', input: z.object({}),
   run: async (ctx) => {
-    const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]); const by = await query(`select u.name, sum(r.input_tokens + r.output_tokens)::float as tokens, count(*)::int as requests from assistant_run r left join "user" u on u.id = r.user_id where r.agency_id = $1 and r.started_at >= $2 group by u.name order by tokens desc limit 50`, [ctx.agency.id, monthStart()]);
+    const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]); const by = await query(`select u.name, sum(r.input_tokens + r.output_tokens)::float as tokens, count(*)::int as requests from assistant_run r left join "user" u on u.id = r.user_id where r.agency_id = $1 and r.started_at >= $2 group by u.name order by tokens desc limit 50`, [ctx.agency.id, monthStart()]);
     return { settings: assistantSettings(ctx.agency), problem: await assistantProblem(ctx), used: await usedTokens(ctx.agency.id, monthStart()), roles, people: by, provider: processor(), fictional_only: isFictionalOnly(ctx.agency) };
   },
 });

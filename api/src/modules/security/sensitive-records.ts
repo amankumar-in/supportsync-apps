@@ -2,6 +2,7 @@
 // approvals. The rules are in platform/sensitive.ts, and the database enforces them (db/tags.ts).
 // Precedents: Epic break-the-glass (reason, time, every view logged), Box Shield labels (who may use a label is decided per role).
 // For counsel: the reasons in the list, how long an opening lasts, and whether approving a role is enough for Part 2 records.
+import { heldIds } from '../../platform/staff-roles.js';
 import { sealBlobs } from '../documents/storage.js';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
@@ -263,7 +264,7 @@ defineAction({
   input: z.object({}),
   run: async (ctx) => {
     const shown = await inUse(ctx); const [roles, rows, people] = await Promise.all([
-      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       query<{ tag: string; role_id: string | null; user_id: string | null; approved: boolean; note: string | null; decided_by_name: string; decided_at: Date; ends_on: string | null }>(`select tag, role_id, user_id, approved, note, decided_by_name, decided_at, ends_on::text as ends_on from tag_approval where agency_id = $1 and ended_at is null`, [ctx.agency.id]),
       query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and (m.status = 'active' or exists (select 1 from tag_approval t where t.agency_id = $1 and t.user_id = u.id and t.ended_at is null)) order by u.name`, [ctx.agency.id])]);
     const line = (of: { role_id?: string; user_id?: string }, proposed?: (typeof PROPOSED)[number]) => Object.fromEntries(shown.map((t) => { const r = rows.find((x) => x.tag === t && (of.role_id ? x.role_id === of.role_id : x.user_id === of.user_id)); return [t, r ? { state: r.approved ? 'approved' : 'refused', by: r.decided_by_name, at: r.decided_at, note: r.note, ends_on: r.ends_on } : { state: proposed?.tags.includes(t) ? 'proposed' : 'none' }]; }));
@@ -284,8 +285,8 @@ defineAction({
     byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only an approval has an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
     if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Another person decides about your own access.');
     // Their own role is their own access too. Only where nobody else can decide does one person do both, and the audit trail says so.
-    const alone = i.role_id === ctx.role.id && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(r.permissions) or '*' = any(r.permissions)) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
-    if (i.role_id === ctx.role.id && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
+    const alone = heldIds(ctx).includes(i.role_id ?? '') && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(held_permissions(m.agency_id, m.user_id)) or '*' = any(held_permissions(m.agency_id, m.user_id))) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
+    if (heldIds(ctx).includes(i.role_id ?? '') && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
     const [who] = i.role_id ? await query<{ name: string }>(`select name from role where id = $1 and agency_id = $2`, [i.role_id, ctx.agency.id]) : await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.user_id = $1 and m.agency_id = $2`, [i.user_id, ctx.agency.id]);
     if (!who) throw notFound(i.role_id ? 'Role' : 'Staff member'); const at = now();
     const [had] = await query<{ approved: boolean; ends_on: string | null }>(`update tag_approval set ended_at = $4 where agency_id = $1 and tag = $2 and coalesce(role_id::text, user_id) = $3 and ended_at is null returning approved, ends_on::text as ends_on`, [ctx.agency.id, i.tag, i.role_id ?? i.user_id, at]);

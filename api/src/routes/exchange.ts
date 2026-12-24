@@ -123,7 +123,7 @@ export async function calendar(ctx: Ctx, today: string) {
 
 /** Who prepares the plan files: the person chosen in the plan file settings while they work here, else somebody whose role prepares files. */
 export async function reportingOwner(agencyId: string): Promise<{ id: string; name: string } | null> {
-  const chosen = (await getSettings(agencyId)).taskAssigneeId; const [who] = await query<{ id: string; name: string }>(`select m.user_id as id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and (m.user_id = $2 or r.permissions @> array['exchange_file.create']::text[]) order by (m.user_id = $2) desc nulls last, (r.key = 'agency_admin') asc, m.created_at limit 1`, [agencyId, chosen]); return who ?? null;
+  const chosen = (await getSettings(agencyId)).taskAssigneeId; const [who] = await query<{ id: string; name: string }>(`select m.user_id as id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and (m.user_id = $2 or held_permissions(m.agency_id, m.user_id) @> array['exchange_file.create']::text[]) order by (m.user_id = $2) desc nulls last, (r.key = 'agency_admin') asc, m.created_at limit 1`, [agencyId, chosen]); return who ?? null;
 }
 
 /**

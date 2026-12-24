@@ -359,7 +359,7 @@ export async function playbookFor(ctx: Ctx, payerId: string | null, codes: strin
 
 // ----- Alerts -----
 async function holders(agencyId: string, permission: string): Promise<string[]> {
-  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions @> array[$2]::text[] or r.permissions @> array['*']::text[])`, [agencyId, permission]);
+  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (held_permissions(m.agency_id, m.user_id) @> array[$2]::text[] or held_permissions(m.agency_id, m.user_id) @> array['*']::text[])`, [agencyId, permission]);
   return found.map((f) => f.user_id);
 }
 

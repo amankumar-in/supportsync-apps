@@ -8,6 +8,7 @@
 // Nothing typed by a person is placed into SQL as text. Field names are looked up in the registry
 // (which only knows keys made of a-z, 0-9 and _), values are passed as query parameters, and
 // formulas are compiled from a parsed tree (see formula.ts).
+import { reachOf } from '../../platform/staff-roles.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -158,10 +159,10 @@ class Builder {
 
   private recordAccessSql(alias: string, def: ObjectDef): string | null {
     const { ctx } = this;
-    if (ctx.role.record_access === 'all' || def.ownAccessRule) return null;
+    const sees = reachOf(ctx, def.key); if (sees === 'all' || def.ownAccessRule) return null;
     const me = this.p(ctx.user.id);
     const agency = this.p(ctx.agency.id);
-    const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? this.p(ctx.membership.team_id) : null;
+    const team = sees === 'team' && ctx.membership.team_id ? this.p(ctx.membership.team_id) : null;
     const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
     const care = def ? careTeamClause(def, alias, agency, users) : null;
     const own = team ? `${alias}.owner_id is null or ${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})` : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;

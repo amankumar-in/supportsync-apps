@@ -7,7 +7,8 @@ route('PATCH /api/setup/users/:id', 'update_staff_access', 'Change a staff membe
 route('GET /api/setup/roles', 'list_roles', 'List staff roles', 'read', 'Lists roles; people who manage users or roles also see their permissions.');
 route('POST /api/setup/roles', 'create_role', 'Create a role', 'final', 'Creates a role with permissions and record access. Needs the permission to manage roles.', { fields: { permissions: 'permission keys (see the permissions list)', recordAccess: 'own, team or all' } });
 route('PATCH /api/setup/roles/:id', 'update_role', 'Change what a role allows', 'final', 'Changes a role\'s name, permissions or record access; it affects everyone with the role. id: the role.', { fields: { permissions: 'the whole list of permission keys', recordAccess: 'own, team or all' } });
-route('DELETE /api/setup/roles/:id', 'delete_role', 'Delete a custom role', 'final', 'Permanently deletes a custom role nobody has. id: the role.');
+route('DELETE /api/setup/roles/:id', 'delete_role', 'Retire or delete a custom role', 'final', 'Takes a custom role that nobody has out of use. One that somebody had before is retired and can be restored; one never given to anybody is deleted. id: the role.');
+route('POST /api/setup/roles/:id/restore', 'restore_role', 'Restore a retired role', 'final', 'Makes a retired role available again. id: the role.');
 route('POST /api/setup/teams', 'create_team', 'Create a team', 'change', 'Creates a staff team.', { fields: { leadUserId: 'user id of the lead' } });
 route('PATCH /api/setup/teams/:id', 'update_team', 'Change a team', 'change', 'Renames a team or changes its lead. id: the team.', { fields: { leadUserId: 'user id of the lead' } });
 route('DELETE /api/setup/teams/:id', 'delete_team', 'Delete a team', 'final', 'Permanently deletes a team. id: the team.');

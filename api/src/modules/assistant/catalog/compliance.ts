@@ -21,7 +21,7 @@ route('POST /api/compliance/policies/:id/retire', 'retire_policy', 'Retire a pol
 route('POST /api/compliance/holds', 'place_legal_hold', 'Place a legal hold', 'final', 'Places a legal hold on a member, an Episode or the whole agency, if needed for records of certain dates only, so that the records cannot be deleted.', { fields: { member_id: 'member id', episode_id: 'episode id' } });
 route('GET /api/compliance/holds/of/:id', 'member_legal_holds', 'Legal holds of a member', 'read', 'The legal holds in effect over a member. id: the member.');
 route('POST /api/compliance/access-reviews', 'start_access_review', 'Start a staff access review', 'change', 'Starts a review of who has what access.');
-route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', 'Decide one person\'s access', 'final', 'Marks a staff person\'s access keep or change in an open review. id: the access review.', { fields: { user_id: 'staff user id' } });
+route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', 'Decide one person\'s access', 'final', 'Marks a staff person\'s access keep, change or remove in an open review. id: the access review.', { fields: { user_id: 'staff user id' } });
 route('GET /api/compliance/safety', 'list_safety_holds', 'List members with safety holds', 'read', 'Lists the safety register.');
 route('POST /api/compliance/safety/:id/reviewed', 'record_safety_hold_review', 'Record safety hold review', 'final', 'Records that a member\'s safety hold was reviewed, with a note. id: the member.');
 route('GET /api/compliance/reports', 'get_compliance_report', 'Get compliance report', 'read', 'Returns compliance figures for a date range.');

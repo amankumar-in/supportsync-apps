@@ -3,6 +3,7 @@
 // The database itself keeps a tagged record back and seals its words (db/tags.ts). Everything about access is decided here, so that the contents can
 // move to a store of their own later without a change in other areas. Screens and steps: modules/security/sensitive-records.ts.
 // Precedent: Epic break-the-glass with a reason and a time, on top of a role that is approved for the kind of record.
+import { heldIds } from './staff-roles.js';
 import type { FastifyRequest } from 'fastify';
 import { query } from '../db/client.js';
 import { enterTags, openedFor, openedTags, openTags } from '../db/scope.js';
@@ -42,15 +43,15 @@ registerDdl(
  *  the daily check then ends it and tells the person (security/sensitive-records.ts). */
 export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
   if (assistantScope()) return [];
-  const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = $3)`, [ctx.agency.id, ctx.user.id, ctx.role.id, agencyToday(ctx)]);
-  return TAG_KEYS.filter((t) => (rows.find((r) => r.tag === t && r.user_id) ?? rows.find((r) => r.tag === t))?.approved === true);
+  const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
+  return TAG_KEYS.filter((t) => { const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
 }
 
 /** The staff who may open a record with all these tags, by the same rules as `approvedTags`. For choosing who works on it and who hears of it, never for showing. */
 export async function approvedStaff(agencyId: string, tags: readonly string[], today: string): Promise<Set<string>> {
   const rows = tags.length ? await query<{ user_id: string }>(`select m.user_id from membership m where m.agency_id = $1 and m.status = 'active' and not exists (select 1 from unnest($2::text[]) t where coalesce(
       (select a.approved from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and a.user_id = m.user_id),
-      (select a.approved from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and a.role_id = m.role_id), false) is false)`, [agencyId, tags, today]) : [];
+      (select bool_or(a.approved) from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and (a.role_id = m.role_id or a.role_id in (select s.role_id from staff_role s where s.agency_id = $1 and s.user_id = m.user_id and (s.starts_on is null or s.starts_on <= $3::date) and (s.ends_on is null or s.ends_on >= $3::date)))), false) is false)`, [agencyId, tags, today]) : [];
   return new Set(rows.map((r) => r.user_id));
 }
 
