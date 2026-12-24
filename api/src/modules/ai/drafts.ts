@@ -60,10 +60,10 @@ export async function prepareDraftsEverywhere(): Promise<void> { for (const a of
 /** A draft this person may decide: their own, still waiting, and about a record they can open. */
 export async function draftFor(ctx: Ctx, id: string, kind?: DraftKind): Promise<Draft> {
   const [d] = await query<Draft>(`select * from ai_draft where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!d || (kind && d.kind !== kind)) throw notFound('Draft'); if (d.member_id) await getRecord(ctx, 'member', d.member_id); if (d.owner_id !== ctx.user.id && !ctx.can('notes.cosign')) throw notFound('Draft');
-  if (d.status !== 'ready') throw conflict(d.status === 'replaced' ? 'A newer draft took its place.' : 'This draft was already decided.'); return d;
+  if (d.status !== 'ready') throw conflict(d.status === 'replaced' ? 'Replaced by a newer draft.' : 'This draft was already used or dismissed.'); return d;
 }
 export async function settle(ctx: Ctx, d: Draft, status: 'accepted' | 'dismissed', result: Record<string, unknown> | null = null): Promise<void> {
-  const ok = await query(`update ai_draft set status = $2, decided_at = $3, decided_by = $4, decided_by_name = $5, result = $6 where id = $1 and status = 'ready' returning id`, [d.id, status, now(), ctx.user.id, ctx.user.name, result ? JSON.stringify(result) : null]); if (!ok.length) throw conflict('This draft was already decided.');
+  const ok = await query(`update ai_draft set status = $2, decided_at = $3, decided_by = $4, decided_by_name = $5, result = $6 where id = $1 and status = 'ready' returning id`, [d.id, status, now(), ctx.user.id, ctx.user.name, result ? JSON.stringify(result) : null]); if (!ok.length) throw conflict('This draft was already used or dismissed.');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', object: d.record_type, recordId: d.record_id, summary: `${status === 'accepted' ? 'Accepted' : 'Dismissed'} an AI draft: ${d.title}`, ip: ctx.ip, userAgent: ctx.userAgent });
 }
 
