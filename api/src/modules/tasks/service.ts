@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
 import { daysOff, offOn } from './away.js';
 import { query } from '../../db/client.js';
@@ -11,9 +12,11 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { noteMarks, readNote } from '../../platform/notes.js';
+import { groupMentions, noteMarks, readNote } from '../../platform/notes.js';
+import { parentOf, react, REACTIONS, tellReplied } from '../../platform/comments.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
 import { agencySetup, isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
@@ -21,12 +24,12 @@ import { nextDue, parseRule } from './recurrence.js';
 const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
 
 registerNotificationEvent({ key: 'task.assigned', group: 'Tasks', label: 'A task is assigned to me', defaults: { push: true } });
-registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me in a task comment', defaults: { push: true, email: 'daily' } });
+registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me on a task', defaults: { push: true, email: 'daily' } });
 registerNotificationEvent({ key: 'task.comment', group: 'Tasks', label: 'Someone comments on a task I own or follow' });
 registerNotificationEvent({ key: 'task.reminder', group: 'Tasks', label: 'A task reminder I set comes due', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.digest', group: 'Tasks', label: 'Morning summary of tasks due today and overdue' });
 registerNotificationEvent({ key: 'task.completed', group: 'Tasks', label: 'A task I assigned or follow is completed' });
-registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A task mine was waiting on is completed' });
+registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A task blocking mine is completed' });
 
 // Tasks assigned before owners followed assignees: give each to its assignee (idempotent).
 registerDdl(`do $$ begin if exists (select 1 from information_schema.tables where table_name = 'o_task') then update o_task set owner_id = assignee_id where assignee_id is not null and owner_id is distinct from assignee_id; end if; end $$`);
@@ -45,6 +48,16 @@ const people = (value: unknown): string[] => (Array.isArray(value) ? value.filte
 export const dayIn = (at: Date, tz: string): string => dayInZone(tz, at);
 
 let installed = false;
+// A signature asked for from a task comes back to it: what was signed or declined is written there, with the signed copy among its files (TASK-205).
+const onTheTask = async (ctx: Ctx, request: Record<string, unknown>, words: string, file: unknown): Promise<void> => {
+  if (request.object !== 'task' || !request.record_id) return;
+  const at = now();
+  await query(`insert into activity (agency_id, object, record_id, type, subject, occurred_at, created_at, updated_at) values ($1,'task',$2,'note',$3,$4,$4,$4)`, [ctx.agency.id, request.record_id, words.slice(0, 300), at]);
+  if (file) await query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1,$2,'task',$3,$4) on conflict do nothing`, [ctx.agency.id, file, request.record_id, at]);
+};
+onRequestCompleted((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Signed: “${String((request as unknown as Record<string, unknown>).title)}”`, (request as unknown as Record<string, unknown>).signed_document_id));
+onRequestDeclined((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Declined to sign: “${String((request as unknown as Record<string, unknown>).title)}”`, null));
+
 export function installTaskEvents(): void {
   if (installed) return;
   installed = true;
@@ -77,6 +90,14 @@ export function installTaskEvents(): void {
       if (backup && backup !== assignee && backup !== actor.id && (await offOn(event.ctx.agency.id, zone, dayInZone(zone, now()), [assignee])).length && (await mayHear(event.ctx.agency.id, backup, t))) {
         await notify(event.ctx.agency.id, backup, { event: 'task.assigned', kind: 'task', title: 'A task went to someone who is out of office', body: noticeWords(t), link: link(String(t.id)) });
       }
+    }
+    // Named in the description: told once, when the name is added, and only if the task is open to them.
+    const named = (html: unknown) => new Set([...String(html ?? '').matchAll(/data-ref="user:([0-9A-Za-z_-]{6,64})"/g)].map((m) => m[1]!));
+    const before = event.type === 'created' ? new Set<string>() : event.changes.description_rich ? named(event.changes.description_rich.from) : null;
+    if (before) for (const id of named(t.description_rich)) {
+      if (before.has(id) || id === actor.id || !(await mayHear(event.ctx.agency.id, id, t))) continue;
+      const [member] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [event.ctx.agency.id, id]);
+      if (member) await notify(event.ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${actor.name} mentioned you on a task`, body: aboutSomeone(t) ? noticeWords(t) : subject, link: link(String(t.id)) });
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
@@ -245,15 +266,14 @@ export async function restoreTask(ctx: Ctx, id: string): Promise<RecordRow> {
 
 /** Tasks I deleted in the last 30 days (all deleted tasks for people who may restore records). */
 export async function deletedTasks(ctx: Ctx) {
-  const all = ctx.can('data.restore');
+  const params: unknown[] = [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)];
+  const mine = ctx.can('data.restore') ? '' : `and t.updated_by = $${params.push(ctx.user.id)}`;
   return query<{ id: string; subject: string; deleted_at: Date; deleted_by: string | null }>(
-    `select id, subject, deleted_at, updated_by as deleted_by from o_task where agency_id = $1 and deleted_at > $2 ${all ? '' : 'and updated_by = $3'} order by deleted_at desc limit 200`,
-    all ? [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)] : [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000), ctx.user.id],
-  );
+    `select t.id, t.subject, t.deleted_at, t.updated_by as deleted_by from o_task t where t.agency_id = $1 and t.deleted_at > $2 ${mine} and ${taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`)} order by t.deleted_at desc limit 200`, params);
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */
-export async function addComment(ctx: Ctx, taskId: string, body: string, more: { rich?: string | null; files?: string[]; mentions?: string[] } = {}): Promise<{ id: string; not_told: string[] }> {
+export async function addComment(ctx: Ctx, taskId: string, body: string, more: { rich?: string | null; files?: string[]; mentions?: string[]; parent_id?: string } = {}): Promise<{ id: string; not_told: string[] }> {
   const task = await getRecord(ctx, 'task', taskId);
   if (!ctx.can('task.view')) throw forbidden();
   const note = more.rich ? readNote(more.rich) : null;
@@ -261,12 +281,13 @@ export async function addComment(ctx: Ctx, taskId: string, body: string, more: {
   if (!text) throw badRequest('Write a comment first.');
   if (text.length > 5000) throw badRequest('Keep a comment under 5,000 characters.');
   const members = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((m) => m.user_id));
-  const mentions = [...new Set([...[...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!), ...(more.mentions ?? [])])].filter((id) => members.has(id));
+  const groups = await groupMentions(ctx, 'task', taskId, text, more.mentions ?? []); const parent = more.parent_id ? await parentOf(ctx, more.parent_id, 'task', taskId) : null;
+  const mentions = [...new Set([...groups.people, ...[...text.matchAll(/@\[[^\]]{1,120}\]\(([A-Za-z0-9_-]{6,64})\)/g)].map((m) => m[1]!), ...(more.mentions ?? [])])].filter((id) => members.has(id));
   const marks = await noteMarks(ctx, 'task', taskId, text, note?.html ?? null, { files: more.files });
   const at = now();
   const [row] = await query<{ id: string }>(
-    `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'task',$2,'comment',null,$3,$4,false,$5,$6,$5,$5) returning id`,
-    [ctx.agency.id, task.id, text, JSON.stringify({ ...marks, mentions }), at, ctx.user.id],
+    `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at, parent_id) values ($1,'task',$2,'comment',null,$3,$4,false,$5,$6,$5,$5,$7) returning id`,
+    [ctx.agency.id, task.id, text, JSON.stringify({ ...marks, mentions, ...(groups.names.length ? { mention_groups: groups.names } : {}) }), at, ctx.user.id, parent],
   );
   const plain = text.replace(/@\[([^\]]+)\]\([^)]+\)/g, '@$1');
   // Someone mentioned who cannot open what the task is about is told nothing, and the writer hears who.
@@ -276,7 +297,8 @@ export async function addComment(ctx: Ctx, taskId: string, body: string, more: {
   const followers = new Set<string>([...(typeof task.assignee_id === 'string' ? [task.assignee_id] : []), ...people(task.watcher_ids)]);
   for (const id of followers) if (id !== ctx.user.id && !mentions.includes(id) && (await mayHear(ctx.agency.id, id, task))) await notify(ctx.agency.id, id, { event: 'task.comment', kind: 'task', title: `${ctx.user.name} commented on a task`, body: aboutSomeone(task) ? noticeWords(task) : `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
   const names = shut.length ? await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [shut]) : [];
-  return { id: row!.id, not_told: names.map((n) => n.name) };
+  if (parent) await tellReplied(ctx, parent, 'Task', task, 'task', [...mentions, ...followers]);
+  return { id: row!.id, not_told: [...new Set([...groups.shut, ...names.map((n) => n.name)])] };
 }
 
 export async function runTaskJobsForAll(): Promise<void> {
@@ -284,21 +306,9 @@ export async function runTaskJobsForAll(): Promise<void> {
 }
 export { systemCtx };
 
-/** The reactions a comment can carry (TASK-100). */
-export const REACTIONS = ['👍', '❤️', '🎉', '👀', '✅'] as const;
-
-export async function reactToComment(ctx: Ctx, commentId: string, emoji: (typeof REACTIONS)[number]): Promise<{ on: boolean }> {
-  const [comment] = await query<{ record_id: string; meta: { reactions?: Record<string, string[]> } | null }>(`select record_id, meta from activity where id = $1 and agency_id = $2 and object = 'task' and type = 'comment' and deleted_at is null`, [commentId, ctx.agency.id]);
-  if (!comment) throw notFound('Comment');
-  await getRecord(ctx, 'task', comment.record_id);
-  const all = comment.meta?.reactions ?? {};
-  const had = all[emoji] ?? [];
-  const on = !had.includes(ctx.user.id);
-  const next = { ...all, [emoji]: on ? [...had, ctx.user.id] : had.filter((id) => id !== ctx.user.id) };
-  if (!next[emoji]!.length) delete next[emoji];
-  await query(`update activity set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('reactions', $3::jsonb) where id = $1 and agency_id = $2`, [commentId, ctx.agency.id, JSON.stringify(next)]);
-  return { on };
-}
+export { REACTIONS };
+/** A reaction on a task comment is a reaction on a note. */
+export const reactToComment = (ctx: Ctx, commentId: string, emoji: (typeof REACTIONS)[number]) => react(ctx, commentId, emoji);
 
 /** How many subtasks each of these tasks has, and how many are done, as the person may see them (TASK-030). */
 export async function subtaskCounts(ctx: Ctx): Promise<Record<string, [number, number]>> {

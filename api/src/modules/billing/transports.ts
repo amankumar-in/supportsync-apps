@@ -21,9 +21,9 @@ export interface Transport {
 
 /** A person downloads the file and uploads it to the payer or clearinghouse themselves. */
 export const downloadTransport: Transport = {
-  key: 'download', label: 'Download and upload by hand',
+  key: 'download', label: 'Manual download and upload',
   ready: () => ({ ok: true, message: 'Download the file, upload it to the payer or clearinghouse, then mark the batch as sent.' }),
-  send: async () => ({ ok: true, reference: null, message: 'Marked as sent by hand.' }),
+  send: async () => ({ ok: true, reference: null, message: 'Marked as sent manually.' }),
 };
 
 export const STEDI_CLAIMS_URL = 'https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/professionalclaims/v3/raw-x12-submission';
@@ -39,7 +39,7 @@ const stediUrl = (text: string) => (text.includes('005010X223') ? STEDI_INSTITUT
 export function stediTransport(apiKey: string | undefined = process.env.STEDI_API_KEY, fetchImpl: typeof fetch = fetch): Transport {
   return {
     key: 'stedi', label: 'Stedi clearinghouse',
-    ready: () => (apiKey ? { ok: true, message: 'Connected with the Stedi key on this server.' } : { ok: false, message: 'SupportSync has no connection to Stedi here yet. Use another way of sending.' }),
+    ready: () => (apiKey ? { ok: true, message: 'Connected with the Stedi key on this server.' } : { ok: false, message: 'SupportSync isn’t connected to Stedi. Use another submission method.' }),
     async send(file) {
       if (!apiKey) return { ok: false, reference: null, message: 'The Stedi connection is not set up on this server.' };
       let response: Response;
@@ -61,10 +61,10 @@ export function stediTransport(apiKey: string | undefined = process.env.STEDI_AP
   };
 }
 
-/** Placeholder for a direct secure file transfer to a payer. The connection details are a per-payer setup task. */
+/** A payer's own server is a trading partner connection (edi/adapter.ts), which a batch uses by itself. This entry only says so to an agency that chose secure file transfer as its usual way and has no connection for the payer. */
 export const sftpTransport: Transport = {
   key: 'sftp', label: 'Secure file transfer (SFTP)',
-  ready: () => ({ ok: false, message: 'Secure file transfer is not set up yet. It needs the payer’s host, account and a signed trading partner agreement. Download the file instead.' }),
+  ready: () => ({ ok: false, message: 'Add the payer’s server under Health plan files, File setup. Until then, download the file.' }),
   send: async () => ({ ok: false, reference: null, message: 'Secure file transfer is not set up yet. Nothing was sent.' }),
 };
 

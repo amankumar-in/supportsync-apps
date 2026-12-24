@@ -25,11 +25,11 @@ export function WithdrawElectronic({ memberId, name, onClose }: { memberId: stri
   };
   return (
     <Modal open title="Record electronic consent withdrawal" okText="Record withdrawal" okButtonProps={{ danger: true, loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
-      <p>Documents still waiting and later ones go on paper. What is already signed stays signed.</p>
+      <p>Unsigned and future documents will be signed on paper. Signed documents stay signed.</p>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={{ given_by: name, on: agencyToday() }}>
         <Form.Item label="Given by" name="given_by" rules={[{ required: true, message: 'Given by is required.' }]}><Input maxLength={160} /></Form.Item>
-        <Form.Item label="How" name="how" rules={[{ required: true, message: 'How is required.' }]}><Choose label="How" options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'writing', label: 'In writing' }]} /></Form.Item>
+        <Form.Item label="How" name="how" rules={[{ required: true, message: 'Method is required.' }]}><Choose label="How" options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'writing', label: 'In writing' }]} /></Form.Item>
         <Form.Item label="Date" name="on" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
         <Form.Item label="Note" name="note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
       </Form>

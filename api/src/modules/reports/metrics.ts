@@ -58,7 +58,7 @@ export const METRICS: Metric[] = [
 ];
 
 export const UNCOUNTED: Uncounted[] = [
-  { key: 'avoidable_ed_visits', name: 'Avoidable emergency visits', area: 'Outcomes', state: 'not_available', why: 'Needs hospital visits from a health plan or an admission and discharge feed. None is connected.' },
+  { key: 'avoidable_ed_visits', name: 'Avoidable emergency visits', area: 'Outcomes', state: 'not_available', why: 'Requires hospital visit data from a health plan or an admission and discharge feed. None is connected.' },
   { key: 'hospital_days', name: 'Hospital stays', area: 'Outcomes', state: 'not_available', why: 'Only stays that staff or a plan file reported are known, so a count would be too low.' },
   { key: 'referral_response_time', name: 'Referrals acknowledged in time', area: 'Referrals', state: 'not_yet', why: 'The health plan has not confirmed how long an agency has to acknowledge a referral.' },
 ];
@@ -98,7 +98,7 @@ const ratio = (node: Node): { top: string; bottom: string } | null => {
 
 /** How the numbers of a report come about, read from its definition, so that the words and the numbers can't drift apart. */
 export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: string | null, audience = 'internal'): Promise<HowCounted> {
-  const objects = await loadObjects(ctx); const root = objects.get(def.object); if (!root) throw badRequest('This report reads records that are not available.');
+  const objects = await loadObjects(ctx); const root = objects.get(def.object); if (!root) throw badRequest('This report uses records that aren’t available.');
   const lists = await reportPicklists(ctx.agency.id, objects); const people = new Map((await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((u) => [u.id, u.name]));
   const words = filterWords(def, objects, lists, people); const metrics = new Map((await allMetrics(ctx.agency.id)).map((m) => [m.key, m])); const byId = new Map(def.measures.map((m) => [m.id, m]));
   const fieldName = (ref: string | undefined): string => {
@@ -116,7 +116,7 @@ export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: strin
     };
   });
   const left = [...new Set(def.measures.flatMap((m) => (m.metric ? metrics.get(m.metric.key)?.leftOut ?? [] : [])))];
-  if (root.base.restrictedField) left.push(audience === 'internal' ? `Restricted ${root.plural.toLowerCase()} that the reader may not open.` : `Restricted ${root.plural.toLowerCase()}.`);
+  if (root.base.restrictedField) left.push(audience === 'internal' ? `Restricted ${root.plural.toLowerCase()} that you can’t open.` : `Restricted ${root.plural.toLowerCase()}.`);
   return {
     records: root.plural, only: def.filters.map((x) => words(x)), logic: def.logic?.trim() || (def.match === 'or' && def.filters.length > 1 ? 'any' : null), measures, period: period ? fieldName(period) : null, left_out: left,
     readers: audience === 'internal' ? 'Each reader’s own records' : 'All records of the agency',
@@ -133,7 +133,7 @@ defineAction({
   input: z.object({ key: z.string().max(60).nullable().describe('The metric to change, empty for a new one.'), name: z.string().trim().max(80).describe('Name.'), means: z.string().trim().max(600).describe('What it counts, in words.'), object: z.string().max(60).describe('Record type it counts.'), body: body.describe('Measures, filters and date field, as in a report definition.'), note: z.string().trim().max(300).optional().describe('What changed.') }),
   run: async (ctx, i) => {
     if (!i.name) throw fieldError('name', 'Name is required.'); if (!i.means) throw fieldError('means', 'Definition is required.');
-    const taken = (await allMetrics(ctx.agency.id)).find((m) => m.name.toLowerCase() === i.name.toLowerCase() && m.key !== i.key); if (taken) throw fieldError('name', `“${taken.name}” exists already. Choose another name, so that nobody mixes them up.`);
+    const taken = (await allMetrics(ctx.agency.id)).find((m) => m.name.toLowerCase() === i.name.toLowerCase() && m.key !== i.key); if (taken) throw fieldError('name', `“${taken.name}” already exists. Choose another name to avoid confusion.`);
     const own = i.key ? (await agencyMetrics(ctx.agency.id, true)).find((m) => m.key === i.key) : null; if (i.key && !own) throw notFound('Metric');
     const key = own?.key ?? `agency_${i.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40)}_${now().getTime().toString(36)}`;
     const metric: Metric = { key, name: i.name, area: 'Agency', object: i.object, means: i.means, version: (own?.version ?? 0) + 1, basis: 'agency', measures: i.body.measures as unknown as MeasureSpec[], filters: i.body.filters as unknown as ReportFilter[] | undefined, related: i.body.related as unknown as RelatedSpec[] | undefined, calcs: i.body.calcs as unknown as CalcSpec[] | undefined, date: i.body.date ?? undefined };

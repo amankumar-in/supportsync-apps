@@ -13,15 +13,15 @@ import { ScanCardButton } from '../cards/ScanCardButton';
 import { runCheck } from '../eligibility/data';
 
 const CARE_ROLES = ['care_manager', 'clinician', 'trainee', 'supervisor'];
-interface Answers { otherProgram: 'no' | 'yes' | 'later'; otherProgramName?: string; careManagerId?: string; backupCareManagerId?: string; eligibilityReason?: string }
+interface Answers { otherProgram: 'no' | 'yes' | 'later'; otherProgramName?: string; careManagerId?: string; backupCareManagerId?: string; eligibilityReason?: string; dualConfirmed?: string }
 interface Props {
-  open: boolean; referral: RecordRow; member: { id: string; number: string; name: string } | null; minor: boolean; conflicts: number;
+  open: boolean; referral: RecordRow; member: { id: string; number: string; name: string } | null; minor: boolean; conflicts: number; /** Why ECM may not apply to somebody with both Medicare and Medi-Cal. */ dual?: string | null;
   eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null;
   careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
   onClose: () => void; onChecked: () => void; onAccepted: (episodeId: string | null) => void;
 }
 
-export function AcceptReferral({ open, referral, member, minor, conflicts, eligibility, careTeam, onClose, onChecked, onAccepted }: Props) {
+export function AcceptReferral({ open, referral, member, minor, conflicts, dual, eligibility, careTeam, onClose, onChecked, onAccepted }: Props) {
   const { option, can } = useMeta();
   const { message } = App.useApp();
   const [form] = Form.useForm<Answers>();
@@ -60,13 +60,14 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, eligi
       {conflicts > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${conflicts} ${conflicts === 1 ? 'value differs' : 'values differ'} between the referral and the member record.`} />}
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ careManagerId: careTeam?.care_manager_id ?? undefined, backupCareManagerId: careTeam?.backup_care_manager_id ?? undefined }}>
         {eligibility?.active === false && <Form.Item name="eligibilityReason" label="Reason for accepting without active coverage" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input maxLength={200} /></Form.Item>}
+        {dual && <Form.Item name="dualConfirmed" label="Who at the plan confirmed ECM, and when?" extra={dual} rules={[{ required: true, whitespace: true, message: 'Who at the plan confirmed ECM is required.' }]}><Input maxLength={200} /></Form.Item>}
         <Form.Item name="otherProgram" label="Is the member in another care management program that duplicates ECM?" rules={[{ required: true, message: 'Select an answer.' }]}>
           <Radio.Group options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }, { value: 'later', label: 'Not screened yet' }]} />
         </Form.Item>
         {other === 'yes' && <Form.Item name="otherProgramName" label="Program" rules={[{ required: true, whitespace: true, message: 'Program is required.' }]}><Input maxLength={250} /></Form.Item>}
         <div className="ri-accept-team">
-          <Form.Item name="careManagerId" label="Lead care manager"><UserInput roles={CARE_ROLES} /></Form.Item>
-          <Form.Item name="backupCareManagerId" label="Backup care manager" rules={[{ validator: (_, v) => (v && v === lead ? Promise.reject(new Error('Choose a different person from the lead.')) : Promise.resolve()) }]}><UserInput roles={CARE_ROLES} /></Form.Item>
+          <Form.Item name="careManagerId" label="Lead care manager"><UserInput roles={CARE_ROLES} members /></Form.Item>
+          <Form.Item name="backupCareManagerId" label="Backup care manager" rules={[{ validator: (_, v) => (v && v === lead ? Promise.reject(new Error('The backup must be someone other than the care manager.')) : Promise.resolve()) }]}><UserInput roles={CARE_ROLES} members /></Form.Item>
         </div>
       </Form>
       {problem && <Alert type="error" showIcon title={problem} />}

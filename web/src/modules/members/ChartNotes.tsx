@@ -41,6 +41,8 @@ export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow;
 }
 
 const key = (memberId: string) => ['sticky-notes', memberId];
+/** The alerts on a chart, for every screen about the member. */
+export const useAlerts = (memberId?: string) => (useQuery({ queryKey: key(memberId ?? ''), enabled: Boolean(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) }).data?.notes ?? []).filter((n) => n.is_alert);
 export function StickyNotes({ memberId }: { memberId: string }) {
   const { can, picklist } = useMeta(); const canEdit = can('member.edit'); const { message } = App.useApp(); const client = useQueryClient();
   const { data } = useQuery({ queryKey: key(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) });
@@ -77,7 +79,7 @@ function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: St
         <Form.Item name="text" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea rows={3} maxLength={500} showCount autoFocus /></Form.Item>
         <Form.Item name="category" label="Category"><Select allowClear options={picklist('sticky_note_category')?.options.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="is_alert" valuePropName="checked"><Checkbox>Alert</Checkbox></Form.Item>
-        <Form.Item name="visibility" label="Shown to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
+        <Form.Item name="visibility" label="Visible to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
         <Form.Item name="show_until" label="Show until"><DateInput /></Form.Item>
       </Form>
     </Modal>

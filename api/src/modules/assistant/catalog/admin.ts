@@ -10,3 +10,6 @@ route('GET /api/security/signing', 'get_my_signing_pin_state', 'See whether I ha
 card('POST /api/security/signing/pin', 'set_my_signing_pin', 'Set my signing PIN', 'The person sets, changes or removes their own signing PIN. Password and PIN are typed on the card.', { does: 'secret', button: 'Save signing PIN', note: 'Leave the PIN empty to remove it.', asks: [{ key: 'password', label: 'Your sign-in password', kind: 'secret' }, { key: 'pin', label: 'New PIN, 4 to 12 digits', kind: 'secret', optional: true, clears: true }] });
 // The password or PIN before a signature is asked for by itself, on a card as on a screen (web/src/lib/identity.ts).
 skip('by_itself', 'POST /api/security/signing/check');
+skip('by_itself', 'GET /api/security/signing/passkey');
+route('GET /api/admin/users/:id/devices', 'list_staff_devices', 'List devices of a staff member', 'read', 'The devices a colleague signed in on in the last 90 days, with place and last use. id: their user id (find_staff).');
+card('POST /api/admin/users/:id/devices/:device/remove', 'remove_staff_device', 'Remove a device of a staff member', 'Ends the sign-ins on one device of a colleague, and what it keeps for offline work can no longer be read. id: their user id (find_staff). device: from list_staff_devices.', { does: 'decide', button: 'Remove device' });

@@ -4,6 +4,8 @@ import { bookingWords } from '../../lib/booking-language.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
+import { quietHours } from '../messaging/rules.js';
+import { messagingSettings } from '../messaging/settings.js';
 import { publicBaseUrl } from './access.js';
 import { formatWhen, tidyStops } from './message-language.js';
 import { queueOutbox } from './tables.js';
@@ -54,7 +56,10 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {
       const to = channel === 'sms' ? (row.booking_answers?.ok_text === true ? who.phone : null) : who.email;
       if (!to) return;
-      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), language: es ? 'es' : 'en', ...(channel === 'email' ? { subject } : {}), body: channel === 'sms' ? tidyStops(short) : lines.map(tidyStops).join('\n') });
+      // The agency's contact hours hold these as they hold member reminders: one that would arrive at night waits, and a reminder that would then be late is not sent.
+      const hours = messagingSettings(agency); const quiet = quietHours(at, tz, hours.quietStart, hours.quietEnd);
+      if (quiet.quiet && kind === 'guest_reminder' && quiet.allowedAt >= row.start_at) return;
+      await queueOutbox({ agencyId: agency.id, channel, to, eventId: row.id, kind, at: now(), ...(quiet.quiet ? { sendAfter: quiet.allowedAt } : {}), language: es ? 'es' : 'en', ...(channel === 'email' ? { subject } : {}), body: channel === 'sms' ? tidyStops(short) : lines.map(tidyStops).join('\n') });
       queued++;
     };
     if (row.start_at > at) {
@@ -66,7 +71,7 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
         await send(r.channel, 'guest_reminder', es ? `Recordatorio: ${what}, ${when.text}` : `Reminder: ${what}, ${when.text}`,
           [hello, '', es ? `Le recordamos: ${what} con ${agency.name}, ${when.text}.` : `This is a reminder of ${what} with ${agency.name} on ${when.text}.`,
             ...(join ? ['', es ? `Para entrar a la videollamada: ${join}` : `To join by video: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`],
-          es ? `${agency.name}: le recordamos ${what}, ${when.text}. ${manage}` : `${agency.name}: reminder of ${what}, ${when.text}. ${manage}`);
+          es ? `${agency.name}: le recordamos su cita, ${when.text}. ${manage}` : `${agency.name}: reminder of your appointment, ${when.text}. ${manage}`);
       }
     } else {
       const missed = row.status === 'no_show';

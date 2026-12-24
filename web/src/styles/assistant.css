@@ -9,7 +9,7 @@
 .as-steps li { display: flex; gap: 8px; align-items: center; }
 
 /* The panel beside the page (approved pictures of 2026-12-22). */
-.as-panel { position: sticky; top: 0; z-index: 101; flex: 0 0 var(--ss-panel); width: var(--ss-panel); height: 100dvh; display: flex; flex-direction: column; background: var(--ant-color-bg-container); border-inline-start: 1px solid var(--ant-color-border-secondary); color: var(--ant-color-text); }
+.as-panel { position: sticky; top: 0; z-index: 101; flex: 0 0 var(--as-width, var(--ss-panel)); width: var(--as-width, var(--ss-panel)); height: 100dvh; display: flex; flex-direction: column; background: var(--ant-color-bg-container); border-inline-start: 1px solid var(--ant-color-border-secondary); color: var(--ant-color-text); }
 .as-head { display: flex; align-items: center; gap: 4px; height: var(--ss-top); padding: 0 var(--ss-12) 0 var(--ss-16); border-bottom: 1px solid var(--ant-color-border-secondary); flex: none; }
 .as-head h2 { margin: 0 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 .as-head .is-active { color: var(--ss-coral); background: var(--ss-coral-tint); }
@@ -71,6 +71,7 @@
 .as-tools { display: flex; align-items: center; gap: 2px; }
 .as-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 .as-care { margin: 6px 0 0; text-align: center; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
+.as-about { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ant-margin-xxs); }
 .as-history { list-style: none; margin: 0; padding: 0; }
 .as-history li { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .as-history li:hover { background: var(--ant-color-fill-tertiary); }
@@ -82,4 +83,12 @@
 @media (min-width: 1221px) and (max-width: 1800px) { .has-assistant .pg-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1220px) { .as-panel { position: fixed; inset-block: 0; inset-inline-end: 0; box-shadow: var(--ant-box-shadow-secondary); z-index: 900; } }
 @media (max-width: 600px) { .as-panel { inset: 0; width: 100%; flex-basis: auto; border: 0; } }
+/* The edge that is dragged to make the panel wider or narrower (TELE-183). A phone has the whole screen already. */
+.as-resize { position: absolute; inset-block: 0; inset-inline-start: 0; width: 6px; cursor: col-resize; touch-action: none; z-index: 1; }
+.as-resize:hover, .as-resize:focus-visible { background: var(--ss-coral-tint); }
+@media (max-width: 600px) { .as-resize { display: none; } }
 @media print { .as-panel { display: none !important; } }
+
+/* The report behind an answer */
+.as-report { display: grid; gap: var(--ss-12); padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; overflow-x: auto; }
+.as-report footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); font-size: var(--ss-text-small); }

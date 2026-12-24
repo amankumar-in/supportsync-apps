@@ -1,5 +1,6 @@
 import { lazy } from 'react';
-import { registerModule, registerRecordExtras } from '../registry';
+import { registerBulkAction, registerModule, registerRecordExtras } from '../registry';
+import { CheckChosen } from './CheckChosen';
 import '../../styles/eligibility.css';
 import { MemberCoverageTab } from './MemberCoverage';
 import { PayerEligibilityTab, SendTestCheckButton } from './PayerEligibility';
@@ -15,6 +16,7 @@ registerRecordExtras('payer', (record) => ({
   tabs: [{ key: 'eligibility', label: 'Eligibility connection', ownWork: true, children: <PayerEligibilityTab payer={record} /> }],
 }));
 
+registerBulkAction('member', (chosen) => <CheckChosen {...chosen} />);
 registerModule({
   // The leading slash matches the route named on the eligibility record types, so the menu shows one entry.
   routes: [{ path: '/o/eligibility_check/:id', element: lazy(() => import('./CheckLink')) }, { path: '/eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }, { path: '/eligibility/changes/:id', element: lazy(() => import('./Changes').then((m) => ({ default: m.CoverageChangePage }))) }],

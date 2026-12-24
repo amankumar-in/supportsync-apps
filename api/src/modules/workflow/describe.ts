@@ -5,9 +5,9 @@ import { getObject } from '../../platform/registry.js';
 import { registerSetupItem, sameState } from '../../platform/setup-history.js';
 import { conditionWords, fieldName, lengthWords, signableForms, typeName, valueName, workflowName } from './words.js';
 import { query } from '../../db/client.js';
-import type { Action, Anchor, AssigneeRule, Branch, ClockDef, ResponsibilityDef, SourceLabel, StepDef, WorkflowBody } from './types.js';
+import { onFailOf, type Action, type Anchor, type AssigneeRule, type Branch, type ClockDef, type ResponsibilityDef, type SourceLabel, type StepDef, type WorkflowBody } from './types.js';
 
-for (const [kind, label] of [['workflow', 'Workflow'], ['automation', 'Automation rule'], ['approval', 'Approval']] as const) registerSetupItem({ kind, label, permission: 'setup.customize' });
+for (const [kind, label, permission] of [['workflow', 'Workflow', 'setup.customize'], ['automation', 'Automation rule', 'automation.build'], ['approval', 'Approval', 'setup.customize']] as const) registerSetupItem({ kind, label, permission });
 
 export type Said = Record<string, string>;
 export interface Told { agencyId: string; object: string; body?: WorkflowBody }
@@ -90,14 +90,25 @@ export async function actionWords(t: Told, a: Action): Promise<string> {
       case 'create_record': return `Create a ${(await typeName(t.agencyId, a.object)).toLowerCase()} and set ${await valuesWords(t, a.object, a.values)}`;
       case 'start_workflow': return `Start the workflow “${(await workflowName(t.agencyId, a.definitionKey)) ?? 'that no longer exists'}”`;
       case 'generate_document': return `Make the document “${(a.templateId && (await query<{ name: string }>(`select name from o_document_template where agency_id = $1 and id = $2`, [t.agencyId, a.templateId]))[0]?.name) || 'not chosen'}”`;
-      case 'webhook': return `Tell the web address ${a.url}`;
+      case 'webhook': return `Call ${a.destinationId ? `“${await nameOf(t, 'auto_destination', a.destinationId)}”` : a.url ?? 'a destination that is not chosen'}`;
+      case 'delete_record': return `Delete the ${(await typeName(t.agencyId, t.object)).toLowerCase()}`;
+      case 'start_approval': return `Ask for the approval “${(await query<{ name: string }>(`select name from approval_process where agency_id = $1 and (key = $2 or id::text = $2)`, [t.agencyId, a.processKey]))[0]?.name ?? 'that no longer exists'}”`;
+      case 'request_signature': return `Send “${await nameOf(t, 'o_document_template', a.templateId)}” to the member to sign`;
+      case 'run_rule': return `Run the rule “${await nameOf(t, 'auto_rule', a.ruleId)}”`;
+      case 'add_subtasks': return `Add the subtasks ${list(a.subjects.map((s) => `“${plain(s)}”`))}`;
+      case 'add_comment': return `Comment “${plain(a.body)}”`;
+      case 'add_follower': return `Add ${await assigneeWords(t, a.who)} as a follower`;
+      case 'set_due_date': return `Set the due date to ${lengthWords(a.dueIn.amount, a.dueIn.unit)} after ${a.from === 'due_date' ? 'the due date it has' : 'this moment'}`;
+      case 'move_section': return `Move the task to ${{ recent: 'Recently assigned', today: 'Today', upcoming: 'Upcoming', later: 'Later' }[a.section]}`;
       case 'wait': return `Wait ${lengthWords(a.duration.amount, a.duration.unit)}`;
       default: return 'An action from an older version that has to be chosen again';
     }
   })();
   const only = a.type !== 'wait' && a.onlyIf?.conditions.length ? ` (only if ${await conditionWords(t.agencyId, t.object, a.onlyIf, relatedOf(t.body))})` : '';
-  return `${said}${only}`;
+  const fail = onFailOf(a); const then = fail.do === 'stop' ? '. If it fails, nothing after it runs' : fail.do === 'actions' ? `. If it fails: ${(await Promise.all((fail.actions ?? []).map((x) => actionWords(t, x)))).join('; ')}; nothing after it runs` : '';
+  return `${said}${only}${then}`;
 }
+const nameOf = async (t: Told, table: 'auto_destination' | 'o_document_template' | 'auto_rule', id: string) => (await query<{ name: string }>(`select name from ${table} where agency_id = $1 and id = $2 and deleted_at is null`, [t.agencyId, id]))[0]?.name ?? 'no longer there';
 const targetOf = (t: Told, alias?: string): string => (!alias || alias === 'record' || alias === 'subject' ? t.object : relatedOf(t.body)[alias] ?? alias);
 async function stageWords(t: Told, a: Extract<Action, { type: 'change_stage' }>): Promise<string> {
   const object = targetOf(t, a.target); const field = getObject(object)?.stageField;
@@ -108,10 +119,10 @@ const plain = (text: string) => text.replace(/\{\{[^}]+\}\}/g, '…');
 const actionsWords = async (t: Told, actions: Action[] | undefined) => (await Promise.all((actions ?? []).map((a) => actionWords(t, a)))).join('. ');
 
 async function finishedWhen(t: Told, step: StepDef): Promise<string> {
-  const c = step.completion; const by = c.allowManual && c.mode !== 'manual' ? ', or a person ticks it off' : '';
+  const c = step.completion; const by = c.allowManual && c.mode !== 'manual' ? ', or someone checks it off' : '';
   switch (c.mode) {
-    case 'manual': return 'A person ticks it off';
-    case 'auto': return 'By itself, at once';
+    case 'manual': return 'Someone checks it off';
+    case 'auto': return 'Automatically, right away';
     case 'timer': return 'The date arrives';
     case 'form_signed': return `“${(await signableForms(t.agencyId)).find((f) => f.key === c.form)?.name ?? 'A form that no longer exists'}” is signed${by}`;
     case 'field_value': return `${(await conditionWords(t.agencyId, t.object, c.field, relatedOf(t.body))) || 'A field that is not chosen'}${by}`;

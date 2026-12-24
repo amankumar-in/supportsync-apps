@@ -112,7 +112,7 @@ export function businessDaysAfter(from: Date, days: number): Date {
   return out;
 }
 
-export const stopConfirmation = (agencyName: string, startRestores = false, phone?: string | null) => `${agencyName}: You will not get more texts from us.${startRestores ? ' Reply START to return.' : ` To get them again, call ${phone || 'our office'}.`}`;
+export const stopConfirmation = (agencyName: string, startRestores = false, phone?: string | null) => `${agencyName}: You will not get more texts from us.${startRestores ? ' Reply START to resume.' : ` To get them again, call ${phone || 'our office'}.`}`;
 export const startConfirmation = (agencyName: string) => `${agencyName}: You will get texts from us again. Reply STOP to opt out.`;
 export const helpReply = (agencyName: string, phone: string | null | undefined) => `${agencyName}: For help${phone ? ` call ${phone}` : ' call our office'}. Reply STOP to opt out.`;
 
@@ -233,13 +233,13 @@ export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') 
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
-export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null): string => {
+export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null, postal?: string | null): string => {
   const stop = lang === 'es' ? unsubscribeUrl ? `Para no recibir más correos, abra ${unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : unsubscribeUrl ? `To stop getting email from us, open ${unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
   // Only an announcement to many people carries a way out; a message about somebody’s care does not.
-  return [name, notice?.trim(), unsubscribeUrl ? stop : null].filter(Boolean).join('\n');
+  return [name, postal, notice?.trim(), unsubscribeUrl ? stop : null].filter(Boolean).join('\n');
 };
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
-export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
+export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; postal?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
   const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
@@ -251,7 +251,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
     return { subject: null, body: text };
   }
-  const footer = `\n\n--\n${emailFoot(name, lang, options.unsubscribeUrl, options.notice)}`;
+  const footer = `\n\n--\n${emailFoot(name, lang, options.unsubscribeUrl, options.notice, options.postal)}`;
   if (purpose === 'sensitive' || purpose === 'secure_prompt') {
     const neutral = neutralEmail(name, options.link, lang);
     return { subject: neutral.subject, body: neutral.body + footer };
@@ -268,7 +268,7 @@ export const TOPICS = {
   appointments: { label: 'Appointments', es: 'Citas', given: true },
   care_notices: { label: 'Follow-up after a visit or hospital stay', es: 'Seguimiento después de una visita o estancia en el hospital', given: true },
   conversation: { label: 'Answers from staff', es: 'Respuestas del personal', given: true },
-  todos: { label: 'Things to do and documents to sign', es: 'Cosas por hacer y documentos por firmar', given: false },
+  todos: { label: 'Tasks and documents to sign', es: 'Tareas y documentos por firmar', given: false },
   secure_notice: { label: 'Notice of a new secure message', es: 'Aviso de un nuevo mensaje seguro', given: false },
   notices: { label: 'Agency news and notices', es: 'Avisos de la agencia', given: false },
   safety_call: { label: 'Requests to call us', es: 'Avisos para que nos llame', given: false },
@@ -333,6 +333,8 @@ export interface SendInput {
   sentLastDay: number;
   sentLastWeek: number;
   recipients?: number;
+  /** The agency's postal address, which every email to many people carries. */
+  postal?: string | null;
 }
 
 /** What to tell the person: a message that may not go at all does not also “wait until 9 a.m.” */
@@ -392,19 +394,19 @@ export function evaluateSend(input: SendInput): SendDecision {
 
     // 3. Safety hold: nothing to helpers; outside channels carry only "Please call us" wording.
     if (input.member?.safetyHold) {
-      if (recipient.kind === 'helper') fail('safety_hold', 'The member has a safety hold. Messages to helpers are stopped until a supervisor lifts it.');
+      if (recipient.kind === 'helper') fail('safety_hold', 'This member has a safety hold. Messages to helpers are blocked until a supervisor lifts it.');
       else if (outside && purpose !== 'sensitive') fail('safety_hold', 'The member has a safety hold. Only a “Please call us” message may be sent by text or email. Choose the Sensitive purpose, or send a secure message.');
     }
 
     if (outside) {
       // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
       if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
-      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”. No text is sent, whatever it says.');
+      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”, so no text can be sent.');
       if (recipient.staffAssisted) fail('staff_assisted', STAFF_ASSISTED);
       if (recipient.turnedOff) fail('own_choice', recipient.turnedOff);
       if (recipient.discreet?.problem) fail('discreet', recipient.discreet.problem);
       // 4. Somewhere to send it.
-      if (recipient.noSafePhone) fail('address', 'A “Please call us” text goes only to the member’s safe phone number, and none is on file. Record it on the member, or call.');
+      if (recipient.noSafePhone) fail('address', 'A “Please call us” text can go only to the member’s safe phone number, and none is recorded. Add one, or call.');
       else if (!recipient.address) fail('address', `${who} has no ${channel === 'sms' ? 'phone number' : 'email address'} on file.`);
       // 5. Permission for the channel.
       if (recipient.permission !== true) {
@@ -413,16 +415,16 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. Nobody on this number gets texts until someone who uses it agrees again and staff record it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. No texts can be sent to it until a user of the number agrees again and staff record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
-      if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `Nobody has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
+      if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.
       if (channel === 'sms' && !recipient.discreet && !input.fromApprovedTemplate && !agency.freeTextAllowed && purpose !== 'secure_prompt' && purpose !== 'sensitive') {
         fail('wording', 'Texts must use an approved template. Pick a template, or send a secure message instead.');
       }
       // 9. Details that belong in the secure inbox.
       const details = purpose === 'secure_prompt' || purpose === 'sensitive' ? [] : detectDetails(`${input.subject ?? ''}\n${input.outsideBody ?? input.body}`);
-      if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message${channel === 'email' ? ', or choose Secure' : ''} instead.`);
+      if (details.length) fail('details', `This message appears to include ${details.join(' and ')}, which can’t be sent by ${channelWord(channel)}. Send a secure message${channel === 'email' ? ', or choose Secure' : ''} instead.`);
       // 10. Agency name and opt-out wording in every text.
       const text = input.outsideBody ?? input.body; const nothing = Boolean(recipient.discreet?.problem);
       if (nothing) { /* No words were made, so there is nothing to check. */ }
@@ -432,6 +434,8 @@ export function evaluateSend(input: SendInput): SendDecision {
         else if (!text.toLowerCase().includes(agency.name.trim().toLowerCase())) fail('agency_name', 'The text does not say which agency it is from.');
         else if (!/\bSTOP\b/.test(text)) fail('agency_name', 'The text does not tell the person how to opt out.');
       } else if ((input.recipients ?? 1) > 1 && !/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
+      // SCRM-155: an email that goes to many names who sends it, where they are and how to stop it.
+      else if ((input.recipients ?? 1) > 1 && !input.postal) fail('agency_name', 'Add your agency’s mailing address in Setup. Every bulk email must carry it.');
       // 11. Length.
       if (!text.trim() && !nothing) fail('length', 'The message is empty.');
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
@@ -452,7 +456,7 @@ export function evaluateSend(input: SendInput): SendDecision {
     } else if (channel === 'secure') {
       if (!input.body.trim()) fail('length', 'The message is empty.');
       if (recipient.kind !== 'member' && recipient.kind !== 'helper' && recipient.kind !== 'staff') fail('address', 'Secure messages are for members and their helpers. Use email or a text for this person.');
-      else if (recipient.appAccess === false) fail('address', `${who} does not have member website access yet, so they could not read a secure message.`);
+      else if (recipient.appAccess === false) fail('address', `${who} doesn’t have member website access, so they can’t read a secure message.`);
     }
   } else if (!input.body.trim()) fail('length', 'The note is empty.');
 

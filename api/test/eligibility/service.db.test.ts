@@ -61,7 +61,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const m = await member('05');
     const result = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20' }, noSleep);
     expect(result.duplicate).toBe(false);
-    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CENCAL HEALTH MEDI-CAL', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
+    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CenCal Health Medi-Cal', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
     expect(String(result.check.number)).toMatch(/^ELG-\d{6}$/);
     expect(String(result.check.request_x12)).toMatch(/^ISA\*/);
     expect(String(result.check.request_x12)).toContain(`NM1*IL*1*${String(m.member.last_name).toUpperCase()}*ALEX****MI*${m.cin}~`);
@@ -69,7 +69,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(result.check.request_x12)).toContain('DTP*291*D8*20261220~');
     expect(String(result.check.response_x12)).toContain('ST*271*');
     expect(String(result.check.trace_number)).toBe(String(result.check.number));
-    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CENCAL HEALTH' });
+    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CenCal Health' });
     expect((result.check.parsed as { kind: string }).kind).toBe('271');
     expect(result.taskId).toBeNull();
     const coverage = await coverageNow(m.coverage.id);
@@ -116,7 +116,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(task.description)).toContain('Coverage was active at the last check and is not active now');
     const notes = await db.query<{ user_id: string; kind: string; link: string }>(`select user_id, kind, link from notification where agency_id = $1 and user_id = $2 and link like '/eligibility/changes/%'`, [ctx.agency.id, careManagerId]);
     expect(notes).toMatchObject([{ user_id: careManagerId, kind: 'eligibility' }]);
-    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Not active');
+    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Inactive');
     // Checking again with the same answer changes nothing and does not add a second task.
     const same = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20', force: true }, noSleep);
     expect(same.changes).toEqual([]);
@@ -152,7 +152,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
 
   it('stops with a plain message when the member ID or coverage is missing', async () => {
     const noCoverage = await make('member', { first_name: 'Pat', last_name: 'Zztestnocoverage', date_of_birth: '1990-05-05', status: 'active' });
-    await expect(service.runCheck(ctx, { memberId: noCoverage.id }, noSleep)).rejects.toThrow('Add this member’s coverage');
+    await expect(service.runCheck(ctx, { memberId: noCoverage.id }, noSleep)).rejects.toThrow('Add the member’s coverage');
     await expect(service.runCheck(ctx, { memberId: '00000000-0000-4000-8000-000000000000' }, noSleep)).rejects.toMatchObject({ statusCode: 404 });
     await expect(service.runCheck(ctx, { memberId: noCoverage.id, payerId: payer.id, serviceDate: '2026-02-31' }, noSleep)).rejects.toMatchObject({ statusCode: 400 });
   });
@@ -162,7 +162,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await expect(service.runCheck(ctx, { memberId: m.member.id }, noSleep)).rejects.toMatchObject({ statusCode: 409, code: 'manual_check' });
     const recorded = await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', planName: 'ZZTEST County Plan', shareOfCost: 0, evidenceNote: 'Portal showed active through the end of the month.', evidenceReference: 'DOC-000001' });
     expect(recorded.check).toMatchObject({ status: 'active', method: 'manual_portal', evidence_note: 'Portal showed active through the end of the month.', evidence_reference: 'DOC-000001', run_by: ctx.user.id, request_x12: null });
-    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Active (by hand)');
+    expect((await coverageNow(m.coverage.id)).last_verified_result).toBe('Active (manual)');
     const later = await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'inactive', evidenceNote: 'Portal showed coverage ended.' });
     expect(later.changes.map((c) => c.type)).toEqual(['lost_coverage']);
     expect(later.taskId).toBeTruthy();
@@ -183,7 +183,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await engine.updateRecord(ctx, 'coverage', id, { copay: 10 }); expect((await coverageNow(id)).payer_facts).toMatchObject({ copay: { value: '10', source: 'Entered by Avery Admin' } });
     const yes = (await service.runCheck(ctx, { memberId: m.member.id }, noSleep)).check; await db.query(`update o_coverage set last_verified_on = null, last_verified_result = null where id = $1`, [id]); const other = await member('00'); const no = (await service.runCheck(ctx, { memberId: other.member.id }, noSleep)).check;
     await expect(act('mark_coverage_verified', { coverage_id: id, check_id: no.id })).rejects.toThrow('this member'); await expect(act('mark_coverage_verified', { coverage_id: other.coverage.id, check_id: no.id })).rejects.toThrow('Only a check that says'); await act('mark_coverage_verified', { coverage_id: id, check_id: yes.id }); expect((await coverageNow(id)).last_verified_result).toBe('Active');
-    await expect(engine.deleteRecord(ctx, 'coverage', id)).rejects.toThrow('cannot be deleted'); const day = String(yes.service_date instanceof Date ? yes.service_date.toISOString() : yes.service_date).slice(0, 10); expect((await act('was_member_covered_on', { member_id: m.member.id, on: day })).answers).toMatchObject([{ covered: true, check_id: yes.id }]); expect((await act('was_member_covered_on', { member_id: m.member.id, on: '2020-01-01' })).answers).toEqual([]);
+    await expect(engine.deleteRecord(ctx, 'coverage', id)).rejects.toThrow('This coverage is used by an eligibility check and can’t be deleted'); const day = String(yes.service_date instanceof Date ? yes.service_date.toISOString() : yes.service_date).slice(0, 10); expect((await act('was_member_covered_on', { member_id: m.member.id, on: day })).answers).toMatchObject([{ covered: true, check_id: yes.id }]); expect((await act('was_member_covered_on', { member_id: m.member.id, on: '2020-01-01' })).answers).toEqual([]);
     const medicare = await make('payer', { name: 'ZZTEST Medicare', type: 'medicare_b', status: 'active' }); const mc = await make('coverage', { member_id: m.member.id, payer_id: medicare.id, member_number_text: '1EG4TE5MK73', effective_date: '2026-01-01', rank: 2, status: 'active' }); const answers = { work: 'no', accident: 'no', black_lung: 'no', government: 'no', own_job: 'yes', family_job: 'no', kidney: 'unknown' };
     await expect(act('save_medicare_secondary_questions', { coverage_id: id, answered_by: 'ZZTEST Alex', answered_on: '2026-12-01', answers })).rejects.toThrow('Medicare coverage'); expect(await act('save_medicare_secondary_questions', { coverage_id: mc.id, answered_by: 'ZZTEST Alex', answered_on: '2026-12-01', answers })).toMatchObject({ another_payer_first: true }); expect(await coverageNow(mc.id)).toMatchObject({ medicare_secondary: true });
   });
@@ -192,7 +192,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const act = async (name: string, input: unknown) => (await (await import('../../src/platform/actions.js')).runAction(ctx, name, input)) as any; const strict = await make('payer', { name: 'CenCal Health ZZTEST', type: 'medi_cal_mcp', status: 'active', eligibility_payer_id: '95386', eligibility_transport: 'manual', eligibility_search: 'id_name_dob', eligibility_days_ahead: 0 });
     expect(await act('use_published_eligibility_rules', { payer_id: strict.id })).toMatchObject({ filled: 2, receiver_id_to_request: '953865941' }); await db.query(`update o_payer set edi_receiver_id = '953865941' where id = $1`, [strict.id]); const p = await engine.getRecord(ctx, 'payer', strict.id, { system: true }); expect(p).toMatchObject({ eligibility_no_dependents: true, eligibility_days_back: 365 }); expect(String(p.eligibility_rules_source)).toContain('not confirmed');
     const m = await member('05', { payerId: strict.id }); await expect(service.runCheck(ctx, { memberId: m.member.id }, noSleep)).rejects.toMatchObject({ code: 'manual_check' }); await engine.updateRecord(ctx, 'payer', strict.id, { eligibility_transport_next: 'simulator', eligibility_transport_from: '2026-01-01' }, { system: true });
-    await expect(service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2999-01-01' }, noSleep)).rejects.toThrow('does not answer about future dates'); await expect(service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2020-01-01' }, noSleep)).rejects.toThrow('last 365 days');
+    await expect(service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2999-01-01' }, noSleep)).rejects.toThrow('can’t check eligibility for future dates'); await expect(service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2020-01-01' }, noSleep)).rejects.toThrow('CenCal Health ZZTEST can check eligibility only for the past 365 days');
     const [d] = await db.query<{ a: string; b: string }>(`select to_char(agency_day($1::uuid, now()) - 10, 'YYYY-MM-DD') as a, to_char(agency_day($1::uuid, now()), 'YYYY-MM-DD') as b`, [ctx.agency.id]); const range = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: d!.a, serviceDateTo: d!.b }, noSleep); expect(String(range.check.request_x12)).toContain(`DTP*291*RD8*${d!.a.replace(/-/g, '')}-${d!.b.replace(/-/g, '')}`);
     await engine.updateRecord(ctx, 'payer', strict.id, { eligibility_alert_after: 2 }, { system: true }); const quiet = await member('95', { payerId: strict.id }); await service.runCheck(ctx, { memberId: quiet.member.id, force: true }, noSleep); await service.runCheck(ctx, { memberId: quiet.member.id, force: true }, noSleep); await service.runCheck(ctx, { memberId: quiet.member.id, force: true }, noSleep);
     const open = () => db.query(`select subject from o_task where agency_id = $1 and source_key = $2 and status not in ('done', 'cancelled')`, [ctx.agency.id, `eligibility_connection:${strict.id}`]); expect(await open()).toMatchObject([{ subject: 'Fix the eligibility connection to CenCal Health ZZTEST' }]); expect(await act('get_payer_eligibility_health', { payer_id: strict.id })).toMatchObject({ failed_in_a_row: 3 }); await service.runCheck(ctx, { memberId: m.member.id, force: true }, noSleep); expect(await open()).toEqual([]);
@@ -224,7 +224,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(of(1)).toMatchObject({ state: 'done', result: 'inactive' });
     expect(of(2)).toMatchObject({ state: 'done', result: 'not_found' });
     expect(of(3)).toMatchObject({ state: 'failed', result: 'payer_unavailable' });
-    expect(of(4)).toMatchObject({ state: 'skipped', result: null, message: 'This payer is checked by hand.' });
+    expect(of(4)).toMatchObject({ state: 'skipped', result: null, message: 'No electronic check for this payer.' });
     expect(Number(done.changed_count)).toBe(2);
     const checks = await db.query(`select id from o_eligibility_check where batch_id = $1`, [batch.id]);
     expect(checks).toHaveLength(4);
@@ -273,5 +273,20 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(Number(finished.done)).toBe(Number(finished.total));
     const automatic = await db.query<{ run_by: string | null; run_reason: string }>(`select run_by, run_reason from o_eligibility_check where batch_id = $1 limit 1`, [batches[0]!.id]);
     expect(automatic[0]).toEqual({ run_by: null, run_reason: 'monthly' });
+  }, 120_000);
+
+  it('runs a payer rule once on its day, for that payer’s members only, and not before its hour', async () => {
+    const rules = [{ id: 'rule-1', payerId: payer.id, programId: null, every: 'weekly', day: 1, hour: 6, on: true }];
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibility}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify({ recheckRules: rules })]);
+    const only = { agencyIds: [ctx.agency.id], start: false };
+    engine.invalidateAgencySetup(ctx.agency.id);
+    // 1 March 2027 is a Monday; 09:00 UTC is before 6 in the morning anywhere in the country, 20:00 UTC is after it.
+    expect(await service.runRecheckRules(new Date('2027-03-01T09:00:00Z'), noSleep, only)).toHaveLength(0);
+    const [id] = await service.runRecheckRules(new Date('2027-03-01T20:00:00Z'), noSleep, only);
+    expect(await service.runRecheckRules(new Date('2027-03-01T21:00:00Z'), noSleep, only)).toHaveLength(0);
+    const items = (await engine.getRecord(ctx, 'eligibility_batch', id!, { system: true })).items as Array<{ member_id: string }>;
+    const theirs = await db.query<{ member_id: string }>(`select distinct member_id from o_coverage where agency_id = $1 and payer_id = $2`, [ctx.agency.id, payer.id]);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => theirs.some((t) => t.member_id === i.member_id))).toBe(true);
   }, 120_000);
 });

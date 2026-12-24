@@ -3,7 +3,7 @@
 // queue as a table with age, owner and backup, missing elements and duplicate warnings; claim and assign in place.
 import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Dropdown, Grid, Input, Modal, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -62,7 +62,7 @@ export function InboxPage() {
   const [owner, setOwner] = useState<string | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [timing, setTiming] = useState(false);
+  const [timing, setTiming] = useState(false); const phone = !Grid.useBreakpoint().md;
   const inbox = useQuery({
     queryKey: ['intake', 'inbox', view, q],
     queryFn: () => api<Inbox>(`/api/intake/referrals?view=${['status', 'email', 'restricted'].includes(view) ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
@@ -98,6 +98,7 @@ export function InboxPage() {
     ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="ri-person-name">{personName(id)}</span></span></Tooltip>
     : <Typography.Text type="secondary">{role === 'Owner' ? 'Unassigned' : 'No backup'}</Typography.Text>);
 
+  const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing" onClick={() => setTiming(true)}>Timing</Button> : null;
   return (
     <div className="ss-page ri-page">
       <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
@@ -130,9 +131,9 @@ export function InboxPage() {
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
               </Space>
             )}
-            {can('setup.agency') && inbox.data && <Button type="text" className="ri-timing" onClick={() => setTiming(true)}>Timing</Button>}
+            {!phone && timingButton}
           </div>
-          <InboxFilters rows={inbox.data?.rows ?? []} programs={programs.data?.records ?? []} filters={filters} set={setFilters} />
+          <InboxFilters rows={inbox.data?.rows ?? []} programs={programs.data?.records ?? []} filters={filters} set={setFilters} end={timingButton} />
           {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
           {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
@@ -173,8 +174,8 @@ export function InboxPage() {
       </div>
       <Modal title={assigning && assigning.length > 1 ? `Assign ${assigning.length} referrals` : 'Assign referral'} open={Boolean(assigning)} onCancel={() => setAssigning(null)} okText="Assign" onOk={() => void assign()} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
-          <label className="ri-field"><span>Owner</span><UserInput value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
-          <label className="ri-field"><span>Backup owner</span><UserInput value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
+          <label className="ri-field"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
+          <label className="ri-field"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
       <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new' }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />

@@ -14,7 +14,7 @@ describe('the day services end on the discontinuation form', () => {
   });
   it('asks for the fact that this reason needs', () => {
     const says = (box: string) => ruleFindings(form, { text: { Text8: '12/10/2026' }, checks: { [box]: 'Yes' } }, today)[0]!.message;
-    expect(says('Check Box30')).toContain('what confirms the death'); expect(says('Check Box34')).toContain('name of the facility'); expect(says('Check Box28')).toContain('date coverage ended'); expect(says('Check Box36')).toContain('name of the new health plan');
+    expect(says('Check Box30')).toContain('Services have already ended'); expect(says('Check Box34')).toContain('name of the facility'); expect(says('Check Box28')).toContain('date coverage ended'); expect(says('Check Box36')).toContain('name of the new health plan');
     for (const box of ['Check Box32', 'Check Box33']) expect(says(box)).toMatch(/accepted for Medicaid in another place, mail returned with no forwarding address, signed statement of the member, or, if none is known, how staff learned of the move, and the date of the last contact/);
     // The federal exceptions do not name these two.
     expect([ENDED_FACTS.coverage_lost!.rule, ENDED_FACTS.plan_changed!.rule]).toEqual([null, null]);

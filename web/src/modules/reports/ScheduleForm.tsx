@@ -79,11 +79,11 @@ export function ScheduleDrawer({ open, target, schedule, onClose }: { open: bool
           <Form.Item name="period" label="Period"><Select allowClear placeholder={`Same as the ${isPack ? 'pack' : target.kind}`} options={PERIODS} showSearch={searchBox(PERIODS.length)} /></Form.Item>
           {single && <Form.Item name="format" label="File" rules={[{ required: true, message: 'File is required.' }]}><Choose options={[{ value: 'pdf', label: 'PDF' }, { value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }]} /></Form.Item>}
         </div>
-        {single && <Form.Item name="mode" label="Send" rules={[{ required: true, message: 'Send is required.' }]}><Choose options={[{ value: 'always', label: 'Every time' }, { value: 'rows', label: 'When there are records' }, { value: 'alert', label: 'When a number crosses a limit' }]} /></Form.Item>}
+        {single && <Form.Item name="mode" label="Send" rules={[{ required: true, message: 'Delivery is required.' }]}><Choose options={[{ value: 'always', label: 'Every time' }, { value: 'rows', label: 'When there are records' }, { value: 'alert', label: 'When a number crosses a limit' }]} /></Form.Item>}
         {single && v?.mode === 'alert' && <>
           <div className="rp-three">
             <Form.Item name="alertMeasure" label="Number" rules={[{ required: true, message: 'Number is required.' }]}><Select placeholder="Select" options={measures} showSearch={searchBox(measures.length)} /></Form.Item>
-            <Form.Item name="alertOp" label="Is" rules={[{ required: true, message: 'Is is required.' }]}><Select options={[{ value: 'gt', label: 'More than' }, { value: 'gte', label: 'At least' }, { value: 'lt', label: 'Less than' }, { value: 'lte', label: 'At most' }]} /></Form.Item>
+            <Form.Item name="alertOp" label="Is" rules={[{ required: true, message: 'Condition is required.' }]}><Select options={[{ value: 'gt', label: 'More than' }, { value: 'gte', label: 'At least' }, { value: 'lt', label: 'Less than' }, { value: 'lte', label: 'At most' }]} /></Form.Item>
             <Form.Item name="alertValue" label="Limit" rules={[{ required: true, message: 'Limit is required.' }]}><InputNumber /></Form.Item>
           </div>
           <Form.Item name="alertRepeat" valuePropName="checked"><Checkbox>Send again at every run while it is past the limit</Checkbox></Form.Item>

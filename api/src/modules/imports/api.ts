@@ -10,7 +10,7 @@ import { assertMayImport, finish, planRow, recount, saveRow, startBatch, undoUnt
 const text = (v: unknown): string => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join('; ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 export interface ApiResult { row: number; status: 'created' | 'updated' | 'unchanged' | 'error' | 'ok'; message?: string; id?: string }
 export async function importRowsNow(ctx: Ctx, object: string, input: { rows: Array<Record<string, unknown>>; dryRun?: boolean; matchField?: string }): Promise<{ results: ApiResult[]; import_id: string | null }> {
-  const type = await assertMayImport(ctx, object); const headers = [...new Set(input.rows.flatMap((r) => Object.keys(r)))]; if (!headers.length) throw badRequest('The rows have no fields.');
+  const type = await assertMayImport(ctx, object); const headers = [...new Set(input.rows.flatMap((r) => Object.keys(r)))]; if (!headers.length) throw badRequest('The import file has no fields.');
   const known = new Set([...type.fields.map((f) => f.key), ...type.matchFields.map((m) => m.key)]); const odd = headers.find((h) => !known.has(h)); if (odd) throw badRequest(`“${odd}” is not a field that can be imported into ${type.plural.toLowerCase()}.`);
   if (input.matchField && !type.matchFields.some((m) => m.key === input.matchField)) throw badRequest('Match by: choose a field that is unique.');
   const b = await startBatch(ctx, { object, source: 'api', fileName: 'API', table: { headers, rows: input.rows.map((r) => headers.map((h) => text(r[h]))) }, mapping: headers.map((h) => ({ column: h, field: h, date_order: 'ymd' })), mode: input.matchField ? 'upsert' : 'create', matchField: input.matchField ?? null });

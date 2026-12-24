@@ -5,6 +5,7 @@
 // or a later file never adds a second copy. Codes the layout does not define for us (race or ethnicity) are kept
 // as the plan sent them and never guessed.
 import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, normalizePhone } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -134,10 +135,13 @@ export async function planValues(agencyId: string, memberId: string): Promise<Ma
   const rows = await query<{ field: string; value: string }>(`select field, value from exchange_plan_value where agency_id = $1 and member_id = $2`, [agencyId, memberId]);
   return new Map(rows.map((r) => [r.field, r.value]));
 }
-export async function rememberPlanValues(agencyId: string, memberId: string, fileId: string, values: Record<string, unknown>): Promise<void> {
+/** The day the plan says the member last saw their primary care provider: kept as the plan's word, with its row. It is no visit on our calendar. */
+export const LAST_PCP_VISIT = 'pcp_last_visit';
+/** Keeps which row of which file a value on the member stands for. */
+export async function rememberPlanValues(agencyId: string, memberId: string, from: { fileId: string; rowId: string | null; row: number }, values: Record<string, unknown>): Promise<void> {
   for (const [field, value] of Object.entries(values)) {
     if (value === null || value === undefined || value === '') continue;
-    await query(`insert into exchange_plan_value (agency_id, member_id, field, value, file_id, updated_at) values ($1,$2,$3,$4,$5, now())
-                 on conflict (agency_id, member_id, field) do update set value = excluded.value, file_id = excluded.file_id, updated_at = now()`, [agencyId, memberId, field, String(value), fileId]);
+    await query(`insert into exchange_plan_value (agency_id, member_id, field, value, file_id, row_id, row_index, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8)
+                 on conflict (agency_id, member_id, field) do update set value = excluded.value, file_id = excluded.file_id, row_id = excluded.row_id, row_index = excluded.row_index, updated_at = excluded.updated_at`, [agencyId, memberId, field, String(value), from.fileId, from.rowId, from.row, now()]);
   }
 }

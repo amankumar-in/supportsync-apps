@@ -18,7 +18,7 @@ async function besideRecuperativeCare(ctx: Ctx, memberId: string): Promise<void>
       where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage = 'enrolled' order by r.created_at desc limit 1`, [ctx.agency.id, memberId]);
   for (const r of rows) {
     const key = `episode:${r.id}:recuperative`; if (await asked(ctx, key)) continue;
-    await createTask(ctx, { subject: `Compare ECM and recuperative care for ${r.number}`, assignee_id: r.lead, member_id: memberId, episode_id: r.id, source: 'Case', source_key: key, description: `The member also has recuperative care (${r.other}). Check that the two do not cover the same work. Both go on until a person decides.` });
+    await createTask(ctx, { subject: `Compare ECM and recuperative care for ${r.number}`, assignee_id: r.lead, member_id: memberId, episode_id: r.id, source: 'Case', source_key: key, description: `The member also has recuperative care (${r.other}). Check that the two don’t cover the same work. Both continue until someone decides.` });
   }
 }
 async function besideHealthWorker(ctx: Ctx, episode: RecordRow): Promise<void> {

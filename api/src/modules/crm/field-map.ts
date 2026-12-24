@@ -30,13 +30,13 @@ export function misfit(from: FieldDef, to: FieldDef): string | null {
   if (from.sensitive && !to.sensitive) return `${from.label} is hidden for some roles and ${to.label} is not.`;
   if (to.format && to.format !== from.format) return no;
   if (WORDS.includes(from.type) && to.type === 'textarea') return null;
-  if (WORDS.includes(from.type) && to.type === 'text') return to.maxLength && (from.maxLength ?? 255) > to.maxLength ? `${to.label} holds only ${to.maxLength} characters.` : null;
+  if (WORDS.includes(from.type) && to.type === 'text') return to.maxLength && (from.maxLength ?? 255) > to.maxLength ? `${to.label} allows only ${to.maxLength} characters.` : null;
   if (FIGURES.includes(from.type) && FIGURES.includes(to.type)) return null;
-  if (from.type === 'picklist' && to.type === 'multipicklist') return from.picklist === to.picklist ? null : `${from.label} and ${to.label} use different lists.`;
+  if (from.type === 'picklist' && to.type === 'multipicklist') return from.picklist === to.picklist ? null : `${from.label} and ${to.label} use different picklists.`;
   if (from.type !== to.type) return no;
-  if (['picklist', 'multipicklist'].includes(from.type) && from.picklist !== to.picklist) return `${from.label} and ${to.label} use different lists.`;
+  if (['picklist', 'multipicklist'].includes(from.type) && from.picklist !== to.picklist) return `${from.label} and ${to.label} use different picklists.`;
   if (from.type === 'lookup' && from.ref !== to.ref) return no;
-  if (from.type === 'textarea' && to.maxLength && (from.maxLength ?? Infinity) > to.maxLength) return `${to.label} holds only ${to.maxLength} characters.`;
+  if (from.type === 'textarea' && to.maxLength && (from.maxLength ?? Infinity) > to.maxLength) return `${to.label} allows only ${to.maxLength} characters.`;
   return null;
 }
 const plain = (f: FieldDef) => !f.readOnly && !f.ownControl && !['json', 'autonumber'].includes(f.type);

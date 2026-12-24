@@ -1,28 +1,35 @@
-// What roles can be allowed to do. Record types add four permissions each (view, create, edit, delete);
+// What roles can be allowed to do. Record types add these permissions each (view, create, edit, delete, export, print, approve, and import);
 // the list below covers everything that is not a simple record action.
 import { allObjects } from './registry.js';
 
-export const recordActions = ['view', 'create', 'edit', 'delete'] as const;
+export const recordActions = ['view', 'create', 'edit', 'delete', 'export', 'print', 'approve'] as const;
 export type RecordAction = (typeof recordActions)[number];
 
 export const specialPermissions = [
   { key: 'phi.sensitive', group: 'Privacy', label: 'See sensitive information (full SSN, restricted notes, substance use and minor-consent records)' },
   { key: 'phi.break_glass', group: 'Privacy', label: 'Emergency access: open a member outside the caseload after giving a reason, or review its use' },
   { key: 'offline.use', group: 'Privacy', label: 'Work offline: keep a visit, and what is written during it, encrypted on their own device' },
+  { key: 'messaging.spanish_review', group: 'Privacy', label: 'Approve Spanish drafts to members, as a reviewer qualified in Spanish' },
   { key: 'messaging.members', group: 'Privacy', label: 'Read conversations about members' },
-  { key: 'portal.content', group: 'Privacy', label: 'Read and answer what members send and are sent on the member website' },
-  { key: 'intake.mailbox', group: 'Privacy', label: 'Read the intake mailbox: emails that nobody has read or given to a program yet' },
+  { key: 'portal.content', group: 'Privacy', label: 'Read and reply to member website messages' },
+  { key: 'intake.mailbox', group: 'Privacy', label: 'Read the intake mailbox, including unassigned emails' },
   { key: 'document.purge', group: 'Documents', label: 'Delete documents in Trash permanently' },
-  { key: 'plan_form.attest', group: 'Documents', label: 'Tick and attest populations of focus and exclusions (referrals and plan forms)' },
+  { key: 'plan_form.attest', group: 'Documents', label: 'Select and attest populations of focus and exclusions (referrals and plan forms)' },
   { key: 'plan_form.finalize', group: 'Documents', label: 'Finalize plan forms' },
   { key: 'plan_form.send', group: 'Documents', label: 'Record what was sent to a plan and what it answered' },
   { key: 'plan_form.reroute', group: 'Documents', label: 'Approve another way of sending a plan form' },
   { key: 'data.export', group: 'Data', label: 'Export lists and reports' },
   { key: 'episode.export_rows', group: 'Data', label: 'Export caseload rows with members' },
   { key: 'lead.export_health', group: 'Data', label: 'Export leads with health information' },
+  { key: 'data.export_health', group: 'Data', label: 'Export one member’s health information' },
+  { key: 'data.approve_export', group: 'Data', label: 'Approve or decline an export of the agency’s data' },
+  { key: 'data.approve_disposal', group: 'Data', label: 'Approve the disposal of records past their retention period' },
   { key: 'data.import', group: 'Data', label: 'Import records from files' },
   { key: 'data.bulk_edit', group: 'Data', label: 'Change many records at once' },
   { key: 'data.merge_members', group: 'Data', label: 'Merge member records' },
+  { key: 'task.assign', group: 'Data', label: 'Assign tasks to other people' },
+  { key: 'task.complete', group: 'Data', label: 'Complete tasks' },
+  { key: 'task.cancel', group: 'Data', label: 'Cancel tasks' },
   { key: 'task.extend', group: 'Data', label: 'Extend any overdue task' },
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },
   { key: 'scheduling.override_conflicts', group: 'Scheduling', label: 'Book over a conflict (double booking, time off, outside working hours) after giving a reason' },
@@ -49,14 +56,20 @@ export const specialPermissions = [
   { key: 'billing.approve_setup', group: 'Billing', label: 'Approve changes of contracts, rates and other billing setup' },
   { key: 'billing.close_period', group: 'Billing', label: 'Close and reopen billing months' },
   { key: 'billing.write_off_large', group: 'Billing', label: 'Approve write-offs above the agency’s limit' },
+  { key: 'plan_files.send', group: 'Billing', label: 'Prepare, export and send files for health plans' },
+  { key: 'plan_files.manage', group: 'Billing', label: 'Approve other destinations, server fingerprints and automated sending of plan files' },
   { key: 'eligibility.run', group: 'Billing', label: 'Run eligibility checks' },
   { key: 'reports.view', group: 'Reports', label: 'Open reports and dashboards' },
   { key: 'reports.build', group: 'Reports', label: 'Create and change reports and dashboards' },
+  { key: 'reports.run_as', group: 'Reports', label: 'Show a dashboard to everybody with one person’s numbers' },
+  { key: 'reports.approve', group: 'Reports', label: 'Approve required reports' },
   { key: 'audit.view', group: 'Administration', label: 'See the audit trail' },
   { key: 'setup.agency', group: 'Administration', label: 'Manage agency details and branding' },
   { key: 'setup.users', group: 'Administration', label: 'Manage users, teams and invitations' },
   { key: 'setup.roles', group: 'Administration', label: 'Manage roles and permissions' },
-  { key: 'setup.customize', group: 'Administration', label: 'Customize record types, fields, dropdown lists, layouts, workflows and automation' },
+  { key: 'setup.customize', group: 'Administration', label: 'Customize record types, fields, dropdown lists, layouts and workflows' },
+  { key: 'automation.build', group: 'Administration', label: 'Build automation rules and see what they did' },
+  { key: 'automation.activate', group: 'Administration', label: 'Turn automation rules on and off, and decide what they may reach' },
   { key: 'setup.integrations', group: 'Administration', label: 'Manage payers, connections, API keys and webhooks' },
   { key: 'compliance.manage', group: 'Compliance', label: 'Work incidents, grievances, records requests, agreements, policies and compliance settings' },
   { key: 'compliance.review_withheld', group: 'Compliance', label: 'Decide which records are withheld from a records request (licensed reviewer)' },
@@ -64,10 +77,13 @@ export const specialPermissions = [
   { key: 'privacy.grant_sensitive', group: 'Privacy', label: 'Approve who may see restricted records' },
   { key: 'privacy.access_review', group: 'Privacy', label: 'Run and sign the regular review of who has access' },
   { key: 'safety.lift_hold', group: 'Privacy', label: 'Lift a safety hold on a member' },
-  { key: 'dv.roster', group: 'Privacy', label: 'See and work domestic violence groups and their participants' },
+  { key: 'address.reveal', group: 'Privacy', label: 'See and change a confidential address, after giving a reason' },
+  { key: 'dv.roster', group: 'Privacy', label: 'View and manage domestic violence groups and their participants' },
   { key: 'workforce.manage', group: 'Staff', label: 'Manage staff profiles, onboarding, offboarding and time off' },
   { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },
+  { key: 'contracts.manage', group: 'Staff', label: 'Manage the agency’s contracts and their due dates' },
   { key: 'time.manage', group: 'Staff', label: 'Manage time cards, expenses and payroll files' },
+  { key: 'credentialing.read', group: 'Staff', label: 'Read the credentialing register' },
   { key: 'credentialing.manage', group: 'Staff', label: 'Manage licenses, certifications, exclusion screening and payer enrollment' },
   { key: 'training.manage', group: 'Staff', label: 'Manage courses, training requirements and completions' },
   { key: 'foster.manage', group: 'Foster care', label: 'Approve homes, supervise placements and see every home' },
@@ -81,13 +97,15 @@ export const specialPermissions = [
   { key: 'rx.manage', group: 'Medications and orders', label: 'Set up controlled substance prescribers, agency order sets, and see prescribing reports' },
   { key: 'resources.manage', group: 'Referrals', label: 'Manage the resource directory: verify listings, decide on suggested edits, publish lists' },
   { key: 'partners.manage', group: 'Referrals', label: 'Manage partner agreements, referral routes and partner sign-in' },
-  { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
+  { key: 'funding.manage', group: 'Funding', label: 'Manage funding sources and cost codes' },
+  { key: 'grants.manage', group: 'Funding', label: 'Manage grants and deliverables' },
+  { key: 'grants.budget', group: 'Funding', label: 'Edit grant budgets' },
   { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
 ] as const;
 
 export function permissionCatalog() {
   return {
-    // Importing is allowed for each record type on its own. It works only together with "Import records from files".
+    // Importing and exporting are allowed for each record type on their own. They work only together with "Import records from files" and "Export lists and reports".
     actions: [...recordActions, 'import'],
     objects: allObjects().map((o) => ({ key: o.key, label: o.plural, group: o.group })),
     special: specialPermissions.map((p) => ({ ...p })),

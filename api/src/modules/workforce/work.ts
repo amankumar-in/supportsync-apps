@@ -1,6 +1,7 @@
 // What hangs off one staff member elsewhere in the product: the cases they lead, their open tasks, coming
 // appointments, recent video visits and notes. Shown on the staff profile, so a profile is the way in to a person's
 // work and each of these records links back to the person.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -22,6 +23,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
   if (userId !== ctx.user.id && person.supervisor_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You can view your own work and the work of staff you supervise.');
   const agency = ctx.agency.id;
   const at = now();
+  const taskArgs: unknown[] = [agency, userId]; const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   const has = (object: string, permission: string) => Boolean(getObject(object)) && ctx.can(permission);
   const [cases, tasks, appointments, visits, notes, noteCounts] = await Promise.all([
     has('episode', 'episode.view') ? query<Record<string, unknown>>(
@@ -30,7 +32,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
         where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
     has('task', 'task.view') ? query<Record<string, unknown>>(
       `select t.id, t.subject, t.status, t.priority, t.due_date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_task t left join o_member m on m.id = t.member_id
-        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date asc nulls last limit 50`, [agency, userId]) : [],
+        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') and ${taskSeen} order by t.due_date asc nulls last limit 50`, taskArgs) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select e.id, e.title, e.start_at, e.end_at, e.status, e.location_type, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_calendar_event e left join o_member m on m.id = e.member_id
         where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 100`, [agency, userId, at]) : [],
@@ -59,22 +61,29 @@ export async function staffWork(ctx: Ctx, userId: string) {
  * whether a credential or training rule would refuse them. A picker shows this beside each name, so the person
  * assigning sees it before they choose, and the save refuses what the rules refuse.
  */
-export async function assignable(ctx: Ctx, programId: string | null) {
+export async function assignable(ctx: Ctx, programId: string | null, memberId: string | null = null) {
   const { loadStaff, isActive } = await import('./service.js');
   const { credentialGate, trainingGate } = await import('./checks.js');
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
+  const payers = memberId ? (await query<{ payer_id: string }>(`select distinct payer_id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(end_date, 'infinity'::date) >= $3::date`, [ctx.agency.id, memberId, agencyToday(ctx)])).map((r) => r.payer_id) : [];
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
   const today = agencyToday(ctx);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]);
+  // The days each person works, from the working hours in effect today. No working hours on file: null, not "never".
+  const hours = await query<{ staff_id: string; hours: Record<string, unknown[]> | null }>(`select staff_id, hours from o_staff_availability where agency_id = $1 and deleted_at is null and is_template is not true and coalesce(status, 'active') = 'active' and (effective_from is null or effective_from <= $2) and (effective_to is null or effective_to >= $2)`, [ctx.agency.id, today]);
+  const days = new Map<string, Set<string>>(); for (const h of hours) for (const [day, blocks] of Object.entries(h.hours ?? {})) if (Array.isArray(blocks) && blocks.length) days.set(h.staff_id, (days.get(h.staff_id) ?? new Set()).add(day));
+  const able = staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key));
+  // Community health worker, doula and asthma programs ask for a qualification of their own: said here, and never a reason to refuse (PROG-152).
+  const { workerWarnings } = await import('./worker-files.js'); const open = await workerWarnings(ctx, able.map((s) => s.user_id), programId, today);
   const people = [];
-  for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
-    const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
+  for (const p of able) {
+    const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId, payers)]);
     const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
     const blocked = credential.allowed ? null : credential.message;
     people.push({
-      user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, in_program: programId ? p.program_ids.includes(programId) : null,
+      user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, specialties: p.specialties, populations: p.populations, availability: p.availability_note, days: days.has(p.user_id) ? [...days.get(p.user_id)!] : null, in_program: programId ? p.program_ids.includes(programId) : null,
       caseload, backup, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
-      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed,
+      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [open.get(p.user_id), credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed, qualification: !blocked && open.has(p.user_id),
     });
   }
   // Most room first; people who cannot be assigned last.

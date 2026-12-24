@@ -28,7 +28,9 @@ interface SetupView {
 }
 type Formula = NonNullable<ClinicalSettings['riskFormula']>;
 const KINDS = [{ value: 'ed_visits', label: 'Emergency visits in 12 months' }, { value: 'admissions', label: 'Hospital stays in 12 months' }, { value: 'flag', label: 'Flag on a completed form' }, { value: 'answer', label: 'Answer on a completed form' }];
-const TABS = [{ key: 'screening', label: 'Screening' }, { key: 'templates', label: 'Assessment templates' }, { key: 'destinations', label: 'Destination contacts' }, { key: 'risk', label: 'Risk level' }];
+const TABS = [{ key: 'screening', label: 'Screening' }, { key: 'templates', label: 'Assessment templates' }, { key: 'rules', label: 'Documentation rules' }, { key: 'destinations', label: 'Destination contacts' }, { key: 'risk', label: 'Risk level' }];
+
+const ADD: Record<string, [string, string]> = { templates: ['assessment_template', 'Add template'], rules: ['documentation_rule', 'Add rule'], destinations: ['destination_contact', 'Add contact'] };
 
 export function ScreeningSetupPage() {
   const [params, setParams] = useSearchParams();
@@ -42,12 +44,13 @@ export function ScreeningSetupPage() {
   const save = async (patch: Partial<ClinicalSettings>) => { setSaving(true); try { await cPatch('/settings', patch); refresh(); void message.success('Settings saved'); } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); } };
   const action: ReactNode = tab === 'screening' || tab === 'risk'
     ? can('setup.customize') && <Button type="primary" loading={saving} disabled={!settings.data || !setup.data} onClick={() => (tab === 'risk' ? risk : screening).submit()}>{tab === 'risk' ? 'Save formula' : 'Save settings'}</Button>
-    : can(`${tab === 'templates' ? 'assessment_template' : 'destination_contact'}.create`) && <Button type="primary" onClick={() => setAdding(true)}>{tab === 'templates' ? 'Add template' : 'Add contact'}</Button>;
+    : can(`${ADD[tab]![0]}.create`) && <Button type="primary" onClick={() => setAdding(true)}>{ADD[tab]![1]}</Button>;
   return (
     <Page>
       <Head title="Screening and assessment" actions={action || undefined} />
       <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams({ tab: key }, { replace: true }); }} items={TABS} />
       {tab === 'templates' ? <Records object="assessment_template" adding={adding} onAdded={() => setAdding(false)} empty="No assessment templates" columns={[['program_id', 'Program'], ['form_id', 'Assessment form'], ['reassess_months', 'Reassessment (months)'], ['source_label', 'Schedule source']]} />
+        : tab === 'rules' ? <DocumentationRules adding={adding} onAdded={() => setAdding(false)} />
         : tab === 'destinations' ? <Destinations adding={adding} onAdded={() => setAdding(false)} />
           : <Loadable query={settings}>{(s) => <Loadable query={setup}>{(d) => (tab === 'risk' ? <Risk form={risk} settings={s.settings} setup={d} onSave={save} /> : <Screening form={screening} settings={s.settings} setup={d} onSave={save} />)}</Loadable>}</Loadable>}
     </Page>
@@ -66,7 +69,7 @@ function Screening({ form, settings, setup, onSave }: { form: FormInstance<Clini
       <DataTable<Named> rowKey="key" size="small" opens={null} pagination={false} dataSource={setup.instruments} locale={{ emptyText: 'No screening tools' }}
         columns={[
           { title: 'Tool', key: 't', render: (_, i) => <strong>{i.name}</strong> },
-          { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="As the form says" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
+          { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="Per form instructions" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
         ]} />
     </Form>
   );
@@ -131,7 +134,7 @@ function Risk({ form, settings, setup, onSave }: { form: FormInstance<Formula>; 
   );
 }
 
-function Records({ object, adding, onAdded, empty, columns, extra }: { object: string; adding: boolean; onAdded: () => void; empty: string; columns: Array<[string, string]>; extra?: (row: RecordRow) => ReactNode }) {
+function Records({ object, adding, onAdded, empty, columns, extra, state = 'Verification' }: { state?: string; object: string; adding: boolean; onAdded: () => void; empty: string; columns: Array<[string, string]>; extra?: (row: RecordRow) => ReactNode }) {
   const { can, field } = useMeta();
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const q = useQuery({ queryKey: ['records', object, 'setup'], queryFn: () => listRecords(object, { pageSize: 100 }) });
@@ -141,8 +144,25 @@ function Records({ object, adding, onAdded, empty, columns, extra }: { object: s
   return (
     <>
       <DataTable opens={can(`${object}.edit`) ? { run: (r: RecordRow) => setEditing(r) } : null} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: empty }}
-        columns={[...columns.map(([key, title], i) => ({ title, key, render: (_: unknown, r: RecordRow) => (i === 0 ? <strong>{shown(r, key)}</strong> : shown(r, key)) })), ...(extra ? [{ title: 'Verification', key: 'verify', render: (_: unknown, r: RecordRow) => extra(r) }] : [])]} />
+        columns={[...columns.map(([key, title], i) => ({ title, key, render: (_: unknown, r: RecordRow) => (i === 0 ? <strong>{shown(r, key)}</strong> : shown(r, key)) })), ...(extra ? [{ title: state, key: 'verify', render: (_: unknown, r: RecordRow) => extra(r) }] : [])]} />
       {(editing || adding) && <RecordForm object={object} open record={editing ?? undefined} onClose={close} onSaved={() => { close(); void q.refetch(); }} />}
+    </>
+  );
+}
+
+/** What a health plan or program asks for, by when and signed by whom. Nothing is due by a rule before somebody read its source and confirmed it. */
+function DocumentationRules({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
+  const { can } = useMeta(); const { message } = App.useApp(); const invalidate = useInvalidateRecords(); const [confirming, setConfirming] = useState<RecordRow | null>(null); const [source, setSource] = useState('');
+  const confirm = async () => { try { await act('confirm_documentation_rule', { rule_id: confirming!.id, source }); invalidate('documentation_rule'); setConfirming(null); void message.success('Rule confirmed'); } catch (e) { void message.error(errorText(e)); } };
+  return (
+    <>
+      <Records object="documentation_rule" state="Status" adding={adding} onAdded={onAdded} empty="No documentation rules" columns={[['name', 'Rule'], ['what', 'Document'], ['payer_id', 'Health plan'], ['program_id', 'Program'], ['first_days', 'First due (days)'], ['every_days', 'Every (days)'], ['source_label', 'Source']]}
+        extra={(r) => (r.confirmed_on ? <Status tone="good">Confirmed {formatDate(String(r.confirmed_on))}</Status> : can('setup.customize') ? <Button size="small" onClick={() => { setSource(String(r.source_label ?? '')); setConfirming(r); }}>Confirm</Button> : <Status tone="warn">Not confirmed</Status>)} />
+      <Modal open={Boolean(confirming)} title={`Confirm ${String(confirming?.name ?? '')}`} okText="Confirm rule" okButtonProps={{ disabled: source.trim().length < 3 }} onCancel={() => setConfirming(null)} onOk={() => void confirm()} destroyOnHidden>
+        <p>Documents become due by this rule for every open case it covers.</p>
+        <label htmlFor="rs-rule-source">Source</label>
+        <Input id="rs-rule-source" maxLength={250} value={source} onChange={(e) => setSource(e.target.value)} />
+      </Modal>
     </>
   );
 }

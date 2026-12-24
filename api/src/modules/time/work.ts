@@ -1,5 +1,6 @@
 // What the time clock does by itself: says when a meal period has to start, and asks for time cards
 // when a pay period ends. It never fills in a time.
+import { endAccessAfterLastDay } from '../workforce/last-day.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -52,4 +53,6 @@ export async function runTimeJobs(): Promise<void> {
   });
   // Credential, training and payer enrollment reminders are due daily too; each is sent once, so a second run sends nothing.
   if (day) await runWorkforceReminders().catch((e: Error) => console.error('Staff reminders failed', e.message));
+  // People whose last day or placement has passed lose sign-in, and their work goes to their supervisor.
+  if (day) await endAccessAfterLastDay().catch((e: Error) => console.error('Ending access after the last day failed', e.message));
 }

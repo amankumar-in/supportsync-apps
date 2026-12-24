@@ -10,15 +10,29 @@ export interface ExtraFinding { code: string; level: FindingLevel; reason: strin
 export const RULE_OWNERS = { billing: 'Billing specialist', care_manager: 'Lead care manager', supervisor: 'Supervisor', intake: 'Intake coordinator', administrator: 'Agency administrator', privacy: 'Privacy officer', writer: 'Staff member who wrote the note' } as const;
 export type RuleOwner = keyof typeof RULE_OWNERS;
 export const RULE_TEXT_FIELDS = ['payer', 'program', 'staff', 'code', 'modifier', 'diagnosis', 'place_of_service', 'staff_classification', 'contact_method'] as const;
-export const RULE_NUMBER_FIELDS = ['units', 'minutes', 'charge', 'days_since_service'] as const;
+export const RULE_NUMBER_FIELDS = ['units', 'minutes', 'charge', 'days_since_service', 'member_age'] as const;
 export const RULE_FIELDS = [...RULE_TEXT_FIELDS, ...RULE_NUMBER_FIELDS] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 export const RULE_OPS = ['is', 'is_not', 'more_than', 'less_than', 'is_empty', 'is_not_empty'] as const;
 export type RuleOp = (typeof RULE_OPS)[number];
 export interface RuleCondition { field: RuleField; op: RuleOp; values: string[] }
-export interface AgencyRule { id: string; name: string; conditions: RuleCondition[]; level: 'hold' | 'warning'; message: string; owner: RuleOwner }
+/** What a rule does: stop, warn, ask for a field that is empty, or put a value on the charge. */
+export const RULE_EFFECTS = ['hold', 'warning', 'require', 'set'] as const;
+export type RuleEffect = (typeof RULE_EFFECTS)[number];
+/** What a rule can ask for on a charge, with the words of the form. */
+export const REQUIRED_WORDS = { referring_provider: 'Referring provider', supervising_provider: 'Supervising provider', place_of_service: 'Place of service', modifier: 'Modifier', diagnosis: 'Diagnosis', authorization: 'Authorization', minutes: 'Minutes', start_time: 'Start time', line_note: 'Line note' } as const;
+export type RequiredField = keyof typeof REQUIRED_WORDS;
+export const REQUIRED_FIELDS = Object.keys(REQUIRED_WORDS) as RequiredField[];
+export const SET_FIELDS = ['place_of_service', 'modifier'] as const;
+/** What is known about an appointment when it is booked. */
+export const BOOKING_FIELDS = ['payer', 'program', 'staff', 'staff_classification', 'code', 'minutes', 'member_age'] as const;
+export interface AgencyRule {
+  id: string; name: string; version: number; applies: Array<'charge' | 'appointment'>; conditions: RuleCondition[]; level: RuleEffect; message: string; owner: RuleOwner;
+  /** The field it asks for, or the one it fills with `value`. */
+  field?: string | null; value?: string | null; hold_reason?: string | null; effective_from?: string | null; effective_to?: string | null;
+}
 /** What a rule can look at. Lists (modifiers, diagnoses) match when any of their values does. */
-export type RuleFacts = Record<RuleField, string | number | null | string[]>;
+export type RuleFacts = Partial<Record<RuleField | RequiredField, string | number | null | string[]>>;
 
 const isNumber = (field: RuleField): boolean => (RULE_NUMBER_FIELDS as readonly string[]).includes(field);
 const plain = (v: string) => v.trim().toUpperCase().replace(/\./g, '');
@@ -31,10 +45,10 @@ export function conditionProblem(c: RuleCondition): string | null {
   if (bare) return null;
   if (!c.values.length || c.values.some((v) => !v.trim())) return 'Enter a value.';
   if (isNumber(c.field)) {
-    if (!['more_than', 'less_than', 'is', 'is_not'].includes(c.op)) return 'Choose more than, less than, is or is not.';
+    if (!['more_than', 'less_than', 'is', 'is_not'].includes(c.op)) return 'Choose is greater than, is less than, is, or is not.';
     return c.values.length === 1 && Number.isFinite(Number(c.values[0])) ? null : 'Enter one number.';
   }
-  return c.op === 'more_than' || c.op === 'less_than' ? 'More than and less than work with numbers only.' : null;
+  return c.op === 'more_than' || c.op === 'less_than' ? 'Greater than and less than work only with numbers.' : null;
 }
 
 export function conditionMet(c: RuleCondition, facts: RuleFacts): boolean {
@@ -51,9 +65,21 @@ export function conditionMet(c: RuleCondition, facts: RuleFacts): boolean {
 }
 
 /** A rule speaks when every one of its conditions is met. A rule with no condition never speaks. */
-export const ruleFindings = (rules: AgencyRule[], facts: RuleFacts): ExtraFinding[] => rules
-  .filter((r) => r.conditions.length > 0 && r.conditions.every((c) => conditionMet(c, facts)))
-  .map((r) => ({ code: `agency_rule:${r.id}`, level: r.level, reason: 'agency_rule', message: r.message, owner: RULE_OWNERS[r.owner] }));
+export const ruleFindings = (rules: AgencyRule[], facts: RuleFacts, date: string): ExtraFinding[] => rules
+  .filter((r) => ruleInUse(r, date)).flatMap((r) => ruleFinding(r, facts) ?? []);
+/** Its dates cover the day of the service. */
+export const ruleInUse = (r: Pick<AgencyRule, 'effective_from' | 'effective_to'>, date: string): boolean => (!r.effective_from || r.effective_from <= date) && (!r.effective_to || r.effective_to >= date);
+/** Every condition is true. The modifier that a rule itself adds is not looked at, or the rule would let go of what it did. */
+export function ruleMet(r: Pick<AgencyRule, 'conditions' | 'level' | 'field' | 'value'>, facts: RuleFacts): boolean {
+  const seen = r.level === 'set' && r.field === 'modifier' && Array.isArray(facts.modifier) ? { ...facts, modifier: facts.modifier.filter((m) => m !== r.value) } : facts;
+  return r.conditions.length > 0 && r.conditions.every((c) => conditionMet(c, seen));
+}
+/** What a rule says about a charge, with its name and version, or null. A rule that fills in a value says nothing here. */
+export function ruleFinding(r: AgencyRule, facts: RuleFacts): ExtraFinding | null {
+  if (r.level === 'set' || !ruleMet(r, facts)) return null;
+  if (r.level === 'require') { const have = facts[r.field as RequiredField]; if (Array.isArray(have) ? have.length > 0 : have !== null && have !== undefined && have !== '') return null; }
+  return { code: `agency_rule:${r.id}`, level: r.level === 'warning' ? 'warning' : 'hold', reason: r.hold_reason || 'agency_rule', message: `${r.name}, version ${r.version}: ${r.message}`, owner: RULE_OWNERS[r.owner] };
+}
 
 // ---------- Holds on everything of one payer, program, staff member, member or code ----------
 

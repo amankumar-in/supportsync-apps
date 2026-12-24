@@ -25,7 +25,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
     <FormDialog<PayForm> wide title={receipt ? `Edit ${receipt.number}` : 'Take payment'} ok={receipt ? 'Save receipt' : 'Record payment'} about={receipt?.member_name ?? memberName} onClose={close}
       initial={receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? undefined, payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? undefined } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday(), payment_for: paymentFor }}
       onSave={async (v) => {
-        if (split && round2(Object.values(split).reduce((s, a) => s + a, 0)) > v.amount + 0.005) throw new Error('More is placed on charges than was received.');
+        if (split && round2(Object.values(split).reduce((s, a) => s + a, 0)) > v.amount + 0.005) throw new Error('The amount applied to charges is more than the amount received.');
         const body = { amount: v.amount, method: v.method, received_on: v.received_on, reference: (v.method !== 'cash' && v.reference?.trim()) || null, payment_for: v.payment_for ?? null, provider_id: v.provider_id ?? null, comment: v.comment?.trim() || null, ...(split ? { apply: Object.entries(split).filter(([, a]) => a > 0).map(([line_id, amount]) => ({ line_id, amount })) } : {}) };
         const saved = await done(receipt ? changeReceipt(receipt.id, body) : takePayment({ member_id: memberId ?? v.member_id, ...(eventId ? { event_id: eventId } : {}), ...body }), (r) => (receipt ? 'Receipt saved' : `Payment recorded, receipt ${r.number}`)); onDone?.(saved);
       }}>
@@ -52,12 +52,12 @@ function Allocation({ form, receipt, split, onSplit }: { form: FormInstance<PayF
   if (!lines.length) return <p className="bl-under">Nothing is owed. The payment is kept as credit.</p>;
   const shown = split ?? auto; const credit = round2(amount - Object.values(shown).reduce((s, v) => s + (v || 0), 0));
   return (
-    <Section title="Charges it pays" extra={split ? <Button size="small" type="text" onClick={() => onSplit(null)}>Oldest charge first</Button> : <Button size="small" type="text" onClick={() => onSplit(auto)}>Place by hand</Button>}>
-      <DataTable<OwedLine> opens={null} size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }} cards={['Service', 'Owes', 'Pays']} columns={[
-        { title: 'Charge', key: 'c', render: (_, l) => <b>{l.number}</b> }, { title: 'Service', key: 's', render: (_, l) => <span className="ss-keep">{formatDate(l.service_date)}</span> }, { title: 'Owes', key: 'o', align: 'right', render: (_, l) => money(l.owes) },
-        { title: 'Pays', key: 'p', align: 'right', render: (_, l) => (split ? <InputNumber size="small" aria-label={`Amount for ${l.number}`} prefix="$" min={0} max={l.owes} precision={2} value={split[l.id] ?? 0} onChange={(v) => onSplit({ ...split, [l.id]: Number(v ?? 0) })} /> : money(auto[l.id] ?? 0)) },
+    <Section title="Applied to charges" extra={split ? <Button size="small" type="text" onClick={() => onSplit(null)}>Oldest charge first</Button> : <Button size="small" type="text" onClick={() => onSplit(auto)}>Apply manually</Button>}>
+      <DataTable<OwedLine> opens={null} size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }} cards={['Service', 'Balance due', 'Applies to']} columns={[
+        { title: 'Charge', key: 'c', render: (_, l) => <b>{l.number}</b> }, { title: 'Service', key: 's', render: (_, l) => <span className="ss-keep">{formatDate(l.service_date)}</span> }, { title: 'Balance due', key: 'o', align: 'right', render: (_, l) => money(l.owes) },
+        { title: 'Applies to', key: 'p', align: 'right', render: (_, l) => (split ? <InputNumber size="small" aria-label={`Amount for ${l.number}`} prefix="$" min={0} max={l.owes} precision={2} value={split[l.id] ?? 0} onChange={(v) => onSplit({ ...split, [l.id]: Number(v ?? 0) })} /> : money(auto[l.id] ?? 0)) },
       ]} />
-      {credit < -0.005 ? <FormError>{money(-credit)} more is placed on charges than was received.</FormError> : credit > 0.005 ? <p className="bl-under">{money(credit)} is kept as credit.</p> : null}
+      {credit < -0.005 ? <FormError>{money(-credit)} more is applied to charges than was received.</FormError> : credit > 0.005 ? <p className="bl-under">{money(credit)} is kept as credit.</p> : null}
     </Section>
   );
 }
@@ -70,12 +70,12 @@ export function ReceiptPanel({ receipt, onClose, canTake }: { receipt: Receipt; 
     setBusy(true); setError(null);
     try { keep(await done(giveReceipt(r.id, how), (x) => { const waits = x.deliveries?.at(-1)?.waits; return how === 'print' ? 'Receipt printed' : `${how === 'text' ? 'Text' : 'Email'} sent${waits ? `. ${waits}` : ''}`; })); if (how === 'print') openPaper(`/receipts/${r.id}/pdf`); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-  const voidIt = () => setReason({ title: `Void ${r.number}`, okText: 'Void receipt', danger: true, about: 'For a receipt made by mistake. Its payment is taken off the account, and the number is kept. Money that goes back to the member is a refund instead.', onSubmit: async (why) => keep(await done(voidReceipt(r.id, why), 'Receipt voided')) });
+  const voidIt = () => setReason({ title: `Void ${r.number}`, okText: 'Void receipt', danger: true, about: 'Use for a receipt created by mistake. The payment is removed from the account and the receipt number is kept. To return money, record a refund.', onSubmit: async (why) => keep(await done(voidReceipt(r.id, why), 'Receipt voided')) });
   return (
     <Drawer open size={640} onClose={onClose} title={<span className="bl-row">Receipt {r.number}<PickTag list="receipt_status" value={r.status} /></span>} extra={canTake && r.status !== 'voided' && <div className="bl-row"><MoreActions items={[{ key: 't', label: 'Send by text', disabled: busy, onClick: () => void give('text') }, { key: 'e', label: 'Send by email', disabled: busy, onClick: () => void give('email') }, ...(r.status === 'open' ? [{ key: 'c', label: 'Edit receipt', onClick: () => setEditing(true) }] : []), { type: 'divider' as const }, { key: 'v', label: 'Void receipt', danger: true, onClick: voidIt }]} /><Button type="primary" loading={busy} onClick={() => void give('print')}>Print</Button></div>}>
       <Notice of={[error && { tone: 'bad', title: error }, r.status === 'voided' && { tone: 'info', title: `Voided${r.voided_at ? ` ${formatDateTime(r.voided_at)}` : ''}`, why: r.void_reason }]} />
       <Facts items={[['Member', <Link key="m" to={paths.memberAccount(r.member_id)}>{r.member_name}</Link>], ['Amount', <Money key="a" value={r.amount} strong />], ['Date received', formatDate(r.received_on)], ['Payment method', [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ')], r.payment_for && ['Payment for', pick('receipt_for', r.payment_for)], ['Received by', r.received_by ? personName(r.received_by) : 'Paid online'], r.provider_id && ['Provider', personName(r.provider_id)], r.comment && ['Comment', r.comment]]} />
-      {r.status !== 'voided' && <Section title="Where it went"><Facts items={[...(r.applied ?? []).map((a): [ReactNode, ReactNode] => [<Link key={a.line_id} to={`${paths.charges}?tab=all&charge=${a.line_id}`}>{a.number}</Link>, money(a.amount)]), r.unapplied > 0.005 && ['Credit', money(r.unapplied)]]} /></Section>}
+      {r.status !== 'voided' && <Section title="Payment allocation"><Facts items={[...(r.applied ?? []).map((a): [ReactNode, ReactNode] => [<Link key={a.line_id} to={`${paths.charges}?tab=all&charge=${a.line_id}`}>{a.number}</Link>, money(a.amount)]), r.unapplied > 0.005 && ['Credit', money(r.unapplied)]]} /></Section>}
       {(r.deliveries ?? []).length > 0 && <Section title="Given to the member"><Facts items={(r.deliveries ?? []).map((d) => [HOW_LABEL[d.how] ?? d.how, `${formatDateTime(d.at)}${d.by_name ? `, ${d.by_name}` : ''}`])} /></Section>}
       {editing && <PaymentModal open onClose={() => setEditing(false)} receipt={r} memberId={r.member_id} onDone={keep} />}
       <ReasonModal request={reason} onClose={() => setReason(null)} />

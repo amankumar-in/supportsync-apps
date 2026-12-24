@@ -27,7 +27,7 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'compliance', name: 'Compliance tools', description: 'Policies, their versions and staff signatures.', scope: 'tenant' },
   { key: 'workforce', name: 'Workforce and grants', description: 'Credentials, training, time cards and grants.', scope: 'tenant' },
   { key: 'foster', name: 'Foster care', description: 'Homes, placements, court dates, visits, home training and placement statements.', scope: 'tenant' },
-  { key: 'assistant', name: 'Assistant and AI writing', description: 'The chat beside every page, writing help and prepared drafts. Nothing it writes counts until a person accepts it.', scope: 'tenant' },
+  { key: 'assistant', name: 'Assistant and AI writing', description: 'The chat beside every page, writing help and prepared drafts. Nothing it writes is used until you accept it.', scope: 'tenant' },
   { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Recording starts only with everyone’s consent.', scope: 'tenant' },
   { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts.', scope: 'tenant' },
   { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only at readiness level 2 or higher.', scope: 'cell' },

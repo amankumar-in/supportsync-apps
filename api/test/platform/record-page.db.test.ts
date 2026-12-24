@@ -1,4 +1,5 @@
 // Beside the fields of a record: recently viewed, giving it to somebody else with its open work, printing, and bringing back what was deleted. Every person is fictional.
+import { pastTheRules } from '../past-the-rules.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import { setupAgency, url } from '../setup/people.js';
@@ -22,7 +23,7 @@ describe.skipIf(!url)('the record page', () => {
     const { work } = await run(admin, 'check_owner_change', { object: 'organization', id: org.id }); expect(work).toMatchObject([{ key: 'tasks', label: 'Open tasks', count: 1 }, { key: 'opportunity.organization_id', label: 'Open opportunities', count: 1 }]);
     expect(await run(admin, 'change_record_owner', { object: 'organization', id: org.id, owner_id: ana.user.id, with: ['opportunity.organization_id'] })).toEqual({ moved: 1, left: 0 });
     const owner = async (object: string, id: string, field = 'owner_id') => (await s.engine.getRecord(admin, object, id, { system: true }))[field]; expect([await owner('organization', org.id), await owner('opportunity', open.id), await owner('opportunity', lost.id), await owner('opportunity', hers.id), await owner('task', task.id, 'assignee_id')]).toEqual([ana.user.id, ana.user.id, admin.user.id, ana.user.id, admin.user.id]);
-    await expect(run(admin, 'change_record_owner', { object: 'organization', id: org.id, owner_id: ana.user.id })).rejects.toThrow('owner already'); await expect(run({ ...admin, can: (p: string) => p !== 'organization.edit' } as Ctx, 'change_record_owner', { object: 'organization', id: org.id, owner_id: admin.user.id })).rejects.toThrow();
+    await expect(run(admin, 'change_record_owner', { object: 'organization', id: org.id, owner_id: ana.user.id })).rejects.toThrow('already the owner'); await expect(run({ ...admin, can: (p: string) => p !== 'organization.edit' } as Ctx, 'change_record_owner', { object: 'organization', id: org.id, owner_id: admin.user.id })).rejects.toThrow();
   });
   it('counts a member’s cases as open the way Staff does, and moves them with the member', async () => {
     const member = await make('member', { first_name: 'Mia', last_name: 'ZZTEST Moves', date_of_birth: '1980-02-03', owner_id: admin.user.id }); const program = await make('program', { name: 'ZZTEST Program', code: 'ZZM', type: 'ecm' }); const open = await make('episode', { member_id: member.id, program_id: program.id, stage: 'enrolled', care_manager_id: admin.user.id });
@@ -36,12 +37,12 @@ describe.skipIf(!url)('the record page', () => {
     await s.engine.restoreRecord(admin, 'organization', org.id); expect((await list({ q: '100%' })).total).toBe(0); expect((await s.engine.getRecord(admin, 'contact', contact.id))._labels).toMatchObject({ organization_id: 'ZZTEST Gone 100%' });
   });
   it('restores only within the time the agency set, and erases nothing after it', async () => {
-    const org = await make('organization', { name: 'ZZTEST Late' }); await s.engine.deleteRecord(admin, 'organization', org.id); await s.db.query(`update o_organization set deleted_at = deleted_at - interval '40 days' where id = $1`, [org.id]); await s.db.query(`update audit_log set at = at - interval '40 days' where record_id = $1`, [org.id]).catch(() => undefined);
+    const org = await make('organization', { name: 'ZZTEST Late' }); await s.engine.deleteRecord(admin, 'organization', org.id); await s.db.query(`update o_organization set deleted_at = deleted_at - interval '40 days' where id = $1`, [org.id]); await pastTheRules(`update audit_log set at = at - interval '40 days' where record_id = $1`, [org.id]);
     await expect(run(ana, 'set_restore_period', { days: 30 })).rejects.toThrow(); await run(admin, 'set_restore_period', { days: 30 }); const later = { ...admin, agency: { ...admin.agency, settings: { ...admin.agency.settings, records: { restore_days: 30 } } } } as Ctx;
-    expect((await s.db.query(`select settings->'records' as r from agency where id = $1`, [admin.agency.id]))[0]).toEqual({ r: { restore_days: 30 } }); await expect(s.engine.restoreRecord(later, 'organization', org.id)).rejects.toThrow('is over'); await s.engine.restoreRecord(admin, 'organization', org.id);
+    expect((await s.db.query(`select settings->'records' as r from agency where id = $1`, [admin.agency.id]))[0]).toEqual({ r: { restore_days: 30 } }); await expect(s.engine.restoreRecord(later, 'organization', org.id)).rejects.toThrow('This record can no longer be restored'); await s.engine.restoreRecord(admin, 'organization', org.id);
   });
   it('keeps in the audit log who printed a record', async () => {
     const org = await make('organization', { name: 'ZZTEST Paper' }); await run(admin, 'record_print', { object: 'organization', id: org.id }); expect((await s.db.query(`select user_name, summary from audit_log where record_id = $1 and action = 'print'`, [org.id]))[0]).toEqual({ user_name: 'Ada Admin', summary: 'Printed the record' });
-    await expect(run({ ...admin, can: (p: string) => p !== 'data.export' && admin.can(p) } as Ctx, 'record_print', { object: 'organization', id: org.id })).rejects.toThrow();
+    await expect(run({ ...admin, can: (p: string) => p !== 'organization.print' && admin.can(p) } as Ctx, 'record_print', { object: 'organization', id: org.id })).rejects.toThrow();
   });
 });

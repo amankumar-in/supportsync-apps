@@ -49,7 +49,8 @@ export function startDocumentJobs(log: { info: (o: object, m: string) => void; w
       await (await import('../consents/renew.js')).renewSharingForms();
       await sweepQuarantine();
       const vault = await rehashVault();
-      if (sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed }, 'Document jobs ran');
+      const versions = await (await import('./template-drafts.js')).startDueTemplates();
+      if (versions || sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed, templateVersions: versions }, 'Document jobs ran');
     } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
   };
   timer = setInterval(() => void tick(), 60 * 60 * 1000);

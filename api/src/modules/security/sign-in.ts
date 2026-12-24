@@ -1,4 +1,5 @@
 // Sign-in controls an administrator uses: unlocking a person, and access outside the agency's hours.
+import { heldIds } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { insideHours, openGrant } from '../../auth/access-hours.js';
 import { recordSignIn } from '../../auth/events.js';
@@ -20,7 +21,7 @@ const weekday = (zone: string) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sa
 
 export async function hoursFor(ctx: Ctx) {
   const hours = policyOf(ctx.agency).accessHours;
-  const free = !hours || ctx.can('setup.users') || hours.exemptUsers.includes(ctx.user.id) || hours.exemptRoles.includes(ctx.role.id) || insideHours(hours, ctx.agency.timezone, now()) || Boolean(await openGrant(ctx.agency.id, ctx.user.id));
+  const free = !hours || ctx.can('setup.users') || hours.exemptUsers.includes(ctx.user.id) || heldIds(ctx).some((r) => hours.exemptRoles.includes(r)) || insideHours(hours, ctx.agency.timezone, now()) || Boolean(await openGrant(ctx.agency.id, ctx.user.id));
   return { allowed: free, mode: hours?.mode ?? 'reason', agency: ctx.agency.name, today: hours?.days[weekday(ctx.agency.timezone)] ?? null };
 }
 
@@ -30,7 +31,7 @@ defineAction({
   run: async (ctx, i) => {
     const state = await hoursFor(ctx);
     if (state.allowed) throw conflict('You have access now.');
-    if (state.mode === 'block') throw badRequest('Your agency does not allow access outside its hours. Contact your administrator.');
+    if (state.mode === 'block') throw badRequest('You can’t sign in outside your agency’s hours. Contact your administrator.');
     const at = now(); const until = new Date(at.getTime() + GRANT_HOURS * 3_600_000);
     await query(`insert into after_hours_access (agency_id, user_id, reason, at, until, ip) values ($1,$2,$3,$4,$5,$6)`, [ctx.agency.id, ctx.user.id, i.reason, at, until, ctx.ip]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'after_hours_access', summary: 'Started after-hours access', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent });

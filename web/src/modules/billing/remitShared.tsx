@@ -16,7 +16,7 @@ export interface ParsedRemit {
   totals: { claimsPaid: number; providerAdjustments: number; expectedPayment: number }; balanced: boolean; issues: string[];
 }
 
-export const KIND_WORDS: Record<string, string> = { ta1: 'an envelope acknowledgment (TA1)', '999': 'a file acknowledgment (999)', '277ca': 'a claim acknowledgment (277CA)' };
+export const KIND_WORDS: Record<string, string> = { ta1: 'an envelope acknowledgment (TA1)', '999': 'a file acknowledgment (999)', '277ca': 'a claim acknowledgment (277CA)', '277': 'a claim status answer (277)' };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 export const sum = (values: Array<number | null | undefined>) => round2(values.reduce<number>((total, v) => total + Number(v ?? 0), 0));
@@ -28,9 +28,9 @@ export const isWaiting = (line: RemitLine) => isMatched(line) && !line.posted &&
 export const isOpenDifference = (line: RemitLine) => !line.posted && Math.abs(Number(line.difference ?? 0)) > 0.004 && !line.difference_kind;
 
 export const DIFFERENCES: Array<{ value: DifferenceKind; label: string; note: string }> = [
-  { value: 'pending', label: 'Pending', note: 'Stays on the balance. Below the contract rate, it also goes to follow-up.' },
-  { value: 'underpayment', label: 'Underpayment', note: 'Goes to follow-up with the payer.' },
-  { value: 'posting_error', label: 'Posting error', note: 'The line waits until it is corrected.' },
+  { value: 'pending', label: 'Pending', note: 'Stays on the balance. If below the contract rate, it’s also sent to follow-up.' },
+  { value: 'underpayment', label: 'Underpayment', note: 'Sent to payer follow-up.' },
+  { value: 'posting_error', label: 'Posting error', note: 'The line is on hold until it’s corrected.' },
 ];
 
 const RESULTS: Record<string, { label: string; tone: Tone }> = {
@@ -57,7 +57,7 @@ export function CheckMatch({ line }: { line: RemitLine }) {
 }
 
 /** Plain words for the provider-level adjustment codes that come up most (PLB segment). */
-const PLB_WORDS: Record<string, string> = { WO: 'Overpayment taken back', L6: 'Interest', FB: 'Balance carried forward', '72': 'Authorized return', CS: 'Adjustment', IR: 'Tax withheld', AH: 'Amount owed to payer' };
+const PLB_WORDS: Record<string, string> = { WO: 'Overpayment recouped', L6: 'Interest', FB: 'Balance carried forward', '72': 'Authorized return', CS: 'Adjustment', IR: 'Tax withheld', AH: 'Amount owed to payer' };
 export const plbWords = (reason: string) => PLB_WORDS[reason] ?? 'Adjustment';
 
 export const METHODS: Record<string, string> = { ACH: 'EFT', CHK: 'Check', NON: 'No payment', FWT: 'Wire transfer', BOP: 'Bank payment' };

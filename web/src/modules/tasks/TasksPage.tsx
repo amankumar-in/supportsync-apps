@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, useState } from 'react';
+import { TaskSummaryButton } from './Summary';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -76,7 +77,7 @@ export function TasksPage() {
   );
   const sortSelect = layout !== 'calendar' && layout !== 'timeline' && (
     <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm"
-      options={[{ value: 'manual', label: 'My order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
+      options={[{ value: 'manual', label: 'Manual order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
   );
   const groupSelect = layout === 'list' && (
     <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm"
@@ -91,6 +92,7 @@ export function TasksPage() {
           <>
             {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
               options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }, { value: 'timeline', icon: <BarChartOutlined />, label: 'Timeline', className: 'tk-cal-option' }]} />}
+            {view === 'my' && dueNow.length > 0 && <TaskSummaryButton purpose="first" />}
             {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({dueNow.length})</Button>}
             {!['workload', 'deleted'].includes(view) && <Button icon={<PrinterOutlined />} aria-label="Print" onClick={() => window.print()} />}
             {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
@@ -149,6 +151,7 @@ export function TasksPage() {
               <button type="button" className={`tk-view${view === 'workload' || view === 'person' ? ' is-on' : ''}`} onClick={() => go({ view: 'workload' })} aria-current={view === 'workload' ? 'page' : undefined}><span>Workload</span></button>
             </div>
           )}
+          <Link className="tk-view tk-view-minor" to="/o/task"><span>Search all tasks</span></Link>
           <button type="button" className={`tk-view tk-view-minor${view === 'deleted' ? ' is-on' : ''}`} onClick={() => go({ view: 'deleted' })} aria-current={view === 'deleted' ? 'page' : undefined}><span>Recently deleted</span></button>
         </nav>
         <section className="tk-content">
@@ -192,7 +195,7 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
       const r = await api<{ taken: number; skipped: Array<{ id: string; reason: string }> }>('/api/tasks/take', { json: { ids } });
       setSelected([]); actions.refresh();
       if (r.skipped.length) void message.warning(`${r.taken} taken. ${r.skipped.length} not taken: ${r.skipped[0]!.reason}`);
-      else void message.success(r.taken === 1 ? 'Taken: it is in your Recently assigned' : `${r.taken} taken: they are in your Recently assigned`);
+      else void message.success(r.taken === 1 ? 'Task taken. It’s in Recently assigned.' : `${r.taken} tasks taken. They’re in Recently assigned.`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not take tasks.'); }
   };
   const route = async (ids: string[], values: Record<string, unknown>, done: string) => {

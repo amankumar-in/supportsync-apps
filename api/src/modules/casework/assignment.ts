@@ -13,6 +13,7 @@ import { createTask } from '../clinical/common.js';
 import { isActive, loadStaff } from '../workforce/service.js';
 import { caseCounts, NO_CASES } from '../workforce/caseloads.js';
 import { assertMayHandOver } from '../workforce/handover.js';
+import { clearanceFor, notClearedWords } from '../workforce/clearance.js';
 
 async function candidates(ctx: Ctx, programId: string | null) {
   const [staff, loads, program] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id),
@@ -21,8 +22,10 @@ async function candidates(ctx: Ctx, programId: string | null) {
   // A program that names nobody, in an agency that gives nobody programs, is open to all staff.
   const limited = named.length > 0 || staff.some((s) => programId && s.program_ids.includes(programId));
   // Only somebody whose role works on cases can lead or back up one.
-  const works = new Set((await query<{ id: string }>(`select m.user_id as id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and 'episode.edit' = any(r.permissions)`, [ctx.agency.id])).map((r) => r.id));
+  const works = new Set((await query<{ id: string }>(`select m.user_id as id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and 'episode.edit' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id])).map((r) => r.id));
+  const clearance = await clearanceFor(ctx.agency.id, staff.map((s) => s.user_id));
   return staff.filter((s) => isActive(s) && works.has(s.user_id)).map((s) => ({
+    not_cleared: notClearedWords(clearance.get(s.user_id), ctx.can('workforce.hr')),
     user_id: s.user_id, name: s.name, title: s.job_title ?? null, languages: s.languages ?? [], cases: (loads.get(s.user_id) ?? NO_CASES).led, backup: (loads.get(s.user_id) ?? NO_CASES).backup, limit: s.caseload_capacity,
     in_program: !limited || named.includes(s.user_id) || Boolean(programId && s.program_ids.includes(programId)),
   })).sort((a, b) => Number(b.in_program) - Number(a.in_program) || a.cases - b.cases || a.name.localeCompare(b.name));
@@ -36,7 +39,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'assign_case', title: 'Change the care manager of a case', effect: 'change', permission: ['episode.edit'],
+  name: 'assign_case', title: 'Change the care manager of a case', effect: 'final', permission: ['episode.edit'],
   description: 'Sets the lead or the backup care manager of a case. The open tasks of the case move with the lead, and the handoff note stays on the case.',
   input: z.object({
     episode_id: z.uuid('Episode is required.').describe('The case.'), role: z.enum(['lead', 'backup']).describe('Lead care manager or backup.'),
@@ -52,10 +55,11 @@ defineAction({
     // Moving a case away from somebody else is a supervisor's decision; taking a case nobody leads, or one's own, is not.
     if (before && before !== ctx.user.id && i.role === 'lead') await assertMayHandOver(ctx, [before]);
     const chosen = (await candidates(ctx, (episode.program_id as string | null) ?? null)).find((p) => p.user_id === i.user_id);
-    if (!chosen) throw fieldError('user_id', 'Choose somebody who works here now.');
+    if (!chosen) throw fieldError('user_id', 'Choose someone who works here now.');
     if (!chosen.in_program) throw fieldError('user_id', `${chosen.name} is not set up for this program. An administrator adds them under the program’s staff.`);
+    if (chosen.not_cleared) throw fieldError('user_id', `${chosen.name} cannot be given members. ${chosen.not_cleared}`);
     const note = i.note?.trim() ?? '';
-    if (i.role === 'lead' && before && !note) throw fieldError('note', 'Say what the new care manager needs to know.');
+    if (i.role === 'lead' && before && !note) throw fieldError('note', 'Enter notes for the new care manager.');
     if (!ctx.can('episode.edit')) throw forbidden('Your role cannot change the care team.');
     await updateRecord(ctx, 'episode', episode.id, { [field]: i.user_id }, { reason: `${i.role === 'lead' ? 'Lead care manager' : 'Backup'}: ${chosen.name}${note ? `. ${note}` : ''}`.slice(0, 250) });
     let moved = 0;
@@ -74,7 +78,7 @@ defineAction({
 defineAction({
   name: 'request_care_manager_change', title: 'Record that the member asked for a different care manager or provider', effect: 'change', permission: ['episode.view'],
   description: 'Records the request and gives the supervisor a task. A change of provider is the health plan’s decision.',
-  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The case.'), wants: z.enum(['care_manager', 'provider']).describe('What they asked to change.'), note: z.string().trim().min(1, 'Say what the member asked for.').max(2000).describe('Their request, in their words.') }),
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The case.'), wants: z.enum(['care_manager', 'provider']).describe('What they asked to change.'), note: z.string().trim().min(1, 'Enter what the member asked for.').max(2000).describe('Their request, in their words.') }),
   run: async (ctx, i) => {
     const episode = await getRecord(ctx, 'episode', i.episode_id);
     const { supervisorOf } = await import('../clinical/common.js');

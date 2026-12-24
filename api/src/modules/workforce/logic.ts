@@ -60,7 +60,8 @@ export function expiryStatus(expiry: string | null | undefined, today: string, l
 export function normalizeLeadDays(leadDays: number[] | null | undefined): [number, number, number] {
   const clean = [...new Set((leadDays ?? []).map((n) => Math.trunc(Number(n))).filter((n) => Number.isFinite(n) && n > 0 && n <= 730))].sort((a, b) => b - a);
   const list = clean.length ? clean : DEFAULT_LEAD_DAYS;
-  return [list[0]!, list[1] ?? list[0]!, list[list.length - 1]!];
+  // The register shows three buckets: the three longest lead times. A shorter one, such as 7 days, only adds a reminder.
+  return [list[0]!, list[1] ?? list[0]!, list[Math.min(2, list.length - 1)]!];
 }
 
 /** Which reminder (if any) is owed today: the smallest lead time the item has entered and not yet been reminded for. */
@@ -131,7 +132,8 @@ export function evaluateCredentialGate(creds: CredentialLike[], rules: Record<st
 // ---------- Training requirements ----------
 
 export interface RequirementLike {
-  id: string; course_id: string; label: string | null; roles?: string[] | null; program_id?: string | null;
+  id: string; course_id: string; label: string | null; roles?: string[] | null; program_id?: string | null; payer_id?: string | null;
+  /** Months until it has to be done again for this requirement; empty follows the course. */ recurrence_months?: number | null; /** The proofs this requirement accepts; empty accepts any. */ proof_types?: string[] | null;
   source_type?: string | null; source_title?: string | null; source_section?: string | null; source_url?: string | null;
   source_checked_on?: string | null; source_checked_by?: string | null; source_verified_by?: string | null; source_verified_on?: string | null;
   source_changed?: boolean | null; gate_blocking?: boolean | null; gate_approved_by?: string | null; due_days?: number | null; active?: boolean | null;
@@ -162,15 +164,18 @@ export function requirementStatus(req: Partial<RequirementLike>): 'confirmed' | 
 /** Whoever assigns a case hears that this training is missing. Only a Required row with a confirmed source counts. */
 export const neededFirst = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true;
 
-export interface PersonScope { roleKey: string; programIds: string[] }
-export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program_id' | 'active'>, person: PersonScope): boolean {
+export const cellKey = (payerId: string, programId: string) => `${payerId}|${programId}`;
+export interface PersonScope { roleKey: string; programIds: string[]; /** Health plans the person works with, and plan and program together (training-scope.ts). */ payerIds?: string[]; cells?: string[] }
+export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program_id' | 'payer_id' | 'active'>, person: PersonScope): boolean {
   if (req.active === false) return false;
   if (req.roles?.length && !req.roles.includes(person.roleKey)) return false;
+  if (req.payer_id && req.program_id) return (person.cells ?? []).includes(cellKey(req.payer_id, req.program_id));
+  if (req.payer_id) return (person.payerIds ?? []).includes(req.payer_id);
   if (req.program_id && !person.programIds.includes(req.program_id)) return false;
   return true;
 }
 
-export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null }
+export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null; proof_type?: string | null; /** Taken before the course's last material change. */ stale?: boolean }
 export type MatrixStatus = 'complete' | 'due' | 'overdue' | 'pending_verification' | 'to_confirm' | 'recommended' | 'not_required';
 export interface MatrixCell { status: MatrixStatus; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null }
 
@@ -178,16 +183,31 @@ export const MATRIX_LABELS: Record<MatrixStatus, string> = {
   complete: 'Complete', due: 'Due', overdue: 'Overdue', pending_verification: 'Pending verification', to_confirm: 'To confirm', recommended: 'Recommended', not_required: 'Not required',
 };
 
-/** The latest completion that still counts today (passed, not rejected, not expired). */
-export function currentCompletion(completions: CompletionLike[], courseId: string, today: string): CompletionLike | null {
-  const usable = completions.filter((c) => c.course_id === courseId && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
+/** Rows that bind: the confirmed ones, and where there are none, all of them. */
+export const binding = <T extends RequirementLike>(requirements: T[]): T[] => { const sure = requirements.filter((r) => requirementStatus(r) === 'confirmed'); return sure.length ? sure : requirements; };
+const earliest = (days: Array<string | null | undefined>): string | null => days.filter((d): d is string => Boolean(d)).sort()[0] ?? null;
+/** When a completion runs out for one requirement: by the course or by the requirement's own cycle, whichever comes first. */
+export const validUntil = (c: Pick<CompletionLike, 'completed_on' | 'expires_on'>, req?: Pick<RequirementLike, 'recurrence_months'>): string | null => earliest([c.expires_on, req ? nextDue(c.completed_on, req.recurrence_months) : null]);
+
+/**
+ * The latest completion that still counts today (passed, not rejected, not expired). With requirements, each of them needs a completion that meets its own proof and
+ * cycle, so one completion serves two plans only when it meets both; the answer is the one that runs out first.
+ */
+export function currentCompletion(completions: CompletionLike[], courseId: string, today: string, requirements: RequirementLike[] = []): CompletionLike | null {
+  const rows = binding(requirements);
+  if (rows.length) {
+    const met = rows.map((r) => currentCompletion(completions.filter((c) => !r.proof_types?.length || r.proof_types.includes(String(c.proof_type ?? ''))).map((c) => ({ ...c, expires_on: validUntil(c, r) })), courseId, today));
+    if (met.some((c) => !c)) return null;
+    return (met as CompletionLike[]).sort((a, b) => Number(b.status === 'pending_verification') - Number(a.status === 'pending_verification') || (a.expires_on ?? '9').localeCompare(b.expires_on ?? '9'))[0]!;
+  }
+  const usable = completions.filter((c) => c.course_id === courseId && !c.stale && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
   usable.sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1));
   return usable[0] ?? null;
 }
 
 /** One cell of the people × courses matrix. `requirements` are the rows for this course that apply to this person. */
 export function matrixCell(requirements: RequirementLike[], completions: CompletionLike[], courseId: string, dueDate: string | null, today: string): MatrixCell {
-  const done = currentCompletion(completions, courseId, today);
+  const done = currentCompletion(completions, courseId, today, requirements);
   const base = { dueDate, completedOn: done?.completed_on ?? null, expiresOn: done?.expires_on ?? null };
   const cell = (status: MatrixStatus): MatrixCell => ({ status, label: MATRIX_LABELS[status], ...base });
   if (!requirements.length) return cell(done ? 'complete' : 'not_required');
@@ -209,15 +229,17 @@ export interface TrainingGateResult { allowed: boolean; missing: Array<{ require
  * Has the person finished every training that blocks access? An uploaded certificate still waiting for
  * verification opens the gate for a number of days (an agency setting; proposed default, not confirmed).
  */
-export function evaluateTrainingGate(requirements: RequirementLike[], completions: CompletionLike[], person: PersonScope, today: string, pendingGraceDays: number, programId?: string | null): TrainingGateResult {
+export function evaluateTrainingGate(requirements: RequirementLike[], completions: CompletionLike[], person: PersonScope, today: string, pendingGraceDays: number, programId?: string | null, payerIds: string[] = []): TrainingGateResult {
   const missing: TrainingGateResult['missing'] = [];
   const grace: TrainingGateResult['grace'] = [];
-  const scope = programId ? { ...person, programIds: [...new Set([...person.programIds, programId])] } : person;
+  // For a case, the plans of its member count beside the person's own.
+  const scope = programId ? { ...person, programIds: [...new Set([...person.programIds, programId])], payerIds: [...new Set([...(person.payerIds ?? []), ...payerIds])], cells: [...new Set([...(person.cells ?? []), ...payerIds.map((p) => cellKey(p, programId))])] } : person;
   for (const req of requirements) {
     if (!neededFirst(req)) continue;
     if (programId && req.program_id && req.program_id !== programId) continue;
+    if (payerIds.length && req.payer_id && !payerIds.includes(req.payer_id)) continue;
     if (!requirementApplies(req, scope)) continue;
-    const done = currentCompletion(completions, req.course_id, today);
+    const done = currentCompletion(completions, req.course_id, today, [req]);
     if (!done) { missing.push({ requirementId: req.id, courseId: req.course_id, reason: 'not_completed' }); continue; }
     if (done.status === 'pending_verification') {
       const until = addDays(dayOf(done.created_at) ?? done.completed_on, Math.max(0, pendingGraceDays));

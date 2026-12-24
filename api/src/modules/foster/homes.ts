@@ -110,12 +110,12 @@ export async function decideRequirement(ctx: Ctx, id: string, v: { result: 'comp
   if (!ctx.can('foster_requirement.edit')) throw forbidden();
   if (r.home_id && homeEnded(await getRecord(ctx, HOME, String(r.home_id), { system: true }))) throw badRequest('The approval of this home has ended.');
   if (v.result === 'needed') {
-    if (!manages(ctx)) throw forbidden('A supervisor reopens a requirement.'); if (!v.note) throw badRequest('Note is required.');
+    if (!manages(ctx)) throw forbidden('Only a supervisor can reopen a requirement.'); if (!v.note) throw badRequest('Note is required.');
     await sysUpdate(ctx, 'foster_requirement', id, { status: 'needed', done_on: null, expires_on: null, verified_by: null, note: v.note }, 'Reopened'); return;
   }
   if (r.status === 'complete') throw conflict('This requirement is already complete.');
   if (v.result === 'complete') {
-    if (HOURS[r.rule]) throw badRequest(`This completes when the ${HOURS[r.rule]!.toLowerCase()} training hours are on file.`);
+    if (HOURS[r.rule]) throw badRequest(`This requirement completes when ${HOURS[r.rule]!.toLowerCase()} training hours are recorded.`);
     if (!v.done_on) throw badRequest('Completed date is required.'); if (v.done_on > agencyToday(ctx)) throw badRequest('Completed date cannot be in the future.');
     const rule = (await rulesFor(ctx.agency.id)).find((x) => x.key === r.rule);
     if (rule?.expires && !v.expires_on) throw badRequest('Expiration date is required.'); if (v.expires_on && v.expires_on <= v.done_on) throw badRequest('Expiration date must be after the completed date.');
@@ -123,7 +123,7 @@ export async function decideRequirement(ctx: Ctx, id: string, v: { result: 'comp
   }
   if (!v.note) throw badRequest('Note is required.');
   // Waiving something the approval depends on is a supervisor's decision.
-  if (v.result === 'not_applicable' && r.blocks && !manages(ctx)) throw forbidden('A supervisor decides that a requirement for approval does not apply.');
+  if (v.result === 'not_applicable' && r.blocks && !manages(ctx)) throw forbidden('Only a supervisor can waive an approval requirement.');
   await sysUpdate(ctx, 'foster_requirement', id, { status: v.result, note: v.note, verified_by: ctx.user.id }, v.result === 'failed' ? 'Not cleared' : 'Not applicable');
   await closeTask(ctx, taskKey(id));
   if (v.result === 'failed' && r.home_id) { const h = await getRecord(ctx, HOME, String(r.home_id), { system: true }); const boss = await supervisorFor(ctx.agency.id, ctx.user.id); if (boss) { await createTask(ctx, { subject: `Decide on a check that was not cleared for ${h.number}`, assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_home:${h.id}:cleared:${id}`, priority: 'urgent' }); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(h.id)); } }
@@ -195,7 +195,7 @@ export const homeSteps: FosterStep[] = [
     run: async (ctx, r, v) => {
       const rows = await requirementsOf(ctx.agency.id, 'home_id', r.id); if (rows.some((x) => x.rule.startsWith('update:') && x.status === 'needed')) throw badRequest('An approval update is already in progress.');
       const today = agencyToday(ctx); const { opens } = updateWindow(day(r.update_due)!);
-      if (v.why === 'due' && today < opens) throw badRequest(`The update can start 60 days before it is due, on ${opens.slice(5, 7)}/${opens.slice(8)}/${opens.slice(0, 4)}.`);
+      if (v.why === 'due' && today < opens) throw badRequest(`The update can start 60 days before the due date, on ${opens.slice(5, 7)}/${opens.slice(8)}/${opens.slice(0, 4)}.`);
       const due = v.why === 'due' ? day(r.update_due)! : addDays(String(v.changed_on), 30); const basis = 'Interim Licensing Standards 88371'; const round = rows.filter((x) => x.rule === 'update:report').length + 1;
       for (const [key, name] of [['assessment', 'Health and safety assessment (LIC 03) for the update'], ['interviews', 'Interviews for the update'], ['checks', 'Subsequent arrest notices confirmed for every adult'], ['report', 'Approval update report (RFA 06), signed']] as const) await addRequirement(ctx, { key: `update:${key}`, name, scope: 'home', basis, blocks: false }, { home_id: r.id, due_on: due, key: `${r.id}:home:update:${key}:${round}` });
       return { note: v.why === 'due' ? '24-month update' : v.why === 'moved' ? `Family moved ${v.changed_on}` : `Significant change ${v.changed_on}` };
@@ -215,7 +215,7 @@ export const homeSteps: FosterStep[] = [
   {
     key: 'inactive', label: 'Make inactive', open: (r, ctx) => r.status === 'approved' && manages(ctx), asks: (_r, ctx) => [{ ...date('inactive_from', 'From', { required: true }), initial: agencyToday(ctx) }, date('inactive_until', 'Expected end', { required: true }), text('inactive_reason', 'Reason', { required: true })],
     run: async (ctx, r, v) => {
-      if (await placedIn(ctx.agency.id, r.id)) throw badRequest('A home with a child placed or planned cannot be inactive.');
+      if (await placedIn(ctx.agency.id, r.id)) throw badRequest('A home with a current or planned placement can’t be made inactive.');
       if (String(v.inactive_until) <= String(v.inactive_from)) throw badRequest('Expected end must be after the start.'); if (String(v.inactive_until) > addMonths(String(v.inactive_from), LAW.inactive_months)) throw badRequest('Inactive status can last up to two years.');
       return { patch: { ...v, ...moved(ctx, r, 'inactive', String(v.inactive_from)) }, note: String(v.inactive_reason) };
     },
@@ -243,9 +243,9 @@ const endAsks = (ctx: Ctx): Ask[] => [{ ...date('ended_on', 'Date', { required: 
 
 // ---------- Corrective action plans of a home ----------
 export const planSteps: FosterStep[] = [
-  { key: 'corrected', label: 'Mark corrected', primary: true, open: (r) => r.status === 'open' || r.status === 'review', asks: (_r, ctx) => [{ ...date('corrected_on', 'Corrected date', { required: true, ...past }), initial: agencyToday(ctx) }, area('how', 'How it was verified', { required: true })], run: async (ctx, r, v) => { await closeTask(ctx, `foster_plan:${r.id}:correct`); await closeTask(ctx, `foster_plan:${r.id}:review`); return { patch: { status: 'corrected', corrected_on: v.corrected_on }, note: v.how as string }; } },
+  { key: 'corrected', label: 'Mark corrected', primary: true, open: (r) => r.status === 'open' || r.status === 'review', asks: (_r, ctx) => [{ ...date('corrected_on', 'Corrected date', { required: true, ...past }), initial: agencyToday(ctx) }, area('how', 'Verification method', { required: true })], run: async (ctx, r, v) => { await closeTask(ctx, `foster_plan:${r.id}:correct`); await closeTask(ctx, `foster_plan:${r.id}:review`); return { patch: { status: 'corrected', corrected_on: v.corrected_on }, note: v.how as string }; } },
   {
-    key: 'review', label: 'Record review request', open: (r) => r.status === 'open' && !r.review_asked_on, asks: (_r, ctx) => [{ ...date('review_asked_on', 'Date requested', { required: true, ...past }), initial: agencyToday(ctx) }, area('why', 'What the family says', { required: true })],
+    key: 'review', label: 'Record review request', open: (r) => r.status === 'open' && !r.review_asked_on, asks: (_r, ctx) => [{ ...date('review_asked_on', 'Date requested', { required: true, ...past }), initial: agencyToday(ctx) }, area('why', 'Family’s response', { required: true })],
     run: async (ctx, r, v) => {
       if (String(v.review_asked_on) > addDays(day(r.served_on)!, 10)) throw badRequest('A family can ask for a review within 10 days of getting the plan.');
       const boss = await supervisorFor(ctx.agency.id, r.created_by); if (boss) await createTask(ctx, { subject: `Review corrective action plan ${r.number}`, assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_plan:${r.id}:review`, priority: 'high' });

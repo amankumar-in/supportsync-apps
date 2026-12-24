@@ -95,7 +95,7 @@ function Field({ q, value, view, disabled, onChange, onNow, onCommit }: { q: Que
     const set = (i: number, patch: Record<string, string>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
     return (
       <Space orientation="vertical" className="ss-full">
-        {rows.map((r, i) => <Space.Compact key={i} className="ss-full"><Input id={i === 0 ? id : undefined} disabled={disabled} value={r.name} placeholder="Document name" aria-label="Document name" onChange={(e) => set(i, { name: e.target.value })} onBlur={onCommit} /><Input disabled={disabled} value={r.reference ?? ''} placeholder="Where it is kept" aria-label="Where it is kept" onChange={(e) => set(i, { reference: e.target.value })} onBlur={onCommit} /></Space.Compact>)}
+        {rows.map((r, i) => <Space.Compact key={i} className="ss-full"><Input id={i === 0 ? id : undefined} disabled={disabled} value={r.name} placeholder="Document name" aria-label="Document name" onChange={(e) => set(i, { name: e.target.value })} onBlur={onCommit} /><Input disabled={disabled} value={r.reference ?? ''} placeholder="Location" aria-label="Location" onChange={(e) => set(i, { reference: e.target.value })} onBlur={onCommit} /></Space.Compact>)}
         {!disabled && <Button size="small" onClick={() => onChange([...rows, { name: '', reference: '' }])}>Add document</Button>}
       </Space>
     );

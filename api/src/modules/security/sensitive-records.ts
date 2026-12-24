@@ -2,6 +2,7 @@
 // approvals. The rules are in platform/sensitive.ts, and the database enforces them (db/tags.ts).
 // Precedents: Epic break-the-glass (reason, time, every view logged), Box Shield labels (who may use a label is decided per role).
 // For counsel: the reasons in the list, how long an opening lasts, and whether approving a role is enough for Part 2 records.
+import { heldIds } from '../../platform/staff-roles.js';
 import { sealBlobs } from '../documents/storage.js';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
@@ -19,6 +20,8 @@ import { allObjects, getObject } from '../../platform/registry.js';
 import type { ObjectDef } from '../../platform/types.js';
 import { part2Mode } from './part2-mode.js';
 import { approvedTags, endsAt, IDLE_MINUTES, MOST_HOURS, SENSITIVE_TAGS, TAG_KEYS, tagsOfMember, type SensitiveTag, type TagOpening } from '../../platform/sensitive.js';
+import { TRAINEE_SQL } from '../../platform/trainee-grants.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
@@ -26,7 +29,7 @@ import { nextBusinessDay } from '../foster/placements.js';
 import { systemCtx, systemCtxFor } from '../workflow/store.js';
 
 const taggable = () => allObjects().filter((o) => o.fields.some((f) => f.key === 'sensitive_tags'));
-const byAPerson = () => { if (assistantScope()) throw forbidden('Restricted records are opened by a person, never by the assistant.'); };
+const byAPerson = () => { if (assistantScope()) throw forbidden('The assistant can’t open restricted records. Open them yourself.'); };
 const log = (ctx: Ctx, action: string, memberId: string | null, summary: string, reason?: string | null, restricted = false, changes?: Record<string, { from: unknown; to: unknown }>) =>
   audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: memberId ? 'member' : 'agency', recordId: memberId ?? ctx.agency.id, summary, reason, restricted, changes, ip: ctx.ip, userAgent: ctx.userAgent });
 const words = (tags: readonly string[]) => tags.map((t) => SENSITIVE_TAGS[t as SensitiveTag] ?? t).join(', ');
@@ -36,15 +39,15 @@ const inUse = async (ctx: Ctx): Promise<SensitiveTag[]> => { const [a] = await q
 const TAG = z.enum(TAG_KEYS as [SensitiveTag, ...SensitiveTag[]]);
 
 /** The tags of this member that this person could open. Empty for everybody else, who must not learn that there is something. */
-const within = async (ctx: Ctx, memberId: string): Promise<SensitiveTag[]> => { const may = await approvedTags(ctx); if (!may.length) return []; const has = await tagsOfMember(ctx.agency.id, memberId, taggable().map((o) => tableOf(o))); return may.filter((t) => has.includes(t)); };
+const within = async (ctx: Ctx, memberId: string): Promise<SensitiveTag[]> => { const may = await approvedTags(ctx, memberId); if (!may.length) return []; const has = await tagsOfMember(ctx.agency.id, memberId, taggable().map((o) => tableOf(o))); return may.filter((t) => has.includes(t)); };
 /** What is opened: everything restricted on a member, or one record by itself, such as a referral of somebody who is no member yet. */
 interface Subject { /** Whom a single record is about: its records are opened together, through the member. */ of?: string | null; memberId: string | null; object: string | null; recordId: string | null; tags: SensitiveTag[] }
 const ABOUT = { member_id: z.uuid('Member is required.').optional().describe('The member. Leave out for one record.'), object: z.string().max(60).optional().describe('For one record: its kind, such as referral.'), record_id: z.uuid().optional().describe('For one record: its id.') };
 /** Checks that the person may reach the member or the record at all. A record without a tag, or with one they may not open, answers as if there was nothing. */
 async function subjectOf(ctx: Ctx, i: { member_id?: string; object?: string; record_id?: string }): Promise<Subject> {
   if (i.member_id) { await getRecord(ctx, 'member', i.member_id); return { memberId: i.member_id, object: null, recordId: null, tags: await within(ctx, i.member_id) }; }
-  if (!i.object || !i.record_id) throw badRequest('Choose a member or a record.'); const may = await approvedTags(ctx);
-  const [r] = may.length ? await closedRecords(ctx, i.object, [i.record_id]) : []; const has = (r?.sensitive_tags as SensitiveTag[] | undefined) ?? [];
+  if (!i.object || !i.record_id) throw badRequest('Choose a member or a record.'); const learning = isTrainee(ctx); const known = learning ? [] : await approvedTags(ctx);
+  const [r] = known.length || learning ? await closedRecords(ctx, i.object, [i.record_id]) : []; const may = learning ? await approvedTags(ctx, (r?.member_id as string | null | undefined) ?? null) : known; const has = (r?.sensitive_tags as SensitiveTag[] | undefined) ?? [];
   return { of: (r?.member_id as string | null | undefined) ?? null, memberId: null, object: i.object, recordId: i.record_id, tags: has.every((t) => may.includes(t)) ? has : [] };
 }
 const logAbout = (ctx: Ctx, action: string, s: { member_id?: string | null; object?: string | null; record_id?: string | null }, summary: string, reason: string | null = null, restricted = false) =>
@@ -95,7 +98,7 @@ defineAction({
       const day = def.dateField ?? 'created_at'; const { records } = await listRecords(ctx, def.key, { filters: [{ field: def.memberFrom ?? 'member_id', op: 'eq', value: i.member_id }, { field: 'sensitive_tags', op: 'is_not_empty' }], sort: [{ field: day, dir: 'desc' }], pageSize: 500 });
       for (const r of records) out.push({ object: def.key, kind: def.label, id: r.id, name: String(r._name ?? def.label), on: (r[day] ?? r.created_at) as string | Date, tags: r.sensitive_tags as string[] });
     }
-    await log(ctx, 'view', i.member_id, 'Looked at the list of restricted records', null, true);
+    await log(ctx, 'view', i.member_id, 'Viewed the list of restricted records', null, true);
     return { records: out.sort((a, b) => new Date(b.on).getTime() - new Date(a.on).getTime()) };
   },
 });
@@ -172,6 +175,7 @@ export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, af
   for (const f of files) await setTags(ctx, 'document', f.id, TAG_KEYS.filter((t) => (f.tags ?? []).includes(t) || after.includes(t)));
   if (object !== 'conversation') await conversationsFollow(ctx, object, r.id, after);
   if (object === 'referral' || object === 'lead') { const { arrived, quietTasks } = await import('../intake/restricted.js'); await quietTasks(ctx, object, r.id); await openTags('arrival', async () => arrived(ctx, object, await getRecord(ctx, object, r.id, { system: true }))); }
+  if (object === 'episode') await (await import('../tasks/sensitive.js')).placeTasks(await systemCtx(ctx.agency.id));
 }
 
 /** A consent that closes takes its signed copy and the request it was signed on with it: they hold the same words. */
@@ -253,7 +257,7 @@ defineAction({
 /** The starting table of the research (PLAT-049), as proposals until the privacy officer decides. A tag that the source does not name stays open and is shown as a note.
  *  Data, so that the full table can be put in without other changes. */
 export const PROPOSED: Array<{ role: string; tags: SensitiveTag[]; note?: string }> = [
-  { role: 'clinician', tags: [], note: 'Proposed: five of the six tags. Which ones is not decided yet.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
+  { role: 'clinician', tags: ['sensitive_service', 'abortion', 'minor_consent', 'hiv', 'mental_health'], note: 'Proposed: every tag except substance use treatment, which the staff of that program are approved for by name.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
 ];
 registerDdl(`create table if not exists tag_request (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, object text not null, record_id uuid not null, member_id uuid, asked_by text not null, asked_by_name text not null, reason text not null, asked_at timestamptz not null, decided_at timestamptz, decided_by text)`, `alter table tag_request add column if not exists note text`,
   `create unique index if not exists tag_request_open on tag_request (agency_id, object, record_id) where decided_at is null`);
@@ -263,7 +267,7 @@ defineAction({
   input: z.object({}),
   run: async (ctx) => {
     const shown = await inUse(ctx); const [roles, rows, people] = await Promise.all([
-      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       query<{ tag: string; role_id: string | null; user_id: string | null; approved: boolean; note: string | null; decided_by_name: string; decided_at: Date; ends_on: string | null }>(`select tag, role_id, user_id, approved, note, decided_by_name, decided_at, ends_on::text as ends_on from tag_approval where agency_id = $1 and ended_at is null`, [ctx.agency.id]),
       query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and (m.status = 'active' or exists (select 1 from tag_approval t where t.agency_id = $1 and t.user_id = u.id and t.ended_at is null)) order by u.name`, [ctx.agency.id])]);
     const line = (of: { role_id?: string; user_id?: string }, proposed?: (typeof PROPOSED)[number]) => Object.fromEntries(shown.map((t) => { const r = rows.find((x) => x.tag === t && (of.role_id ? x.role_id === of.role_id : x.user_id === of.user_id)); return [t, r ? { state: r.approved ? 'approved' : 'refused', by: r.decided_by_name, at: r.decided_at, note: r.note, ends_on: r.ends_on } : { state: proposed?.tags.includes(t) ? 'proposed' : 'none' }]; }));
@@ -281,17 +285,18 @@ defineAction({
   name: 'decide_tag_approval', title: 'Decide who may open a sensitive tag', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Approves or ends the access of a role or of one person to one sensitive tag. Nobody decides about themselves.',
   input: z.object({ tag: TAG.describe('The tag.'), role_id: z.uuid().nullish().describe('The role, or leave out.'), user_id: z.string().max(100).nullish().describe('The staff member, or leave out.'), approved: z.boolean().nullable().describe('True: may open it. False: may not, whatever the role says. Empty: no decision of its own.'), ends_on: z.iso.date().nullish().describe('The last day of an approval, or leave out when it has no end.'), note: z.string().trim().max(500).nullish().describe('Comments.') }),
   run: async (ctx, i) => {
-    byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only an approval has an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
-    if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Another person decides about your own access.');
+    byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only approvals can have an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
+    if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Someone else must decide your own access.');
     // Their own role is their own access too. Only where nobody else can decide does one person do both, and the audit trail says so.
-    const alone = i.role_id === ctx.role.id && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(r.permissions) or '*' = any(r.permissions)) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
-    if (i.role_id === ctx.role.id && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
+    const alone = heldIds(ctx).includes(i.role_id ?? '') && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(held_permissions(m.agency_id, m.user_id)) or '*' = any(held_permissions(m.agency_id, m.user_id))) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
+    if (heldIds(ctx).includes(i.role_id ?? '') && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
     const [who] = i.role_id ? await query<{ name: string }>(`select name from role where id = $1 and agency_id = $2`, [i.role_id, ctx.agency.id]) : await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.user_id = $1 and m.agency_id = $2`, [i.user_id, ctx.agency.id]);
     if (!who) throw notFound(i.role_id ? 'Role' : 'Staff member'); const at = now();
+    if (i.approved && (await query(i.role_id ? `select 1 from role r where r.id = $1 and r.agency_id = $2 and ${TRAINEE_SQL}` : `select 1 from membership m join role r on r.id = m.role_id where m.user_id = $1 and m.agency_id = $2 and ${TRAINEE_SQL}`, [i.role_id ?? i.user_id, ctx.agency.id])).length) throw conflict('A trainee is given access by their supervisor, for one member at a time.');
     const [had] = await query<{ approved: boolean; ends_on: string | null }>(`update tag_approval set ended_at = $4 where agency_id = $1 and tag = $2 and coalesce(role_id::text, user_id) = $3 and ended_at is null returning approved, ends_on::text as ends_on`, [ctx.agency.id, i.tag, i.role_id ?? i.user_id, at]);
     if (i.approved !== null) await query(`insert into tag_approval (agency_id, tag, role_id, user_id, approved, note, decided_by, decided_by_name, decided_at, ends_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.agency.id, i.tag, i.role_id ?? null, i.user_id ?? null, i.approved, i.note ?? null, ctx.user.id, ctx.user.name, at, i.ends_on ?? null]);
     const say = (v: boolean | null | undefined, until?: string | null) => (v === true ? `Approved${until ? ` through ${until}` : ''}` : v === false ? 'Not approved' : 'No decision');
-    await log(ctx, 'security', null, `Access to the tag ${SENSITIVE_TAGS[i.tag]} for ${who.name}${alone ? ', their own role: nobody else could decide' : ''}`, i.note, false, { access: { from: say(had?.approved ?? null, had?.ends_on), to: say(i.approved, i.ends_on) } }); await (await import('../intake/restricted.js')).placeWaiting(ctx.agency); return { ok: true };
+    await log(ctx, 'security', null, `Access to the tag ${SENSITIVE_TAGS[i.tag]} for ${who.name}${alone ? ', their own role: no one else could decide' : ''}`, i.note, false, { access: { from: say(had?.approved ?? null, had?.ends_on), to: say(i.approved, i.ends_on) } }); await (await import('../intake/restricted.js')).placeWaiting(ctx.agency); return { ok: true };
   },
 });
 
@@ -313,7 +318,7 @@ defineAction({
 export async function endApprovals(agencyId: string, today: string): Promise<number> {
   const done = await query<{ tag: SensitiveTag; role_id: string | null; user_id: string | null; ends_on: string; decided_by: string; name: string | null }>(`update tag_approval t set ended_at = $3 where t.agency_id = $1 and t.ended_at is null and t.ends_on < $2::date
     returning t.tag, t.role_id, t.user_id, t.ends_on::text as ends_on, t.decided_by, coalesce((select name from role where id = t.role_id), (select name from "user" where id = t.user_id)) as name`, [agencyId, today, now()]);
-  if (!done.length) return 0; const system = await systemCtx(agencyId); await (await import('../intake/restricted.js')).placeWaiting(system.agency);
+  const system = await systemCtx(agencyId); if (!done.length) { await (await import('../tasks/sensitive.js')).placeTasks(system); return 0; } await (await import('../intake/restricted.js')).placeWaiting(system.agency);
   for (const d of done) await audit({ agencyId, userId: null, userName: null, action: 'security', object: 'agency', recordId: agencyId, summary: `Access to the tag ${SENSITIVE_TAGS[d.tag]} for ${d.name ?? 'a former staff member'} ended on its end date`, changes: { access: { from: `Approved through ${d.ends_on}`, to: 'No decision' } } });
   const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and (user_id = any($2::text[]) or role_id = any($3::uuid[]))`, [agencyId, done.map((d) => d.user_id).filter(Boolean), done.map((d) => d.role_id).filter(Boolean)]);
   // Neutral: which tag it was is read on the page, not in a notice.

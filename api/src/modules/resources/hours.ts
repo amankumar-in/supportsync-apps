@@ -28,3 +28,25 @@ export function hoursWords(h: Hours | null | undefined, lang: 'en' | 'es' = 'en'
   for (const d of DAYS) { const words = said(d); const last = groups.at(-1); if (!words) continue; if (last && last.words === words && DAYS.indexOf(last.until) === DAYS.indexOf(d) - 1) last.until = d; else groups.push({ from: d, until: d, words }); }
   return groups.map((g) => `${g.from === g.until ? SHORT[lang][g.from] : `${SHORT[lang][g.from]}${to}${SHORT[lang][g.until]}`} ${g.words}`).join('; ');
 }
+
+const DAY_WORDS: Record<string, Day> = Object.fromEntries(DAYS.flatMap((d) => [[d, d], [DAY_NAME[d].toLowerCase(), d], [`${d}s`, d]])); Object.assign(DAY_WORDS, { tues: 'tue', weds: 'wed', thur: 'thu', thurs: 'thu', m: 'mon', t: 'tue', w: 'wed', th: 'thu', f: 'fri', sa: 'sat', su: 'sun' });
+/** A time without AM or PM: before 7 an opening time, and before 8 a closing time, means the afternoon. */
+function clockOf(text: string, closing: boolean): string | null {
+  const m = /^(\d{1,2})(?::?(\d{2}))?\s*(a|p)?\.?(?:m\.?)?$/i.exec(text.trim()); if (/^noon$/i.test(text.trim())) return '12:00'; if (!m) return null; let h = Number(m[1]); const min = m[2] ?? '00'; if (h > 23 || Number(min) > 59) return null;
+  const half = m[3]?.toLowerCase(); if (half) { if (h > 12 || h < 1) return null; h = (h % 12) + (half === 'p' ? 12 : 0); } else if (h && h < (closing ? 8 : 7) && !/^0/.test(m[1]!)) h += 12; return `${String(h).padStart(2, '0')}:${min}`;
+}
+/** Hours as people type them in a spreadsheet: "Mon-Fri 9am-5pm; Sat 9-12", "24/7". Null when they cannot be read for certain: they are then kept as words. */
+export function readHours(given: string): Hours | null {
+  const all = given.toLowerCase().replace(/[–—]/g, '-').trim(); if (/^(24\s*\/\s*7|24 hours(,? (every ?day|7 days( a week)?))?|open 24 hours)\.?$/.test(all)) return { always: true }; const days: NonNullable<Hours['days']> = {};
+  for (const part of all.split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
+    const m = /^((?:[a-z]+\.?(?:\s*(?:-|to|through|,|&|and)\s*)?)+)[\s:]+(\d.*|closed|noon.*)$/.exec(part); if (!m) return null; const set: Day[] = [];
+    for (const bit of m[1]!.split(/\s*(?:,|&|\band\b)\s*/).filter(Boolean)) {
+      if (/^(daily|every ?day)$/.test(bit.trim())) { set.push(...DAYS); continue; } if (/^weekdays$/.test(bit.trim())) { set.push(...DAYS.slice(0, 5)); continue; } if (/^weekends$/.test(bit.trim())) { set.push('sat', 'sun'); continue; }
+      const ends = bit.split(/\s*(?:-|\bto\b|\bthrough\b)\s*/).map((x) => DAY_WORDS[x.replace('.', '').trim()]); if (ends.length > 2 || ends.some((d) => !d)) return null; const [a, b] = [DAYS.indexOf(ends[0]!), DAYS.indexOf(ends.at(-1)!)]; if (b < a) return null; set.push(...DAYS.slice(a, b + 1));
+    }
+    if (m[2] === 'closed') continue; const spans: Array<[string, string]> = [];
+    for (const span of m[2]!.split(/\s*(?:,|&|\band\b)\s*/)) { const [from, to, more] = span.split(/\s*(?:-|\bto\b)\s*/); if (!from || !to || more) return null; const b = clockOf(to, true); let a = clockOf(from, false); if (a && b && a >= b && !/[ap]/.test(from)) a = null; if (!a || !b || b <= a) return null; spans.push([a, b]); }
+    for (const d of set) days[d] = [...(days[d] ?? []), ...spans].sort((x, y) => x[0].localeCompare(y[0]));
+  }
+  const read: Hours = { days }; return Object.keys(days).length && !hoursProblem(read) ? read : null;
+}

@@ -7,7 +7,9 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
+import { fieldError } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
+import { confirmedRoute } from '../partners/agreements.js';
 import { logEvent, todayOf } from '../clinical/common.js';
 import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
@@ -24,7 +26,7 @@ import { letterheadOf } from '../setup/brand.js';
 export type OutFormat = 'ccda' | 'fhir' | 'pdf';
 export const keyOf = (e: Entry) => `${e.kind}:${e.id}`;
 export interface Recipient { kind: 'member' | 'other'; name?: string | null; organization_id?: string | null; care_team_member_id?: string | null; out_of_state?: boolean; purpose?: string | null }
-export interface SendInput { kinds: Kind[]; from?: string | null; to?: string | null; recipient: Recipient; /** Kinds of information staff corrected, by entry. */ categories?: Record<string, DisclosureCategory>; left_out?: string[]; format: OutFormat; route?: string | null; note?: string | null }
+export interface SendInput { kinds: Kind[]; from?: string | null; to?: string | null; recipient: Recipient; /** Kinds of information staff corrected, by entry. */ categories?: Record<string, DisclosureCategory>; left_out?: string[]; format: OutFormat; route?: string | null; /** Which confirmed address or number, when there is more than one. */ route_id?: string | null; note?: string | null }
 
 /** Every record of a minor who consents to their own care needs the minor's own release, whatever the entry says. */
 export function asMinorConsent(s: Summary, minor: boolean): Summary {
@@ -79,7 +81,7 @@ export function summaryText(s: Summary, kinds: Kind[], label: (list: string, val
 
 export async function render(ctx: Ctx, memberId: string, summary: Summary, kinds: Kind[], format: OutFormat, base: string, range: { from: string | null; to: string } ): Promise<{ data: Buffer; mime: string; ext: string }> {
   const label = await labeller(ctx.agency.id); const sender = senderOf(ctx); const at = now();
-  if (format === 'pdf') return { data: Buffer.from(await textToPdf({ title: summary.title, agencyName: sender.name, letterhead: await letterheadOf(ctx.agency), body: summaryText(summary, kinds, label, sender) })), mime: 'application/pdf', ext: 'pdf' };
+  if (format === 'pdf') return { data: Buffer.from(await textToPdf({ title: summary.title, agencyName: sender.name, letterhead: await letterheadOf(ctx.agency, { paper: 'records' }), body: summaryText(summary, kinds, label, sender) })), mime: 'application/pdf', ext: 'pdf' };
   if (format === 'ccda') return { data: Buffer.from(writeCcda(summary, new Set(kinds), { documentId: randomUUID(), at, sender, author: ctx.user.id === 'system' ? null : { name: ctx.user.name }, labels: label, from: range.from, to: range.to }), 'utf8'), mime: 'application/xml', ext: 'xml' };
   const o: OutOptions = { base, memberId, sender, labels: label, at, notice: summary.notice, corrections: summary.corrections }; const all = resourcesOf(summary, o);
   return { data: Buffer.from(JSON.stringify(bundleOf('collection', [...all, provenanceOf(all, o, randomUUID())], o), null, 2), 'utf8'), mime: 'application/fhir+json', ext: 'json' };
@@ -88,6 +90,8 @@ export async function render(ctx: Ctx, memberId: string, summary: Summary, kinds
 export async function sendSummary(ctx: Ctx, memberId: string, input: SendInput, base: string) {
   const p = await prepare(ctx, memberId, input); if (!p.named) throw badRequest('Enter who receives the record.');
   if (!p.own && !input.recipient.purpose) throw badRequest('Choose the purpose.');
+  if (!p.own && !input.route) throw fieldError('route', 'Submission method is required.');
+  const routeId = p.own ? null : await confirmedRoute(ctx, { organizationId: input.recipient.organization_id, route: input.route!, routeId: input.route_id });
   const skip = new Set(input.left_out ?? []); const chosen = p.summary.entries.filter((e) => !skip.has(keyOf(e))); const refused = chosen.filter((e) => !p.verdict(e).allowed);
   if (refused.length) await keepRefusal(ctx, { memberId, recipientName: input.recipient.name, categories: [...new Set(refused.map((e) => String(e.category)))].filter((c) => c !== 'unsorted'), purpose: input.recipient.purpose, reason: [...new Set(refused.map((e) => p.verdict(e).reason))].filter(Boolean).join(' '), place: 'Health summary' });
   if (refused.length) throw forbidden(`${count(refused.length, 'entry', 'entries')} cannot be shared with this recipient. Leave ${refused.length === 1 ? 'it' : 'them'} out: ${refused.slice(0, 5).map((e) => e.name).join(', ')}${refused.length > 5 ? ', …' : ''}.`);
@@ -98,7 +102,7 @@ export async function sendSummary(ctx: Ctx, memberId: string, input: SendInput, 
   const who = p.own ? 'the member' : input.recipient.name?.trim() || 'the recipient';
   const name = `Health summary, ${dayWords(todayOf(ctx)).replace(/,/g, '')}.${file.ext}`;
   // Checked and logged before the file exists for anyone: a refusal here leaves nothing behind.
-  const logged = p.own ? null : await logDisclosure(ctx, { memberId, recipientName: input.recipient.name!.trim(), recipientOrganizationId: input.recipient.organization_id, careTeamMemberId: input.recipient.care_team_member_id, outOfState: input.recipient.out_of_state, purpose: input.recipient.purpose!, categories, description: `Health summary (${formatName}): ${parts}${input.from || input.to ? `, ${dayWords(input.from) || 'start'} to ${dayWords(input.to) || 'today'}` : ''}`, route: input.route, files: [{ name, sha256: shaOf(file.data) }], part2Notice: Boolean(part2), place: 'Health summary' });
+  const logged = p.own ? null : await logDisclosure(ctx, { memberId, recipientName: input.recipient.name!.trim(), recipientOrganizationId: input.recipient.organization_id, careTeamMemberId: input.recipient.care_team_member_id, outOfState: input.recipient.out_of_state, purpose: input.recipient.purpose!, categories, description: `Health summary (${formatName}): ${parts}${input.from || input.to ? `, ${dayWords(input.from) || 'start'} to ${dayWords(input.to) || 'today'}` : ''}`, route: input.route, routeId, files: [{ name, sha256: shaOf(file.data) }], part2Notice: Boolean(part2), place: 'Health summary' });
   const document = await createDocumentFromBuffer(ctx, file.data, { name, mime: file.mime, category: 'clinical', memberId, description: `Sent to ${who}`, sensitive: chosen.some((e) => e.sensitive || !['general_medical', 'health_insurance', 'mental_health', 'housing'].includes(String(e.category))), documentDate: todayOf(ctx), kind: 'generated', source: 'health_summary', text: null });
   await logEvent(ctx, 'member', p.member, 'export', `Health summary made for ${who}: ${count(chosen.length, 'entry', 'entries')}, ${formatName}${Object.keys(input.categories ?? {}).length ? `; kind of information corrected on ${count(Object.keys(input.categories!).length, 'entry', 'entries')}` : ''}`);
   return { document: { id: document.id, name: document.name }, disclosure: logged ? { id: logged.disclosure.id, number: logged.disclosure.number ?? null } : null, entries: chosen.length };

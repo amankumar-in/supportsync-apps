@@ -1,19 +1,24 @@
 // A program's own page: what it is, its rules by health plan, the services the agency may give, and its places. Precedent: a program record in Salesforce Health Cloud and a
 // program setup page in CaseWorthy, where rules, services and enrollment capacity stand beside the program's details.
+import { lazy, Suspense } from 'react';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Status } from '../../ui/Page';
-import { registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerListAction, registerRecordExtras, registerRecordLayout } from '../registry';
 import { Capacity } from './Capacity';
 import { CaseStatuses } from './CaseStatuses';
 import { CaseWork } from './case/CaseWork';
 import { CloseAfterDenial } from './case/Decisions';
 import { Rules } from './Rules';
 import { Services } from './Services';
+import { StarterPrograms } from './StarterPrograms';
 import '../../styles/programs.css';
 
 function Standing({ program }: { program: RecordRow }) { const { field, option } = useMeta(); const o = option(field('program', 'status')?.picklist ?? '', program.status); return o ? <Status tone={program.status === 'active' ? 'good' : 'none'}>{o.label}</Status> : null; }
 
+const Paper = lazy(() => import('../setup/PlaceLetterhead').then((m) => ({ default: m.PlaceLetterhead })));
+const PlaceLetterhead = (p: { place: 'site' | 'program'; id: string }) => <Suspense fallback={null}><Paper {...p} /></Suspense>;
+registerListAction('program', () => <StarterPrograms />);
 registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }] }));
 registerRecordExtras('authorization', (record) => ({ actions: <CloseAfterDenial authorization={record} /> }));
 registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Standing program={record} />, shown: ['capacity'] }, tabs: [
@@ -21,8 +26,10 @@ registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Stand
   { key: 'statuses', label: 'Case statuses', ownWork: true, children: <CaseStatuses programId={record.id} /> },
   ...(can('program_service.view') ? [{ key: 'services', label: 'Services', ownWork: true, children: <Services programId={record.id} /> }] : []),
   ...(can('episode.view') ? [{ key: 'capacity', label: 'Capacity', ownWork: true, children: <Capacity record={record} /> }] : []),
+  ...(can('setup.agency') ? [{ key: 'letterhead', label: 'Letterhead', ownWork: true, children: <PlaceLetterhead place="program" id={record.id} /> }] : []),
 ] }));
 registerRecordLayout('program', [
   { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'rules', label: 'Rules', tabs: ['rules'] }, { key: 'statuses', label: 'Case statuses', tabs: ['statuses'] }, { key: 'services', label: 'Services', tabs: ['services'] }, { key: 'capacity', label: 'Capacity', tabs: ['capacity'] },
-  { key: 'cases', label: 'Cases', tabs: ['rel-episode-program_id'] }, { key: 'referrals', label: 'Referrals', tabs: ['rel-referral-program_id'] }, { key: 'history', label: 'History', tabs: ['history'] },
+  { key: 'cases', label: 'Cases', tabs: ['rel-episode-program_id'] }, { key: 'referrals', label: 'Referrals', tabs: ['rel-referral-program_id'] }, { key: 'letterhead', label: 'Letterhead', tabs: ['letterhead'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
+registerRecordExtras('site', (record, _def, can) => (can('setup.agency') ? { tabs: [{ key: 'letterhead', label: 'Letterhead', ownWork: true, children: <PlaceLetterhead place="site" id={record.id} /> }] } : {}));

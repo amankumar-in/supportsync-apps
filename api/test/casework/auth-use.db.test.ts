@@ -27,6 +27,13 @@ describe.skipIf(!url)('authorization use', () => {
   }, 120_000);
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
+  it('puts a task made on an authorization under its member, and lists it there (TASK-006)', async () => {
+    const p = await person(); const a = await authorization(p, { start_date: '2026-12-01', end_date: '2027-06-30', units_authorized: 10 });
+    const task = await engine.createRecord(cm, 'task', { subject: 'ZZTEST ask the plan about the units', authorization_id: a.id });
+    expect(task).toMatchObject({ member_id: p.member, authorization_id: a.id });
+    expect((await engine.listRecords(cm, 'task', { filters: [{ field: 'authorization_id', op: 'eq', value: a.id }] })).records.map((t) => t.id)).toContain(task.id);
+  });
+
   it('names the state people work from, the run-out day and an unusual number', () => {
     const f = { status: 'approved', start: '2026-10-01', end: '2027-03-31', approved: 100, used: 10, renewalSent: false, renewed: false }; const s = (x: object) => use.authState({ ...f, ...x }, '2026-12-20', { percent: 80, days: 30 });
     expect([s({}), s({ used: 80 }), s({ used: 100 }), s({ end: '2027-01-10' }), s({ end: '2027-01-10', renewed: true }), s({ end: '2026-12-19' }), s({ end: '2026-12-19', renewalSent: true }), s({ start: '2027-01-01' }), s({ approved: null, used: 500 }), s({ status: 'pended' })]).toEqual(['active', 'low_units', 'used_up', 'ending', 'active', 'expired', 'lapsed', 'future', 'active', 'more_info']);
@@ -42,7 +49,7 @@ describe.skipIf(!url)('authorization use', () => {
     expect((await flags(p.member))[1]).toMatchObject({ state: 'linked', authorization_id: a.id }); expect(await read('service_line', late.id)).toMatchObject({ authorization_id: a.id, auth_counted: true }); expect((await read('authorization', a.id)).units_used).toBe(1); expect(await reasons(late.id)).not.toContain('authorization');
     expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'authflag:%:open'`, [admin.agency.id, p.member]))[0]!.n).toBe(2);
     // The plan's own answer clears the other one. A care manager may not decide that.
-    await expect(act(cm, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' })).rejects.toThrow('A supervisor or billing staff'); await act(sup, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' }); expect(await reasons(early.id)).not.toContain('no_authorization'); expect((await flags(p.member))[0]).toMatchObject({ state: 'cleared' });
+    await expect(act(cm, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' })).rejects.toThrow('A supervisor or biller must clear this flag'); await act(sup, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' }); expect(await reasons(early.id)).not.toContain('no_authorization'); expect((await flags(p.member))[0]).toMatchObject({ state: 'cleared' });
     // A service inside the approved period from the start needs no flag.
     const next = await service(p, '2026-12-18'); expect((await flags(p.member)).filter((f) => f.service_line_id === next.id)).toEqual([]); expect(await read('service_line', next.id)).toMatchObject({ authorization_id: a.id });
   });
@@ -67,7 +74,7 @@ describe.skipIf(!url)('authorization use', () => {
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
     const { syncHolds } = await import('../../src/modules/planforms/holds.js');
     const p = await person();
-    const record = { id: '00000000-0000-4000-8000-000000000200', created_by: admin.user.id } as never;
+    const record = { id: crypto.randomUUID(), created_by: admin.user.id } as never;
     await syncHolds(admin, record, { title: 'ZZTEST form' } as never, { member: { id: p.member }, episode: null } as never, [{ code: 'unverified_plan', reason: 'Coverage with this plan is not verified', clears: 'Run an eligibility check' }]).catch((e) => { if (!/form_hold/.test(String(e))) throw e; });
     const made = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and member_id = $2 and source_key like 'form_hold%' order by source_key`, [admin.agency.id, p.member]);
     expect(made.map((t) => t.source_key.split(':')[0])).toContain('form_hold');

@@ -13,17 +13,17 @@ interface Figures {
   days: number; received: number; opened: number; minutes_to_open: number | null; escalated: number; texts_sent: number; texts_blocked: number;
   blocked_reasons: Array<{ reason: string; n: number }>; opt_outs: number; opt_out_percent: number | null; stop_minutes: number | null; stop_longest: number | null;
 }
-const span = (minutes: number | null) => (minutes === null ? 'No data' : minutes < 1 ? 'At once' : minutes < 90 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`);
+const span = (minutes: number | null) => (minutes === null ? 'No data' : minutes < 1 ? 'Immediately' : minutes < 90 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`);
 interface Line { name: string; value: string | number; note: string }
 const lines = (f: Figures): Line[] => [
   { name: 'Median time to first opening', value: span(f.minutes_to_open), note: `${f.opened} of ${f.received} incoming messages opened by staff` },
-  { name: 'Conversations escalated', value: f.escalated, note: 'The reply target passed' },
-  { name: 'Texts sent', value: f.texts_sent, note: 'Texts that left' },
+  { name: 'Conversations escalated', value: f.escalated, note: 'Past reply target' },
+  { name: 'Texts sent', value: f.texts_sent, note: 'Texts that left SupportSync' },
   { name: 'Texts blocked', value: f.texts_blocked, note: 'Stopped by a sending rule' },
   { name: 'Opt-outs', value: f.opt_outs, note: 'STOP and other requests to stop texts' },
   { name: 'Opt-out rate', value: f.opt_out_percent === null ? 'No data' : `${f.opt_out_percent}%`, note: 'Of the numbers texted' },
-  { name: 'Median time from STOP to applied', value: span(f.stop_minutes), note: 'The target is at once' },
-  { name: 'Longest time from STOP to applied', value: span(f.stop_longest), note: 'The slowest one' },
+  { name: 'Median time to apply STOP', value: span(f.stop_minutes), note: 'Target: immediately' },
+  { name: 'Longest time to apply STOP', value: span(f.stop_longest), note: 'Slowest' },
 ];
 const PERIODS = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }, { value: 365, label: '1 year' }];
 
@@ -35,11 +35,11 @@ export function FiguresPage() {
   const f = figures.data;
   return (
     <Page>
-      <Head title="Message figures" tab="Message figures" actions={<Segmented aria-label="Period" options={PERIODS} value={days} onChange={setDays} />} />
+      <Head title="Messaging metrics" tab="Messaging metrics" actions={<Segmented aria-label="Period" options={PERIODS} value={days} onChange={setDays} />} />
       {!f ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <DataTable<Line> rowKey="name" opens={null} pagination={false} dataSource={lines(f)}
-            columns={[{ title: 'Figure', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Value', dataIndex: 'value', align: 'right', width: 110 }, { title: 'What it counts', dataIndex: 'note' }]} />
+            columns={[{ title: 'Metric', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Value', dataIndex: 'value', align: 'right', width: 110 }, { title: 'Definition', dataIndex: 'note' }]} />
           <Typography.Title level={2} className="msg-figures-title">Why texts were blocked</Typography.Title>
           <DataTable<Figures['blocked_reasons'][number]> rowKey="reason" opens={null} pagination={false} dataSource={f.blocked_reasons} locale={{ emptyText: 'No blocked texts' }}
             columns={[{ title: 'Reason', dataIndex: 'reason' }, { title: 'Texts', dataIndex: 'n', align: 'right', width: 90 }]} />

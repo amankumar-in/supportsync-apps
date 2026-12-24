@@ -1,5 +1,7 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { optionsIn, screenLanguage } from '../setup/translations.js';
+import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
@@ -22,7 +24,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, getRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
@@ -347,7 +349,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),
@@ -417,7 +419,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 /** A person who cannot read the electronic documents terms, and whose device cannot read them aloud, asks to hear them (PORT-105). */
 export async function askTermsCall(view: View) {
   noPreview(view);
-  const task = await followUp(view, 'Call the member about electronic documents', `The member asks to hear the terms for electronic documents in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
+  const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   return { ok: true };
 }
@@ -467,11 +469,11 @@ export async function flagOverdueTodos(): Promise<number> {
 export interface TodoRow {
   id: string; agency_id: string; member_id: string; kind: string; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; only_member: boolean;
   /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
-  response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
+  response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null }; /** Finished by staff with the member. */ method?: 'in_person' | 'phone'; present?: string } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
-  episode_id: string | null; fact: TodoFact | null; notice: TodoNotice | null; call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
+  episode_id: string | null; fact: TodoFact | null; source_task_id: string | null; notice: TodoNotice | null; call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
 }
-const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at, notice, episode_id, fact`;
+const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at, notice, episode_id, fact, source_task_id`;
 
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
@@ -543,6 +545,7 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_account_id = $5, responded_as = $6, responded_name = $7, return_reason = null, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, view.agency.id, JSON.stringify(response), at, view.account?.id ?? null, actorKind(view), view.actorName]);
+  if (todo.source_task_id) await onSourceTask(view.agency.id, todo.source_task_id, `Member reported, not verified: “${todo.title}”`, [response.choice, response.text, response.file ? `File: ${response.file.name}` : null].filter(Boolean).join(' · '), null, response.file?.document_id);
   // Answering settles the call and the chase. What was sent then reaches a person: "needs change" at once (PORT-077),
   // an answer or a file to be checked. Ticking "I have read this" leaves nothing to check.
   const staffSide = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
@@ -732,7 +735,7 @@ export async function markMessagesRead(view: View, proven = true) {
 const LANGUAGE_CODES: Record<string, string> = { en: 'english', es: 'spanish' };
 
 /** The languages a member can ask to be called in: the agency's own list. */
-export const languageChoices = async (agencyId: string) => (await picklistOptions(agencyId, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+export const languageChoices = async (agencyId: string, lang?: 'en' | 'es') => (await optionsIn(agencyId, 'language', screenLanguage(lang))).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, own: o.own }));
 /** Reading in the app's language also sets what documents come in, unless the member reads another language on paper. */
 const readingWith = (lang: 'en' | 'es', now: string | null) => ([null, '', 'english', 'spanish'].includes(now) ? (lang === 'es' ? 'spanish' : 'english') : now);
 
@@ -754,7 +757,7 @@ export async function getPrefs(view: View) {
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
     discreet: m.discreet_notices === true, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id),
+    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id, view.lang),
   };
 }
 
@@ -776,6 +779,13 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (typeof input.unsafe_to_text === 'boolean') patch.unsafe_to_text = input.unsafe_to_text;
   if (input.notices) patch.notices_off = withChoices(m.notices_off, input.notices);
+  // Under a safety hold only staff change how the member is reached (PLAT-161). Making it safer stays possible: quieter words, and a number marked as unsafe.
+  if (m.safety_hold) {
+    const had: Record<string, unknown> = { ...m, quiet_start: m.quiet_start?.slice(0, 5) ?? null, quiet_end: m.quiet_end?.slice(0, 5) ?? null };
+    const reaches = ['ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'quiet_start', 'quiet_end', 'notices_off'].some((k) => k in patch && JSON.stringify(patch[k] || null) !== JSON.stringify(had[k] || null) && !(k === 'ok_text' && patch[k] === false && input.unsafe_to_text))
+      || (input.safe_number !== undefined && (input.safe_number ? normalizePhone(input.safe_number) : null) !== (m.safe_phone ?? null)) || (input.unsafe_to_text === false && m.unsafe_to_text === true) || (input.discreet === false && m.discreet_notices === true);
+    if (reaches) throw badRequest((await import('./profile.js')).callToChange(view.lang));
+  }
   if (typeof input.discreet === 'boolean') patch.discreet_notices = input.discreet;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if (input.safe_number !== undefined) { const phone = input.safe_number ? normalizePhone(input.safe_number) : null; if (input.safe_number && !phone) throw badRequest(view.lang === 'es' ? 'Escriba un número de teléfono de 10 dígitos.' : 'Enter a 10-digit phone number.'); patch.safe_phone = phone; }
@@ -862,7 +872,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     [contact = null] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.contact_id, memberId]);
     if (!contact) throw notFound('Family or helper');
     const [grant] = await query(`select 1 from portal_grant where agency_id = $1 and contact_id = $2 and revoked_at is null`, [ctx.agency.id, contact.id]);
-    if (!grant) throw badRequest('Record what this helper may see first. An invitation can only be made for a helper with a grant.');
+    if (!grant) throw badRequest('Record what this helper may see first. You can invite only a helper who has a grant.');
   } else {
     if (!member.date_of_birth) throw badRequest('Add the member’s date of birth first.');
     if (!memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age)) throw badRequest(`A member under ${settings.min_member_age} does not get a sign-in of their own. Invite a parent or guardian as a helper instead.`);
@@ -938,7 +948,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (!member) throw expiredLink();
   // The member's password or passkey is made only on their own phone or computer (PORT-010).
   if (invite.kind === 'assisted' && onStaffDevice) throw badRequest('This link is for the member’s own phone or computer. Scan the code with it.');
-  if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
+  if (input.accept_terms !== true) throw badRequest('Please check the box to agree before you continue.');
   const askDob = invite.kind === 'link' && !invite.contact_id;
   if (askDob || invite.code_hash) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
@@ -948,7 +958,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
     if (codeOk && (!askDob || (input.date_of_birth && input.date_of_birth === member.date_of_birth))) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
     else {
       if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
-        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
+        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered incorrectly too many times, so the invitation no longer works. Check with the member before creating a new one.');
         throw expiredLink();
       }
       throw badRequest(askDob ? 'The code or the date of birth does not match. Check them and try again.' : 'That code does not match. Check it and try again.');
@@ -965,7 +975,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
 
   // One invitation, one account: it is used up before the account is made, and given back when that fails.
   const claim = async () => { if (!(await query(`update portal_invite set used_at = $2 where id = $1 and used_at is null and revoked_at is null returning id`, [invite.id, now()])).length) throw expiredLink(); };
-  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Invitation could not be given back')); throw e; };
+  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Couldn’t restore the invitation')); throw e; };
   let [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [email]);
   if (user) {
     // An existing sign-in is linked only by the person who holds it: they must be signed in with it right now.
@@ -1040,7 +1050,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
     `select t.id, t.name, t.todo_kind, t.subject as title, t.body, exists (select 1 from o_message_template v where v.variant_of_id = t.id and v.agency_id = t.agency_id and v.language = 'spanish' and v.approved and v.deleted_at is null and coalesce(v.active, true)) as spanish
        from o_message_template t where t.agency_id = $1 and t.channel = 'todo' and t.variant_of_id is null and t.deleted_at is null and coalesce(t.active, true) and (coalesce(t.scope, 'team') = 'team' or t.owner_id = $2) order by t.name`, [ctx.agency.id, ctx.user.id]);
   const rule = (key: string) => settings.todo_rules?.[key];
-  const usable = (key: string) => !rule(key)?.roles?.length || rule(key)!.roles!.includes(ctx.role.id);
+  const usable = (key: string) => !rule(key)?.roles?.length || heldIds(ctx).some((r) => rule(key)!.roles!.includes(r));
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
     member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, account_kind: member.date_of_birth ? (memberMayHaveAccount(member.date_of_birth, today, 18) ? 'adult' : age ? 'teen' : null) : null, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
@@ -1078,7 +1088,7 @@ export async function revokeInvite(ctx: Ctx, inviteId: string) {
 
 /** Staff close a member's app access with a recorded reason. Reopening needs a new invitation with an identity check. */
 export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
-  if (!reason.trim()) throw badRequest('Write why access is being closed.');
+  if (!reason.trim()) throw badRequest('Reason for closing access is required.');
   const at = now();
   const rows = await query<{ id: string; user_id: string }>(`update portal_account set status = 'closed', closed_at = $3, closed_by = $4, closed_reason = $5 where agency_id = $1 and member_id = $2 and status = 'active' returning id, user_id`, [ctx.agency.id, memberId, at, ctx.user.id, clip(reason, 500)]);
   if (!rows.length) throw notFound('Member website access');
@@ -1115,7 +1125,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   const contactId = existing?.contact_id ?? input.contact_id;
   const [contact] = await query<ContactRow & { linked_member_id: string | null }>(`select ${CONTACT_COLUMNS}, linked_member_id from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, contactId ?? null, memberId]);
   if (!contact) throw fieldError('contact_id', 'Choose a person from the member’s family and helpers.');
-  if (contact.linked_member_id === memberId) throw fieldError('contact_id', 'This helper record is the member’s own. A person is not their own helper.');
+  if (contact.linked_member_id === memberId) throw fieldError('contact_id', 'This is the member’s own record. A member can’t be their own helper.');
   const scopes = [...new Set((input.scopes ?? existing?.scopes ?? []).filter(isScope))];
   if (!scopes.length) throw fieldError('scopes', 'Choose at least one thing this helper may see.');
   const ceiling = scopeCeiling(contact);
@@ -1128,7 +1138,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   const age = ageOn(member.date_of_birth, today);
   if (basis === 'parent_guardian_of_minor' && emancipatedOf(member, todayIn(ctx.agency.timezone))) throw fieldError('basis', 'This member is emancipated, so a parent’s or guardian’s grant does not apply. They may choose a helper themselves.');
   if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
-  if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older. A parent’s or guardian’s grant ends at 18. For an adult choose Conservator, Court order or Chosen by the member.');
+  if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older, so a parent’s or guardian’s grant no longer applies. Choose Conservator, Court order, or Chosen by the member.');
   if (basis === 'member_choice') {
     if (age! < 18) throw fieldError('basis', 'A member under 18 cannot choose a helper. Choose the parent’s or guardian’s basis, or a court order.');
     if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw fieldError('basis', `Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`);
@@ -1144,13 +1154,13 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (contact.valid_until && expires > contact.valid_until) throw fieldError('expires_on', `This helper’s authority on record ends on ${formatDay(contact.valid_until)}. The grant cannot end later than that.`);
   const settings = portalSettings(ctx.agency);
   const proof = clip(input.proof ?? existing?.proof ?? '', 1000) || (basis === 'member_choice' ? 'The member’s signed release of information' : '');
-  if (!proof) throw fieldError('proof', `Say what you checked. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
+  if (!proof) throw fieldError('proof', `Description of what you checked is required. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
 
   // The Episodes named (none: every Episode that is not sensitive). A sensitive one is named only by an adult who chose the helper and permitted it.
   const episodes = [...new Set(input.episodes ?? existing?.episodes ?? [])];
   if (episodes.length) {
     const own = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and id = any($3::uuid[])`, [ctx.agency.id, memberId, episodes]);
-    if (own.length !== episodes.length) throw fieldError('episodes', 'Choose Episodes of this member.');
+    if (own.length !== episodes.length) throw fieldError('episodes', 'Choose this member’s episodes.');
     const sensitive = await sensitiveEpisodes(ctx.agency.id, memberId);
     for (const id of episodes) {
       const info = sensitive.get(id);
@@ -1193,14 +1203,14 @@ export async function approveGrant(ctx: Ctx, memberId: string, grantId: string) 
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3 and g.revoked_at is null`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   if (grant.approved_at) throw conflict('This grant is already approved.');
-  if (grant.checked_by === ctx.user.id) throw forbidden('You checked the proof. Another person approves it.');
+  if (grant.checked_by === ctx.user.id) throw forbidden('You checked the proof, so someone else must approve it.');
   await approveAsked(ctx, grant.contact_id);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'grant_approved', detail: { grant: grantId } });
   return { ok: true };
 }
 
 export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
-  if (!reason.trim()) throw badRequest('Write why this grant is ending.');
+  if (!reason.trim()) throw badRequest('Reason for ending the grant is required.');
   const rows = await query<{ member_id: string; contact_id: string }>(`update portal_grant set revoked_at = $3, revoked_by = $4, revoked_by_name = $5, revoked_reason = $6, updated_at = $3 where agency_id = $1 and id = $2 and revoked_at is null returning member_id, contact_id`, [ctx.agency.id, grantId, now(), ctx.user.id, ctx.user.name, clip(reason, 500)]);
   if (!rows.length) throw notFound('Grant');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: rows[0]!.member_id, summary: 'Ended a helper’s grant in the member website', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
@@ -1279,20 +1289,27 @@ async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string;
   return same ? { title: es.subject.trim(), question: asks ? es.body.trim() : null, detail: asks ? null : es.body.trim() } : null;
 }
 
-export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null; episode_id?: string | null; fact?: string | null; /** The words are Spanish: staff wrote or checked them in Spanish. */ in_spanish?: { title: string }; /** The work it stands for (clinical/plan-work.ts). */ source_key?: string | null }) {
+/** What happens to a to-do is told on the staff task it was made from, with the file the member sent (TASK-205, TASK-220). */
+async function onSourceTask(agencyId: string, taskId: string, subject: string, body: string | null | undefined, userId: string | null, documentId?: string | null): Promise<void> {
+  const at = now();
+  await query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1, 'task', $2, 'note', $3, $4, $5, $6, $5, $5)`, [agencyId, taskId, subject.slice(0, 300), body ?? null, at, userId]);
+  if (documentId) await query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1, $2, 'task', $3, $4) on conflict do nothing`, [agencyId, documentId, taskId, at]);
+}
+
+export async function createTodo(ctx: Ctx, memberId: string, input: { /** The staff task it was made from. */ task_id?: string | null; kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null; episode_id?: string | null; fact?: string | null; /** The words are Spanish: staff wrote or checked them in Spanish. */ in_spanish?: { title: string }; /** The work it stands for (clinical/plan-work.ts). */ source_key?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   if (!(TODO_KINDS as readonly string[]).includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
   const title = clip(input.title, 160);
-  if (!title) throw badRequest('Write a short title the member will see.');
+  if (!title) throw badRequest('Short title (the member sees it) is required.');
   const question = clip(input.question, 1000) || null;
   const asks = input.kind === 'answer' || input.kind === 'confirm' || input.kind === 'rsvp';
-  if (asks && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : input.kind === 'rsvp' ? 'Write what the member is asked to come to or agree to.' : 'Write what the member should confirm.');
+  if (asks && !question) throw badRequest(input.kind === 'answer' ? 'Question is required.' : input.kind === 'rsvp' ? 'Description of what the member is asked to attend or agree to is required.' : 'Description of what the member should confirm is required.');
   const detail = clip(input.detail, 2000) || null;
-  if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
+  if (input.kind === 'review' && !detail) throw badRequest('Write the text the member will read.');
   // A step of an approved care plan keeps the plan's own words.
   const used = input.template_id ? portalSettings(ctx.agency).todo_rules?.[input.template_id] : undefined;
-  if (used?.roles?.length && !used.roles.includes(ctx.role.id) && !input.source_key) throw forbidden('Your role may not send this template.');
+  if (used?.roles?.length && !heldIds(ctx).some((r) => used.roles!.includes(r)) && !input.source_key) throw forbidden('Your role may not send this template.');
   if (used?.due_days && input.due_on === undefined) input = { ...input, due_on: addDays(todayIn(ctx.agency.timezone), used.due_days) };
   if (portalSettings(ctx.agency).todo_templates_only && !input.source_key) {
     const standard = standardSpanish(input.kind, { title, question, detail });
@@ -1306,11 +1323,14 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   const fact = (TODO_FACTS as readonly string[]).includes(input.fact ?? '') ? input.fact as TodoFact : null;
   if (fact && input.kind !== 'confirm') throw badRequest('Only a to-do that asks the member to confirm can show what is on file.');
   if (fact && !(await verifiedFact(ctx.agency.id, memberId, fact))) throw badRequest(`The member’s ${fact === 'phone' ? 'phone number' : 'email'} is not confirmed, so it cannot be shown to them. Ask them what it is instead.`);
-  if (input.episode_id && !(await query(`select 1 from o_episode where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.episode_id, memberId])).length) throw badRequest('Choose an Episode of this member.');
+  if (input.episode_id && !(await query(`select 1 from o_episode where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.episode_id, memberId])).length) throw badRequest('Choose one of this member’s episodes.');
+  // Made from a staff task (TASK-205): it has to be a task of this member that the person may open.
+  if (input.task_id && (await getRecord(ctx, 'task', input.task_id)).member_id !== memberId) throw fieldError('task_id', 'Choose a task of this member.');
   const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : standardSpanish(input.kind, { title, question, detail });
   const at = now();
-  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
+  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key, source_task_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16) returning id`,
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null, input.task_id ?? null]);
+  if (input.task_id) await onSourceTask(ctx.agency.id, input.task_id, `Asked the member: “${title}”`, question ?? detail, ctx.user.id);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
@@ -1344,11 +1364,11 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
     for (const done of verified) await done(ctx, todo.id);
   } else if (action === 'return') {
     if (todo.status !== 'reported') throw badRequest('Only a response that was sent can be returned.');
-    if (!why) throw badRequest('Write the reason. The member will see it on the to-do.');
+    if (!why) throw badRequest('Reason is required. The member will see it on the to-do.');
     await query(`update portal_todo set status = 'returned', return_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else if (action === 'cancel') {
     if (['verified', 'done', 'cancelled'].includes(todo.status)) throw badRequest('This to-do is already closed.');
-    if (!why) throw badRequest('Write why this to-do is canceled.');
+    if (!why) throw badRequest('Cancellation reason is required.');
     await query(`update portal_todo set status = 'cancelled', cancel_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else {
     if (todo.status !== 'call_requested') throw badRequest('Only a to-do waiting for a call can be reopened.');
@@ -1363,16 +1383,28 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
 }
 
 /** Staff record the member's answer after a call or visit. It stays unverified until someone verifies it (PORT-244). */
-export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: string | null; choice?: string | null }) {
+/** Staff finish any to-do together with the member (TASK-214): how it was done and who was there are part of the record. It then waits to be verified like any other. */
+export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: string | null; choice?: string | null; method?: string | null; present?: string | null; document_id?: string | null }) {
   const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
   if (!todo) throw notFound('To-do');
   if (!todoCanRespond(todo)) throw badRequest('This to-do already has a response.');
-  if (todo.kind === 'upload') throw badRequest('Add the file from the member’s documents, then cancel this to-do with a note.');
-  const problem = responseProblem(todo.kind, { text: input.text, choice: input.choice });
+  if (input.method !== 'in_person' && input.method !== 'phone') throw fieldError('method', 'How it was done: choose in person or by phone.');
+  const present = clip(input.present, 200);
+  if (!present) throw fieldError('present', 'Who was there is required.');
+  let file: NonNullable<TodoRow['response']>['file'];
+  if (todo.kind === 'upload') {
+    if (!input.document_id) throw fieldError('document_id', 'Choose the file. Add it to the member’s documents first.');
+    await getRecord(ctx, 'document', input.document_id);
+    const [doc] = await query<{ name: string; mime: string; size: string; sha256: string }>(`select name, mime, size, sha256 from o_document where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.document_id, todo.member_id]);
+    if (!doc) throw fieldError('document_id', 'Choose a file of this member.');
+    file = { name: doc.name, mime: doc.mime, size: Number(doc.size), sha256: doc.sha256, document_id: input.document_id };
+  }
+  const problem = responseProblem(todo.kind, { text: input.text, choice: input.choice, hasFile: Boolean(file) });
   if (problem) throw badRequest(problem);
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_as = 'staff', responded_name = $5, updated_at = $4 where id = $1 and agency_id = $2`,
-    [todo.id, ctx.agency.id, JSON.stringify({ text: clip(input.text, 4000) || undefined, choice: input.choice || undefined }), at, ctx.user.name]);
+    [todo.id, ctx.agency.id, JSON.stringify({ text: clip(input.text, 4000) || undefined, choice: input.choice || undefined, method: input.method, present, file }), at, ctx.user.name]);
+  if (todo.source_task_id) await onSourceTask(ctx.agency.id, todo.source_task_id, `Answered with the member ${input.method === 'phone' ? 'by phone' : 'in person'}, not verified: “${todo.title}”`, [input.choice, clip(input.text, 4000), file ? `File: ${file.name}` : null, `Present: ${present}`].filter(Boolean).join(' · '), ctx.user.id, file?.document_id);
   // The call was made: that task is done. What was written down still waits to be verified.
   await closeTodoWork(ctx, todo.id, ['call', 'overdue', 'ask']);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_answered_by_staff', detail: { id: todo.id } });
@@ -1442,7 +1474,7 @@ export async function followUpUnusedInvites(agencyId?: string): Promise<void> {
           and not exists (select 1 from o_task t where t.agency_id = i.agency_id and t.source_key = 'invite_unused:' || i.id)`,
       [agency.id, now(), new Date(now().getTime() - 14 * 86_400_000)]);
     for (const invite of unused) await createTask(systemCtxFor(agency), { subject: invite.helper ? 'Follow up: the helper’s invitation was not used' : 'Follow up: the member website invitation was not used', member_id: invite.member_id, assignee_id: invite.lead ?? invite.created_by, due_date: todayIn(agency.timezone), source: 'Member website', source_key: `invite_unused:${invite.id}`,
-      description: 'The invitation ran out without being used. Ask whether help is wanted to set up, then send a new invitation by hand. It is not sent again by itself.' });
+      description: 'The invitation expired unused. Ask whether the member wants help with setup, then send a new invitation manually. It isn’t resent automatically.' });
   }
 }
 
@@ -1462,7 +1494,7 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
         where g.agency_id = $1 and g.revoked_at is null and g.basis = 'parent_guardian_of_minor' and m.date_of_birth <= ($2::date - interval '18 years')::date
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
     for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
-      description: 'Parent and guardian access to the member website has stopped. Ask the member who may be told about their care and by what means, and have the consents signed for a minor signed again by the member.' });
+      description: 'Parent and guardian access to the member website has ended. Ask the member who may be told about their care and how, and have the member re-sign consents that were signed for them as a minor.' });
     // A consent signed for a minor ends at 18: the adult member gets one to-do to sign again (PORT-006). The to-do names no form.
     const ended = await query<{ member_id: string }>(
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null

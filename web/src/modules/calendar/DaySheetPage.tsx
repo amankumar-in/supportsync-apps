@@ -36,6 +36,7 @@ function DaySheet() {
   const [group, setGroup] = useState<'time' | 'staff'>('time');
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
   const [q, setQ] = useState('');
+  const site = params.get('site');
   const phone = usePhone();
   const now = useNow();
   const host = useCalHost();
@@ -68,7 +69,7 @@ function DaySheet() {
   const coverage = (e: CalEvent) => {
     if (!e.member_id || e.kind !== 'appointment') return null;
     const c = cover.data?.members[e.member_id];
-    if (!c) return <Typography.Text type="secondary">Not checked</Typography.Text>;
+    if (!c) return <Typography.Text type="secondary">Unverified</Typography.Text>;
     const tag = c.status === 'active' ? <Tag color="green" variant="filled">Active</Tag> : c.status === 'inactive' ? <Tag color="red" variant="filled">Not active</Tag> : <Tag color="orange" variant="filled">Not found</Tag>;
     return (
       <Space size={4} wrap>
@@ -96,10 +97,17 @@ function DaySheet() {
     if (filter === 'in_session' && e.status !== 'in_session') return false;
     if (filter === 'done' && !['completed', 'no_show'].includes(e.status)) return false;
     if (filter === 'cancelled' && !(isCancelled(e) || e.status === 'rescheduled')) return false;
+    if (site && e.site_id !== site) return false;
     if (q.trim()) { const t = q.trim().toLowerCase(); return [e.title, e._labels?.member_id, e._labels?.staff_id, e._labels?.appointment_type_id].some((x) => x?.toLowerCase().includes(t)); }
     return true;
   });
   const waitingRoom = all.filter((e) => e.status === 'checked_in').sort((a, b) => (a.checked_in_at ?? '').localeCompare(b.checked_in_at ?? ''));
+
+  const byStaff = useMemo(() => {
+    const map = new Map<string, CalEvent[]>();
+    for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
+    return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
+  }, [shown, staffById]);
 
   const columns = [
     { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
@@ -107,16 +115,11 @@ function DaySheet() {
     { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
     { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
+    ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
     ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
     { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
-
-  const byStaff = useMemo(() => {
-    const map = new Map<string, CalEvent[]>();
-    for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
-    return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
-  }, [shown, staffById]);
 
   return (
     <CalPage
@@ -128,19 +131,20 @@ function DaySheet() {
           <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
         </Space.Compact>
         <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
+        {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
-          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
         />
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
-        {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv`}>Download</Button>}
+        {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
       </>}
     >
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
-      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'cancelled', 'cancelled']] as const).map(([key, label, f]) => ({
+      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
@@ -175,7 +179,7 @@ function DaySheet() {
           ))}
         </div>
       ) : (
-        <DataTable opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
+        <DataTable locale={{ emptyText: 'No appointments' }} opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
       )}
       {reschedule.dialog}
     </CalPage>

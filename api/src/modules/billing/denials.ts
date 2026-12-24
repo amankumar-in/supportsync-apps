@@ -11,7 +11,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
-import { billingPeople } from './payer-rules.js';
+import { billingPeople, payerDaysSql } from './payer-rules.js';
 import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, type BusinessCalendar } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { notify, systemCtx } from '../workflow/store.js';
@@ -90,7 +90,7 @@ export async function ways(ctx: Ctx, item: Row, steps?: StepRow[]): Promise<{ wa
   const todayIs = today(ctx);
   const done = (steps ?? await listSteps(ctx, String(item.id))).filter((s) => s.decision && s.decision_on);
   const lastDecision = done.length ? done[done.length - 1]!.decision_on! : received;
-  const none = contract ? `The contract ${String(contract.name ?? '')} has no rule entered for this.` : 'No contract is linked to this claim, so no rule is known.';
+  const none = contract ? `The contract ${String(contract.name ?? '')} has no rule entered for this.` : 'No contract is linked to this claim, so there\'s no rule to apply.';
   const from = (label: string, date: string | null) => (date ? `${label} ${plain(date)}` : '');
   const out: Way[] = [];
   const cm = pos(contract?.correction_months); const cd = pos(contract?.correction_days);
@@ -147,9 +147,9 @@ function closable(item: Row, m: Money): Array<{ outcome: string; ok: boolean; wh
   const out: Array<{ outcome: string; ok: boolean; why: string }> = [];
   if (['denial', 'underpayment', 'dispute', 'appeal', 'no_response'].includes(type)) {
     const owed = `${money(m.balance)} is still owed on the charge. Post the payment first.`;
-    out.push({ outcome: 'paid', ok: zero && m.paid > 0 && !short, why: zero && m.paid > 0 && !short ? '' : !zero ? owed : m.paid <= 0 ? 'No payment is posted for this.' : m.writtenOff > 0.005 ? 'Part of this was written off, so it is not paid in full.' : `${money(m.paid)} is posted and the contract rate gives ${money(m.expected)}, so it is not paid in full.` });
-    out.push({ outcome: 'partially_paid', ok: zero && m.paid > 0 && short, why: zero && m.paid > 0 && short ? '' : m.paid <= 0 ? 'No payment is posted for this.' : zero ? 'The full contract amount is posted, so this is paid.' : `${money(m.balance)} is still owed on the charge. Post the payment, then ask to write off what the payer will not pay.` });
-    out.push({ outcome: 'upheld_written_off', ok: zero && m.writtenOff > 0.005 && m.paid <= 0, why: zero && m.writtenOff > 0.005 && m.paid <= 0 ? '' : m.paid > 0 ? 'A payment is posted, so this is partly paid.' : 'No approved write-off covers the balance. Ask to write it off; a second person approves it.' });
+    out.push({ outcome: 'paid', ok: zero && m.paid > 0 && !short, why: zero && m.paid > 0 && !short ? '' : !zero ? owed : m.paid <= 0 ? 'No payment is posted for this.' : m.writtenOff > 0.005 ? 'Part of this was written off, so it is not paid in full.' : `${money(m.paid)} is posted, but the contract rate gives ${money(m.expected)}, so it isn't paid in full.` });
+    out.push({ outcome: 'partially_paid', ok: zero && m.paid > 0 && short, why: zero && m.paid > 0 && short ? '' : m.paid <= 0 ? 'No payment is posted for this.' : zero ? 'The full contract amount is posted, so it\'s paid in full.' : `${money(m.balance)} is still owed on the charge. Post the payment, then ask to write off what the payer will not pay.` });
+    out.push({ outcome: 'upheld_written_off', ok: zero && m.writtenOff > 0.005 && m.paid <= 0, why: zero && m.writtenOff > 0.005 && m.paid <= 0 ? '' : m.paid > 0 ? 'A payment is posted, so it\'s partly paid.' : 'No approved write-off covers the balance. Request a write-off, which a second person approves.' });
   }
   if (type === 'rejection') out.push({ outcome: 'accepted', ok: true, why: '' });
   if (type === 'no_response') out.push({ outcome: 'answered', ok: true, why: '' });
@@ -168,7 +168,7 @@ export async function recordStep(ctx: Ctx, itemId: string, input: StepInput): Pr
   const todayIs = today(ctx);
   if (input.sentOn > todayIs) throw badRequest('The date sent cannot be in the future.');
   const steps = await listSteps(ctx, itemId);
-  if (steps.some((s) => !s.decision)) throw conflict('The payer has not decided the last one yet. Record its decision first.');
+  if (steps.some((s) => !s.decision)) throw conflict('The payer hasn\'t decided the previous dispute or appeal. Record that decision first.');
   const level = input.level ?? steps.filter((s) => s.kind === input.kind).length + 1;
   const w = await ways(ctx, item, steps);
   const limit = w.ways.find((x) => x.key === (input.kind === 'appeal' ? 'appeal' : 'dispute'))?.deadline ?? null;
@@ -185,15 +185,15 @@ export async function recordStep(ctx: Ctx, itemId: string, input: StepInput): Pr
   const text = `${KIND_LABEL[input.kind]}, level ${level}, sent ${usDay(input.sentOn)}${input.method ? ` by ${input.method.trim()}` : ''}${input.reference ? `. Reference ${input.reference.trim()}` : ''}${limit && input.sentOn > limit ? `. Sent after the last day (${usDay(limit)})` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
   const saved = await update(ctx, 'work_item', itemId, {
     status: 'appealed', appeal_reference: input.reference?.trim() || item.appeal_reference || null, follow_up_on: ackDue ?? decisionDue ?? null, deadline: null,
-    deadline_basis: decisionDue ? `The payer’s decision is expected by ${usDay(decisionDue)}.` : 'Waiting for the payer’s decision. The contract has no day count for it.', deadline_alert_stage: 0,
-    action_taken: logged(ctx, item, 'Sent a letter or form', text),
+    deadline_basis: decisionDue ? `The payer’s decision is expected by ${usDay(decisionDue)}.` : 'Waiting for the payer’s decision. The contract sets no decision time frame.', deadline_alert_stage: 0,
+    action_taken: logged(ctx, item, 'Letter or form sent', text),
   }, `${KIND_LABEL[input.kind]} recorded as sent`);
   return { item: saved, step: await stepById(ctx, made!.id) };
 }
 
 export async function recordAcknowledgment(ctx: Ctx, stepId: string, on: string): Promise<StepRow> {
   const step = await stepById(ctx, stepId);
-  if (step.decision) throw badRequest('The payer already decided this one.');
+  if (step.decision) throw badRequest('The payer already decided this dispute or appeal.');
   if (on < step.sent_on || on > today(ctx)) throw badRequest('The acknowledgment date must be on or after the date sent, and not in the future.');
   await query(`update denial_step set acknowledged_on = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, stepId, on]);
   const item = await get(ctx, 'work_item', step.work_item_id);
@@ -209,7 +209,7 @@ export interface DecisionInput { decision: Decision; on: string; amount?: number
  */
 export async function recordDecision(ctx: Ctx, stepId: string, input: DecisionInput): Promise<{ item: RecordRow; step: StepRow }> {
   const step = await stepById(ctx, stepId);
-  if (step.decision) throw badRequest('A decision is already recorded for this one.');
+  if (step.decision) throw badRequest('A decision is already recorded for this dispute or appeal.');
   if (input.on < step.sent_on || input.on > today(ctx)) throw badRequest('The decision date must be on or after the date sent, and not in the future.');
   const overturned = input.decision === 'overturned_full' || input.decision === 'overturned_part';
   const amount = overturned ? round2(Number(input.amount ?? 0)) : 0;
@@ -253,12 +253,12 @@ export async function close(ctx: Ctx, itemId: string, input: CloseInput): Promis
   const steps = await listSteps(ctx, itemId);
   if (steps.some((s) => !s.decision) && input.outcome !== 'withdrawn') throw badRequest('A dispute or an appeal is still waiting for the payer. Record its decision first, or withdraw the item with a reason.');
   const check = closable(item, await balanceOf(ctx, item)).find((c) => c.outcome === input.outcome);
-  if (!check) throw badRequest('That outcome does not fit this kind of item.');
+  if (!check) throw badRequest('That outcome doesn\'t apply to this type of item.');
   if (!check.ok) throw badRequest(check.why);
   const needsCause = ['denial', 'underpayment', 'dispute', 'appeal'].includes(String(item.type));
-  if (needsCause && !input.cause) throw badRequest('Choose the root cause, so reports can show why this money was at risk.');
+  if (needsCause && !input.cause) throw badRequest('Choose the root cause.');
   const reason = input.reason?.trim() ?? '';
-  if (input.outcome === 'withdrawn' && reason.length < 5) throw badRequest('Say why this item is withdrawn.');
+  if (input.outcome === 'withdrawn' && reason.length < 5) throw badRequest('Reason is required.');
   const label = { paid: 'Paid', partially_paid: 'Partially paid', upheld_written_off: 'Denial upheld, write-off approved', withdrawn: `Withdrawn: ${reason}`, accepted: 'Corrected and accepted by the payer', answered: 'The payer answered', returned: 'Money returned to the payer' }[input.outcome] ?? input.outcome;
   const m = await balanceOf(ctx, item);
   return update(ctx, 'work_item', itemId, {
@@ -271,7 +271,7 @@ export async function close(ctx: Ctx, itemId: string, input: CloseInput): Promis
 export async function reopen(ctx: Ctx, itemId: string, why: string): Promise<RecordRow> {
   const item = await get(ctx, 'work_item', itemId);
   if (!CLOSED.includes(String(item.status))) throw badRequest('This item is open.');
-  if (why.trim().length < 5) throw badRequest('Say why this item is reopened.');
+  if (why.trim().length < 5) throw badRequest('Reason is required.');
   const w = await ways(ctx, item);
   const nearest = w.ways.filter((x) => x.deadline && x.state !== 'past').sort((a, b) => a.deadline!.localeCompare(b.deadline!))[0];
   return update(ctx, 'work_item', itemId, { status: 'working', deadline: nearest?.deadline ?? null, deadline_basis: nearest ? `${nearest.label}: ${nearest.basis}` : null, action_taken: logged(ctx, item, 'Reopened', why) }, `Reopened: ${why.trim()}`);
@@ -283,7 +283,7 @@ export async function reopen(ctx: Ctx, itemId: string, why: string): Promise<Rec
  */
 export async function askForAmendment(ctx: Ctx, itemId: string, what: string): Promise<{ task: RecordRow; item: RecordRow }> {
   const item = await get(ctx, 'work_item', itemId);
-  if (what.trim().length < 10) throw badRequest('Say what needs to change, in a sentence the note’s author can act on.');
+  if (what.trim().length < 10) throw badRequest('Describe what the note’s author needs to change.');
   const line = item.service_line_id ? (await rows(ctx, 'service_line', 't.id = $2', [item.service_line_id]))[0] : (await rows(ctx, 'service_line', 't.claim_id = $2 and t.note_id is not null', [item.claim_id], 'order by t.service_date limit 1'))[0];
   if (!line?.note_id) throw badRequest('This charge did not come from a note, so there is no note to amend.');
   const [note] = await openTags('billing', () => query<{ id: string; number: string; author_id: string | null; status: string }>(`select id, number, author_id, status from o_note where agency_id = $1 and deleted_at is null and id = $2`, [ctx.agency.id, line.note_id]));
@@ -294,7 +294,7 @@ export async function askForAmendment(ctx: Ctx, itemId: string, what: string): P
     description: `${what.trim()}\n\nThe signed note stays as it is. Open the note and add an amendment. Billing follow-up ${String(item.number ?? '')} is waiting for it.`, source: 'billing_follow_up', source_key: `amend:${itemId}:${note.id}`,
   });
   const saved = await update(ctx, 'work_item', itemId, { status: item.status === 'open' ? 'working' : item.status, action_taken: logged(ctx, item, 'Asked the care team for a fix', `Asked the author of note ${note.number} for an amendment: ${what.trim()}`) }, 'Amendment requested from the note’s author');
-  await notify(ctx.agency.id, note.author_id, { title: `Billing needs an amendment to note ${note.number}`, body: 'A task with what is needed is in your list.', link: `/notes/${note.id}`, kind: 'action' });
+  await notify(ctx.agency.id, note.author_id, { title: `Billing needs an amendment to note ${note.number}`, body: 'A task with the details is on your task list.', link: `/notes/${note.id}`, kind: 'action' });
   return { task, item: saved };
 }
 
@@ -359,7 +359,7 @@ export async function playbookFor(ctx: Ctx, payerId: string | null, codes: strin
 
 // ----- Alerts -----
 async function holders(agencyId: string, permission: string): Promise<string[]> {
-  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions @> array[$2]::text[] or r.permissions @> array['*']::text[])`, [agencyId, permission]);
+  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (held_permissions(m.agency_id, m.user_id) @> array[$2]::text[] or held_permissions(m.agency_id, m.user_id) @> array['*']::text[])`, [agencyId, permission]);
   return found.map((f) => f.user_id);
 }
 
@@ -375,7 +375,7 @@ async function holders(agencyId: string, permission: string): Promise<string[]> 
  */
 export async function filingAlerts(ctx: Ctx): Promise<number> {
   const day = today(ctx); const found = await query<{ id: string; left: number; stage: number; contract_id: string | null; payer_id: string | null; program_id: string | null }>(
-    `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + $3::int)`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
+    `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3')})`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
   const due = found.map((l) => ({ ...l, now: l.left < 0 ? 3 : l.left <= 3 ? 2 : 1 })).filter((l) => l.now > l.stage); if (!due.length) return 0;
   const supervisors = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id);
   const cache = new Map<string, string[]>(); const perPerson = new Map<string, typeof due>();
@@ -441,7 +441,7 @@ export async function runAlertsEverywhere(): Promise<void> {
 // ----- Overpayments -----
 export const NOTICE_ITEMS = [
   { key: 'claim_number', label: 'The payer’s claim number' }, { key: 'service_date', label: 'The date of service' }, { key: 'member_id', label: 'The member’s ID with the payer' },
-  { key: 'refund_reason', label: 'The reason for the refund, in writing' }, { key: 'backup', label: 'Backup documents (the remittance, and what shows the mistake)' },
+  { key: 'refund_reason', label: 'Written reason for the refund' }, { key: 'backup', label: 'Backup documents (the remittance, and what shows the mistake)' },
 ] as const;
 
 /** Ticks what the notice to the payer contains. The agency writes and sends the notice and the money outside the product. */
@@ -478,10 +478,10 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
   const amount = round2(n(c.amount));
   const { assertPeriodOpen, recomputeLine } = await import('./posting.js');
   const { recomputeClaim } = await import('./claims.js');
-  await assertPeriodOpen(ctx, input.on);
+  const postedOn = await assertPeriodOpen(ctx, input.on);
   const saved = await update(ctx, 'overpayment_case', caseId, { status: 'repaid', return_method: input.method.trim(), returned_on: input.on, proof: input.proof.trim() }, `Returned ${money(amount)} to the payer`);
   if (c.service_line_id || c.claim_id) {
-    await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: input.on, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
+    await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: postedOn, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
       reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: input.proof.trim().slice(0, 120), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
     if (c.service_line_id) await recomputeLine(ctx, String(c.service_line_id));
     if (c.claim_id) await recomputeClaim(ctx, String(c.claim_id));

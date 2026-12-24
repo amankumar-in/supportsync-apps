@@ -25,5 +25,10 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, incident_id uuid not null,
      taken_at timestamptz not null, taken_by_name text not null, why text not null, from_at timestamptz, to_at timestamptz, events integer not null, versions integer not null, cut boolean not null default false, sha256 text not null, content jsonb not null)`,
   `create index if not exists privacy_evidence_idx on privacy_evidence (agency_id, incident_id, taken_at)`,
+  // The charts of an audit, with the reviewer's answers by the position of the question.
+  `create table if not exists chart_audit_chart (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, audit_id uuid not null, episode_id uuid not null, member_id uuid not null, staff_id text, program_id uuid,
+     answers jsonb not null default '{}', findings text, score numeric, reviewed_at timestamptz, reviewed_by text, reviewed_by_name text, added_at timestamptz not null, unique (audit_id, episode_id))`,
+  `create index if not exists chart_audit_chart_idx on chart_audit_chart (agency_id, audit_id)`,
   `alter table privacy_affected add column if not exists safe_note text`, `alter table privacy_affected add column if not exists substitute boolean not null default false`,
 );

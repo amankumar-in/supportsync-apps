@@ -3,7 +3,9 @@
 import { now } from '../../lib/clock.js';
 import { count } from '../../lib/words.js';
 import ExcelJS from 'exceljs';
+import { PDFDocument as PdfFile } from 'pdf-lib';
 import PDFDocument from 'pdfkit';
+import { badRequest } from '../../lib/errors.js';
 import type { ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, PicklistOption } from '../../platform/types.js';
 import { NOT_SHOWN } from './suppress.js';
@@ -117,9 +119,29 @@ const tableCsv = (table: FlatTable) => [table.header.map(csvCell).join(','), ...
 
 export interface ExportMeta { title: string; description?: string | null; agencyName: string; preparedBy: string; filters: string[]; notes: string[]; asOf: string; timezone: string; /** Holds rows about single members. */ phi?: boolean }
 
-export function toCsv(result: ReportResult, def: ReportDefinition, grouped: boolean, timezone: string): string {
-  const table = grouped ? summaryTable(result, def) : detailTable(result, timezone) ?? summaryTable(result, def);
-  return `\uFEFF${tableCsv(table)}\n`;
+/** What a file holds: the totals, the records under them, or both. A CSV is one table, so it holds the totals of a grouped report unless the records are asked for. */
+export type Contents = 'all' | 'records' | 'totals';
+export type Encoding = 'utf-8' | 'utf-16' | 'windows-1252';
+export function toCsv(result: ReportResult, def: ReportDefinition, contents: Contents, timezone: string): string {
+  const grouped = result.rowGroups.length + result.colGroups.length > 0 || !result.details;
+  const table = contents === 'records' || !grouped ? detailTable(result, timezone) ?? summaryTable(result, def) : summaryTable(result, def);
+  return `${tableCsv(table)}\n`;
+}
+/** The signs that Windows-1252 has at 0x80 to 0x9F; older spreadsheets and some state upload pages still read it. */
+const WINDOWS = new Map([...'€\0‚ƒ„…†‡ˆ‰Š‹Œ\0Ž\0\0‘’“”•–—˜™š›œ\0žŸ'].flatMap((c, i) => (c === '\0' ? [] : [[c, 0x80 + i] as const])));
+/** A letter that the encoding does not have becomes its plain form where there is one (ő to o), else a question mark. */
+export function encodeText(text: string, encoding: Encoding): Buffer {
+  if (encoding === 'utf-16') return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+  if (encoding === 'utf-8') return Buffer.from(`\uFEFF${text}`, 'utf8');
+  return Buffer.from([...text].flatMap((c) => { const own = WINDOWS.get(c); if (own) return [own]; const code = c.codePointAt(0)!; if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) return [code]; const plain = c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return plain && plain !== c && [...plain].every((x) => x.charCodeAt(0) < 0x80) ? [...plain].map((x) => x.charCodeAt(0)) : [0x3f]; }));
+}
+/** Some pages of a finished PDF. */
+export async function pagesOf(file: Buffer, from: number, to: number): Promise<Buffer> {
+  const all = await PdfFile.load(file); const count = all.getPageCount(); const [a, b] = [Math.max(1, from), Math.min(count, to)];
+  if (a > b) throw badRequest(`The PDF has ${count === 1 ? 'one page' : `${count} pages`}. Choose pages within them.`);
+  if (a === 1 && b === count) return file;
+  const part = await PdfFile.create(); for (const page of await part.copyPages(all, Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i))) part.addPage(page);
+  part.setTitle(all.getTitle() ?? 'Report'); return Buffer.from(await part.save());
 }
 
 const numFmt = (format: ValueFormat | 'datetime', decimals: number) => {
@@ -154,13 +176,13 @@ function addSheet(book: ExcelJS.Workbook, name: string, table: FlatTable, meta: 
   if (table.rows.length) sheet.autoFilter = { from: { row: head.number, column: 1 }, to: { row: head.number, column: table.header.length } };
 }
 
-export async function toXlsx(result: ReportResult, def: ReportDefinition, meta: ExportMeta): Promise<Buffer> {
+export async function toXlsx(result: ReportResult, def: ReportDefinition, meta: ExportMeta, contents: Contents = 'all'): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   book.creator = 'SupportSync';
   book.created = new Date(meta.asOf);
   const grouped = result.rowGroups.length + result.colGroups.length > 0 || !result.details;
-  if (grouped) addSheet(book, 'Summary', summaryTable(result, def), meta, true);
-  const details = detailTable(result, meta.timezone);
+  const details = contents === 'totals' && grouped ? null : detailTable(result, meta.timezone);
+  if (grouped && (contents !== 'records' || !details)) addSheet(book, 'Summary', summaryTable(result, def), meta, true);
   if (details) addSheet(book, grouped ? 'Records' : 'Report', details, meta, false);
   return Buffer.from(await book.xlsx.writeBuffer());
 }

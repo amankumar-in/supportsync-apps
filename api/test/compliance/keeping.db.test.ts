@@ -38,7 +38,7 @@ describe.skipIf(!url)('Legal holds and retention', () => {
   it('asks for what a hold needs and never lets it shrink', async () => {
     await expect(hold({ scope: 'member' })).rejects.toThrow('Member is required.'); await expect(hold({ scope: 'episode' })).rejects.toThrow('Episode is required.'); await expect(hold({ scope: 'episode', episode_id: episode, member_id: other })).rejects.toThrow(/another member/);
     await expect(hold({ scope: 'agency', from_on: '2026-02-01', to_on: '2026-01-01' })).rejects.toThrow(/after/); await expect(program.placeHold(worker, { matter: 'x', ordered_by: 'x', reason: 'x', scope: 'agency' })).rejects.toThrow(/cannot place/);
-    const h = await hold({ scope: 'member', member_id: member }); await f.engine.updateRecord(officer, 'legal_hold', h.id, { matter: 'ZZTEST new name' }); await expect(f.engine.updateRecord(officer, 'legal_hold', h.id, { from_on: '2026-01-01' })).rejects.toThrow(/cannot be changed/); await expect(f.engine.updateRecord(officer, 'legal_hold', h.id, { member_id: other })).rejects.toThrow(/cannot be changed/);
+    const h = await hold({ scope: 'member', member_id: member }); await f.engine.updateRecord(officer, 'legal_hold', h.id, { matter: 'ZZTEST new name' }); await expect(f.engine.updateRecord(officer, 'legal_hold', h.id, { from_on: '2026-01-01' })).rejects.toThrow(/You can’t change which records a hold covers/); await expect(f.engine.updateRecord(officer, 'legal_hold', h.id, { member_id: other })).rejects.toThrow(/You can’t change which records a hold covers/);
     await release(h.id); await expect(f.engine.updateRecord(officer, 'legal_hold', h.id, { matter: 'x' })).rejects.toThrow(/closed/);
   });
 
@@ -65,7 +65,7 @@ describe.skipIf(!url)('Legal holds and retention', () => {
     expect(Object.fromEntries(lines.map((l) => [l.record_class, l.period]))).toEqual({ member_service: '10 years', billing: '10 years', audit_disclosure: '6 years', compliance: '6 years', operational_log: '13 months', reference: 'Permanently', transient: '30 days' }); expect(new Set(lines.map((l) => l.status))).toEqual(new Set(['unconfirmed']));
     const doc = await file([{ object: 'member', recordId: member }]); expect(await k.keeping(officer, 'document', doc)).toMatchObject({ kept: true, why: 'not_approved' }); const { trashDocument } = await import('../../src/modules/documents/files.js'); await trashDocument(backup, doc);
     const lib = await import('../../src/modules/documents/library.js'); await expect(lib.purgeDocument(backup, doc)).rejects.toThrow(/until the retention schedule is approved/); expect(await k.keeping(officer, 'document', await file([]))).toMatchObject({ kept: false });
-    await expect(f.engine.updateRecord(officer, 'retention_rule', await rule('compliance'), { keep_for: 1 })).rejects.toThrow(/its own step/);
+    await expect(f.engine.updateRecord(officer, 'retention_rule', await rule('compliance'), { keep_for: 1 })).rejects.toThrow(/Use Change retention period/);
   });
 
   it('a change of a period keeps the old one, the new one and the reason, and another person approves it with the signed page', async () => {

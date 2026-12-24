@@ -188,7 +188,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       { key: 'star', label: doc.starred ? 'Remove star' : 'Add star', onClick: () => void run(() => patchDocument(doc.id, { starred: !doc.starred })) },
       { key: 'tag', label: 'Add tag', onClick: () => { form.setFieldsValue({ tag: '' }); setTagging([doc.id]); } },
     ] : []),
-    ...(can('document.create') ? [{ key: 'copy', label: 'Make a copy', onClick: () => void run(() => act('copy_document', { document_id: doc.id }), 'Copy made') }] : []),
+    ...(can('document.create') ? [{ key: 'copy', label: 'Make a copy', onClick: () => void run(() => act('copy_document', { document_id: doc.id }), 'Copy created') }] : []),
     ...(canDelete ? [{ type: 'divider' as const }, { key: 'trash', label: 'Move to trash', danger: true, disabled: Boolean(doc.locked), onClick: () => toTrash([doc.id]) }] : []),
   ]);
   const folderMenu = (row: FolderItem): MenuProps['items'] => {
@@ -238,8 +238,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     <>
       {row.starred && <Icon name="star" size={12} on label="Starred" className="dx-star" />}
       {row.sensitive && <Icon name="shield" size={12} label="Sensitive" className="dx-sensitive" />}
-      {(row.locked || row.locked_by) && <Icon name="lock" size={12} label={row.locked ? 'Kept as it was' : 'Locked by a user'} className="dx-mark" />}
-      {row.mismatch && <Icon name="warning" size={12} label="Does not match its hash" className="dx-bad" />}
+      {(row.locked || row.locked_by) && <Icon name="lock" size={12} label={row.locked ? 'Locked record' : 'Locked by a user'} className="dx-mark" />}
+      {row.mismatch && <Icon name="warning" size={12} label="Failed integrity check" className="dx-bad" />}
     </>
   );
   const snippet = (row: FileItem) => (

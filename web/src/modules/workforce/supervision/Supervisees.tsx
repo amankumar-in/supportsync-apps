@@ -13,10 +13,12 @@ import { RecordsCard } from '../../billing/RecordsCard';
 import { useActions, usePick, useRefreshOnSave } from '../people/helpers';
 import { PersonCell, count, useWorkforceRefresh } from '../people/shared';
 import type { Card, Overview } from './shared';
+import { TraineeAccess } from './TraineeAccess';
 
 export function Supervisees({ overview, onHours }: { overview: Overview; onHours: (userId: string) => void }) {
   const pick = usePick();
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
+  const [access, setAccess] = useState<Card | null>(null); const supervises = (c: Card) => c.trainee && c.supervisors.some((s) => s.user_id === meta.user.id);
   const [changing, setChanging] = useState<Card | null>(null);
   useRefreshOnSave('supervision_assignment');
   const change = can('supervision_assignment.edit') && can('supervision_assignment.create');
@@ -33,8 +35,9 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
           { title: 'Approved hours', key: 'h', align: 'right', sorter: (a, b) => a.approved_total - b.approved_total, render: (_, c) => (c.required_total_hours ? `${c.approved_total} of ${c.required_total_hours}` : c.approved_total) },
           { title: 'Supervision', key: 'as', align: 'right', render: (_, c) => c.approved_supervision },
           { title: 'Open cases', key: 'cl', align: 'right', render: (_, c) => c.members_assigned },
+          ...(overview.cards.some((c) => c.grants > 0) ? [{ title: 'Restricted access', key: 'g', align: 'right' as const, render: (_: unknown, c: Card) => c.grants || '' }] : []),
           { title: 'Placement ends', key: 'e', render: (_, c) => formatDate(c.placement_end) },
-          { title: '', key: 'a', align: 'right', render: (_, c) => <MoreActions items={[{ key: 'hours', label: 'Hours', onClick: () => onHours(c.user_id) }, { key: 'staff', label: <Link to={`/workforce/staff/${c.user_id}?tab=supervision`}>Staff profile</Link> }, ...(change ? [{ key: 'change', label: 'Change supervisor', onClick: () => setChanging(c) }] : [])]} /> },
+          { title: '', key: 'a', align: 'right', render: (_, c) => <MoreActions items={[{ key: 'hours', label: 'Hours', onClick: () => onHours(c.user_id) }, { key: 'staff', label: <Link to={`/workforce/staff/${c.user_id}?tab=supervision`}>Staff profile</Link> }, ...(supervises(c) ? [{ key: 'access', label: 'Access to restricted records', onClick: () => setAccess(c) }] : []), ...(change ? [{ key: 'change', label: 'Change supervisor', onClick: () => setChanging(c) }] : [])]} /> },
         ]} />
       {overview.canManage && (
         <Section title="Supervisors" extra={overview.setting === null ? <Link to="/workforce/settings">Setting status unknown</Link> : undefined}>
@@ -47,6 +50,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
           <Folds><Fold title="All assignments"><RecordsCard object="supervision_assignment" title="Supervisors of record" columns={['supervisee_id', 'supervisor_id', 'supervisee_type', 'start_date', 'end_date', 'is_primary', 'is_substitute']} empty="No supervisors of record" addText="Add supervisor of record" /></Fold></Folds>
         </Section>
       )}
+      {access && <TraineeAccess card={access} onClose={() => setAccess(null)} />}
       {changing && <ChangeSupervisor card={changing} supervisors={overview.supervisors} onClose={() => setChanging(null)} />}
     </div>
   );

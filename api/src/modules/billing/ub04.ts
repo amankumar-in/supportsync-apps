@@ -36,11 +36,13 @@ export function ub04(doc: ClaimDoc): Ub04 {
   const spans = [...f.occurrenceSpans].sort((a, b) => a.code.localeCompare(b.code));
   const conditions = [...f.conditionCodes].sort();
   const values = [...f.values].sort((a, b) => a.code.localeCompare(b.code));
+  // What the payer wants in a box stands before its usual value (claim-identity.ts).
+  const setTo = (box: string, usual: string) => { const o = doc.boxes?.find((x) => x.box === box); return o ? o.value ?? '' : usual; }; const otherId = setTo('57', bp.payerProviderNumber ?? ''); const remarks = setTo('80', doc.note ?? '');
   // Payers in the order they pay: one that paid before this one comes first.
   const others = (doc.otherPayers ?? []).filter((p) => p.responsibility < doc.payer.responsibility || doc.payer.responsibility !== 'P');
   const payers = [
     ...others.map((p) => ({ name: p.name, id: p.payerId, paid: p.paidAmount as number | null, insured: [p.subscriberLastName, p.subscriberFirstName].filter(Boolean).join(', '), memberId: p.memberId, group: p.groupNumber ?? '', auth: '', dcn: '' })),
-    { name: doc.payer.name, id: doc.payer.payerId, paid: null, insured: patient, memberId: s.memberId, group: s.groupNumber ?? '', auth: doc.authorizationNumber ?? '', dcn: doc.frequency === '1' ? '' : doc.originalPayerClaimNumber ?? '' },
+    { name: doc.payer.name, id: doc.payer.payerId, paid: null, insured: patient, memberId: s.memberId, group: s.groupNumber ?? '', auth: setTo('63', doc.authorizationNumber ?? ''), dcn: doc.frequency === '1' ? '' : doc.originalPayerClaimNumber ?? '' },
   ].slice(0, 3);
   const prior = others.reduce((sum, p) => sum + p.paidAmount, 0);
   const nonCovered = doc.lines.reduce((sum, l) => sum + (l.nonCovered ?? 0), 0);
@@ -66,7 +68,7 @@ export function ub04(doc: ClaimDoc): Ub04 {
     b('37a', 'Delay reason code', doc.delayReason), b('38', 'Responsible party', doc.payer.name), b('39–41', 'Value codes and amounts', values.map((v) => `${v.code} ${money(v.amount)}`).join(', ')),
     b('42–48', 'Service lines', `${doc.lines.length} ${doc.lines.length === 1 ? 'line' : 'lines'} (see lines)`), b('47', 'Total charges (revenue code 0001)', money(doc.totalCharge)), b('48', 'Total non-covered charges', nonCovered ? money(nonCovered) : null),
     ...payerRows('50', 'Payer name', (p) => p.name), ...payerRows('51', 'Health plan ID', (p) => p.id), b('52', 'Release of information', 'Y'), b('53', 'Assignment of benefits', 'Y'),
-    ...payerRows('54', 'Prior payments', (p) => (p.paid === null ? '' : money(p.paid))), b('55', 'Estimated amount due', prior ? money(Math.max(0, doc.totalCharge - prior)) : null), b('56', 'Billing provider NPI', bp.npi),
+    ...payerRows('54', 'Prior payments', (p) => (p.paid === null ? '' : money(p.paid))), b('55', 'Estimated amount due', prior ? money(Math.max(0, doc.totalCharge - prior)) : null), b('56', 'Billing provider NPI', bp.npi), b('57', 'Other billing provider ID', otherId),
     ...payerRows('58', 'Insured’s name', (p) => p.insured), b('59', 'Patient’s relationship to insured', '18'), ...payerRows('60', 'Insured’s ID', (p) => p.memberId), ...payerRows('62', 'Insurance group number', (p) => p.group),
     ...payerRows('63', 'Authorization number', (p) => p.auth), ...payerRows('64', 'Document control number', (p) => p.dcn),
     b('66', 'Diagnosis version', '0'), b('67', 'Principal diagnosis', doc.diagnoses[0] ? `${noDot(doc.diagnoses[0])} ${poa(doc.diagnoses[0])}`.trim() : null),
@@ -74,7 +76,7 @@ export function ub04(doc: ClaimDoc): Ub04 {
     b('70a–c', 'Patient’s reason for visit', f.visitReasons.map(noDot).join(', ')), b('71', 'PPS code', f.drg), b('72a–c', 'External cause of injury', f.externalCauses.map((c) => `${noDot(c)} ${poa(c)}`.trim()).join(', ')),
     b('74', 'Principal procedure and date', f.principalProcedure ? `${noDot(f.principalProcedure.code)} ${mdy(f.principalProcedure.date)}` : null), b('74a–e', 'Other procedures and dates', f.otherProcedures.map((p) => `${noDot(p.code)} ${mdy(p.date)}`).join(', ')),
     provider('76', 'Attending provider', f.attending), provider('77', 'Operating provider', f.operating), provider('78', 'Other operating provider', f.otherOperating), provider('79', 'Referring provider', f.referring),
-    b('80', 'Remarks', doc.note), b('81CC', 'Billing provider taxonomy', bp.taxonomy ? `B3 ${bp.taxonomy}` : null),
+    b('80', 'Remarks', remarks), b('81CC', 'Billing provider taxonomy', bp.taxonomy ? `B3 ${bp.taxonomy}` : null),
   ];
 
   const sheets = Array.from({ length: pages }, (_, page) => {
@@ -99,7 +101,7 @@ export function ub04(doc: ClaimDoc): Ub04 {
     });
     put(41, 11, String(page + 1), 3); put(41, 17, String(pages), 3); put(41, 46, mdy(doc.serviceTo), 6);
     if (page === pages - 1) { put(41, 1, '0001', 4); put(41, 71, cents(doc.totalCharge), 10, true); if (nonCovered) put(41, 81, cents(nonCovered), 9, true); }
-    put(42, 69, bp.npi, 10);
+    put(42, 69, bp.npi, 10); put(42 + payers.length, 69, otherId, 15);
     payers.forEach((p, i) => {
       put(43 + i, 1, p.name, 22); put(43 + i, 24, p.id, 14); put(43 + i, 40, 'Y', 1); put(43 + i, 43, 'Y', 1); if (p.paid !== null) put(43 + i, 55, cents(p.paid), 10, true);
       if (prior && i === payers.length - 1) put(43 + i, 66, cents(Math.max(0, doc.totalCharge - prior)), 10, true);
@@ -113,7 +115,7 @@ export function ub04(doc: ClaimDoc): Ub04 {
     [f.principalProcedure, ...f.otherProcedures].slice(0, 6).forEach((p, i) => { if (!p) return; const row = 58 + Math.floor(i / 3) * 2; const col = 1 + (i % 3) * 15; put(row, col, noDot(p.code), 7); put(row, col + 8, mdy(p.date), 6); });
     ([[f.attending, 57], [f.operating, 59], [f.otherOperating, 61], [f.referring, 63]] as const).forEach(([p, row]) => { if (!p) return; put(row, 58, p.npi, 10); put(row + 1, 52, p.lastName, 16); put(row + 1, 70, p.firstName, 12); });
     if (f.otherOperating) put(61, 54, 'ZZ', 2); if (f.referring) put(63, 54, 'DN', 2);
-    put(61, 8, doc.note?.slice(0, 19)); put(62, 1, doc.note?.slice(19, 43)); put(63, 1, doc.note?.slice(43, 67));
+    put(61, 8, remarks.slice(0, 19)); put(62, 1, remarks.slice(19, 43)); put(63, 1, remarks.slice(43, 67));
     if (bp.taxonomy) { put(61, 27, 'B3', 2); put(61, 30, bp.taxonomy, 11); }
     return out;
   });

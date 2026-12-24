@@ -29,8 +29,8 @@ interface Volume { exact: boolean; quarters: Array<{ start: string; band: string
 const monthOf = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const quarter = (start: string) => `Q${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1} ${start.slice(0, 4)}`;
 
-function ReferralVolume({ record }: { record: RecordRow }) {
-  const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', { organization_id: record.id }) }); const v = q.data;
+export function ReferralVolume({ record, of = 'organization' }: { record: RecordRow; of?: 'organization' | 'contact' }) {
+  const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', of === 'contact' ? { contact_id: record.id } : { organization_id: record.id }) }); const v = q.data;
   const words = (x: { band: string; count?: number }) => (x.count === undefined ? option('referral_volume', x.band)?.label ?? x.band : x.count.toLocaleString('en-US'));
   return (
     <Section title="Referral volume" className="crm-tab">
@@ -70,7 +70,7 @@ export function SendToCareTeam({ organizationId, organizationName, contactId, co
       <Button icon={<Icon name="send" />} onClick={() => setOpen(true)}>Send to care team</Button>
       <Modal open={open} width={480} title="Send to care team" onCancel={() => setOpen(false)} okText="Send" okButtonProps={{ loading: busy }} onOk={() => void send()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} initialValues={{ contact_id: contactId }}>
-          <Form.Item name="contact_id" label="Asked by"><LookupInput object="contact" initialLabel={contactName} placeholder={`Contact at ${organizationName}`} filters={[{ field: 'organization_id', op: 'eq', value: organizationId }]} /></Form.Item>
+          <Form.Item name="contact_id" label="Requested by"><LookupInput object="contact" initialLabel={contactName} placeholder={`Contact at ${organizationName}`} filters={[{ field: 'organization_id', op: 'eq', value: organizationId }]} /></Form.Item>
           <Form.Item name="referral_number" label="Referral number"><Input maxLength={30} /></Form.Item>
           <Form.Item name="question" label="Question" extra="Leave out member details" rules={[{ required: true, whitespace: true, message: 'Question is required.' }, { min: 3, message: 'Write a longer question.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>
         </Form>

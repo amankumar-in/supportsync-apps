@@ -3,6 +3,7 @@
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
 import { clockSources } from './due-dates.js';
+import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -12,13 +13,14 @@ import { caseDocuments } from './case-documents.js';
 import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords, RESTRICTED } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { careManaged, unknownFacts } from './care-rules.js';
+import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
 
-const careManaged = (rules: ProgramRules) => rules.ecm || rules.type === 'ccm';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -96,13 +98,15 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
   const holds: Array<{ kind: string; reason: string; link: string | null }> = [];
   if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
+  // What the plan is billed on must be known: who it is and how old the member is (PROG-050). Care goes on; the task names who settles it.
+  if (episode && stage !== 'closed') for (const gap of await unknownFacts(query, ctx.agency.id, episode)) holds.push({ kind: gap.kind, reason: gap.reason, link: gap.key === 'plan' ? `/o/episode/${String(episode.id)}?edit=1` : `/o/member/${memberId}?edit=1` });
   // Only a case that an insurer pays for waits for a coverage answer.
   if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) holds.push({ kind: 'Coverage', reason: 'Plan not verified: coverage has not been checked.', link: `/eligibility?member=${memberId}` });
   if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
-  if (stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode!.program_id)).ecm) { const [rec] = await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and service_key = 'recuperative_care' and coalesce(stage, '') not in ('closed') limit 1`, [ctx.agency.id, memberId]); if (rec) holds.push({ kind: 'Duplicate care', reason: 'The member also has recuperative care. A person checks that the two do not cover the same work.', link: `/tasks?member=${memberId}` }); }
+  if (stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode!.program_id)).ecm) { const [rec] = await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and service_key = 'recuperative_care' and coalesce(stage, '') not in ('closed') limit 1`, [ctx.agency.id, memberId]); if (rec) holds.push({ kind: 'Duplicate care', reason: 'The member also has recuperative care. Check that the two don’t cover the same work.', link: `/tasks?member=${memberId}` }); }
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   if ((charges[0]?.n ?? 0) > 0 && ctx.can('service_line.view')) holds.push({ kind: 'Billing', reason: `${charges[0]!.n} charge${charges[0]!.n === 1 ? ' is' : 's are'} on hold.`, link: `/billing/charges?show=held&member=${memberId}` });
-  if (ctx.can('custody_stay.view')) { const { asksPlanAboutYouth } = await import('../programs/reentry.js'); const [stay] = await query<{ facility_type: string; plan_instruction: string | null; released_on: string | null; expected_release_on: string | null }>(`select facility_type, plan_instruction, to_char(released_on, 'YYYY-MM-DD') as released_on, to_char(expected_release_on, 'YYYY-MM-DD') as expected_release_on from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'transferred' and (status = 'in_custody' or released_on >= $3::date - 90) order by created_at desc limit 1`, [ctx.agency.id, memberId, today]); if (stay && asksPlanAboutYouth(stay, day(member.date_of_birth), today)) holds.push({ kind: 'Plan’s instruction', reason: 'The plan has not said how to refer a youth or former foster youth who leaves a jail or state prison. Ask the plan, and tick no box that is not true.', link: '#custody' }); }
+  if (ctx.can('custody_stay.view')) { const { asksPlanAboutYouth } = await import('../programs/reentry.js'); const [stay] = await query<{ facility_type: string; plan_instruction: string | null; released_on: string | null; expected_release_on: string | null }>(`select facility_type, plan_instruction, to_char(released_on, 'YYYY-MM-DD') as released_on, to_char(expected_release_on, 'YYYY-MM-DD') as expected_release_on from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'transferred' and (status = 'in_custody' or released_on >= $3::date - 90) order by created_at desc limit 1`, [ctx.agency.id, memberId, today]); if (stay && asksPlanAboutYouth(stay, day(member.date_of_birth), today)) holds.push({ kind: 'Plan’s instruction', reason: 'The plan hasn’t said how to refer a youth or former foster youth leaving jail or state prison. Ask the plan, and don’t check any box that isn’t true.', link: '#custody' }); }
   if (member.safety_hold === true) holds.push({ kind: 'Safety', reason: 'Contact is restricted for this member.', link: null });
 
   // The workflow step the case is on, if a workflow runs on it.
@@ -116,9 +120,9 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
       billable_status: episode.benefit_start_suggested ? await billableStatus(ctx.agency.id, String(episode.id), String(day(episode.benefit_start_suggested))) : null,
-      clock_sources: await clockSources(ctx.agency.id, episode as RecordRow),
+      clock_sources: { ...(await clockSources(ctx.agency.id, episode as RecordRow)), ...(await contactSource(ctx.agency.id, episode as RecordRow)) },
       key_dates: await keyDates(ctx.agency.id, episode), documents: await caseDocuments(ctx, episode),
-      enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
+      enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_period: stage === 'outreach' ? await outreachPeriod(query, ctx.agency.id, episode, today) : null, outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),

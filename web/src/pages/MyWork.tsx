@@ -20,6 +20,7 @@ import { hideName, usePrivacy } from '../lib/privacy';
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
   today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
+  encounters: { members: number; average: number } | null;
   sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[] };
   week: Row[];
 }
@@ -28,7 +29,7 @@ interface Item { key: string; section: Key; title: string; who: string | null; w
 
 const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'tasks', label: 'Due today and overdue', empty: 'No tasks' },
-  { key: 'clocks', label: 'Clocks at risk', empty: 'No clocks at risk' },
+  { key: 'clocks', label: 'Deadlines at risk', empty: 'No deadlines at risk' },
   { key: 'acknowledge', label: 'Assignments to acknowledge', empty: 'No assignments' },
   { key: 'responses', label: 'Member responses to verify', empty: 'No member responses' },
   { key: 'noContact', label: 'Contact due', empty: 'No members' },
@@ -106,6 +107,7 @@ export function MyWork() {
     <div className="mw-details">
       {i.who && <b>{i.who}</b>}
       {i.when && <span className={i.tone === 'bad' ? 'dy-late' : undefined}>{dayjs(i.when).format('dddd, MMMM D')}</span>}
+      {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null].filter(Boolean).join(' · ')}</span>}
       {i.section === 'clocks' && <span>{String(i.row.clock ?? '')}{i.row.confirmed ? '' : '. Not confirmed.'}</span>}
       <div className="mw-do">
         {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>Open case</Button>}
@@ -139,6 +141,7 @@ export function MyWork() {
             ))}
           </section>
         ))}
+        {w.encounters && <p className="dy-none">ECM encounters this month: {w.encounters.average} on average across {count(w.encounters.members, 'member')}. The state expects an average of 3 or more.</p>}
         {all.length === 0 ? <p className="dy-none">No work items</p> : empty.length > 0 && <p className="dy-none">{empty.map((g) => g.empty).join('. ')}.</p>}
       </Section>
     </>

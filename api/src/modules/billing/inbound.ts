@@ -16,7 +16,7 @@ import { parseX12 } from './x12.js';
 
 const SENT = ['submitted', 'accepted'];
 
-export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the message names, approve it and put it in a new batch.'): Promise<RecordRow | null> {
+export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it. Return it to draft, fix the problem in the message, approve it, and add it to a new batch.'): Promise<RecordRow | null> {
   const claim = await get(ctx, 'claim', submission.claim_id);
   // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
   if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return null;
@@ -123,7 +123,7 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
   return { results, exceptions };
 }
 
-export type EdiKind = 'ta1' | '999' | '277ca' | '835';
+export type EdiKind = 'ta1' | '999' | '277ca' | '277' | '835';
 export interface Ta1 { control: string; code: string; note: string }
 /** The payer's answer about the envelope of a file (TA1). It comes alone in an interchange, without a transaction set. */
 export function parseTa1(text: string): Ta1[] {
@@ -141,7 +141,7 @@ async function applyTa1(ctx: Ctx, acks: Ta1[]) {
     for (const s of mine) {
       if (s.batch_record_id) batches.add(String(s.batch_record_id)); if (accepted) { await update(ctx, 'claim_submission', s.id, { transport_response: words }); continue; }
       if (!['transmitted', 'test'].includes(String(s.status))) continue; await update(ctx, 'claim_submission', s.id, { status: 'rejected', errors: words, transport_response: words });
-      const claim = await get(ctx, 'claim', s.claim_id); if (s.status === 'transmitted' && claim.status === 'submitted') await update(ctx, 'claim', claim.id, { status: 'approved', batch_id: null, submitted_at: null, submitted_by: null }, `${words}. The payer read none of the file, so the claim can go in a new batch`);
+      const claim = await get(ctx, 'claim', s.claim_id); if (s.status === 'transmitted' && claim.status === 'submitted') await update(ctx, 'claim', claim.id, { status: 'approved', batch_id: null, submitted_at: null, submitted_by: null }, `${words}. The payer didn't read the file, so the claim can go in a new batch.`);
     }
     for (const id of batches) { const b = await update(ctx, 'billing_batch', id, accepted ? { ack_ta1_result: words } : { ack_ta1_result: words, status: 'rejected', error: words }); if (!accepted) await reportFailure(ctx, b, words, true); }
     for (const batchId of batches) results.push({ control: a.control, batchId, accepted, message: words }); if (!batches.size) results.push({ control: a.control, accepted, message: words });
@@ -153,8 +153,9 @@ export function detectKind(text: string): EdiKind {
   const set = parseX12(text).sets[0]!;
   if (set.id === '999') return '999';
   if (set.id === '835') return '835';
-  if (set.id === '277') return '277ca';
-  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (TA1 and 999), claim acknowledgments (277CA) and remittances (835) can be imported here.`);
+  // The same transaction number carries two things: the acknowledgment of a claim (005010X214) and the answer to a status request (005010X212).
+  if (set.id === '277') return /005010X212/.test(text.slice(0, 1200)) ? '277' : '277ca';
+  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (TA1 and 999), claim acknowledgments (277CA), claim status answers (277) and remittances (835) can be imported here.`);
 }
 
 /** Imports a payer file: keeps it, reads it and applies what it says. */
@@ -175,6 +176,9 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
     const applied = await apply999(ctx, parse999(text));
     exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
     summary = { ...applied, accepted: applied.results.filter((r) => r.accepted).length, rejected: applied.results.filter((r) => !r.accepted).length };
+  } else if (kind === '277') {
+    const applied = await (await import('./status-inquiry.js')).apply277Answer(ctx, text); const bad = applied.results.filter((r) => !r.accepted).length;
+    exceptions = applied.exceptions.length + bad; summary = { ...applied, accepted: applied.results.length - bad, rejected: bad };
   } else if (kind === '277ca') {
     const applied = await apply277(ctx, parse277CA(text));
     exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
@@ -190,7 +194,7 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
     summary = { remittances: imported };
   }
   const batchIds = [...new Set(((summary.results ?? []) as Row[]).map((r) => r.batchId).filter(Boolean).map(String))]; for (const id of batchIds) await countAnswers(ctx, id);
-  const file = await create(ctx, 'edi_file', { batch_ids: batchIds, kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Applied with nothing to follow up' });
-  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
+  const file = await create(ctx, 'edi_file', { batch_ids: batchIds, kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Imported. No follow-up needed' });
+  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : kind === '277' ? 'a claim status answer (277)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
   return { file, kind, summary };
 }

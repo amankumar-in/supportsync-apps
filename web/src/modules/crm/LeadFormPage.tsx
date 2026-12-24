@@ -38,7 +38,7 @@ function QuestionPanel({ q, before, fields, onSave, onClose }: { q: Question; be
         {q.key !== 'source_detail' && !['phone', 'email'].includes(q.key) && <Form.Item><Checkbox checked={draft.hidden ?? false} onChange={(e) => set(e.target.checked ? { hidden: true, required: undefined, showIf: undefined, once: undefined } : { hidden: undefined, value: undefined, param: undefined })}>Hidden</Checkbox></Form.Item>}
         {draft.hidden && <>
           <Form.Item label="Value" htmlFor="q-value">{field.options ? <Select id="q-value" allowClear value={draft.value} onChange={(value) => set({ value })} showSearch={searchBox(field.options.length)} options={field.options} /> : <Input id="q-value" value={draft.value ?? ''} maxLength={200} onChange={(e) => set({ value: e.target.value || undefined })} />}</Form.Item>
-          <Form.Item label="Or from this part of the web address" htmlFor="q-param"><Input id="q-param" value={draft.param ?? ''} placeholder="utm_source" maxLength={40} onChange={(e) => set({ param: e.target.value.trim() || undefined })} /></Form.Item>
+          <Form.Item label="URL parameter" htmlFor="q-param"><Input id="q-param" value={draft.param ?? ''} placeholder="utm_source" maxLength={40} onChange={(e) => set({ param: e.target.value.trim() || undefined })} /></Form.Item>
         </>}
       </Form>
     </Drawer>
@@ -82,7 +82,7 @@ export function LeadFormPage() {
   if (isLoading) return <Page><Skeleton active /></Page>;
   if (error || !data) return <Page><Nothing title="The form could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /></Page>;
   if (!fresh && !saved) return <Page><Nothing title="This form no longer exists" /></Page>;
-  const start = STARTERS[params.get('kind') === 'partner' ? 'partner' : 'member'];
+  const start = STARTERS[params.get('kind') === 'partner' ? 'partner' : params.get('kind') === 'referral' ? 'referral' : 'member'];
   return <Builder key={saved ? `${saved.id}` : 'new'} saved={saved} start={saved ?? start} answer={data} />;
 }
 
@@ -94,8 +94,9 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
   const draftKey = `supportsync.lead-form.${saved?.id ?? start.config.kind}`; const [draft] = useState(() => readDraft(draftKey)); const [kept, setKept] = useState(Boolean(draft));
   const [name, setName] = useState(draft?.name ?? start.name); const [config, setConfig] = useState(draft?.config ?? start.config); const [changed, setChanged] = useState(!saved || Boolean(draft)); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState<Question | null>(null); const [trying, setTrying] = useState(false); const [sharing, setSharing] = useState(false);
+  const programs = useQuery({ queryKey: ['records', 'program', 'choices'], queryFn: () => api<{ records: Array<{ id: string; name: string }> }>('/api/o/program/query', { json: { sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 } }), enabled: config.kind === 'referral' });
   const queues = useQuery({ queryKey: ['records', 'task_queue', 'choices'], queryFn: () => api<{ records: Array<{ id: string; name: string }> }>('/api/o/task_queue/query', { json: { sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 } }), enabled: editable });
-  const fields = [...answer.fields[config.kind], SOURCE]; const asked = config.questions; const left = fields.filter((f) => !asked.some((q) => q.key === f.key));
+  const referral = config.kind === 'referral'; const fields = [...(config.kind === 'referral' ? [] : answer.fields[config.kind]), SOURCE]; const asked = config.questions; const left = fields.filter((f) => !asked.some((q) => q.key === f.key));
   const set = (patch: Partial<FormConfig>) => { setConfig({ ...config, ...patch }); setChanged(true); };
   const label = (key: string) => asked.find((q) => q.key === key)?.label || fields.find((f) => f.key === key)?.label || key;
   const factsOf = (q: Question) => { const f = fields.find((x) => x.key === q.key); return [q.required && 'Required', q.hidden && (q.param ? `Hidden, from ${q.param}` : `Hidden, ${f?.options?.find((o) => o.value === q.value)?.label ?? q.value ?? 'empty'}`), q.showIf && `After ${label(q.showIf.key)}: ${fields.find((x) => x.key === q.showIf!.key)?.options?.find((o) => o.value === q.showIf!.value)?.label ?? q.showIf.value}`, q.once && 'Once per device'].filter((x): x is string => Boolean(x)); };
@@ -119,38 +120,50 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
   return (
     <Page>
       <Head back={{ to: '/crm/lead-forms', label: 'Web-to-lead forms' }} tab={name || 'Lead form'} title={name || 'New form'} status={saved && (needs ? <Status tone="warn">Needs approval</Status> : saved.active ? <Status tone="good">On</Status> : <Status tone="none">Off</Status>)}
-        about={config.kind === 'partner' ? 'For partners' : 'For people who ask for services'}
-        actions={<><MoreActions items={saved && editable && saved.active ? [{ key: 'off', label: 'Turn off', onClick: () => void turn(false) }] : []}><Button onClick={() => setTrying(true)}>Try form</Button></MoreActions>{main}</>} />
+        about={config.kind === 'partner' ? 'For partners' : referral ? 'Referrals go to the referral inbox' : 'For people who ask for services'}
+        actions={<><MoreActions items={saved && editable && saved.active ? [{ key: 'off', label: 'Turn off', onClick: () => void turn(false) }] : []}>{!referral && <Button onClick={() => setTrying(true)}>Try form</Button>}</MoreActions>{main}</>} />
       <Notice of={[
         problem && { tone: 'bad', title: problem },
         kept && { tone: 'info', title: 'These changes are not saved yet', action: <Button onClick={discard}>Discard changes</Button> },
-        health && !config.privacyNoticeUrl && { tone: 'warn', title: 'Add the link to your privacy notice', why: 'This form asks about health. It stays off until the privacy officer approves it.' },
+        (health || referral) && !config.privacyNoticeUrl && { tone: 'warn', title: 'Add the link to your privacy notice', why: 'This form asks about health. It stays off until the privacy officer approves it.' },
         needs && saved?.config.privacyNoticeUrl && !answer.canApprove && { tone: 'info', title: 'Waiting for the privacy officer', why: 'This form asks about health. The privacy officer has a task to approve it.' },
       ]} />
       <Columns side={<>
-        <Side title="Leads">
+        <Side title={referral ? 'Referrals' : 'Leads'}>
           <Form layout="vertical" disabled={!editable}>
-            <Form.Item label="Queue"><Select aria-label="Queue" allowClear placeholder="None" value={config.queueId ?? undefined} onChange={(queueId) => set({ queueId: queueId ?? null, ...(queueId ? { ownerId: null } : {}) })} showSearch={searchBox(queues.data?.records.length ?? 0)} options={(queues.data?.records ?? []).map((q) => ({ value: q.id, label: q.name }))} notFoundContent="No queues" /></Form.Item>
+            {!referral && <><Form.Item label="Queue"><Select aria-label="Queue" allowClear placeholder="None" value={config.queueId ?? undefined} onChange={(queueId) => set({ queueId: queueId ?? null, ...(queueId ? { ownerId: null } : {}) })} showSearch={searchBox(queues.data?.records.length ?? 0)} options={(queues.data?.records ?? []).map((q) => ({ value: q.id, label: q.name }))} notFoundContent="No queues" /></Form.Item>
             {!config.queueId && <Form.Item label="Owner"><UserInput value={config.ownerId ?? undefined} onChange={(v) => set({ ownerId: (v as string | null) ?? null })} /></Form.Item>}
-            <Form.Item label="Campaign"><LookupInput object="campaign" value={config.campaignId ?? undefined} onChange={(v) => set({ campaignId: (v as string | null) ?? null })} /></Form.Item>
-            {config.kind !== 'partner' && <Form.Item label="Program"><LookupInput object="program" filters={[{ field: 'status', op: 'in', value: ['active'] }]} value={config.programId ?? undefined} onChange={(v) => set({ programId: (v as string | null) ?? null })} /></Form.Item>}
+            <Form.Item label="Campaign"><LookupInput object="campaign" value={config.campaignId ?? undefined} onChange={(v) => set({ campaignId: (v as string | null) ?? null })} /></Form.Item></>}
+            {config.kind === 'member' && <Form.Item label="Program"><LookupInput object="program" filters={[{ field: 'status', op: 'in', value: ['active'] }]} value={config.programId ?? undefined} onChange={(v) => set({ programId: (v as string | null) ?? null })} /></Form.Item>}
+            {referral && <Form.Item label="Owner"><UserInput value={config.ownerId ?? undefined} onChange={(v) => set({ ownerId: (v as string | null) ?? null })} /></Form.Item>}
           </Form>
         </Side>
-        {saved && <Side title="About"><Facts items={[['Leads', saved.submissions], ['Created', formatDate(saved.created_at)], saved.approval === 'approved' && ['Approved', `${saved.approver ?? ''}, ${formatDate(saved.approved_at)}`]]} /></Side>}
+        {saved && <Side title="About"><Facts items={[[referral ? 'Received' : 'Leads', saved.submissions], ['Created', formatDate(saved.created_at)], saved.approval === 'approved' && ['Approved', `${saved.approver ?? ''}, ${formatDate(saved.approved_at)}`]]} /></Side>}
       </>}>
         <Form layout="vertical" disabled={!editable}>
           <Form.Item label="Form name" htmlFor="form-name" required><Input id="form-name" value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setChanged(true); }} /></Form.Item>
           <Form.Item label="Heading" htmlFor="form-heading"><Input id="form-heading" value={config.heading ?? ''} maxLength={120} onChange={(e) => set({ heading: e.target.value })} /></Form.Item>
           <Form.Item label="Introduction" htmlFor="form-intro"><Input.TextArea id="form-intro" value={config.intro ?? ''} maxLength={600} autoSize={{ minRows: 2, maxRows: 6 }} onChange={(e) => set({ intro: e.target.value })} /></Form.Item>
         </Form>
+        {referral ? (
+          <Section title="Programs a sender can choose">
+            <Form layout="vertical" disabled={!editable}>
+              <Form.Item label="Programs" extra="Their names show on the public form. With one program, the sender is not asked.">
+                <Select mode="multiple" aria-label="Programs" placeholder="Choose programs" value={config.programs ?? []} onChange={(v: string[]) => set({ programs: v })} options={(programs.data?.records ?? []).map((r) => ({ value: r.id, label: r.name }))} notFoundContent="No programs" />
+              </Form.Item>
+            </Form>
+            <p>The form asks who is sending it, the person&apos;s name, date of birth, Medi-Cal ID if known, language and reason, and how to reach the sender. It is in English and Spanish. The Spanish wording is not reviewed.</p>
+          </Section>
+        ) : (
         <Section title="Questions" count={asked.length + 1} extra={editable && left.length > 0 && <Dropdown trigger={['click']} menu={{ className: 'crm-q-menu', items: left.map((f) => ({ key: f.key, label: f.label })), onClick: ({ key }) => set({ questions: [...asked, key === 'source_detail' ? { key, hidden: true, param: 'utm_source' } : { key }] }) }}><Button>Add question</Button></Dropdown>}>
           <SortRows editable={editable} onOrder={(keys) => set({ questions: keys.map((k) => asked.find((q) => q.key === k)!) })} first={<li className="is-fixed"><div className="crm-q-open"><b>First name</b><span>Required</span></div></li>}
             rows={asked.map((q) => ({ key: q.key, name: q.label || fields.find((f) => f.key === q.key)?.label || q.key, facts: factsOf(q), onOpen: () => setEditing(q), onRemove: () => set({ questions: asked.filter((x) => x.key !== q.key).map((x) => (x.showIf?.key === q.key ? { ...x, showIf: undefined } : x)) }) }))} />
         </Section>
+        )}
         <Section title="Consent and confirmation">
           <Form layout="vertical" disabled={!editable}>
-            <Form.Item label="Consent text" htmlFor="form-consent"><Input.TextArea id="form-consent" value={config.consentText ?? ''} placeholder="I agree to be contacted." maxLength={600} autoSize onChange={(e) => set({ consentText: e.target.value })} /></Form.Item>
-            {config.kind === 'member' && <Form.Item label="Privacy notice link" htmlFor="form-notice" required={health}><Input id="form-notice" type="url" value={config.privacyNoticeUrl ?? ''} placeholder="https://" maxLength={500} onChange={(e) => set({ privacyNoticeUrl: e.target.value.trim() })} /></Form.Item>}
+            <Form.Item label="Consent text" htmlFor="form-consent"><Input.TextArea id="form-consent" value={config.consentText ?? ''} placeholder={referral ? 'I agree to be contacted about this referral.' : 'I agree to be contacted.'} maxLength={600} autoSize onChange={(e) => set({ consentText: e.target.value })} /></Form.Item>
+            {config.kind !== 'partner' && <Form.Item label="Privacy notice link" htmlFor="form-notice" required={health || referral}><Input id="form-notice" type="url" value={config.privacyNoticeUrl ?? ''} placeholder="https://" maxLength={500} onChange={(e) => set({ privacyNoticeUrl: e.target.value.trim() })} /></Form.Item>}
             <Form.Item label="After sending"><Choose label="After sending" disabled={!editable} value={config.redirectUrl === undefined || config.redirectUrl === null ? 'message' : 'page'} onChange={(v) => set({ redirectUrl: v === 'page' ? '' : null })} options={[{ value: 'message', label: 'Show a message' }, { value: 'page', label: 'Go to a page' }]} /></Form.Item>
             {config.redirectUrl === undefined || config.redirectUrl === null ? <Form.Item label="Message" htmlFor="form-thanks"><Input.TextArea id="form-thanks" value={config.thanks ?? ''} maxLength={400} autoSize onChange={(e) => set({ thanks: e.target.value })} /></Form.Item>
               : <Form.Item label="Page address" htmlFor="form-page"><Input id="form-page" type="url" value={config.redirectUrl} placeholder="https://" maxLength={500} onChange={(e) => set({ redirectUrl: e.target.value.trim() })} /></Form.Item>}

@@ -2,6 +2,7 @@
 // Precedent: the revenue cycle dashboards of the leading claim products, where each number opens the list it counts.
 // Counted from the agency's own records, for a period, a payer or a category of payers, and a program. Amounts need the right to see rates. A person who
 // may not open charges gets totals only, without the numbers that rest on a few people (reports/suppress.ts).
+import { payerDaysSql } from './payer-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -62,7 +63,7 @@ async function measures(ctx: Ctx, from: string, to: string, scope: Scope, hideBe
       from o_service_line l join o_claim c on c.id = l.claim_id cross join lateral (select $2::date - agency_day($1, c.submitted_at) > 90 as late) x where l.agency_id = $1 and l.deleted_at is null and ${WITH_PAYER}${only}`, 'line', [day]),
     ask<Lag & { oldest: Num }>((only) => `${lag(`$2::date - agency_day($1, l.held_at)`)}, max($2::date - agency_day($1, l.held_at))::int as oldest, count(distinct l.member_id)::int as people from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and l.held_at is not null${only}`, 'line', [day]),
     ask<{ amount: number; n: number; people: number; past: number }>((only) => `select coalesce(sum(coalesce(l.expected, l.charge)), 0)::float as amount, count(*)::int as n, count(distinct l.member_id)::int as people, count(*) filter (where l.filing_deadline < $2::date)::int as past
-      from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status in ('ready', 'held', 'encounter_only') and l.claim_id is null and l.filing_deadline <= ($2::date + $3::int)${only}`, 'line', [day, s.filingWarnDays]),
+      from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status in ('ready', 'held', 'encounter_only') and l.claim_id is null and l.filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'l.payer_id', '$2', '$3')})${only}`, 'line', [day, s.filingWarnDays]),
     daysInAr(ctx, scope), denialRate(ctx, from, to, scope), firstPass(ctx, from, to, scope),
   ]);
   const out: Measure[] = []; const add = (key: string, label: string, definition: string, unit: Measure['unit'], value: Num, basis: string | null, people: number[], report: string | null) => {
@@ -73,12 +74,12 @@ async function measures(ctx: Ctx, from: string, to: string, scope: Scope, hideBe
   add('days_to_bill', 'Days to bill', 'Days from the date of service until the claim was first sent, for claims sent in the period.', 'days', toBill.value, days(toBill, 'charge'), [toBill.people], 'claims_sent');
   add('hold_aging', 'Hold aging', 'Days on hold so far, for charges on hold today.', 'days', holds.value, holds.n ? `Median of ${count(holds.n, 'charge')}. The longest is ${count(Number(holds.oldest ?? 0), 'day')}` : null, [holds.people], 'unbilled_charges');
   add('filing_exposure', 'Near or past the filing deadline', `Charges on no claim yet whose last filing day has passed or comes within ${count(s.filingWarnDays, 'day')}.`, money ? 'money' : 'charges', money ? round2(exposure.amount) : exposure.n, exposure.n ? `${count(exposure.n, 'charge')}, ${exposure.past} past the deadline` : null, [exposure.people], null);
-  add('rejection_rate', 'Rejection rate', 'Original claims turned back before processing, of those the payer took in or turned back, by the date sent.', 'percent', first.rejectionRate, first.answered ? `${first.rejected} of ${count(first.answered, 'claim')}` : null, first.intakePeople, 'claims_sent');
-  add('first_pass', 'First-pass rate', 'Original claims decided without a rejection, a denial or a correction, of those that came to an answer, by the date sent.', 'percent', first.firstPassRate, first.decided ? `${first.right} of ${count(first.decided, 'claim')}` : null, first.people, 'first_pass_rate');
+  add('rejection_rate', 'Rejection rate', 'Original claims rejected before processing, out of those the payer accepted or rejected, by date sent.', 'percent', first.rejectionRate, first.answered ? `${first.rejected} of ${count(first.answered, 'claim')}` : null, first.intakePeople, 'claims_sent');
+  add('first_pass', 'First-pass rate', 'Original claims decided without a rejection, denial, or correction, out of those with a final answer, by date sent.', 'percent', first.firstPassRate, first.decided ? `${first.right} of ${count(first.decided, 'claim')}` : null, first.people, 'first_pass_rate');
   add('denial_rate', 'Denial rate', 'Lines denied, of the lines payers decided in the period. Encounters that are only reported, with no payment due, are left out.', 'percent', denied.rate, denied.lines ? `${denied.denied} of ${count(denied.lines, 'line')}` : null, denied.people, 'denial_rate');
   add('days_to_payment', 'Days to payment', 'Days from sending the claim until the payment date, for payments of the last 180 days.', 'days', ar.daysToPayment.median, ar.daysToPayment.claims ? `Median of ${count(ar.daysToPayment.claims, 'claim')}. Nine of ten within ${count(Math.round(ar.daysToPayment.p90 ?? 0), 'day')}` : null, [ar.daysToPayment.people], 'days_to_payment');
   add('posting_lag', 'Posting lag', 'Days from receiving the remittance until its lines were posted, for lines posted in the period.', 'days', postingLag.value, days(postingLag, 'line'), [postingLag.people], null);
-  if (money) add('net_collection', 'Net collection rate', 'Paid, of the billed amount after contract adjustments, for charges the payer decided, by date of service.', 'percent', share(net.paid, net.due), net.due > 0 ? 'Charges with a date of service in the period' : null, [net.people], 'ar_summary');
+  if (money) add('net_collection', 'Net collection rate', 'Paid as a share of billed after contract adjustments, for charges the payer decided, by date of service.', 'percent', share(net.paid, net.due), net.due > 0 ? 'Charges with a date of service in the period' : null, [net.people], 'ar_summary');
   add('days_in_ar', 'Days in receivables', 'Open balance divided by the average charges sent per day in the last 90 days.', 'days', ar.daysInAr, null, [], 'ar_aging');
   add('over_90', 'Open for more than 90 days', 'What payers still owe on claims sent more than 90 days ago.', money ? 'money' : 'charges', money ? round2(old.amount) : old.n, old.n ? `${count(old.n, 'charge')}${money ? `, ${share(old.amount, old.total) ?? 0}% of the open balance` : ''}` : null, [old.people], 'ar_aging');
   return out;

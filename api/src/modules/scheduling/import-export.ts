@@ -1,5 +1,6 @@
 // Bringing entries in from a calendar file or a spreadsheet, with a look before anything is saved, and taking a date range out.
 // What leaves is neutral ("Appointment", times) unless a person allowed to export asks for details and says why.
+import { mayExport } from '../../platform/record-rights.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
 import { createHash } from 'node:crypto';
@@ -65,7 +66,7 @@ export function readCsv(text: string, tz: string): FileRow[] {
     const to = get('endTime') ? readTime(get('endTime')) : null; if (get('endTime') && !to) return bad(`End Time "${get('endTime')}" is not a time.`);
     const moment = (day: string, t: { h: number; mi: number }) => { const [y, m, d] = day.split('-').map(Number); return fromLocal({ y: y!, m: m!, d: d!, h: t.h, mi: t.mi, s: 0 }, tz); };
     const start = moment(startDate, from); const end = to ? moment(endDate, to) : new Date(start.getTime() + 3_600_000);
-    if (end <= start) return bad('The end is not after the start.');
+    if (end <= start) return bad('End must be after start.');
     return { line, title, problem: null, item: { ...base, allDay: false, start, end, startDate: null, endDate: null } };
   });
 }
@@ -122,7 +123,7 @@ defineAction({
   }),
   run: async (ctx, i) => {
     const calendar = await requireCalendar(ctx, i.calendar_id, 'details');
-    if (i.details && !ctx.can('data.export')) throw forbidden('Your role does not allow you to export details.');
+    if (i.details && !mayExport(ctx, 'calendar_event')) throw forbidden('Your role does not allow you to export details.');
     if (i.details && !i.reason) throw fieldError('reason', 'Reason is required.');
     if (i.from && i.to && i.to < i.from) throw fieldError('to', 'Last day must be on or after First day.');
     const tz = calendar.time_zone ?? ctx.agency.timezone; const level = calendarLevel(ctx, calendar);

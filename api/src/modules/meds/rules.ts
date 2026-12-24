@@ -35,7 +35,7 @@ export function planProblem(p: Plan): string | null {
   const times = p.times ?? [];
   if (p.schedule === 'once') return null;
   if (!times.length) return 'Add at least one time.';
-  if (times.some((t) => !TIME.test(t)) || new Set(times).size !== times.length) return 'Enter each time once.';
+  if (times.some((t) => !TIME.test(t)) || new Set(times).size !== times.length) return 'Each time must be unique.';
   if (p.repeat === 'weekdays' && !(p.weekdays?.length && p.weekdays.every((d) => Number.isInteger(d) && d >= 0 && d <= 6))) return 'Choose at least one day of the week.';
   if (p.repeat === 'interval' && !((p.every_days ?? 0) >= 1)) return 'Enter how many days are between doses.';
   if (p.repeat === 'monthly' && !((p.month_day ?? 0) >= 1 && p.month_day! <= 31)) return 'Choose the day of the month.';
@@ -134,7 +134,7 @@ export function chartWarnings(name: string, allergies: Array<{ allergen: string;
 export function settingsProblem(s: MedSettings): string | null {
   if (!s.on) return null;
   if (!s.programs.length) return 'Choose at least one program that gives medications.';
-  if (s.before_minutes === null || s.after_minutes === null) return 'Enter how long before and after the due time a dose is on time.';
+  if (s.before_minutes === null || s.after_minutes === null) return 'Dose on-time window (before and after) is required.';
   if (s.follow_up_minutes === null) return 'Enter when to check the effect of an as-needed dose.';
   return null;
 }

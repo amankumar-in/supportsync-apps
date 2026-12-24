@@ -164,7 +164,7 @@
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bl-star.ant-btn { color: var(--ant-color-warning); }
 .bl-tpl-lines { display: grid; gap: 4px; margin-bottom: 20px; justify-items: start; }
-.bl-tpl-line { display: grid; grid-template-columns: 110px 170px 130px minmax(0, 1fr) 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
+.bl-tpl-line { display: grid; grid-template-columns: 90px 110px 80px minmax(0, 1fr) 130px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
 .bl-tpl-line .ant-form-item { margin-bottom: 12px; }
 @media (max-width: 767px) { .bl-tpl-head, .bl-tpl-line { grid-template-columns: minmax(0, 1fr); } }
 
@@ -213,6 +213,8 @@ td .bl-needs { min-width: 16rem; }
   .bl-dialog-foot > span:first-child { flex: 0 0 100%; margin: 0; }
   .bl-dialog-foot > span:first-child .ant-btn { width: 100%; }
   .bl-dialog-foot > span:first-child:empty { display: none; }
+  .bl-dialog-foot > span:first-child:has(> .ant-btn-icon-only:only-child) { flex: none; }
+  .bl-dialog-foot > span:first-child .ant-btn-icon-only { width: auto; aspect-ratio: 1; }
   .bl-cond { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
   .bl-cond > :nth-child(2), .bl-cond > :nth-child(3) { grid-column: span 2; }
   .bl-dx-tag button { min-width: 32px; min-height: 32px; }
@@ -393,3 +395,4 @@ td .bl-needs { min-width: 16rem; }
 /* Naming a second person, inside a notice. */
 .bl-second { display: grid; gap: var(--ant-margin-xs); }
 .bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }
+.bl-why { max-width: 340px; } .bl-why p { margin: 0 0 var(--ss-8); }

@@ -102,7 +102,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const q = z.object({ reason: z.string().max(300).optional() }).parse(request.query);
     const doc = await getDocument(ctx, id.parse(request.params).id);
-    if (doc.sensitive && !q.reason?.trim()) throw Object.assign(new Error('Say why you are opening this sensitive document. Your reason is recorded.'), { statusCode: 428 });
+    if (doc.sensitive && !q.reason?.trim()) throw Object.assign(new Error('Enter why you’re opening this sensitive document. Your reason is recorded.'), { statusCode: 428 });
     const html = await officeView(doc.mime, await readBlob(ctx.agency.id, doc.sha256));
     await logAccess(ctx, doc, 'view', 'Opened as a preview', q.reason?.trim());
     return { html };

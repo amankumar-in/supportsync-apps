@@ -1,20 +1,20 @@
 // What the report routes and the scheduler share: running saved reports, the outside-sharing
 // approval rule, exports, report packs, and the ECM provider summary.
+import { assertExport, mayExport } from '../../platform/record-rights.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { CONTENT_TYPES, describeFilters, PHI_NOTE, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
+import { CONTENT_TYPES, describeFilters, PHI_NOTE, encodeText, pagesOf, toCsv, toPdf, toXlsx, type Contents, type Encoding, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
 import { ATTEMPT_COUNTS, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { addDays, namedRange, previousRange, todayIn } from './period.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
-import type { ResolvedObject } from '../../platform/engine.js';
 import { reportPicklists } from './sources.js';
-import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
+import { askedFilters, loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
 import { fullName, getReport, getSettings, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters, ReportDefinition, ReportFilter, ReportResult } from './types.js';
 
@@ -65,16 +65,20 @@ export async function runSaved(ctx: Ctx, report: ReportRow, options: RunOptions 
   return { ...result, totalsOnly: true, notApplied: [...result.notApplied, ...left] };
 }
 
-/** A metric with the same period before it, for "up 12% on last month". */
-export async function runWithComparison(ctx: Ctx, definition: ReportDefinition, options: RunOptions): Promise<ReportResult & { previous?: { value: number | null; from: string; to: string } }> {
+/** The same report for the period before, or the same period a year ago: the grand total, and the total of each first group, so that a table can say "up 12%" row by row. */
+export async function runWithComparison(ctx: Ctx, definition: ReportDefinition, options: RunOptions, against: 'previous' | 'year' = 'previous'): Promise<ReportResult> {
   const result = await runReport(ctx, definition, options);
-  const range = resolveDateRange(options.dashboard?.date, todayIn(ctx.agency.timezone, now()), options.fiscalStart ?? 1);
+  const range = resolveDateRange(options.dashboard?.date, todayIn(ctx.agency.timezone, now()), options.fiscalStart ?? 1) ?? ownPeriod(definition, todayIn(ctx.agency.timezone, now()), options.fiscalStart ?? 1);
   if (!range?.[0] || !range[1] || result.missing || result.notApplied.includes('date range')) return result;
-  const [from, to] = previousRange(range[0], range[1]);
+  const yearAgo = (day: string) => `${Number(day.slice(0, 4)) - 1}${day.slice(4) === '-02-29' ? '-02-28' : day.slice(4)}`;
+  const [from, to] = against === 'year' ? [yearAgo(range[0]), yearAgo(range[1])] : previousRange(range[0], range[1]);
   const before = await runReport(ctx, definition, { ...options, dashboard: { ...options.dashboard, date: [from, to] }, details: false });
-  const value = before.rows.find((r) => r.total)?.cells.total?.v[0];
-  return { ...result, previous: { value: typeof value === 'number' ? value : null, from, to } };
+  const number = (v: unknown) => (typeof v === 'number' ? v : null); const totals = before.rows.find((r) => r.total)?.cells.total?.v ?? [];
+  const byGroup = result.rowGroups[0] && result.rowGroups[0].kind !== 'date' ? Object.fromEntries(before.rows.filter((r) => !r.total && r.level === 1).map((r) => [r.id, (r.cells.total?.v ?? []).map(number)])) : undefined;
+  return { ...result, previous: { value: number(totals[0]), values: result.measures.map((_, i) => number(totals[i])), from, to, ...(byGroup ? { rows: byGroup } : {}) } };
 }
+/** The period a report has by itself, when the reader chose none. */
+const ownPeriod = (def: ReportDefinition, today: string, fiscalStart: number) => { const f = (def.filters ?? []).find((x) => x.op === 'relative' && PERIOD_NAMES[String(x.value)]); return f ? resolveDateRange(String(f.value), today, fiscalStart) : null; };
 
 // ---------- Exports ----------
 
@@ -95,60 +99,74 @@ async function chosenWords(ctx: Ctx, asked: DashboardFilters | null | undefined)
   say('Payer', [...(asked.payerCategory ?? []).map((c) => words.find((o) => o.value === c)?.label ?? c), ...(await names('o_payer', asked.payer ?? []))]);
   if (asked.careManager?.length) { const people = await peopleMap(ctx.agency.id); say('Care manager', asked.careManager.map((id) => (id === 'me' ? ctx.user.name : people.get(id) ?? '')).filter(Boolean)); }
   say('Team', await names('team', asked.team ? [asked.team] : []));
+  say('Site', asked.site?.length ? (await query<{ name: string }>(`select name from o_site where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, asked.site])).map((r) => r.name) : []);
   return out;
 }
-/** True when the file holds rows or groups about single members: it is marked as protected health information. */
-const namesMembers = (result: ReportResult, def: ReportDefinition, objects: Map<string, ResolvedObject>): boolean => Boolean(objects.get(def.object)?.base.phi) && (Boolean(result.details?.rows.length) || [...result.rowGroups, ...result.colGroups].some((x) => /(^|\.)member_id$/.test(x.field)));
-
 async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = []): Promise<ExportMeta> {
   const filters: string[] = []; let phi = false;
   if (def && def.object !== 'pack') {
     const [objects, picklists, people] = await Promise.all([loadObjects(ctx), reportPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
-    filters.push(...describeFilters(def, objects, picklists, people)); phi = result ? namesMembers(result, def, objects) : false;
+    filters.push(...describeFilters(def, objects, picklists, people, askedFilters(def, asked?.asks))); phi = Boolean(result?.phi);
   }
   if (period) filters.push(`Period: ${period}`);
   filters.push(...(await chosenWords(ctx, asked)));
+  const scope = asked?.scope ?? def?.scope; if (scope && scope !== 'all') filters.push(scope === 'mine' ? `Records: ${ctx.user.name}’s own` : 'Records: own team');
   const notes = [...(phi ? [PHI_NOTE] : []), ...extraNotes];
   if (result?.suppressed) notes.push(NOT_SHOWN_NOTE);
-  if (result?.notApplied.length) notes.push(`Not limited by: ${result.notApplied.join(', ')} (this report’s records do not have that field).`);
+  if (result?.notApplied.length) notes.push(`Not filtered by: ${result.notApplied.join(', ')} (these records don’t have that field).`);
   return { title, description, agencyName: ctx.agency.name, preparedBy: ctx.user.name, filters, notes, asOf: now().toISOString(), timezone: ctx.agency.timezone, phi };
 }
 
-async function build(format: ExportFormat, result: ReportResult, def: ReportDefinition, meta: ExportMeta): Promise<Buffer> {
-  if (format === 'csv') return Buffer.from(toCsv(result, def, result.rowGroups.length + result.colGroups.length > 0 || !result.details, meta.timezone), 'utf8');
-  if (format === 'xlsx') return toXlsx(result, def, meta);
-  return toPdf([{ title: meta.title, description: meta.description, filters: meta.filters, notes: meta.notes, result, def }], meta);
-}
+/** How the reader wants the file: which part, which columns in which order, which pages, and how letters are written in a CSV. */
+export interface FileChoices { contents?: Contents; encoding?: Encoding; pages?: { from: number; to: number } | null; /** Columns of the records, by field, in order. */ columns?: string[]; /** Shown on screen to be printed instead of downloaded. */ print?: boolean }
 
-export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFormat, options: { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; scheduled?: boolean } = {}): Promise<ExportedFile> {
+async function build(format: ExportFormat, result: ReportResult, def: ReportDefinition, meta: ExportMeta, choose: FileChoices = {}): Promise<Buffer> {
+  const contents = choose.contents ?? 'all'; const grouped = result.rowGroups.length + result.colGroups.length > 0;
+  if (contents === 'totals' && !grouped && result.details) throw badRequest('This report is a list. It has no totals of its own to export.');
+  if (contents === 'records' && !result.details) throw badRequest('This report shows figures only. It has no records to export.');
+  if (choose.columns?.length && result.details) {
+    const order = choose.columns.map((field) => result.details!.columns.findIndex((c) => c.field === field)).filter((i) => i >= 0);
+    if (order.length) result = { ...result, details: { ...result.details, columns: order.map((i) => result.details!.columns[i]!), rows: result.details.rows.map((r) => ({ ...r, values: order.map((i) => r.values[i]!) })) } };
+  }
+  if (format === 'csv') return encodeText(toCsv(result, def, contents, meta.timezone), choose.encoding ?? 'utf-8');
+  if (format === 'xlsx') return toXlsx(result, def, meta, contents);
+  const shown = contents === 'totals' ? { ...result, details: null } : contents === 'records' ? { ...result, rowGroups: [], colGroups: [] } : result;
+  const pdf = await toPdf([{ title: meta.title, description: meta.description, filters: meta.filters, notes: meta.notes, result: shown, def }], meta);
+  return choose.pages ? pagesOf(pdf, choose.pages.from, choose.pages.to) : pdf;
+}
+const contentType = (format: ExportFormat, choose: FileChoices) => (format === 'csv' && choose.encoding && choose.encoding !== 'utf-8' ? `text/csv; charset=${choose.encoding === 'utf-16' ? 'utf-16le' : 'windows-1252'}` : CONTENT_TYPES[format]);
+
+export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFormat, options: { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; search?: string; scheduled?: boolean; seconds?: number } & FileChoices = {}): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   if (report.kind === 'pack') return exportPack(ctx, report, options.dashboard?.date ?? null);
-  if (report.audience === 'outside') throw forbidden('This report is for readers outside the agency, so only an approved copy of it can be downloaded. Ask for approval first.');
+  if (report.audience === 'outside') throw forbidden('This report is for external readers, so only an approved copy can be downloaded. Request approval first.');
+  assertExport(ctx, report.definition.object);
   const settings = await getSettings(ctx.agency.id); const name = fullName(report); const dashboard = options.dashboard ?? report.preset;
-  const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
+  const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, search: options.search, seconds: options.seconds, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
-  const meta = await metaFor(ctx, name, report.description, report.definition, result, periodText(ctx, dashboard?.date, settings.fiscalStart), dashboard);
-  const buffer = await build(format, result, report.definition, meta);
+  const meta = await metaFor(ctx, name, report.description, report.definition, result, periodText(ctx, dashboard?.date, settings.fiscalStart), dashboard, options.search ? [`Only records with “${options.search}”.`] : []);
+  const buffer = await build(format, result, report.definition, meta, options);
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
-    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rowCount, object: 'report', recordId: report.id, recordLabel: name,
-    summary: `Exported report "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
+    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: options.print ? 'print' : 'export', rows: rowCount, object: 'report', recordId: report.id, recordLabel: name,
+    summary: `${options.print ? 'Print preview of' : 'Exported'} report "${name}" as ${format.toUpperCase()}${options.contents === 'records' ? ', records only' : options.contents === 'totals' ? ', totals only' : ''} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
     reason: [...meta.filters].join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent,
   });
-  return { buffer, fileName: `${slugName(name)}${meta.phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
+  return { buffer, fileName: `${slugName(name)}${meta.phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: contentType(format, options), rowCount, format };
 }
 
 /** An unsaved report (the builder's "export what I see"). Never allowed for outside sharing, which needs a saved, approved report. */
-export async function exportDefinition(ctx: Ctx, name: string, definition: ReportDefinition, format: ExportFormat, options: RunOptions = {}): Promise<ExportedFile> {
+export async function exportDefinition(ctx: Ctx, name: string, definition: ReportDefinition, format: ExportFormat, options: RunOptions = {}, choose: FileChoices = {}): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
+  assertExport(ctx, definition.object);
   const settings = await getSettings(ctx.agency.id);
   const result = await runReport(ctx, definition, { ...options, fiscalStart: settings.fiscalStart, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
   const meta = await metaFor(ctx, name, null, definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart), options.dashboard);
-  const buffer = await build(format, result, definition, meta);
+  const buffer = await build(format, result, definition, meta, choose);
   const rowCount = result.details?.total ?? result.rows.length;
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rowCount, object: 'report', recordLabel: name, summary: `Exported "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')})`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
-  return { buffer, fileName: `${slugName(name)}${meta.phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: choose.print ? 'print' : 'export', rows: rowCount, object: 'report', recordLabel: name, summary: `${choose.print ? 'Print preview of' : 'Exported'} "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')})`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
+  return { buffer, fileName: `${slugName(name)}${meta.phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: contentType(format, choose), rowCount, format };
 }
 
 /** A period of a year or longer; without a first day it is all time. */
@@ -168,6 +186,7 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
     if (report.kind !== 'report') continue;
     if (report.audience === 'outside') continue;
     try {
+      assertExport(ctx, report.definition.object);
       const result = await runSaved(ctx, report, { dashboard: { ...report.preset, date }, details: false });
       const meta = await metaFor(ctx, fullName(report), report.description, report.definition, result, null, report.preset ?? null); phi ||= Boolean(meta.phi);
       sections.push({ title: fullName(report), description: report.description, filters: meta.filters, notes: meta.notes, result, def: report.definition });
@@ -189,30 +208,19 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   const settings = await getSettings(ctx.agency.id);
   const applied = filters ?? board.definition.filters ?? {};
-  const sections = []; let phi = false;
+  const sections = []; let phi = false; const notExported: string[] = [];
   for (const widget of board.definition.widgets ?? []) {
-    if (widget.kind === 'text' || widget.kind === 'tasks') continue;
+    if (widget.kind === 'text' || widget.kind === 'tasks' || widget.kind === 'image') continue;
     try {
-      let definition = widget.definition;
-      let title = widget.title;
-      let description: string | null = null;
-      let saved: ReportRow | null = null;
-      if (widget.reportId) {
-        const report = saved = await getReport(ctx, widget.reportId);
-        if (report.audience === 'outside') continue;
-        definition = report.definition;
-        title = title ?? fullName(report);
-        description = report.description;
-      }
-      if (!definition) continue;
-      const result = saved ? await runSaved(ctx, saved, { dashboard: applied, details: false }) : await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, details: false });
-      const about = await metaFor(ctx, title ?? 'Widget', description, definition, result, null, applied); phi ||= Boolean(about.phi);
-      sections.push({ title: title ?? 'Widget', description, filters: about.filters, notes: about.notes, result, def: definition });
+      const { runWidget } = await import('./widgets.js'); const { title, description, definition, result } = await runWidget(ctx, widget, { filters: applied, compare: board.definition.compare }, board);
+      if (!mayExport(ctx, definition.object)) { notExported.push(title); continue; }
+      const about = await metaFor(ctx, title, description, definition, result, null, applied); phi ||= Boolean(about.phi);
+      sections.push({ title, description, filters: about.filters, notes: about.notes, result, def: definition });
     } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }
-  if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');
+  if (!sections.length) throw notExported.length ? forbidden('Your role does not allow you to export the records of this dashboard.') : badRequest('This dashboard has nothing to export yet.');
   const meta = await metaFor(ctx, board.name, board.description, null, null, null);
-  const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined });
+  const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined, ...(notExported.length ? { lines: [`Not included, because the role of ${ctx.user.name} does not allow exporting them: ${notExported.join(', ')}.`] } : {}) });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: sections.reduce((n, s) => n + s.result.rows.length, 0), object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${sections.length} widgets)`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(board.name)}${phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: sections.length, format: 'pdf' };
 }
@@ -241,14 +249,14 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   };
   const within = (field: string) => f(field, 'between', period);
   const sections = await Promise.all([
-    run('Members enrolled', 'Different members whose case was enrolled at any time in the period, with or without a service.', {
+    run('Members enrolled', 'Unique members with an enrolled case at any time in the period, with or without a service.', {
       object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}`,
       rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members enrolled' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
     run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
       object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
-    run('Members with at least one outreach attempt', 'Different members who had an outreach attempt in the period, and how many of those were reached.', {
+    run('Members with at least one outreach attempt', 'Unique members with an outreach attempt in the period, and how many were reached.', {
       object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode],
       measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
@@ -278,7 +286,7 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
 
 export async function exportEcmSummary(ctx: Ctx, input: EcmSummaryInput, format: 'pdf' | 'xlsx'): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
-  const summary = await ecmSummary(ctx, input);
+  const summary = await ecmSummary(ctx, input); assertExport(ctx, ...new Set(summary.definitions.map((d) => d.object)));
   const meta = await metaFor(ctx, 'ECM provider summary', null, null, null, summary.period.text, null, [summary.label]);
   const usable = summary.sections.map((s, i) => ({ ...s, def: summary.definitions[i]! })).filter((s) => s.result);
   let buffer: Buffer;

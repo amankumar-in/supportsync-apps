@@ -51,7 +51,7 @@ export async function usesOfValue(ctx: Ctx, list: string, value: string): Promis
     const parent = f.dependsOn && o.fieldMap.get(f.dependsOn.field)?.picklist === list && f.dependsOn.map[value]?.length; const child = f.picklist === list && f.dependsOn && Object.values(f.dependsOn.map).some((x) => x.includes(value));
     if ((f.picklist === list && [f.default].flat().includes(value)) || parent || child || (f.visibleWhen && o.fieldMap.get(f.visibleWhen.field)?.picklist === list && f.visibleWhen.in.includes(value))) add({ kind: 'Field', name: `${o.label}: ${f.label}`, to: `/setup/objects/${o.key}?field=${f.key}`, blocks: true });
   }
-  const fields = holders.flatMap((o) => [...o.fieldMap.values()].filter((f) => f.picklist === list).map((f) => ({ object: o.key, key: f.key }))); const text = `"${value}"`;
+  const fields = holders.flatMap((o) => [...o.fieldMap.values()].filter((f) => f.picklist === list) .map((f) => ({ object: o.key, key: f.key === o.stageField ? `(${f.key}|stage_changed)` : f.key }))); const text = `"${value}"`;
   // The value counts only where the same text also names a field with this list: “other” stands in many lists.
   await Promise.all(fields.flatMap(({ object, key }) => PLACES.filter((p) => !p.path).map(async (p) => { for (const r of await query<{ id: string; name: string | null }>(`select id, name from (${p.sql}) x where position($3 in text) > 0 and text ~ $4 order by name limit 50`, [ctx.agency.id, object, text, `(^|[^a-z0-9_])${key}([^a-z0-9_]|$)`])) add({ kind: p.kind, name: r.name ?? 'Untitled', to: p.to(r.id), blocks: p.blocks }); })));
   return [...out.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));

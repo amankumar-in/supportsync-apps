@@ -15,6 +15,7 @@ describe.skipIf(!url)('seats and usage', () => {
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); await (await import('../../src/db/migrate.js')).runMigrations(); app = await (await import('../../src/app.js')).buildApp({ logger: false }); await (await import('../../src/platform/ddl.js')).syncObjectTables(); use = await import('../../src/modules/platform-console/usage.js'); book = await import('../../src/modules/platform-console/billing-records.js'); const d = await import('../../src/lib/agency-date.js'); today = d.dayIn('America/Los_Angeles'); addDays = d.addDays;
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-use-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Usage Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
     for (const role of roles) { const email = `${role.replace(/_/g, '')}@${slug}.test`; await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `ZZTEST ${role.replace(/_/g, ' ')}`, email, password: 'violet-Harbor-lamp-1!' }); ids[role] = (await db.query<{ id: string }>(`select id from "user" where email = $1`, [email]))[0]!.id; const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'content-type': 'application/json', origin: 'http://localhost:3100', 'x-forwarded-for': `203.0.113.${roles.indexOf(role) + 40}` }, payload: JSON.stringify({ email, password: 'violet-Harbor-lamp-1!' }) }); cookies[role] = [r.headers['set-cookie']].flat().map((c: string) => c.split(';')[0]).join('; '); }
+    await (await import('../auditor.js')).approveAuditor(agencyId, ids.auditor!);
   }, 120_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
 
@@ -39,7 +40,7 @@ describe.skipIf(!url)('seats and usage', () => {
 
   it('ends a trainee’s access after the last day of the placement', async () => {
     await db.query(`delete from o_staff_profile where agency_id = $1 and user_id = $2`, [agencyId, ids.trainee]); const p = await put('o_staff_profile', { user_id: ids.trainee, end_date: today }); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(200); expect((await act('agency_admin', 'list_seats')).body.seats.find((s: any) => s.role_key === 'trainee').ends_on).toBe(today);
-    await db.query(`update o_staff_profile set end_date = $2 where id = $1`, [p, addDays(today, -1)]); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(403); expect((await act('agency_admin', 'list_seats')).body.types.find((t: any) => t.key === 'trainee').used).toBe(0);
+    await db.query(`update o_staff_profile set end_date = $2 where id = $1`, [p, addDays(today, -1)]); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(401); expect((await act('agency_admin', 'list_seats')).body.types.find((t: any) => t.key === 'trainee').used).toBe(0);
   });
 
   it('counts from the records, by month and without a name', async () => {

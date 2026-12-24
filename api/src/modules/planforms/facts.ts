@@ -10,7 +10,9 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
+import { getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
+import { planService } from '../programs/services-list.js';
 import { resolveCoverage } from '../billing/lines.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
 import { programName } from './library/fields.js';
@@ -26,7 +28,7 @@ export interface Suggestion { path: string; label: string; now: string; value: s
 
 export interface Subject {
   member: RecordRow | null; referral: RecordRow | null; episode: RecordRow | null; payer: RecordRow | null; authorization: RecordRow | null;
-  set: FormSet | null; sets: FormSet[]; /** The type of the case's program, as forms name it: every kind of ECM is ecm. */ program: string | null; today: string; referralDate: string; age: number | null;
+  set: FormSet | null; sets: FormSet[]; /** The type of the case's program, as forms name it: every kind of ECM is ecm. */ program: string | null; today: string; referralDate: string; age: number | null; /** County of the member, else of the coverage. */ county: string | null; /** The one service the case or referral is for. */ service: string | null;
   identity: { ok: boolean; why: string; fix?: Fix; basis?: Basis };
   suggestions: Suggestion[];
   facts: Record<string, Fact>;
@@ -105,11 +107,12 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };
   else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${agencyDay(ctx, check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
   else if (check) identity = { ok: false, why: `The latest eligibility check (${agencyDay(ctx, check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
-  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and nobody has confirmed the match on the referral.', fix: eligFix };
+  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and no one has confirmed the match on the referral.', fix: eligFix };
 
   const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
-  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program: formProgram, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, suggestions: [], facts: {} };
+  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program: formProgram, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, suggestions: [], facts: {},
+    county: str(member?.county) ?? (member ? str((await resolveCoverage(ctx, String(member.id), today))?.county) : null), service: str(episode?.service_key) ?? str(referral?.service_key) };
   subject.facts = await facts(ctx, subject);
   return subject;
 }
@@ -216,7 +219,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     // The record keeps who the referrer is to the member; the state's form has three boxes, and a relative or the member goes under its Other.
     const kind = str(referral.referrer_kind) ?? ({ 'medical provider': 'medical', 'social services provider': 'social', 'member/family': 'family', other: 'other' } as Record<string, string>)[String(referral.referrer_relationship ?? '').trim().toLowerCase()] ?? null;
     r('referrer.relationship', kind === 'family' ? 'other' : kind);
-    r('referral.type', referral.urgency, true);
+    r('referral.type', referral.urgency, true); r('referral.member_agrees', ['yes', 'no'].includes(String(referral.member_agrees)) ? referral.member_agrees : null, true); r('referral.member_agreed_on', day(referral.member_agreed_on));
     r('referral.comments', [str(referral.reason), str(referral.needs)].filter(Boolean).join(' ') || null);
     r('referrer.org', org?.name, true);
     r('referrer.npi', org?.npi);
@@ -272,6 +275,30 @@ export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services:
 
 /** The one program a form is for, or null when it is for all. The plan's set says it for a form that does not. */
 export function formProgram(form: FormDef, owner: FormSet): string | null { const p = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program); return p === 'any' ? null : p ?? null; }
+/** Why the edition is not the one for this person, referrer, county, service or product line, or null when it is. `unknown`: the fact that decides is not recorded, which is never read as a match. */
+export function misfit(s: Subject, form: FormDef): { why: string; unknown: boolean } | null {
+  const no = (why: string) => ({ why, unknown: false }); const open = (why: string) => ({ why, unknown: true }); const w = form.when;
+  if (form.age) {
+    if (s.age === null) return open('The date of birth is not recorded, so the adult and child forms cannot be told apart.');
+    const [lo, hi] = form.age; if (s.age < lo || s.age > hi) return no(`This form covers ages ${lo}${hi >= 200 ? ' and over' : ` to ${hi}`}. The member was ${s.age} at referral.`);
+  }
+  if (w?.referrer) {
+    const said = str(s.referral?.referrer_contracted); if (said !== 'yes' && said !== 'no') return open('Record on the referral whether the referrer has a contract with the health plan. The plan has a form for each.');
+    if ((said === 'yes') !== (w.referrer === 'contracted')) return no(w.referrer === 'contracted' ? 'This form is for referrers under contract with the plan.' : 'This form is for referrers without a contract with the plan.');
+  }
+  if (w?.counties?.length) {
+    const name = (v: string) => getPicklist('county_ca')?.options.find((o) => o.value === v)?.label ?? v; if (!s.county) return open('The member’s county is not recorded. The plan has a form of its own for some counties.');
+    if (!w.counties.includes(s.county)) return no(`This form is for ${w.counties.map(name).join(', ')}.`);
+  }
+  if (w?.service) { if (!s.service) return open('The service is not recorded. The plan has a form for each service.'); if (w.service !== s.service) return no(`This form is for ${planService(w.service)?.label ?? 'another service'}.`); }
+  if (w?.product) { const type = str(s.payer?.type); if (!type) return open('The type of the health plan is not recorded on the payer.'); if (type !== w.product) return no('This form is for another product of the plan.'); }
+  return null;
+}
+/** A Community Supports referral goes to the plan only with the member's recorded yes. No answer is no yes (PROG-135). */
+export function noAgreement(s: Subject, form: FormDef): string | null {
+  if (form.kind !== 'referral' || s.program !== 'cs') return null; const said = str(s.referral?.member_agrees);
+  return said === 'yes' ? null : said === 'no' ? 'The member did not agree to this referral.' : 'The member’s answer to the referral is not recorded.';
+}
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {
   if (!s.payer) return 'No payer is on this case, so the plan’s forms do not apply yet.';
@@ -289,11 +316,7 @@ export function refusal(s: Subject, form: FormDef): string | null {
       if (form.consentType !== right) return right === 'ascmi_ab133' ? 'This member meets an AB 133 condition, so the AB 133 form (DHCS 0303) is the one to use.' : 'This member meets none of the AB 133 conditions, so the Non-AB 133 form (DHCS 0309) is the one to use.';
     }
   }
-  if (form.age) {
-    if (s.age === null) return 'The date of birth is not recorded, so the adult and child forms cannot be told apart.';
-    const [lo, hi] = form.age;
-    if (s.age < lo || s.age > hi) return `This form covers ages ${lo}${hi >= 200 ? ' and over' : ` to ${hi}`}. The member was ${s.age} at referral.`;
-  }
+  const other = misfit(s, form); if (other) return other.why;
   if (form.kind !== 'referral' && form.kind !== 'screening' && !s.member) return 'Link the referral to a member first.';
   if (form.needsAuth && !s.authorization) return `This form needs ${plan}’s approved service authorization, and none is on file.`;
   return null;

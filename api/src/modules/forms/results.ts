@@ -1,5 +1,6 @@
 // The responses to one form: the table with chosen questions as columns, a summary of each question, export, comments, correction and deletion.
 // Precedent: Jotform Tables and REDCap's data exports.
+import { assertExport } from '../../platform/record-rights.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -96,7 +97,7 @@ export async function formSummary(ctx: Ctx, formId: string, q: ResultsQuery = {}
 
 /** A file of the responses, with labels as read or the stored codes. Every export is written down. */
 export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & { format: 'csv' | 'xlsx' | 'pdf'; values: 'labels' | 'codes' }): Promise<{ name: string; mime: string; bytes: Buffer }> {
-  assertCan(ctx, 'data.export');
+  assertExport(ctx, 'form_response');
   const form = await getRecord(ctx, 'form_definition', formId);
   const fields = [...(await fieldsOf(ctx, formId)).values()];
   const rows = await rowsOf(ctx, formId, q);
@@ -165,7 +166,7 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   const response = await getRecord(ctx, 'form_response', id);
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   if (response.status !== 'completed') throw badRequest(response.status === 'draft' ? 'This form is not completed yet.' : 'A signed form is changed only by an amendment.');
-  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form does not allow changes after it is sent in. Add an amendment instead.');
+  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form can’t be edited after submission. Add an amendment instead.');
   if (response.signature_request_id) throw badRequest('This form was sent for signature. Add an amendment instead.');
   if (reason.trim().length < 3) throw fieldError('reason', 'Reason is required.');
   const [version] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);

@@ -15,6 +15,7 @@ import { createRecord, getRecord, picklistOptions, updateRecord } from '../../pl
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { memberDetailsIn } from './partner-notes.js';
 
 registerDdl(
@@ -44,10 +45,10 @@ export async function checkEntry(ctx: Ctx, object: string, record: RecordRow, in
   if (input.next_on) meta.next_on = input.next_on;
   if (isPartner(object, record)) {
     const found = await memberDetailsIn(ctx.agency.id, input.subject, input.body);
-    if (found.length && !input.hold) throw fieldError('body', `This seems to hold ${found.join(' and ')}. Remove it, or ask the privacy officer.`);
+    if (found.length && !input.hold) throw fieldError('body', `This may contain ${found.join(' and ')}. Remove it, or ask the privacy officer.`);
     if (found.length) meta.held = found;
   }
-  for (const other of input.also ?? []) { if (!CRM_OBJECTS.includes(other.object)) throw badRequest('An entry can belong to a lead, contact, organization or opportunity.'); await getRecord(ctx, other.object, other.id); }
+  for (const other of input.also ?? []) { if (!CRM_OBJECTS.includes(other.object)) throw badRequest('An entry must belong to a lead, contact, organization, or opportunity.'); await getRecord(ctx, other.object, other.id); }
   return meta;
 }
 
@@ -85,7 +86,7 @@ defineAction({
     const holds = i.decision === 'remove' ? await heldAbout(ctx.agency.id, { memberId: null }) : []; if (holds.length) throw conflict(sayHeld(ctx, holds));
     if (i.decision === 'keep') await query(`update activity set meta = meta - 'held', updated_at = $2 where id = $1`, [entry.id, now()]);
     else await query(`update activity set deleted_at = $2, body = null, subject = null, meta = meta - 'rich' where id = $1`, [entry.id, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: entry.object, recordId: entry.record_id, summary: i.decision === 'keep' ? 'Cleared a note held for review' : 'Removed a note that held member details', ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: entry.object, recordId: entry.record_id, summary: i.decision === 'keep' ? 'Released a note held for review' : 'Removed a note that contained member details', ip: ctx.ip });
     await closeTask(ctx, noteKey(entry.id));
     return { ok: true };
   },
@@ -106,3 +107,19 @@ export async function carryAttempts(ctx: Ctx, leadId: string, memberId: string, 
   }
   return rows.map((r) => r.id);
 }
+
+defineAction({
+  name: 'lead_outreach_progress', title: 'Attempts to reach a lead', effect: 'read', permission: ['lead.view'],
+  description: 'How many tries to reach a lead are logged, how many its program asks for, and the earliest day for the next one.',
+  input: z.object({ lead_id: z.uuid().describe('The lead.') }),
+  run: async (ctx, i) => {
+    const lead = await getRecord(ctx, 'lead', i.lead_id);
+    if (!lead.program_id) return { done: 0, required: null, next_after: null };
+    const today = agencyToday(ctx);
+    const [needed, apart] = await Promise.all([ruleFor(query, ctx.agency.id, lead, 'outreach_attempts', today), ruleFor(query, ctx.agency.id, lead, 'outreach_spacing_days', today)]);
+    const [tries] = await query<{ n: number; last: Date | null }>(`select count(*)::int as n, max(occurred_at) as last from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type = any($3) and meta->>'outcome' is not null and coalesce(meta->>'direction', 'out') = 'out'`, [ctx.agency.id, lead.id, Object.keys(METHOD)]);
+    const required = ruleNumber(needed); const days = ruleNumber(apart);
+    const next = days && tries!.last && required && tries!.n < required ? addDays(dayOfValue(ctx.agency.timezone, tries!.last)!, days) : null;
+    return { done: tries!.n, required, next_after: next && next > today ? next : null };
+  },
+});

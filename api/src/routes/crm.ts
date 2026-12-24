@@ -40,6 +40,7 @@ const MATCH_RULES: Record<string, { exact: string[][]; fuzzyName?: string[]; pho
   contact: { exact: [], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'mobile'], emails: ['email'] },
   organization: { exact: [['npi'], ['tax_id']], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
   payer: { exact: [['payer_id']], fuzzyName: ['name'] },
+  resource: { exact: [], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
 };
 
 export interface DuplicateCandidate { id: string; name: string; reasons: string[]; score: number }
@@ -184,7 +185,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const body = z.object({ masterId: z.string().uuid(), duplicateId: z.string().uuid(), values: z.record(z.string(), z.unknown()).optional(), reason: z.string().trim().max(500).optional() }).parse(request.body);
     const objectKey = request.params.object;
     const def = getObject(objectKey);
-    if (!def || !MATCH_RULES[objectKey]) throw badRequest('These records cannot be merged.');
+    if (!def || !MATCH_RULES[objectKey] || objectKey === 'resource') throw badRequest('These records cannot be merged.');
     if (!ctx.can(`${objectKey}.edit`) || !ctx.can(`${objectKey}.delete`)) throw forbidden('Merging needs permission to change and delete these records.');
     // Members are one person's chart: only an identity steward joins two, and says why (MEMB-111, MEMB-112, SCRM-163).
     if (objectKey === 'member') {
@@ -337,7 +338,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const part = await request.file({ limits: { files: 1, fileSize: 15 * 1024 * 1024 } }); if (!part) throw badRequest('Add a photo.'); const got = await receive(part.file);
     try {
       if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.');
-      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values by hand.');
+      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values manually.');
       const [org] = card.values.company && ctx.can('organization.view') ? await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, card.values.company]) : [];
       return { ...card, organization: org ?? null };
     } finally { await discard(got); }
@@ -350,17 +351,17 @@ export async function crmRoutes(app: FastifyInstance) {
     return tryForm(ctx, body.config, body.answers);
   });
 
-  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token));
+  app.get<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token, request.query.lang === 'es' ? 'es' : 'en'));
 
   const recent = new Map<string, number[]>();
-  app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
+  app.post<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
     // Simple protection against floods: at most 5 submissions a minute from one network address.
     const key = `${request.params.token}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);
     if (stamps.length >= 5) return reply.code(429).send({ code: 'too_many', message: 'Too many tries. Please wait a minute.' });
     if (recent.size > 5000) recent.clear();
     recent.set(key, [...stamps, Date.now()]);
-    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
+    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }, request.query.lang === 'es' ? 'es' : 'en');
   });
 }
 

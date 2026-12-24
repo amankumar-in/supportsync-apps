@@ -68,7 +68,7 @@ export function ImportModal({ open, onClose, formId, def, mutate, onSaved }: { o
   const accept = async () => {
     if (replace && whole) {
       mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...whole, key: def.key }); });
-      message.success('The form was replaced. Undo brings the old one back.');
+      message.success('The form was replaced. Undo restores the previous one.');
       return close();
     }
     const keep = found.filter((_, i) => !off.has(i));
@@ -96,7 +96,7 @@ export function ImportModal({ open, onClose, formId, def, mutate, onSaved }: { o
         {source === 'file' && <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(f) => { void readJson(f); return false; }}><Button icon={<Icon name="upload" />}>Choose form file</Button></Upload>}
         {source === 'pdf' && <Select aria-label="PDF in Documents" className="ss-full" placeholder="Choose a PDF in Documents" loading={pdfs.isFetching || busy} showSearch={{ optionFilterProp: 'label' }} value={pdf} onChange={(v: string) => void readPdf(v)} notFoundContent="No PDF documents" options={(pdfs.data?.documents ?? []).filter((d) => d.mime === 'application/pdf').map((d) => ({ value: d.id, label: d.name }))} />}
       </div>
-      {source === 'file' && whole && <Checkbox checked={replace} onChange={(e) => setReplace(e.target.checked)}>Replace this form with the file, rules and scores included</Checkbox>}
+      {source === 'file' && whole && <Checkbox checked={replace} onChange={(e) => setReplace(e.target.checked)}>Replace this form, including rules and scores, with the file</Checkbox>}
       {found.length > 0 && !replace && (
         <ul className="clb-proposals">
           {found.map((p, i) => <li key={i}><Checkbox checked={!off.has(i)} onChange={(e) => setOff((s) => { const next = new Set(s); if (e.target.checked) next.delete(i); else next.add(i); return next; })}>{text(p.field.label)}</Checkbox><span>{typeLabel(p.field.type)}</span></li>)}

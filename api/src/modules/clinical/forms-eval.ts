@@ -1172,7 +1172,7 @@ export function planWriteback(def: FormDefinition, values: Answers, current: Rec
     if (JSON.stringify(existing ?? null) === JSON.stringify(value)) continue;
     let apply = true; let reason = 'Will be saved to the record.';
     if (!verified) { apply = false; reason = 'Reported by the member. A staff member must check it before it is saved.'; }
-    else if (map.mode === 'review') { apply = false; reason = 'Needs a person to accept it.'; }
+    else if (map.mode === 'review') { apply = false; reason = 'Needs review and acceptance.'; }
     else if (map.mode === 'if_empty' && !isEmpty(existing)) { apply = false; reason = 'The record already has a value.'; }
     out.push({ field: map.field, target: map.target, object, property, value, current: existing ?? null, mode: map.mode, apply, reason });
   }
@@ -1293,7 +1293,7 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
 /** Problems that must be fixed before a definition is saved or published. */
 export function checkDefinition(def: FormDefinition): string[] {
   const problems: string[] = [];
-  if (!def || def.schema !== 1) return ['This is not a form definition this version understands.'];
+  if (!def || def.schema !== 1) return ['This form file isn’t supported.'];
   if (!/^[a-z][a-z0-9_]*$/.test(def.key ?? '')) problems.push('The form key must start with a letter and use lowercase letters, numbers and underscores.');
   if (!tr(def.title)) problems.push('Give the form a title.');
   if (!Array.isArray(def.pages) || !def.pages.length) problems.push('Add at least one page.');
@@ -1469,7 +1469,7 @@ export function logicReport(def: FormDefinition): LogicReport {
       const equals = new Map<string, string>();
       for (const part of c.all) if ('field' in part && part.op === 'eq' && fields.get(part.field)?.type !== 'multi_choice') {
         const before = equals.get(part.field);
-        if (before !== undefined && before !== String(part.value)) return `it needs two different answers to "${part.field}" at once`;
+        if (before !== undefined && before !== String(part.value)) return `it requires two different answers to "${part.field}"`;
         equals.set(part.field, String(part.value));
       }
       return null;

@@ -20,13 +20,13 @@ export interface Overview {
   settings: DocumentSettings; fax: { connected: boolean; label: string; detail: string };
 }
 export interface ListResult { documents: DocumentRow[]; total: number; totalSize: number; page: number; pageSize: number }
-export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; service?: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
 export interface VersionRow { id: string; version: number; sha256: string; size: number; mime: string; name: string; note: string | null; restored_from: number | null; created_by: string | null; created_by_name: string | null; created_at: string }
 export interface EarlierCopy { id: string; number: string; name: string; created_at: string }
 export interface DocumentDetail {
   document: DocumentRow; versions: VersionRow[]; /** Copies this one took the place of, such as the unsigned original, and the copy that took its place. */ earlier: EarlierCopy[]; newer: EarlierCopy | null; links: Array<{ object: string; record_id: string; label: string; name: string }>;
   requests: Array<{ id: string; number: string; title: string; status: string; progress: string | null; sent_at: string | null; completed_at: string | null; signed_document_id: string | null }>;
-  sends: Array<{ id: string; number: string; destination: string; route: string; status: string; sent_at: string; sent_by: string | null; ack_reference: string | null; document_version: number }>;
+  sends: Array<{ id: string; number: string; destination: string; route: string; status: string; sent_at: string; sent_by: string | null; ack_reference: string | null; proof_document_id: string | null; document_version: number }>;
   drafts: Array<{ id: string; version: number; status: string; template_id: string }>;
   /** Set on the final copy of a plan form. */
   planForm?: { id: string; edition: string | null; version: number; status: string; by_hand: boolean } | null;

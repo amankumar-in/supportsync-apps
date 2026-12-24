@@ -97,7 +97,7 @@ export function parse278(text: string): Parsed278 {
 export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
   const auth = await get(ctx, 'authorization', input.authorizationId);
   if (['approved', 'partial'].includes(String(auth.status)) && !auth.end_date) throw badRequest('This authorization is already approved. Start a renewal or a new authorization for more units.');
-  if (!(input.units > 0)) throw badRequest('Enter how many units to ask for.');
+  if (!(input.units > 0)) throw badRequest('Enter the number of units to request.');
   if (input.endDate < input.startDate) throw badRequest('The end date is before the start date.');
   const payer = await find(ctx, 'payer', auth.payer_id);
   if (!payer) throw badRequest('Choose the plan on the authorization first.');
@@ -146,14 +146,14 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
 /** Applies a plan's 278 answer to the request it answers (found by the trace number) and to its authorization. */
 export async function applyAnswer278(ctx: Ctx, response: string, options: { note?: string | null } = {}): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
   const answer = parse278(response);
-  if (!answer.trace) throw badRequest('The answer carries no trace number to match it to a request.');
+  if (!answer.trace) throw badRequest('The response has no trace number, so it can\'t be matched to a request.');
   const [found] = await rows(ctx, 'authorization_request', `t.request_x12 like $2`, [`%BHT*0007*13*${answer.trace}*%`], 'order by t.sent_at desc limit 1');
-  if (!found) throw badRequest(`No request with trace ${answer.trace} was sent from here.`);
+  if (!found) throw badRequest(`No request with trace number ${answer.trace} was sent from SupportSync.`);
   const auth = await get(ctx, 'authorization', String(found.authorization_id));
   const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${count(answer.units, 'unit')}` : ''}${answer.startDate ? ` from ${usDay(answer.startDate)} to ${usDay(answer.endDate ?? answer.startDate)}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
   const start = answer.startDate ?? isoDate(found.start_date); const end = answer.endDate ?? isoDate(found.end_date); const waiting = ['submitted', 'pended'].includes(String(auth.status)); const yes = answer.decision === 'approved' || answer.decision === 'partial'; const words = answer.message ?? answer.words;
   // The decision has one owner (casework/authorization.ts). What it cannot take from this answer, a person records from the plan's notice.
-  const open = !waiting ? ' The authorization already has a decision, so it was not changed.' : yes && !answer.planReference ? ' The answer has no authorization number, so record the decision from the plan’s notice.' : yes && (!start || !end) ? ' The answer has no approved period, so record the decision from the plan’s notice.' : '';
+  const open = !waiting ? ' The authorization already has a decision, so it was not changed.' : yes && !answer.planReference ? ' The answer has no authorization number, so record the decision from the plan’s notice.' : yes && (!start || !end) ? ' The response has no approved period. Record the decision from the plan’s notice.' : '';
   const record = await update(ctx, 'authorization_request', String(found.id), {
     decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_approved: answer.units, start_date: start, end_date: end, summary: `${summary}${open}`.slice(0, 1000), response_x12: response,
   });

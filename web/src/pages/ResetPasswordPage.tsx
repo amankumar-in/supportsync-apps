@@ -1,6 +1,7 @@
 // Choosing a new password from a reset link. The link works once; afterwards every other sign-in of
 // that account is signed out.
 import { Alert, Button, Form, Input } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
@@ -15,10 +16,11 @@ export function ResetPasswordPage() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const submit = async (values: { password: string }) => {
+  const proof = useQuery({ queryKey: ['reset-proof', token], enabled: !bad, queryFn: () => api<{ code_needed: boolean; app?: boolean }>('/api/portal/recovery/start', { json: { token } }) });
+  const submit = async (values: { password: string; code?: string }) => {
     setBusy(true); setError(null);
-    try { await api('/api/auth/reset-password', { json: { newPassword: values.password, token } }); setDone(true); }
-    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? w.linkDead : e instanceof ApiError && e.code === 'PASSWORD_REFUSED' ? e.message : w.changeFailed); }
+    try { await api('/api/auth/reset-password', { json: { newPassword: values.password, token, code: values.code } }); setDone(true); }
+    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? w.linkDead : e instanceof ApiError && ['PASSWORD_REFUSED', 'RECOVERY_CODE'].includes(e.code) ? e.message : w.changeFailed); }
     finally { setBusy(false); }
   };
   return (
@@ -44,6 +46,9 @@ export function ResetPasswordPage() {
                 <Form.Item label={w.confirm} name="confirm" dependencies={['password']} rules={[{ required: true, message: w.confirmNeeded }, ({ getFieldValue }) => ({ validator: (_, v) => (!v || v === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error(w.different))) })]}>
                   <Input.Password autoComplete="new-password" />
                 </Form.Item>
+                {proof.data?.code_needed && <Form.Item label={w.code} name="code" extra={proof.data.app ? w.codeApp : w.codeAdmin} rules={[{ required: true, message: w.codeNeeded }]}>
+                  <Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} />
+                </Form.Item>}
                 <Button type="primary" htmlType="submit" block loading={busy}>{w.changePassword}</Button>
               </Form>
             </>

@@ -41,6 +41,19 @@ async function peopleOf(ctx: Ctx, id: string): Promise<Array<PersonRow & { name:
   return rows.filter((r) => names.has(r.record_id)).map((r) => ({ ...r, name: names.get(r.record_id)! })).sort((a, b) => a.name.localeCompare(b.name, 'en-US'));
 }
 
+/** Why bulk email skips a contact or lead: the address bounced, was reported as unwanted, or the person unsubscribed (SCRM-154). */
+const EXCLUDED: Record<string, string> = { bounce: 'The email bounced: the address does not accept mail.', complaint: 'This person marked an email as unwanted.' };
+defineAction({
+  name: 'email_exclusion', title: 'Why email is stopped', effect: 'read', permission: [], description: 'Says why a contact or lead gets no bulk email: a bounce, a complaint or an unsubscribe, and when.',
+  input: z.object({ object: z.enum(OBJECTS).describe('contact or lead'), id: z.uuid().describe('The contact or lead.') }),
+  run: async (ctx, i) => {
+    const record = await getRecord(ctx, i.object, i.id);
+    if (!record.email) return { reason: null, at: null };
+    const [row] = await query<{ source: string; opted_out_at: Date }>(`select source, opted_out_at from msg_optout where agency_id = $1 and channel = 'email' and address = lower($2) limit 1`, [ctx.agency.id, String(record.email)]);
+    return row ? { reason: EXCLUDED[row.source] ?? 'This person unsubscribed.', at: row.opted_out_at } : { reason: null, at: null };
+  },
+});
+
 defineAction({
   name: 'list_campaign_people', title: 'List campaign people', effect: 'read', permission: ['campaign.view'], description: 'The contacts and leads in a campaign with their status, by name, and how many there are in each status.',
   input: z.object({ campaign_id: campaignId, status: z.string().max(60).optional().describe('Only people with this status'), q: z.string().trim().max(100).optional().describe('Part of a name'), page: z.number().int().min(1).default(1).describe('Page, 50 people each') }),
@@ -67,7 +80,7 @@ defineAction({
       const { records, total } = await listRecords(ctx, i.object, { filters: i.filters as ListOptions['filters'], match: i.match, pageSize: MOST }); if (total > MOST) throw fieldError('filters', `These filters find ${total.toLocaleString('en-US')} people. Add at most ${MOST.toLocaleString('en-US')} at a time.`);
       ids = records.map((r) => r.id);
     }
-    if (!ids.length) throw fieldError('filters', 'Nobody matches these filters.');
+    if (!ids.length) throw fieldError('filters', 'No one matches these filters.');
     const open = await query<{ id: string }>(`select id from o_${i.object} where agency_id = $1 and id = any($2::uuid[]) and do_not_contact is not true`, [ctx.agency.id, ids]); const at = now(); const answered = RESPONSES.includes(i.status) ? agencyToday(ctx) : null;
     const added = await query(`insert into crm_campaign_person (agency_id, campaign_id, object, record_id, status, responded_on, added_by, added_at, updated_at) select $1, $2, $3, x, $5, $6, $7, $8, $8 from unnest($4::uuid[]) x on conflict do nothing returning 1`, [ctx.agency.id, campaign.id, i.object, open.map((r) => r.id), i.status, answered, ctx.user.id, at]);
     if (added.length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'campaign', recordId: campaign.id, recordLabel: String(campaign.name), summary: `${added.length} ${added.length === 1 ? 'person' : 'people'} added`, ip: ctx.ip });

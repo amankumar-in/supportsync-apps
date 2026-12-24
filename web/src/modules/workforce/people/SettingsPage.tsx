@@ -1,6 +1,7 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
+import { ClearanceRules } from './Clearance';
 import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
@@ -15,11 +16,13 @@ import { Status } from '../../../ui/Page';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
-  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
-  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; scope: Record<string, string[]>; timeOffNeedsApproval: boolean;
+  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; placementReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
+  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; scope: Record<string, string[]>; timeOffNeedsApproval: boolean; requiredByType: Record<string, string[]>; supervisorSees: string[];
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
-interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean }
+interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean; requirable: string[] }
+
+const SEES = [{ value: 'training', label: 'Training status' }, { value: 'credentials', label: 'Credentials and their status' }, { value: 'time_off', label: 'Approved time off' }, { value: 'personal_contact', label: 'Personal contact' }, { value: 'emergency_contacts', label: 'Emergency contacts' }];
 
 const RULES: Array<{ value: Rule; label: string }> = [{ value: 'warn', label: 'Warn' }, { value: 'block_schedule', label: 'Block scheduling' }, { value: 'block_sign', label: 'Block signing' }, { value: 'block_both', label: 'Block scheduling and signing' }];
 
@@ -34,7 +37,7 @@ export function SettingsPage() {
 
 function Body({ data }: { data: Data }) {
   const { message } = App.useApp();
-  const { picklist } = useMeta();
+  const { picklist, object } = useMeta();
   const refresh = useWorkforceRefresh();
   const { settings: s, canEdit, confirmable } = data;
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -43,7 +46,7 @@ function Body({ data }: { data: Data }) {
   const patch = async (body: Record<string, unknown>) => {
     try { await api('/api/workforce/settings', { method: 'PATCH', json: body }); void message.success('Saved'); refresh(); return true; } catch (e) { void message.error(errorText(e)); refresh(); return false; }
   };
-  const days = (key: 'reminderDays' | 'trainingReminderDays', value: string[]) => {
+  const days = (key: 'reminderDays' | 'trainingReminderDays' | 'placementReminderDays', value: string[]) => {
     const parsed = value.map((v) => Number(v));
     if (!parsed.length || parsed.length > 6 || parsed.some((n) => !Number.isInteger(n) || n < 0 || n > 365)) { void message.error('Enter between 1 and 6 whole numbers of days, from 0 to 365.'); return; }
     void patch({ [key]: [...new Set(parsed)].sort((a, b) => b - a) });
@@ -65,6 +68,11 @@ function Body({ data }: { data: Data }) {
   const options = (list: string) => (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
     <div className="wf-stack">
+      <ClearanceRules />
+      <Card size="small" title="Staff profile">
+        {options('wf_staff_classification').map((t) => <div key={t.value}>{row(`Required for ${t.label.toLowerCase()} staff`, <Select mode="multiple" aria-label={`Required for ${t.label.toLowerCase()} staff`} disabled={!canEdit} value={s.requiredByType[t.value] ?? []} options={data.requirable.map((key) => ({ value: key, label: object('staff_profile')?.fields.find((f) => f.key === key)?.label ?? key }))} showSearch={{ optionFilterProp: 'label' }} onChange={(v) => void patch({ requiredByType: { ...s.requiredByType, [t.value]: v } })} />)}</div>)}
+        {row('Supervisors see', <Select mode="multiple" aria-label="Supervisors see" disabled={!canEdit} value={s.supervisorSees} options={SEES} onChange={(v) => void patch({ supervisorSees: v })} />)}
+      </Card>
       <Card size="small" title="Credentials">
         {row('Reminder days before expiration', <Select mode="tags" aria-label="Reminder days before expiration" disabled={!canEdit} value={s.reminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('reminderDays', v)} />, 'reminderDays')}
         {row('Months between recredentialing reviews', number('Months between recredentialing reviews', 'recredentialMonths', s.recredentialMonths, { min: 1, max: 120, nullable: true }), 'recredentialMonths', s.recredentialMonths != null)}
@@ -84,6 +92,7 @@ function Body({ data }: { data: Data }) {
         {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
       </Card>
       <Card size="small" title="Supervision and time off">
+        {row('Warning days before a placement ends', <Select mode="tags" aria-label="Warning days before a placement ends" disabled={!canEdit} value={s.placementReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('placementReminderDays', v)} />, 'placementReminderDays')}
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}
         {row('Minimum supervision hours per week', number('Minimum supervision hours per week', 'minSupervisionHoursPerWeek', s.minSupervisionHoursPerWeek, { min: 0, max: 40, step: 0.25, nullable: true }), 'supervisionHours', s.minSupervisionHoursPerWeek != null || s.maxWorkHoursPerWeek != null)}
         {row('Maximum work hours per week', number('Maximum work hours per week', 'maxWorkHoursPerWeek', s.maxWorkHoursPerWeek, { min: 0, max: 100, step: 0.5, nullable: true }))}

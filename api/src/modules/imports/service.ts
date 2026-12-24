@@ -39,7 +39,7 @@ registerDdl(
   `create table if not exists import_external_id (agency_id uuid not null references agency(id) on delete cascade, object text not null, system text not null, external_id text not null, record_key text not null, created_at timestamptz not null, primary key (agency_id, object, system, external_id))`,
   `create index if not exists import_external_id_record_idx on import_external_id (agency_id, record_key)`,
 );
-registerNotificationEvent({ key: 'import.finished', group: 'Data', label: 'An import I started finishes', defaults: { email: 'instant' } });
+registerNotificationEvent({ key: 'import.finished', group: 'Data', label: 'An import I started is finished', defaults: { email: 'instant' } });
 
 export const MAX_ROWS = 50_000;
 export type Status = 'matching' | 'checking' | 'ready' | 'running' | 'paused' | 'done' | 'cancelled' | 'undoing' | 'undone' | 'failed';
@@ -134,7 +134,7 @@ function problemsOf(b: Batch, type: ImportType, columns: ColumnView[]): string[]
   if (!mapped.size) out.push('No column is matched to a field.');
   if (b.mode !== 'update') { const missing = type.fields.filter((x) => x.required && x.default === undefined && !mapped.has(x.key) && !b.options.same?.[x.key]); if (missing.length) out.push(`Required: ${missing.map((x) => x.label).join(', ')}.`); }
   if (b.mode !== 'create') { if (!b.match_field) out.push('Match by is required.'); else if (!mapped.has(b.match_field)) out.push(`${type.matchFields.find((m) => m.key === b.match_field)?.label ?? 'The match field'} is not matched to a column.`); }
-  for (const c of columns) { if (c.ask_date_order) out.push(`Date format is required for “${c.column}”.`); if (c.mixed_dates && !c.map[0]?.date_order) out.push(`“${c.column}” holds dates written both month first and day first.`); }
+  for (const c of columns) { if (c.ask_date_order) out.push(`Date format is required for “${c.column}”.`); if (c.mixed_dates && !c.map[0]?.date_order) out.push(`“${c.column}” mixes month-first and day-first dates.`); }
   return out;
 }
 
@@ -148,7 +148,7 @@ export async function setColumns(ctx: Ctx, id: string, input: { mapping?: Column
     const rows = (await query<{ raw: string[] }>(`select raw from import_row where batch_id = $1 order by n`, [b.id])).map((r) => r.raw); const reader = new RowReader(ctx, new Map(), []);
     mapping = await Promise.all(mapping.map((m) => fillColumn(reader, type, m, rows.map((r) => cellOf({ ...m, fallback: null }, (c) => r[b.headers.indexOf(c)] ?? '')))));
   }
-  for (const [k, v] of Object.entries(input.options?.same ?? {})) { const f = type.fields.find((x) => x.key === k); if (!f?.picklist) throw badRequest(`“${k}” cannot be set for every row.`); if (!(await new RowReader(ctx, new Map(), []).options(f.picklist)).some((o) => o.value === v && o.active !== false)) throw badRequest(`${f.label}: choose a value of the list.`); }
+  for (const [k, v] of Object.entries(input.options?.same ?? {})) { const f = type.fields.find((x) => x.key === k); if (!f?.picklist) throw badRequest(`“${k}” cannot be set for every row.`); if (!(await new RowReader(ctx, new Map(), []).options(f.picklist)).some((o) => o.value === v && o.active !== false)) throw badRequest(`${f.label}: select a value from the list.`); }
   if (mode !== 'create' && !type.canUpdate) throw badRequest(`${type.plural} can only be added by an import.`); if (match && !type.matchFields.some((m) => m.key === match)) throw badRequest('Match by: choose a field that is unique.');
   const [saved] = await query<Batch>(`update import_batch set mapping = $2, mode = $3, match_field = $4, options = options || $5::jsonb, status = 'matching', counts = '{}' where id = $1 returning *`, [b.id, JSON.stringify(mapping ?? b.mapping), mode, mode === 'create' ? null : match, JSON.stringify(input.options ?? {})]); return saved!;
 }
@@ -161,7 +161,7 @@ export async function saveMapping(ctx: Ctx, id: string, name: string): Promise<{
 // ---------- Checking ----------
 
 export async function startCheck(ctx: Ctx, id: string): Promise<Batch> {
-  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (!['matching', 'ready'].includes(b.status)) throw conflict('This import cannot be checked now.'); const { problems } = await viewBatch(ctx, b); if (problems.length) throw badRequest(problems.join(' '));
+  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (!['matching', 'ready'].includes(b.status)) throw conflict('This import can’t be checked right now.'); const { problems } = await viewBatch(ctx, b); if (problems.length) throw badRequest(problems.join(' '));
   await query(`update import_row set state = 'new', issues = '[]', candidates = '[]', record_id = null, decision = case when decision->>'do' = 'skip' then decision end where batch_id = $1`, [b.id]);
   const [s] = await query<Batch>(`update import_batch set status = 'checking', counts = '{}', problem = null, lease_until = null where id = $1 returning *`, [b.id]); kick(); return s!;
 }
@@ -208,7 +208,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
     candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `A ${type.label.toLowerCase()} you cannot open`, reasons }));
   }
   try {
-    const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes);
+    const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes); for (const x of (await type.notes?.(ctx, data)) ?? []) issues.push({ ...x, column: b.mapping.find((m) => m.field === x.field)?.column ?? null, level: 'warning' });
     if (id && !changed.length) return { state: 'same', issues, candidates, record_id: id, changed, data };
     return { state: !id && candidates.length && r.decision?.do !== 'create' ? 'duplicate' : id ? 'update' : 'create', issues, candidates, record_id: id, changed: id ? changed : [], data };
   } catch (error) {
@@ -266,7 +266,7 @@ export async function fixRow(ctx: Ctx, id: string, n: number, values: Record<str
 }
 export async function decideRows(ctx: Ctx, id: string, input: { rows: number[] | null; decision: 'skip' | 'update' | 'create' | 'none'; record_id?: string | null }): Promise<{ changed: number }> {
   const b = await readyBatch(ctx, id); const type = await importType(ctx, b.object); if (input.decision === 'update' && !type.canUpdate) throw badRequest(`${type.plural} can only be added by an import.`);
-  const rows = await query<Row>(`select * from import_row where batch_id = $1 and ${input.rows ? `n = any($2::int[]) and ${OPEN}` : `state = 'duplicate' and $2::int[] is null`} order by n`, [b.id, input.rows]); if (!rows.length) throw badRequest('There are no rows to decide.');
+  const rows = await query<Row>(`select * from import_row where batch_id = $1 and ${input.rows ? `n = any($2::int[]) and ${OPEN}` : `state = 'duplicate' and $2::int[] is null`} order by n`, [b.id, input.rows]); if (!rows.length) throw badRequest('No rows need a decision.');
   const next: Row[] = []; let left = 0;
   for (const r of rows) {
     if (input.decision === 'none') { next.push({ ...r, decision: null }); continue; }
@@ -299,9 +299,9 @@ export async function startRun(ctx: Ctx, id: string): Promise<Batch> {
   await note(ctx, b, 'import', `Started an import: ${count((c.create ?? 0), 'record')} to add, ${c.update ?? 0} to update`); kick(); return s;
 }
 export async function controlBatch(ctx: Ctx, id: string, what: 'pause' | 'resume' | 'cancel'): Promise<Batch> {
-  const b = await loadBatch(ctx, id); assertMine(ctx, b); const from: Record<typeof what, Status[]> = { pause: ['running'], resume: ['paused'], cancel: ['matching', 'checking', 'ready', 'running', 'paused'] }; if (!from[what].includes(b.status)) throw conflict(`This import cannot be ${what === 'cancel' ? 'canceled' : `${what}d`} now.`);
+  const b = await loadBatch(ctx, id); assertMine(ctx, b); const from: Record<typeof what, Status[]> = { pause: ['running'], resume: ['paused'], cancel: ['matching', 'checking', 'ready', 'running', 'paused'] }; if (!from[what].includes(b.status)) throw conflict(`This import can’t be ${what === 'cancel' ? 'canceled' : `${what}d`} right now.`);
   const started = Boolean(b.started_at); const to: Status = what === 'pause' ? 'paused' : what === 'resume' ? 'running' : 'cancelled';
-  const [s] = await query<Batch>(`update import_batch set status = $2, lease_until = null, finished_at = case when $2 = 'cancelled' then $3 else finished_at end, undo_until = case when $2 = 'cancelled' and $4 then $5::timestamptz else undo_until end where id = $1 and status = $6 returning *`, [b.id, to, now(), started, undoUntil(ctx), b.status]); if (!s) throw conflict('This import has just changed. Look again.');
+  const [s] = await query<Batch>(`update import_batch set status = $2, lease_until = null, finished_at = case when $2 = 'cancelled' then $3 else finished_at end, undo_until = case when $2 = 'cancelled' and $4 then $5::timestamptz else undo_until end where id = $1 and status = $6 returning *`, [b.id, to, now(), started, undoUntil(ctx), b.status]); if (!s) throw conflict('This import just changed. Review it again.');
   await note(ctx, b, 'import', `${{ pause: 'Paused', resume: 'Resumed', cancel: 'Canceled' }[what]} an import`); if (what === 'resume') kick(); return s;
 }
 export const undoUntil = (ctx: { agency: { settings: Record<string, unknown> } }) => new Date(now().getTime() + importSettings(ctx.agency).undo_days * 86_400_000);
@@ -317,7 +317,7 @@ export async function saveRow(w: Work, r: Row): Promise<void> {
   await query(`update import_row set state = 'working' where batch_id = $1 and n = $2`, [b.id, r.n]);
   const p = await planRow(w, r); if (p.state !== 'create' && p.state !== 'update') { await done(p.state === 'same' ? 'unchanged' : p.state === 'skip' ? 'skipped' : 'failed', { issues: p.state === 'duplicate' && !p.issues.length ? [{ field: null, column: null, message: 'A possible duplicate was added after the check.', level: 'error' }] : p.issues, record_id: p.record_id }); return; }
   try {
-    const before = p.record_id ? await beforeOf(b, p.record_id, p.changed) : null; const saved = await type.save(ctx, p.record_id, p.data, b.options, reasonOf(b, r.n)); const target = type.key === 'staff' ? {} : await beforeOf(b, saved.id, p.record_id ? p.changed : Object.keys(p.data));
+    const before = p.record_id ? await beforeOf(b, p.record_id, p.changed) : null; const saved = await type.save(ctx, p.record_id, p.data, { ...b.options, file: b.file_name }, reasonOf(b, r.n)); const target = type.key === 'staff' ? {} : await beforeOf(b, saved.id, p.record_id ? p.changed : Object.keys(p.data));
     await done(p.record_id ? 'updated' : 'created', { record_id: saved.id, changed: p.record_id ? p.changed : [], before: before ?? undefined, saved: target });
   } catch (error) { await done('failed', { issues: issuesOf(w, error), record_id: p.record_id }); }
 }
@@ -327,7 +327,7 @@ export async function recount(id: string): Promise<Batch['counts']> { const rows
 // ---------- Undo ----------
 
 export async function startUndo(ctx: Ctx, id: string): Promise<Batch> {
-  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (b.object === 'staff') throw badRequest('Staff are deactivated on their staff record, not removed by an undo.'); if (!['done', 'cancelled'].includes(b.status) || !b.undo_until) throw conflict('Only a finished import can be undone.'); if (new Date(b.undo_until) < now()) throw conflict('The time to undo this import has passed.');
+  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (b.object === 'staff') throw badRequest('Undo doesn’t remove staff. Deactivate them on their staff record.'); if (!['done', 'cancelled'].includes(b.status) || !b.undo_until) throw conflict('Only a finished import can be undone.'); if (new Date(b.undo_until) < now()) throw conflict('The time to undo this import has passed.');
   if (!ctx.can(`${b.object}.delete`) && (b.counts.created ?? 0)) throw forbidden('Your role does not allow you to delete these records, so an administrator must undo this import.');
   const [s] = await query<Batch>(`update import_batch set status = 'undoing', undone_at = $2, undone_by_name = $3, lease_until = null where id = $1 returning *`, [b.id, now(), ctx.user.name]); await note(ctx, b, 'import', 'Undid an import'); kick(); return s!;
 }

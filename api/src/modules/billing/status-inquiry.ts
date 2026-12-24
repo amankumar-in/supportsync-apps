@@ -1,17 +1,21 @@
 // Claim status inquiry: an X12 276 (005010X212) asks the payer where a claim stands; the 277 answers with a
 // status category (received, accepted, pending, paid, denied, not found) and, once paid, the amount and check number.
-// Until a clearinghouse connection is signed and set up, the answer comes from a simulator that replies from what the
-// payer would plausibly know (see simulate277). The request and the answer are always stored as they are.
+// It goes over the payer's own connection (edi/adapter.ts). An agency with fictional records gets its answer from a simulator
+// that replies from what the payer would plausibly know (see simulate277). The request and the answer are always stored as they are.
+import { payerDaysSql } from './payer-rules.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
+import { beforeLeaving } from '../platform-console/outside.js';
+import { sendGate } from '../platform-console/send-gate.js';
 import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
-import { buildClaimDoc, envelope } from './claims.js';
-import type { ClaimDoc, InterchangeOptions } from './edi837.js';
+import { buildClaimDoc, envelope, fileUsage } from './claims.js';
+import { separated, type ClaimDoc, type InterchangeOptions } from './edi837.js';
 import { typeOfBill } from './facility.js';
 import { parse277CA, type Ack277Claim } from './edi-acks.js';
+import { requireRoute } from './route-register.js';
 import { openWorkItem, settleFollowUp } from './posting.js';
 import { CLAIM_STATUS, CLAIM_STATUS_CATEGORY } from './reference.js';
 import { billingSettings, create, find, get, logBilling, n, rows, today, update, type Row } from './store.js';
@@ -36,7 +40,7 @@ export function build276(items: Array<{ doc: ClaimDoc; payerClaimNumber: string 
   body.push(seg('NM1', '41', '2', clean(options.submitterName, 60), '', '', '', '', '46', clean(options.submitterId, 80)));
   const submitter = hl;
   body.push(seg('HL', ++hl, submitter, '19', '1'));
-  body.push(seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
+  const own = first.billingProvider.person; body.push(own ? seg('NM1', '1P', '1', clean(own.lastName, 60), clean(own.firstName, 35), '', '', '', 'XX', digits(first.billingProvider.npi)) : seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
   const provider = hl;
   for (const { doc, payerClaimNumber } of items) {
     body.push(seg('HL', ++hl, provider, '22', '0'));
@@ -55,7 +59,7 @@ export function build276(items: Array<{ doc: ClaimDoc; payerClaimNumber: string 
     seg('GS', 'HR', clean(options.applicationSender ?? options.senderId, 15), clean(options.applicationReceiver ?? options.receiverId, 15), ymd(options.date), options.time, gs, 'X', '005010X212'),
     ...body, seg('GE', 1, gs), seg('IEA', 1, isa),
   ];
-  return { text: out.map((l) => `${l}~`).join('\n'), setControl };
+  return { text: separated(out.map((l) => `${l}~`).join('\n'), options.delimiters), setControl };
 }
 
 export interface SimulatedClaim { claimNumber: string; status: string; payerClaimNumber: string | null; submittedAt: string | null; adjudicatedAt: string | null; paidOn: string | null; totalCharge: number; totalPaid: number; denied: boolean; today: string; noResponseDays: number }
@@ -110,58 +114,126 @@ export function statusSummary(c: Ack277Claim): { category: string; status: strin
   return { category, status, tone: 'waiting', text: `${words.replace(/\.$/, '')}${detail ? `: ${detail}` : ''}.` };
 }
 
-/** Asks the payer for the status of one or more sent claims to the same payer, stores each answer, and acts on what it says. */
-export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ results: Array<{ claimId: string; claimNumber: string; inquiry: RecordRow; summary: string; tone: string }> }> {
+interface Asked { claimId: string; claimNumber: string; inquiry: RecordRow; summary: string; tone: string }
+const WAITING = 'Asked. The payer has not answered yet.';
+
+/** Keeps one answer: on its request when that still waits, else as a new line, and does what it asks for. A practice answer from a test connection changes nothing on the claim. */
+async function keepAnswer(ctx: Ctx, c: Row, a: Ack277Claim | undefined, from: { source: string; request?: string; response: string; test?: boolean; inquiryId?: string }): Promise<Asked> {
+  const s = a ? statusSummary(a) : { category: '', status: '', text: 'The payer’s answer did not mention this claim.', tone: 'problem' as const };
+  const patch = { category: s.category || null, status_code: s.status || null, summary: `${from.test ? 'Test connection. ' : ''}${s.text}`.slice(0, 500), tone: s.tone, answered_at: now().toISOString(),
+    payer_claim_number: a?.payerClaimNumber ?? null, paid: a?.paid ?? null, adjudicated_on: a?.adjudicatedOn ?? null, check_date: a?.checkDate ?? null, check_number: a?.checkNumber ?? null, response_x12: from.response };
+  const inquiry = from.inquiryId ? await update(ctx, 'claim_status_inquiry', from.inquiryId, patch) : await create(ctx, 'claim_status_inquiry', { claim_id: c.id, source: from.source, sent_at: now().toISOString(), request_x12: from.request ?? null, ...patch });
+  const out = { claimId: String(c.id), claimNumber: String(c.number), inquiry, summary: String(patch.summary), tone: s.tone };
+  if (from.test) return out;
+  await update(ctx, 'claim', String(c.id), { last_status: s.text.slice(0, 250), last_status_at: now().toISOString(), last_status_source: '277', ...(a?.payerClaimNumber && !c.payer_claim_number ? { payer_claim_number: a.payerClaimNumber } : {}) });
+  if (s.tone === 'problem') {
+    const contract = await find(ctx, 'payer_contract', c.contract_id);
+    await openWorkItem(ctx, { type: 'no_response', claim: c, lineId: null, remittanceLineId: null, codes: `${s.category}:${s.status}`, text: s.text, rootCause: 'other', suggestion: s.text, amount: n(c.balance) || n(c.total_charge), receivedOn: today(ctx), deadlineDays: n(contract?.correction_days) || null });
+  }
+  // The payer has the claim after all: what was opened because it gave no answer is done.
+  else await settleFollowUp(ctx, c, null, `The payer answered: ${s.text}`, ['no_response']);
+  await logBilling(ctx, `Claim status answer (277) for ${c.number}: ${s.text}`, 'claim', String(c.id));
+  return out;
+}
+
+/** The payer's answer to claim status requests, when it comes back as a file. An answer about a claim nobody has on record is named and changes nothing. */
+export async function apply277Answer(ctx: Ctx, text: string): Promise<{ results: Row[]; exceptions: string[] }> {
+  const results: Row[] = []; const exceptions: string[] = []; const test = text.replace(/^\uFEFF/, '').trim().split(text.trim()[3]!)[15]?.trim() === 'T';
+  for (const answer of parse277CA(text)) for (const a of answer.claims) {
+    const claim = (await rows(ctx, 'claim', 't.number = $2', [a.claimNumber], 'limit 1'))[0];
+    if (!claim) { exceptions.push(`Claim number ${a.claimNumber || '(none)'} on this file does not match a claim on record. Nothing was changed for it.`); continue; }
+    const open = (await rows(ctx, 'claim_status_inquiry', `t.claim_id = $2 and t.answered_at is null and t.source <> 'simulator'`, [claim.id], 'order by t.sent_at desc limit 1'))[0];
+    const kept = await keepAnswer(ctx, claim, a, { source: 'connection', response: text, test, inquiryId: open?.id as string | undefined });
+    results.push({ claimId: claim.id, claimNumber: claim.number, accepted: kept.tone !== 'problem', payerClaimNumber: a.payerClaimNumber, message: kept.summary });
+  }
+  return { results, exceptions };
+}
+
+/**
+ * Asks the payer for the status of one or more sent claims to the same payer, keeps each answer, and acts on what it says. A real-time connection (CAQH CORE, a clearinghouse) answers at once, one claim per request;
+ * a connection with a folder answers with a file later. An agency with fictional records asks the simulator. Without a connection nothing is sent and nothing is made up.
+ */
+export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ results: Asked[] }> {
   if (!claimIds.length) throw badRequest('Choose at least one claim.');
   const claims: Row[] = [];
-  for (const id of claimIds) claims.push(await get(ctx, 'claim', id));
+  for (const id of [...new Set(claimIds)]) claims.push(await get(ctx, 'claim', id));
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
-  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
-  const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!;
-  const why = noSimulator(ctx.agency, String(payer.name), 'claim status'); if (why) throw conflict(why);
-  const settings = billingSettings(ctx);
+  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Check one payer at a time. These claims went to different payers.');
+  // One question names one billing provider, so claims of several providers are asked in turn.
+  const billers = [...new Set(claims.map((c) => (c.billing_provider_id as string | null) ?? ''))];
+  if (billers.length > 1) { const got = []; for (const b of billers) got.push(...(await inquireStatus(ctx, claims.filter((c) => (c.billing_provider_id ?? '') === b).map((c) => String(c.id)))).results); return { results: got }; }
+  const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!; const payerId = String(payer.id);
+  const gate = await sendGate(ctx.agency, { what: 'claims', payerId });
+  if (gate.go === 'stop') throw conflict(`${gate.message ?? 'Nothing was sent.'} Ask by phone or on the payer’s portal, and record the answer on the claim.`);
+  if (gate.go === 'simulate') { const why = noSimulator(ctx.agency, String(payer.name), 'claim status'); if (why) throw conflict(why); }
+  const { partnerFor, readiness, sendFile } = await import('../edi/adapter.js'); const partner = gate.go === 'real' ? await partnerFor(ctx, payerId, '276') : null; const usage = await fileUsage(ctx, payer, '276');
+  if (gate.go === 'real') {
+    if (!partner || partner.route === 'manual') throw conflict(noSimulator(ctx.agency, String(payer.name), 'claim status')!);
+    const gaps = readiness(partner, '276'); if (gaps.length) throw conflict(`The connection with ${payer.name} is not ready for claim status requests. Missing: ${gaps.join('; ')}. Nothing was sent.`);
+    if (usage === 'P') await requireRoute(ctx, payerId, 'claims_out', ['direct_edi', 'clearinghouse']);
+  }
   const docs: ClaimDoc[] = [];
   for (const c of claims) docs.push(await buildClaimDoc(ctx, c));
-  const providerRow = await find(ctx, 'billing_provider', claims[0]!.billing_provider_id);
-  const env = await envelope(ctx, payer, docs[0]!.billingProvider, providerRow, `STATUS-${claims.length}`, 1);
-  const request = build276(claims.map((c, i) => ({ doc: docs[i]!, payerClaimNumber: (c.payer_claim_number as string) ?? null })), env);
-  const day = today(ctx);
-  const simulated: SimulatedClaim[] = [];
-  for (const c of claims) {
-    const denied = (await rows(ctx, 'service_line', `t.claim_id = $2 and t.status = 'denied'`, [c.id], 'limit 1')).length > 0;
-    simulated.push({ claimNumber: String(c.number), status: String(c.status), payerClaimNumber: (c.payer_claim_number as string) ?? null, submittedAt: c.submitted_at ? new Date(c.submitted_at as string).toISOString() : null, adjudicatedAt: c.adjudicated_at ? new Date(c.adjudicated_at as string).toISOString() : null, paidOn: (c.paid_on as string) ?? null, totalCharge: n(c.total_charge), totalPaid: n(c.total_paid), denied, today: day, noResponseDays: settings.noResponseDays });
+  // Each Medicare contractor answers for its own claims.
+  if (new Set(docs.map((d) => d.mac?.id ?? '')).size > 1) { const out: Asked[] = []; for (const id of new Set(docs.map((d) => d.mac?.id ?? ''))) out.push(...(await inquireStatus(ctx, claims.filter((_, i) => (docs[i]!.mac?.id ?? '') === id).map((c) => String(c.id)))).results); return { results: out }; }
+  const receiverId = docs[0]!.mac?.receiverId ?? null;
+  const provider = claims[0]!.billing_provider_id; if (claims.some((c) => c.billing_provider_id !== provider)) { const out: Asked[] = []; for (const id of new Set(claims.map((c) => c.billing_provider_id))) out.push(...(await inquireStatus(ctx, claims.filter((c) => c.billing_provider_id === id).map((c) => String(c.id)))).results); return { results: out }; }
+  const providerRow = await find(ctx, 'billing_provider', provider);
+  const request = async (from: number, to: number) => build276(claims.slice(from, to).map((c, i) => ({ doc: docs[from + i]!, payerClaimNumber: (c.payer_claim_number as string) ?? null })), await envelope(ctx, payer, docs[from]!.billingProvider, providerRow, `STATUS-${to - from}`, 1, '276', usage, docs[0]!.mac)).text;
+  const results: Asked[] = [];
+  if (!partner) {
+    const text = await request(0, claims.length); const response = simulate277(text, await simulated(ctx, claims)); const answer = parse277CA(response)[0]!;
+    for (const c of claims) results.push(await keepAnswer(ctx, c, answer.claims.find((x) => x.claimNumber === c.number), { source: 'simulator', request: text, response }));
+    return { results };
   }
-  // The only transport today is the simulator; a clearinghouse adapter replaces this call (docs/billing-connections-plan.md).
-  const response = simulate277(request.text, simulated);
-  const answer = parse277CA(response)[0]!;
-  const results: Array<{ claimId: string; claimNumber: string; inquiry: RecordRow; summary: string; tone: string }> = [];
-  for (const c of claims) {
-    const a = answer.claims.find((x) => x.claimNumber === c.number);
-    const s = a ? statusSummary(a) : { category: '', status: '', text: 'The payer’s answer did not mention this claim.', tone: 'problem' as const };
-    const inquiry = await create(ctx, 'claim_status_inquiry', {
-      claim_id: c.id, source: 'simulator', sent_at: now().toISOString(), category: s.category || null, status_code: s.status || null, summary: s.text.slice(0, 500), tone: s.tone,
-      payer_claim_number: a?.payerClaimNumber ?? null, paid: a?.paid ?? null, adjudicated_on: a?.adjudicatedOn ?? null, check_date: a?.checkDate ?? null, check_number: a?.checkNumber ?? null,
-      request_x12: request.text, response_x12: response,
-    });
-    await update(ctx, 'claim', String(c.id), { last_status: s.text.slice(0, 250), last_status_at: now().toISOString(), ...(a?.payerClaimNumber && !c.payer_claim_number ? { payer_claim_number: a.payerClaimNumber } : {}) });
-    if (s.tone === 'problem') {
-      const contract = await find(ctx, 'payer_contract', c.contract_id);
-      await openWorkItem(ctx, { type: 'no_response', claim: c, lineId: null, remittanceLineId: null, codes: `${s.category}:${s.status}`, text: s.text, rootCause: 'other', suggestion: s.text, amount: n(c.balance) || n(c.total_charge), receivedOn: day, deadlineDays: n(contract?.correction_days) || null });
+  const test = usage === 'T';
+  if (['core', 'stedi'].includes(partner.route)) {
+    for (const [i, c] of claims.entries()) {
+      const text = await request(i, i + 1); let response = ''; let problem: string | null = null;
+      if (partner.route === 'stedi') { const r = await stediClaimStatus(ctx.agency.id, text); response = r.x12; problem = r.problem; }
+      else { const r = await sendFile(ctx, payerId, '276', { name: `276_${c.number}.x12`, text, receiverId }); response = String((r.response as { payload?: string } | undefined)?.payload ?? ''); problem = r.ok ? null : r.message; }
+      const answer = !problem && parseX12Set(response) === '277' ? parse277CA(response)[0] : null;
+      if (!answer) { const why = problem ?? (parseX12Set(response) === '999' ? 'The payer could not read the request. Nothing is known about the claim yet.' : 'The payer’s answer could not be read.'); if (results.length) return { results }; throw conflict(why); }
+      // The payer may send several claims that fit; the one with our number counts.
+      results.push(await keepAnswer(ctx, c, answer.claims.find((x) => x.claimNumber === c.number) ?? (answer.claims.length === 1 && !answer.claims[0]!.claimNumber ? answer.claims[0] : undefined), { source: 'connection', request: text, response, test }));
     }
-    // The payer has the claim after all: what was opened because it gave no answer is done.
-    else await settleFollowUp(ctx, c, null, `The payer answered: ${s.text}`, ['no_response']);
-    await logBilling(ctx, `Claim status inquiry (276) for ${c.number}: ${s.text}`, 'claim', String(c.id));
-    results.push({ claimId: String(c.id), claimNumber: String(c.number), inquiry, summary: s.text, tone: s.tone });
+    return { results };
+  }
+  const text = await request(0, claims.length); const sent = await sendFile(ctx, payerId, '276', { name: `276_${today(ctx).replace(/-/g, '')}_${String(claims[0]!.number)}_${claims.length}_${now().getTime()}.x12`, text, receiverId }); if (!sent.ok) throw conflict(sent.message);
+  for (const c of claims) {
+    const summary = `${test ? 'Test connection. ' : ''}${WAITING}`; const inquiry = await create(ctx, 'claim_status_inquiry', { claim_id: c.id, source: 'connection', sent_at: now().toISOString(), summary, tone: 'waiting', request_x12: text });
+    await logBilling(ctx, `Claim status request (276) sent for ${c.number}`, 'claim', String(c.id)); results.push({ claimId: String(c.id), claimNumber: String(c.number), inquiry, summary, tone: 'waiting' });
   }
   return { results };
+}
+const parseX12Set = (text: string): string | null => /(?:^|[~\n])\s*ST.(\d{3})/.exec(text)?.[1] ?? null;
+/** What the simulator may know: what the claim's own history says the payer has seen. */
+async function simulated(ctx: Ctx, claims: Row[]): Promise<SimulatedClaim[]> {
+  const settings = billingSettings(ctx); const day = today(ctx); const out: SimulatedClaim[] = [];
+  for (const c of claims) {
+    const denied = (await rows(ctx, 'service_line', `t.claim_id = $2 and t.status = 'denied'`, [c.id], 'limit 1')).length > 0;
+    out.push({ claimNumber: String(c.number), status: String(c.status), payerClaimNumber: (c.payer_claim_number as string) ?? null, submittedAt: c.submitted_at ? new Date(c.submitted_at as string).toISOString() : null, adjudicatedAt: c.adjudicated_at ? new Date(c.adjudicated_at as string).toISOString() : null, paidOn: (c.paid_on as string) ?? null, totalCharge: n(c.total_charge), totalPaid: n(c.total_paid), denied, today: day, noResponseDays: settings.noResponseDays });
+  }
+  return out;
+}
+/** The clearinghouse's real-time claim status, in X12 both ways. It answers with a 277, or with a 999 when it could not read the request. */
+export const STEDI_STATUS_URL = 'https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/claimstatus/v2/raw-x12';
+export async function stediClaimStatus(agencyId: string, x12: string, apiKey: string | undefined = process.env.STEDI_API_KEY, fetchImpl: typeof fetch = fetch): Promise<{ x12: string; problem: string | null }> {
+  if (!apiKey) return { x12: '', problem: 'The Stedi connection is not set up on this server. Nothing was sent.' };
+  await beforeLeaving(agencyId, 'claims');
+  try {
+    const response = await fetchImpl(STEDI_STATUS_URL, { method: 'POST', headers: { Authorization: apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ x12 }), signal: AbortSignal.timeout(60_000) });
+    const body = await response.json().catch(() => null) as { x12?: string; message?: string; errorResponse?: { description?: string } } | null;
+    if (!response.ok || body?.errorResponse) return { x12: '', problem: `The clearinghouse could not get the status: ${body?.errorResponse?.description ?? body?.message ?? `error ${response.status}`}.` };
+    return { x12: body?.x12 ?? '', problem: body?.x12 ? null : 'The clearinghouse answered without a status.' };
+  } catch { return { x12: '', problem: 'The clearinghouse could not be reached. Try again.' }; }
 }
 
 /** Asks about every sent claim with no answer after the agency's follow-up days, one payer at a time. */
 export async function inquireNoResponse(ctx: Ctx): Promise<{ asked: number; results: Awaited<ReturnType<typeof inquireStatus>>['results'] }> {
   const settings = billingSettings(ctx);
-  const before = new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString();
-  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz`, [before], 'order by t.submitted_at asc limit 500');
+  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz - make_interval(days => ${payerDaysSql('no_response', 't.payer_id', 'agency_day($1, $2::timestamptz)', '$3')})`, [now().toISOString(), settings.noResponseDays], 'order by t.submitted_at asc limit 500');
   const byPayer = new Map<string, string[]>();
   for (const c of waiting) { const list = byPayer.get(c.payer_id) ?? []; list.push(c.id); byPayer.set(c.payer_id, list); }
   const results: Awaited<ReturnType<typeof inquireStatus>>['results'] = [];

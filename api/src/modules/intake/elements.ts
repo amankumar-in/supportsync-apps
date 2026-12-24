@@ -17,17 +17,17 @@ export const ELEMENTS: Array<{ key: string; label: string; section: string; test
   { key: 'person_cin', label: 'Medi-Cal ID (CIN)', section: 'member', test: (r) => Boolean(r.person_cin) },
   { key: 'person_phone', label: 'Phone or address to reach the member', section: 'member', test: (r) => Boolean(r.person_phone || r.person_address) },
   { key: 'person_language', label: 'Preferred language', section: 'member', test: (r) => Boolean(r.person_language) },
-  { key: 'referrer_name', label: 'Who referred', section: 'source', test: (r) => Boolean(r.referrer_name || r.source_organization_id || r.source_contact_id || r.origin === 'plan_assignment_file') },
-  { key: 'referrer_phone', label: 'How to reach the referrer', section: 'source', test: (r) => Boolean(r.referrer_phone || r.referrer_email || r.source_contact_id || r.origin === 'plan_assignment_file') },
+  { key: 'referrer_name', label: 'Referred by', section: 'source', test: (r) => Boolean(r.referrer_name || r.source_organization_id || r.source_contact_id || r.origin === 'plan_assignment_file') },
+  { key: 'referrer_phone', label: 'Referrer contact details', section: 'source', test: (r) => Boolean(r.referrer_phone || r.referrer_email || r.source_contact_id || r.origin === 'plan_assignment_file') },
   // Member, family, plan and file referrals have no referring organization or relationship to record.
-  { key: 'arrived_by', label: 'How it arrived', section: 'source', test: (r) => Boolean(r.arrived_by) || r.origin === 'plan_assignment_file' },
+  { key: 'arrived_by', label: 'Received via', section: 'source', test: (r) => Boolean(r.arrived_by) || r.origin === 'plan_assignment_file' },
   { key: 'referral_type', label: 'Referral type', section: 'source', test: (r) => Boolean(r.referral_type) },
   { key: 'payer_id', label: 'Health plan', section: 'source', test: (r) => Boolean(r.payer_id) },
   { key: 'referrer_relationship', label: 'Referrer’s relationship to the member', section: 'source', test: (r) => Boolean(r.referrer_relationship || r.referrer_kind) || ['plan_assignment_file', 'self_or_family', 'staff_identified'].includes(String(r.origin)) },
   { key: 'source_organization_id', label: 'Referring organization', section: 'source', test: (r) => Boolean(r.source_organization_id) || ['plan_assignment_file', 'self_or_family', 'staff_identified'].includes(String(r.origin)) },
-  { key: 'referral_date', label: 'Date on the referral', section: 'source', test: (r) => Boolean(r.referral_date) },
+  { key: 'referral_date', label: 'Referral date', section: 'source', test: (r) => Boolean(r.referral_date) },
   { key: 'populations', label: 'Population of Focus', section: 'eligibility', test: (r) => Array.isArray(r.populations) && r.populations.length > 0 },
-  { key: 'member_aware', label: 'Member knows about the referral', section: 'eligibility', test: (r) => r.member_aware === 'yes' || r.origin === 'plan_assignment_file' },
+  { key: 'member_aware', label: 'Member aware of referral', section: 'eligibility', test: (r) => r.member_aware === 'yes' || r.origin === 'plan_assignment_file' },
   // Research flow d_signer: for a minor a person records who may consent before the case opens.
   { key: 'guardian_consent', label: 'Guardian consent (member is under 18)', section: 'member', test: (r) => !isMinor(r.person_dob) || Boolean(r.guardian_consent) },
 ];

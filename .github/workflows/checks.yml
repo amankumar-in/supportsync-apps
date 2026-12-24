@@ -1,0 +1,103 @@
+# What every version on main must pass, and once a week again, because new faults in other people's code are found all the time.
+# Every tool stands with its version and its fingerprint. A tag of an action can be moved to other code; a commit cannot.
+name: Checks
+on:
+  # Started by hand only until the product is finished and every check passes: each failed run emails the owner.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Types, style and known faults in packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: '*/package-lock.json' }
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
+        working-directory: api
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
+        working-directory: web
+      # Stops at high and critical; the smaller ones are only listed.
+      - run: bash ../scripts/say-why.sh npm audit --audit-level=high
+        working-directory: api
+      - run: bash ../scripts/say-why.sh npm audit --audit-level=high
+        working-directory: web
+      - run: bash ../scripts/say-why.sh npm run typecheck
+        working-directory: api
+      - run: bash ../scripts/say-why.sh npm run typecheck
+        working-directory: web
+      - run: bash ../scripts/say-why.sh npm run lint -- --quiet
+        working-directory: web
+
+  protections:
+    name: Agencies apart, access and signing in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: only-for-this-run }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:only-for-this-run@127.0.0.1:5432/checks
+      TEST_REPORTS_DATABASE_URL: postgres://postgres:only-for-this-run@127.0.0.1:5432/checks_reports
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
+        working-directory: api
+      - run: for d in checks checks_reports; do psql "postgres://postgres:only-for-this-run@127.0.0.1:5432/postgres" -c "create database $d"; done
+      - name: Tests
+        working-directory: api
+        run: |
+          set -o pipefail
+          bash ../scripts/say-why.sh npx vitest run --no-file-parallelism test/security test/platform/isolation.db.test.ts test/platform/failed-questions.test.ts test/platform/one-table-one-owner.test.ts test/assistant/catalog.test.ts test/assistant/one-member.db.test.ts test/platform-console/outside.db.test.ts test/no-customer-names.test.ts 2>&1 | tee ../tests.log
+      # What a run writes is read by everybody who can see this page, and later by whoever reads the server's log.
+      - name: No secret in the log
+        if: always()
+        run: |
+          bash scripts/get-tool.sh gitleaks
+          ./.tools/gitleaks stdin --no-banner --redact < tests.log
+
+  secrets:
+    name: No secret in the code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 100 }
+      - run: bash scripts/get-tool.sh gitleaks
+      - run: bash scripts/say-why.sh ./.tools/gitleaks dir . -v --no-banner --redact
+      - run: bash scripts/say-why.sh ./.tools/gitleaks git . -v --no-banner --redact
+
+  images:
+    name: What the host builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: [api, web] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: for t in nixpacks grype gitleaks; do bash scripts/get-tool.sh $t; done
+      # The same builder as the host, from the same folder.
+      - run: bash scripts/say-why.sh ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
+      # Stops at a critical fault that has a repair. The full list stands in the log.
+      - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
+      - name: No secret in the image
+        run: |
+          mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/ && docker rm look
+          rm -rf image/app/node_modules image/app/node_modules/.cache
+          bash scripts/say-why.sh ./.tools/gitleaks dir image -v --no-banner --redact
+          docker history --no-trunc --format '{{ '{{' }}.CreatedBy{{ '}}' }}' checked-${{ matrix.part }} | ./.tools/gitleaks stdin --no-banner --redact

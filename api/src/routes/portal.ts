@@ -163,7 +163,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
   app.get('/api/portal/releases', async (request) => myReleases(await portal.requireView(request)));
   app.post('/api/portal/releases', async (request) => {
-    const body = z.object({ recipient: z.string().trim().min(1, 'Say who.').max(200), contact: z.string().trim().min(1, 'Say how to reach them.').max(300), what: z.string().trim().min(1, 'Say what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
+    const body = z.object({ recipient: z.string().trim().min(1, 'Recipient is required.').max(200), contact: z.string().trim().min(1, 'Contact method is required.').max(300), what: z.string().trim().min(1, 'Enter what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
     return askRelease(await sure(request), body);
   });
   app.post<{ Params: { id: string; release: string } }>('/api/members/:id/portal/releases/:release/form', async (request) =>
@@ -336,7 +336,7 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}. ${ctx.agency.name}`,
       });
       emailed = true;
     }
@@ -367,7 +367,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return staffQueue(ctx, z.object({ member: uuid.optional() }).parse(request.query).member ?? null);
   });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
-    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
+    const body = z.object({ task_id: uuid.nullable().optional(), kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
     reply.code(201);
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
   });
@@ -388,7 +388,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return portal.staffTodoAction(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo), body.action, body.reason ?? null);
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo),
-    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional(), method: z.enum(['in_person', 'phone']).nullable().optional(), present: z.string().max(200).nullable().optional(), document_id: uuid.nullable().optional() }).parse(request.body)));
 
   const thread = z.object({ thread: z.string().min(1).max(80).default('member') });
   app.get<{ Params: { id: string } }>('/api/members/:id/portal/messages', async (request) => portal.staffMessages(await staff(request, member(request), 'view'), member(request), thread.parse(request.query).thread));

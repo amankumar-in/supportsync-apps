@@ -13,7 +13,7 @@ export async function collectDue(): Promise<{ collected: number; failed: number 
   const out = { collected: 0, failed: 0 }; const at = now();
   const rows = await query<{ id: string; agency_id: string; payer_id: string | null; route: string | null; collect_every: string; last: Date | null }>(
     `select c.id, c.agency_id, c.payer_id, c.route, c.collect_every, greatest(c.last_pull_at, (select max(t.at) from edi_transfer t where t.agency_id = c.agency_id and t.connection_id = c.id and t.transaction = 'pickup')) as last
-     from o_exchange_connection c where c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.collect_every in ('hour', 'day') and coalesce(c.route, 'sftp') in ('sftp', 'availity') and coalesce(c.inbound_folder, '') <> ''`);
+     from o_exchange_connection c where c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.collect_every in ('hour', 'day') and coalesce(c.route, 'sftp') in ('sftp', 'ftps', 'availity') and coalesce(c.inbound_folder, '') <> ''`);
   for (const r of rows) {
     // Five minutes of grace, so that a run every ten minutes does not drift by one each day.
     if (r.last && at.getTime() - r.last.getTime() < (EVERY_MIN[r.collect_every]! - 5) * 60_000) continue;

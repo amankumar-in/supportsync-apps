@@ -71,11 +71,11 @@ describe.skipIf(!url)('together in a visit', () => {
 
   it('saves a picture only with the person’s yes, once, and puts the yes on the document', async () => {
     const m = await h.member(); const r = await h.inRoom(m, '2027-05-13T16:00:00Z'); const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]);
-    r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const first = await r.guest.until((x) => x.t === 'snapshot_ask'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/has not agreed/);
-    r.guest.send({ t: 'snapshot_answer', id: first.id, agree: false }); await r.host.until((x) => x.t === 'snapshot' && x.state === 'declined'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/has not agreed/);
+    r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const first = await r.guest.until((x) => x.t === 'snapshot_ask'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/hasn’t agreed/);
+    r.guest.send({ t: 'snapshot_answer', id: first.id, agree: false }); await r.host.until((x) => x.t === 'snapshot' && x.state === 'declined'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/hasn’t agreed/);
     r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const ask = await r.guest.until((x) => x.t === 'snapshot_ask'); r.guest.send({ t: 'snapshot_answer', id: ask.id, agree: true }); await r.host.until((x) => x.t === 'snapshot' && x.state === 'agreed');
     const jpg = await (await import('sharp').catch(() => null))?.default(PNG).jpeg().toBuffer() ?? Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0]), Buffer.alloc(64)]);
-    const { document_id } = await share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg }); await expect(share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg })).rejects.toThrow(/has not agreed/);
+    const { document_id } = await share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg }); await expect(share.saveSnapshot(h.ana, r.id, { grant: ask.id as string, image: jpg })).rejects.toThrow(/hasn’t agreed/);
     const [doc] = await h.db.query<{ member_id: string; description: string }>(`select member_id, description from o_document where id = $1`, [document_id]); expect(doc).toMatchObject({ member_id: m, description: expect.stringContaining('agreed on screen') }); r.host.close(); r.guest.close();
   });
 

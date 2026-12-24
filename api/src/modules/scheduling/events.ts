@@ -1,8 +1,10 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { reachOf } from '../../platform/staff-roles.js';
 import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
+import { count } from '../../lib/words.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -13,6 +15,7 @@ import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedul
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { readableDay } from '../workforce/logic.js';
+import { bookingWarnings } from '../billing/charge-rules.js';
 import { isDvService } from '../programs/services-list.js';
 import { expand } from './rrule.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
@@ -292,7 +295,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
 /** The members on these entries that this person's role and caseload do not let them see. */
 export async function hiddenMembersFor(ctx: Ctx, rows: EventRow[]): Promise<Set<string>> {
   const ids = [...new Set(rows.flatMap((r) => [...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).map((e) => e.member_id)]))];
-  if (!ids.length || ctx.role.record_access === 'all') return new Set();
+  if (!ids.length || reachOf(ctx, 'member') === 'all') return new Set();
   const { visibleIds } = await import('../../platform/engine.js');
   const seen = await visibleIds(ctx, 'member', ids);
   return new Set(ids.filter((id) => !seen.has(id)));
@@ -442,8 +445,8 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   for (const id of memberIds) if (open.has(id)) names[id] = open.get(id)!;
 
   const typeId = first.appointment_type_id ?? null;
-  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null }>(
-    `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials, service_code from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null; max_advance_days: number | null }>(
+    `select name, buffer_before, buffer_after, min_notice_minutes, max_advance_days, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials, service_code from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
   const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null; max_per_day: number | null; max_per_week: number | null; max_per_month: number | null }>(
     `select status, start_date, end_date, units_authorized, units_used, service_code, max_per_day::float as max_per_day, max_per_week::float as max_per_week, max_per_month::float as max_per_month from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
@@ -524,6 +527,9 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     for (const w of relevant) out.push({ ...w, ...(c.occurrence ? { occurrence: c.occurrence } : {}), ...(w.code === 'room_double_booked' && rules.room_double_booking === 'block' ? { blocking: true } : {}) });
   }
   // A new visit with less notice than its type asks for. Recording one that has already begun is not late booking.
+  // A new visit booked further ahead than its type takes bookings for.
+  if (first.kind === 'appointment' && !first.id && Number(type?.max_advance_days) > 0 && daysBetween(parseDate(localDate(now(), tz)), parseDate(localDate(first.start, tz))) > Number(type!.max_advance_days))
+    out.push({ code: 'notice', message: `“${type!.name}” is booked no more than ${count(Number(type!.max_advance_days), 'day')} ahead.` });
   if (first.kind === 'appointment' && !first.id && Number(type?.min_notice_minutes) > 0) {
     const ahead = (first.start.getTime() - now().getTime()) / 60000;
     if (ahead > 0 && ahead < Number(type!.min_notice_minutes)) out.push({ code: 'notice', message: `“${type!.name}” needs ${noticeText(Number(type!.min_notice_minutes))} notice.` });
@@ -538,6 +544,11 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     if (outside(type.allowed_programs, first.program_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this program.` });
     if (outside(type.allowed_sites, first.site_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this site.` });
     if (outside(type.allowed_rooms, first.room_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this room.` });
+  }
+  // The agency's own published rules for bookings (billing/charge-rules.ts): a stop is not overridden, a warning is.
+  if (first.kind === 'appointment' && first.member_ids.length) for (const c of list) {
+    const day = localDate(c.start, tz); const payer = memberPayer?.id ?? (await query<{ id: string }>(`select payer_id as id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' and (effective_date is null or effective_date <= $3::date) and (end_date is null or end_date >= $3::date) order by rank nulls last, created_at limit 1`, [agencyId, first.member_ids[0], day]))[0]?.id ?? null;
+    for (const w of await bookingWarnings(ctx, { date: day, payer, program: c.program_id ?? null, staff: c.staff_ids, code: c.service_code ?? type?.service_code ?? null, member: first.member_ids[0]!, minutes: Math.round((c.end.getTime() - c.start.getTime()) / 60000) })) out.push({ code: 'agency_rule', message: w.message, ...(w.blocking ? { blocking: true } : {}), ...(c.occurrence ? { occurrence: c.occurrence } : {}) });
   }
   // Licenses and certifications: staff seeing a member need a current, verified one on the date; a type can name which kinds count.
   if (first.kind === 'appointment' && first.member_ids.length && rules.credential_rule !== 'off' && staffIds.length) {

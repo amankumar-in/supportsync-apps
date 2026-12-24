@@ -19,7 +19,7 @@ export function AcceptInvitePage() {
     return <div className="ss-center-screen"><Result status="warning" title="Invitation expired or invalid" extra={<Link to="/sign-in"><Button type="primary">Sign in</Button></Link>} /></div>;
   }
 
-  const submit = async (values: { name?: string; password?: string }) => {
+  const submit = async (values: { code: string; name?: string; password?: string }) => {
     setBusy(true);
     setProblem(null);
     try {
@@ -42,6 +42,7 @@ export function AcceptInvitePage() {
         <Typography.Paragraph>Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</Typography.Paragraph>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
+          <Form.Item label="Enrollment code" name="code" extra="Your administrator gives you this code." rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
           {!data.hasAccount && (
             <>
               <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>

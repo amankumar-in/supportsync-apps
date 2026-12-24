@@ -29,7 +29,7 @@ export interface CalEvent {
   start_at: string; end_at: string; all_day: boolean; start_date?: string | null; end_date?: string | null; time_zone?: string | null; end_time_zone?: string | null;
   rrule?: string | null; exdates?: string[] | null; original_start?: string | null;
   staff_id?: string | null; organizer_id?: string | null; attendees?: Attendee[] | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
-  member_id?: string | null; member_ids?: string[] | null; episode_id?: string | null; program_id?: string | null; authorization_id?: string | null;
+  member_id?: string | null; member_ids?: string[] | null; episode_id?: string | null; program_id?: string | null; authorization_id?: string | null; eligibility_service_type?: string | null;
   appointment_type_id?: string | null; service_code?: string | null; place_of_service?: string | null;
   location_type?: string | null; site_id?: string | null; room_id?: string | null; resource_ids?: string[] | null; address?: string | null; location_notes?: string | null;
   telehealth_url?: string | null; telehealth_room?: string | null; conference?: Record<string, unknown> | null;
@@ -68,7 +68,7 @@ export interface AppointmentType {
   allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; online_bookable: boolean | null; default_reminders: Reminder[] | null; note_type: string | null;
 }
 export interface Resource { id: string; name: string; type: string; site_id: string | null; capacity: number | null; features: string[] | null; color: string | null; allow_double_booking: boolean | null }
-export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; calendar_id: string | null; color: string | null }
+export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; specialties?: string[] | null; populations?: string[] | null; calendar_id: string | null; color: string | null }
 
 export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: string[] }
 export interface SavedFilters {
@@ -85,7 +85,7 @@ export interface AgencyStatus { key: string; label: string; color: string | null
 export interface AgencySchedulingSettings {
   participation_evidence_required?: boolean; missed_alert_count?: number | null; missed_alert_days?: number | null; no_show_fee?: number | null; late_cancel_fee?: number | null;
   agency_statuses?: AgencyStatus[]; status_rules?: Record<string, string[]>; status_labels?: Array<{ value: string; label: string; color?: string | null }>;
-  week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; feedback_after_visit?: boolean; check_in_details?: boolean; search_scope?: 'own' | 'team' | 'agency'; contact_from?: string; contact_to?: string;
+  week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; sync_minutes?: number; feedback_after_visit?: boolean; check_in_details?: boolean; search_scope?: 'own' | 'team' | 'agency'; contact_from?: string; contact_to?: string;
   map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   not_confirmed: string[];
@@ -94,7 +94,7 @@ export interface AgencySchedulingSettings {
 type Crud = { view: boolean; create: boolean; edit: boolean; delete: boolean };
 export interface Bootstrap {
   me: { id: string; name: string; calendar_id: string; is_scheduler: boolean; can_override_conflicts: boolean; can_manage_others?: boolean };
-  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings;
+  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings; /** Video visits: how long before the start "Join" is offered. */ join_minutes?: number;
   calendars: CalendarInfo[]; appointment_types: AppointmentType[]; resources: Resource[]; staff: StaffInfo[]; sites: Array<{ id: string; name: string }>;
   permissions: Record<'calendar_event' | 'calendar' | 'appointment_type' | 'schedule_resource' | 'staff_availability' | 'agency_holiday' | 'waitlist_entry' | 'booking_page' | 'recall', Crud>;
   status_actions: string[]; status_from?: Record<string, string[]>; sync_providers: Array<{ provider: string; name: string; available: boolean }>;

@@ -9,13 +9,17 @@ import { inAgency } from '../../db/scope.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { createTask, notify, supervisorOf } from '../clinical/common.js';
 import { systemCtx } from '../workflow/store.js';
+import { DUE_SQL } from './clocks.js';
 import { manages, pathOf, tell } from './flow.js';
 import { MOVES_DATES, onGrievance } from './grievances.js';
 import { onIncident } from './incidents.js';
 import { syncNotices } from './notices.js';
 import { onPrivacyIncident } from './privacy.js';
-import { actionTask, countHeld } from './program.js';
+import { planTask, startRepeatingAudits } from './chart-audits.js';
+import { accessReviewDue, actionTask, countHeld } from './program.js';
 import { onRecordsRequest } from './requests.js';
+import { getSettings } from '../reports/store.js';
+import { isSmall, NOT_SHOWN_NOTE, suppressList } from '../reports/suppress.js';
 import { endApprovals } from '../security/sensitive-records.js';
 import { passwordReminders } from '../security/sign-in.js';
 import { officerFor, settingsFor } from './settings.js';
@@ -33,6 +37,7 @@ export function installCompliance(): void {
     else if (object === 'privacy_incident' && (changes.discovered_on || changes.vendor_id || changes.phi_involved)) await syncNotices(ctx, record.id);
     else if (object === 'records_request' && (isNew || changes.received_on || changes.kind)) await onRecordsRequest(ctx, record, isNew);
     else if (object === 'corrective_action' && isNew) await actionTask(ctx, record);
+    else if (object === 'corrective_plan' && (isNew || (record.status === 'open' && (changes.assignee_id || changes.due_on)))) await planTask(ctx, record);
   });
 }
 
@@ -43,11 +48,13 @@ export async function openItems(ctx: Ctx, mine: boolean): Promise<OpenItem[]> {
   const today = agencyToday(ctx); const all = manages(ctx);
   const see = (assignee: string, extra = '') => `t.agency_id = $1 and t.deleted_at is null and t.subject_user_id is distinct from $2 and (${all ? 'true' : `t.created_by = $2 or t."${assignee}" = $2${extra}`})`;
   const rows = await query<Omit<OpenItem, 'path' | 'days_left'>>(`select x.*, u.name as assigned_name from (
-      select 'grievance' as object, t.id, t.number, initcap(t.kind) as title, t.status, 'grievance_status' as status_list, (case when t.handled_by = 'plan' and t.status = 'received' then least(t.send_by, t.appeal_by, case when t.continue_asked_on is null then t.continue_by end) when t.status = 'received' then coalesce(t.ack_due, t.resolution_due) when t.status in ('resolved', 'next_level') then (case when t.status = 'resolved' and t.outcome in ('upheld', 'partly_overturned', 'dismissed') then t.hearing_by end) else t.resolution_due end)::text as due_on, t.assigned_to from o_grievance t where ${see('assigned_to')} and t.status <> 'closed'
-      union all select 'incident_report', t.id, t.number, 'Incident report', t.status, 'incident_status', agency_day($1, t.outside_due)::text, coalesce(case when t.status in ('draft','returned') then t.created_by when t.status = 'submitted' then t.supervisor_id end, t.assigned_to) from o_incident_report t where ${see('assigned_to', ' or t.supervisor_id = $2')} and t.status <> 'closed'
-      union all select 'privacy_incident', t.id, t.number, 'Privacy incident', t.stage, 'privacy_stage', (case when t.stage = 'reported' then agency_day($1, t.triage_due) when t.notice_due is not null and coalesce(t.decision, 'breach') = 'breach' and t.stage <> 'review' then t.notice_due else t.review_due end)::text, t.assigned_to from o_privacy_incident t where ${see('assigned_to')} and t.stage <> 'closed' and t.practice is not true
+      select 'grievance' as object, t.id, t.number, initcap(t.kind) as title, t.status, 'grievance_status' as status_list, ${DUE_SQL.grievance!('t')}::text as due_on, t.assigned_to from o_grievance t where ${see('assigned_to')} and t.status <> 'closed'
+      union all select 'incident_report', t.id, t.number, 'Incident report', t.status, 'incident_status', ${DUE_SQL.incident_report!('t')}::text, coalesce(case when t.status in ('draft','returned') then t.created_by when t.status = 'submitted' then t.supervisor_id end, t.assigned_to) from o_incident_report t where ${see('assigned_to', ' or t.supervisor_id = $2')} and t.status <> 'closed'
+      union all select 'privacy_incident', t.id, t.number, 'Privacy incident', t.stage, 'privacy_stage', ${DUE_SQL.privacy_incident!('t')}::text, t.assigned_to from o_privacy_incident t where ${see('assigned_to')} and t.stage <> 'closed' and t.practice is not true
       union all select 'records_request', t.id, t.number, 'Records request', t.status, 'records_status', t.due_on::text, t.assigned_to from o_records_request t where ${see('assigned_to', ' or t.second_reviewer = $2')} and t.status not in ('completed','denied','withdrawn')
       union all select 'corrective_action', t.id, t.number, t.action, t.status, 'corrective_status', t.due_on::text, t.assignee_id from o_corrective_action t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','done') and (${all ? 'true' : 't.assignee_id = $2'})
+      union all select 'corrective_plan', t.id, t.number, t.name, t.status, 'corrective_plan_status', t.due_on::text, t.assignee_id from o_corrective_plan t where t.agency_id = $1 and t.deleted_at is null and t.status = 'open' and (${all ? 'true' : 't.assignee_id = $2'})
+      union all select 'chart_audit', t.id, t.number, t.name, t.status, 'chart_audit_status', t.due_on::text, t.assignee_id from o_chart_audit t where t.agency_id = $1 and t.deleted_at is null and t.status = 'open' and (${all ? 'true' : 't.assignee_id = $2'})
       union all select 'compliance_duty', t.id, null, t.name, 'open', 'corrective_status', t.next_due::text, t.assignee_id from o_compliance_duty t where t.agency_id = $1 and t.deleted_at is null and t.active is not false and t.next_due <= $3::date and (${all ? 'true' : 't.assignee_id = $2'})
     ) x left join "user" u on u.id = x.assigned_to where ($4 is not true or x.assigned_to = $2) order by x.due_on nulls last, x.number`, [ctx.agency.id, ctx.user.id, addDays(today, 60), mine]);
   return rows.map((r) => ({ ...r, days_left: r.due_on ? Math.round((Date.parse(r.due_on) - Date.parse(today)) / 86_400_000) : null, path: pathOf(r.object, r.id) }));
@@ -69,7 +76,7 @@ export async function safetyRegister(ctx: Ctx) {
 export async function complianceUpkeep(agencyId: string): Promise<{ escalated: number; duties: number; reviews: number }> {
   const ctx = await systemCtx(agencyId); const s = await settingsFor(agencyId); const today = agencyToday(ctx);
   let escalated = 0; let duties = 0; let reviews = 0;
-  await passwordReminders(ctx.agency); await endApprovals(agencyId, today);
+  await passwordReminders(ctx.agency); await endApprovals(agencyId, today); await accessReviewDue(ctx, s.access_review_months);
   for (const h of await query<{ id: string }>(`select id from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and counted_on is distinct from $2::date`, [agencyId, today])) await countHeld(agencyId, h.id, today);
   // An item past its due date goes to the supervisor of the person who has it, once.
   const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; about: string | null; missed: string }>(
@@ -94,6 +101,13 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
     await createTask(ctx, { subject: `Complete compliance duty: ${d.name}`, assignee_id: d.assignee_id, due_date: d.next_due, source: 'Compliance', source_key: key }); duties += 1;
   }
+  // A duty past its day goes to the Privacy Officer as well, once for each date.
+  for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due < $2::date`, [agencyId, today])) {
+    const boss = (await officerFor(agencyId)) === d.assignee_id ? await officerFor(agencyId, [d.assignee_id]) : await officerFor(agencyId); const key = `compliance_duty:${d.id}:${d.next_due}:late`;
+    if (!boss || boss === d.assignee_id || (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
+    await createTask(ctx, { subject: `Follow up on overdue compliance duty: ${d.name}`, assignee_id: boss, due_date: d.next_due, source: 'Compliance', source_key: key, priority: 'high' }); await notify(ctx, boss, 'A compliance duty is overdue', 'Open the compliance program to see which one.', '/compliance/program?tab=calendar'); escalated += 1;
+  }
+  await startRepeatingAudits(ctx, today);
   // A safety hold is reviewed on a schedule and is never lifted by the system.
   const holds = await query<{ id: string; number: string; care_manager: string | null; since: Date }>(
     `select m.id, m.number, (select e.care_manager_id from o_episode e where e.agency_id = $1 and e.member_id = m.id and e.deleted_at is null and e.care_manager_id is not null order by e.created_at desc limit 1) as care_manager,
@@ -120,7 +134,13 @@ export async function complianceReport(ctx: Ctx, from: string, to: string) {
     query(`select category, count(*)::int as total, count(*) filter (where false_alarm)::int as false_alarms, count(*) filter (where decision = 'breach')::int as breaches, coalesce(sum(affected_count) filter (where decision = 'breach'), 0)::int as members, count(*) filter (where stage = 'closed')::int as closed from o_privacy_incident where agency_id = $1 and deleted_at is null and practice is not true and attempts is null and agency_day($1, reported_at) between $2::date and $3::date group by 1 order by total desc, 1`, p),
     query(`select kind, count(*)::int as total, count(*) filter (where status = 'completed')::int as completed, count(*) filter (where status = 'completed' and late is not true)::int as on_time, count(*) filter (where late)::int as late, count(*) filter (where some_withheld)::int as withheld, round(avg(completed_on - received_on) filter (where status = 'completed'), 1) as average_days from o_records_request where agency_id = $1 and deleted_at is null and received_on between $2::date and $3::date group by 1 order by 1`, p),
   ]);
-  return { from, to, incidents, privacy, requests };
+  // What leaves the agency hides small numbers of people (COMP-234): the screen of the people who run compliance shows them, the exported table does not.
+  const { suppressThreshold } = await getSettings(ctx.agency.id); const few = suppressList((privacy as Array<{ members: number }>).map((r) => r.members), suppressThreshold); const small = suppressList((requests as Array<{ total: number }>).map((r) => r.total), suppressThreshold);
+  const parts = ['completed', 'on_time', 'late', 'withheld'] as const;
+  return {
+    from, to, incidents, note: NOT_SHOWN_NOTE, privacy: privacy.map((r, i) => ({ ...r, not_shown: few[i] ? ['members'] : [] })),
+    requests: (requests as Array<Record<(typeof parts)[number], number> & { total: number }>).map((r, i) => ({ ...r, not_shown: small[i] ? ['total', ...parts, 'average_days'] : parts.some((k) => isSmall(r[k], suppressThreshold) || isSmall(r.total - r[k], suppressThreshold)) ? [...parts, 'average_days'] : [] })),
+  };
 }
 /** The yearly list of breaches under 500 members, with what the federal form asks for (45 CFR 164.408(c)). */
 export async function breachLog(ctx: Ctx, year: number) {

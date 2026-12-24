@@ -32,7 +32,7 @@ describe.skipIf(!url)('month end', () => {
     expect(f.aging.rows.reduce((n: number, r: any) => n + r.total, 0)).toBeCloseTo(charge - 40, 2);
   });
   it('closes only when each open item was worked or accepted with a note, and keeps the packet', async () => {
-    await expect(act('close_billing_month', { period: '2026-11' })).rejects.toThrow(/Some items are still open: .*Approved claims not sent \(1\)/); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: '' })).rejects.toThrow('Note is required.');
+    await expect(act('close_billing_month', { period: '2026-11' })).rejects.toThrow(/Some items are still open: .*Approved claims not submitted \(1\)/); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: '' })).rejects.toThrow('Note is required.');
     await expect(act('accept_month_item', { period: '2026-11', item: 'held_charges', note: 'ZZTEST' })).rejects.toThrow('Nothing is open'); await expect(act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST' }, without('billing.close_period'))).rejects.toThrow();
     await act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST: goes out next week' }); expect(await item('2026-11', 'approved_not_sent')).toMatchObject({ state: 'accepted', count: 1, earlier: 0, note: { by: 'Avery Admin' } });
     await act('reopen_month_item', { period: '2026-11', item: 'approved_not_sent' }); expect((await item('2026-11', 'approved_not_sent')).state).toBe('open'); await act('accept_month_item', { period: '2026-11', item: 'approved_not_sent', note: 'ZZTEST: goes out next week' });
@@ -66,12 +66,12 @@ describe.skipIf(!url)('month end', () => {
       expect(lines.length).toBe(4); expect(total(debit)).toBeCloseTo(total(credit), 2); expect(total(debit)).toBeGreaterThan(0); expect(lines[0]!.join()).toContain('11/30/2026'); expect(lines[0]!.join()).toContain('"=ECM"');
     }
     await expect(ends.monthFile(without('rate.view'), '2026-11', { kind: 'packet' })).rejects.toThrow('does not show amounts');
-    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('does not open every record');
+    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('open every record');
     expect((await b.sql(`select 1 from audit_log where agency_id = $1 and action = 'export' and object = 'billing_period'`, [b.ctx.agency.id])).length).toBe(6);
   });
   it('never deletes billing evidence, whoever asks', async () => {
     const { KEPT_BILLING } = await import('../../src/objects/billing.js'); const { classOf } = await import('../../src/modules/compliance/keeping.js'); expect(KEPT_BILLING.length).toBeGreaterThan(25); for (const key of KEPT_BILLING) expect([key, classOf(key)]).toEqual([key, 'billing']);
-    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('A claim is kept.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('A charge is kept.');
+    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('Claims can’t be deleted.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('Charges can’t be deleted.');
     expect(figures.nextMonth('2026-12')).toBe('2027-01');
   });
 });

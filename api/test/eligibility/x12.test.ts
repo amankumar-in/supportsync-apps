@@ -120,7 +120,7 @@ describe('building a 270', () => {
 describe('checking structure', () => {
   it('reports wrong counts and mismatched control numbers', () => {
     const good = build270(input()).x12;
-    expect(checkStructure(parseX12(good.replace('SE*13*0001', 'SE*12*0001')).segments)).toEqual(['The transaction says it has 12 segments but 13 were received.']);
+    expect(checkStructure(parseX12(good.replace('SE*13*0001', 'SE*12*0001')).segments)).toEqual(['The transaction reports 12 segments, but 13 were received.']);
     expect(checkStructure(parseX12(good.replace('IEA*1*000000017', 'IEA*1*000000018')).segments)).toEqual(['The control number at the start and end of the message do not match.']);
     expect(checkStructure(parseX12(good.replace('GE*1*17', 'GE*2*18')).segments)).toHaveLength(2);
   });

@@ -180,7 +180,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_c_youth', memberId: member.id }))).message).toBe('This form is for members age 20 and younger.');
       const started = await forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(started.response.practice_mode).toBe(true); expect(started.watermark).toBe('NOT FOR REFERRAL');
-      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/how the answers were given/);
+      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/how the answers were collected/);
       await forms.saveResponse(manager, started.response.id, {}, { merge: true, answerSource: 'phone' });
       const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
       expect(done.response).toMatchObject({ answer_source: 'phone', completed_by: manager.user.id });
@@ -239,7 +239,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   });
 
   describe('notes', () => {
-    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
+    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, contact_method: 'phone', start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
 
     it('offers templates for a note type, and a templated note carries its text', async () => {
       // Where the agency asks for it, nobody uses a template that nobody approved (CLIN-057). Without that every published one is offered.
@@ -386,7 +386,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const first = versions.at(-1) as { id: string; snapshot: Record<string, unknown> };
       expect(first.snapshot.narrative).toBe('First wording.');
       expect((await notes.restoreVersion(manager, note.id, first.id)).note.narrative).toBe('First wording.');
-      expect((await error(() => engine.createRecord(manager, 'note_version', { note_id: note.id }))).message).toMatch(/saved by the system/);
+      expect((await error(() => engine.createRecord(manager, 'note_version', { note_id: note.id }))).message).toMatch(/saved automatically/);
     });
 
     it('warns about overlapping times for the same staff member or member, without blocking', async () => {
@@ -404,7 +404,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const groups = await import('../../src/modules/clinical/group-notes.js'); const act = async (name: string, input: Record<string, unknown>) => (await (await import('../../src/platform/actions.js')).runAction(manager, name, input)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const late = await newMember('1992-04-04');
       const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
-      const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/roll call first: 3 people/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
+      const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/Take attendance first: 3 people have no attendance/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
       await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
       expect((await error(() => act('save_group_notes', { id, people: [{ member_id: late.id, narrative: 'x' }] }))).message).toMatch(/not on the roster/);
@@ -438,7 +438,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a consent is recorded as signed only with proof: a completed signature request, or where the paper copy is kept', async () => {
-      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'electronic', document_ref: null })))).message).toMatch(/signer’s own session/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'electronic', document_ref: null })))).message).toMatch(/with a signature request/);
       expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'written', document_id: null, document_ref: 'In the cabinet' })))).message).toMatch(/Upload the scanned signed form/);
     });
 
@@ -477,8 +477,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], part2Notice: true, description: 'Treatment summary and medication list', route: 'fax' });
       expect(disclosure).toMatchObject({ legal_basis: 'ascmi_permission', consent_id: consent.id, disclosed_by: manager.user.id });
       expect(String(disclosure.number)).toMatch(/^DIS-/);
-      expect((await error(() => engine.updateRecord(admin, 'disclosure', disclosure.id, { description: 'Edited' }))).message).toMatch(/cannot be changed/);
-      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/so that the sharing check runs first/);
+      expect((await error(() => engine.updateRecord(admin, 'disclosure', disclosure.id, { description: 'Edited' }))).message).toMatch(/Disclosure log entries can’t be edited/);
+      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/so the consent check runs/);
       expect((await consents.disclosureAccounting(manager, member.id)).disclosures).toHaveLength(1);
     });
 
@@ -613,7 +613,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
       const copied = draft.goals[0]!;
       await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
-      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', member_words: 'I want to eat every day.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
       const diff = await careplans.compareCarePlans(manager, draft.plan.id);
       expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
       expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);
@@ -675,7 +675,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => referrals.recordReferralOutcome(manager, referral.id, { outcome: 'connected' }))).message).toMatch(/Record a status instead/);
       const actions = await import('../../src/platform/actions.js'); const answer = (over: object) => actions.runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, received_on: today, source: 'ZZTEST letter', ...over }); await answer({ status: 'under_review' });
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/Record the plan’s decision/); await answer({ status: 'approved', decision_on: today }); expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'pending', authorization_status: 'approved' });
-      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'outreach_initiated', closureReason: '2' }))).message).toMatch(/only with Declined/);
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'outreach_initiated', closureReason: '2' }))).message).toMatch(/applies only to Declined/);
       expect((await referrals.addReferralStatus(manager, referral.id, { status: 'declined' })).warnings).toHaveLength(1);
 
       const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'food_assistance', organization_name: 'Zztest Food Bank', sent_on: daysAgo(45), follow_up_date: daysAgo(31) });
@@ -697,12 +697,16 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask. It is the plan's date, with its source.
       expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'overdue', source: expect.stringMatching(/DHCS/) }); expect(guide.planDuties.map((d) => d.key)).toEqual(['decision', 'closure']);
       expect(guide.suggestion).toBeNull();
-      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted the referral/), expect.stringMatching(/received the service/)]));
+      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted the referral/), 'Service received']));
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '7' }))).message).toMatch(/plan/);
       // The plan's denial closes the referral with that reason, set by the plan.
       const { runAction } = await import('../../src/platform/actions.js'); await runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, status: 'denied', received_on: daysAgo(1), decision_on: daysAgo(2), source: 'ZZTEST letter', denial_reason: 'Not eligible' });
       expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'loop_closed', closure_reason: '7', closed_on: daysAgo(2) });
-      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.map((d) => d.state)).toEqual(['done', 'done']);
+      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.filter((d) => ['decision', 'closure'].includes(d.key)).map((d) => d.state)).toEqual(['done', 'done']);
+      // The decision has its own two dates from the plan: the referring party within 24 hours, the member within 2 business days.
+      expect(guide.planDuties.map((d) => d.key)).toEqual(expect.arrayContaining(['referrer_told', 'member_told']));
+      await runAction(manager, 'record_plan_notice', { object: 'referral_out', referral_id: referral.id, notice: 'member_decision', on: daysAgo(1), method: 'phone' });
+      expect((await referrals.referralGuide(manager, referral.id)).planDuties.find((d) => d.key === 'member_told')).toMatchObject({ state: 'done' });
       // Nobody is told of a closure when the family referred the member (EXCH-172).
       const { referral: family } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, referrer_kind: 'family' }); expect((await referrals.referralGuide(manager, family.id)).planDuties.map((d) => d.key)).toEqual(['decision']);
       // A referral the plan does not track has no plan duties.

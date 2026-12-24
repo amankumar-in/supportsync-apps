@@ -1,6 +1,9 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { auth } from '../../auth/auth.js';
+import { fromNodeHeaders } from 'better-auth/node';
+import { secondStepLacks } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
@@ -9,7 +12,7 @@ import { query, transaction } from '../../db/client.js';
 import { across, enterWay } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 
@@ -27,32 +30,41 @@ registerDdl(
 
 /** Separate keys, so duties can be split between people. The platform_admin role "admin" holds every key. */
 export const OPERATOR_KEYS: Record<string, string> = {
-  'sales.work': 'Work the sales pipeline, tasks and demo calendar',
+  'sales.work': 'Manage the sales pipeline, tasks, and demo calendar',
   'sales.settings': 'Change sales stages, availability, email templates and assignment',
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
-  'readiness.manage': 'Work onboarding questionnaires, health plan readiness and go-live checklists',
-  'forms.map': 'Add health plans’ forms and decide what each box is filled from',
+  'readiness.manage': 'Manage onboarding questionnaires, health plan readiness, and go-live checklists',
+  'forms.map': 'Add health plan forms and map their fields',
   'forms.approve': 'Approve form maps and new editions, and take forms out of use',
   'golive.approve': 'Approve go-live for SupportSync',
   'production.switch': 'Switch production on for a health plan',
   'packs.manage': 'Export and install configuration packs',
   'imports.manage': 'Run data import and migration jobs',
   'support.request': 'Ask an agency for time-limited support access',
-  'operations.manage': 'Publish announcements and release notes, work health alerts',
+  'operations.manage': 'Publish announcements and release notes, and manage health alerts',
   'operators.manage': 'Add Operators and change their keys',
   'audit.view': 'Read and export the console audit trail',
 };
 
-export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; ip: string; userAgent: string; can: (key: string) => boolean }
+export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; /** The agency's written request or order that a change follows. */ reference?: string; ip: string; userAgent: string; can: (key: string) => boolean }
 
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
-export async function requireOperator(request: FastifyRequest, key?: string): Promise<Operator> {
+export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
+  // With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001).
+  const own = process.env.CONSOLE_HOST?.trim().toLowerCase();
+  if (own) {
+    const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
+    if (host !== own) throw notFound('Page');
+  }
   const operator = await across('sign-in', () => operatorOf(request, key));
   enterWay('console');
+  // Only the page that sets the second step up is answered without it.
+  const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
   return operator;
 }
+const referenceOf = (request: FastifyRequest): string | undefined => { const h = request.headers['x-request-reference']; if (typeof h !== 'string') return undefined; try { return decodeURIComponent(h).trim().slice(0, 120) || undefined; } catch { return undefined; } };
 async function operatorOf(request: FastifyRequest, key?: string): Promise<Operator> {
   const user = await requirePlatformAdmin(request);
   const [row] = await query<{ role: string; title: string | null; keys: string[] | null; scope_agency_id: string | null; ends_on: string | null }>(
@@ -60,7 +72,7 @@ async function operatorOf(request: FastifyRequest, key?: string): Promise<Operat
   if (!row) throw forbidden('This area is for SupportSync staff.');
   if (row.ends_on && row.ends_on < dayIn(DEFAULT_ZONE)) throw forbidden('This Operator account has reached its end date.');
   const keys = new Set(row.role === 'admin' ? Object.keys(OPERATOR_KEYS) : row.keys ?? []);
-  const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
+  const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ...(referenceOf(request) ? { reference: referenceOf(request) } : {}), ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
   if (key && !keys.has(key)) throw forbidden(`Your Operator account does not have this permission: ${OPERATOR_KEYS[key] ?? key}.`);
   return operator;
 }
@@ -85,8 +97,8 @@ export function canonical(value: unknown): string {
  * When the action affects an agency, the same event is written in plain words to that agency's own change history.
  * Never put a member's name or member content in an entry.
  */
-export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip'> | null, given: ConsoleAuditEntry): Promise<void> {
-  const entry = { ...given, summary: usDays(given.summary), agencySummary: given.agencySummary ? usDays(given.agencySummary) : given.agencySummary };
+export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip' | 'reference'> | null, given: ConsoleAuditEntry): Promise<void> {
+  const asked = given.agencyId && operator?.reference ? `Request ${operator.reference}` : null; const entry = { ...given, reason: [given.reason, asked].filter(Boolean).join('. ') || null, summary: usDays(given.summary), agencySummary: given.agencySummary ? usDays(given.agencySummary) : given.agencySummary };
   // One writer at a time, so two entries never follow the same one.
   await transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtext('pc_audit'))`);

@@ -10,7 +10,7 @@ import { DatePicker } from '../../platform/pickers';
 /** The same keys and words as the server's list (api, billing/positions.ts); a test compares them. */
 export const STANDS: Array<{ value: string; label: string }> = [
   { value: 'non_billable', label: 'Not billable' }, { value: 'held', label: 'On hold' }, { value: 'ready', label: 'Ready to bill' }, { value: 'draft', label: 'On a draft claim' }, { value: 'approved', label: 'Approved' },
-  { value: 'submitted', label: 'Sent' }, { value: 'accepted', label: 'Accepted' }, { value: 'rejected', label: 'Rejected' }, { value: 'processed', label: 'Processed, not posted' }, { value: 'paid', label: 'Paid' },
+  { value: 'submitted', label: 'Submitted' }, { value: 'accepted', label: 'Accepted' }, { value: 'rejected', label: 'Rejected' }, { value: 'processed', label: 'Processed, not posted' }, { value: 'paid', label: 'Paid' },
   { value: 'partially_paid', label: 'Partly paid' }, { value: 'denied', label: 'Denied' }, { value: 'written_off', label: 'Written off' }, { value: 'member_bill', label: 'Billed to the member' }, { value: 'outstanding', label: 'Still open with payers' },
 ];
 
@@ -33,7 +33,7 @@ export function usePeriod(usual = 'six_months') {
 export function PeriodSelect({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
   const preset = PRESETS.find((p) => { const [a, b] = rangeOf(p.value); return a === from && b === to; })?.value;
   return <>
-    <Select className="bl-filter" aria-label="Period" value={preset ?? 'custom'} options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Chosen dates' }])]} onChange={(key) => { if (key !== 'custom') onChange(...rangeOf(key)); }} />
+    <Select className="bl-filter" aria-label="Period" value={preset ?? 'custom'} options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Date range' }])]} onChange={(key) => { if (key !== 'custom') onChange(...rangeOf(key)); }} />
     <DatePicker.RangePicker aria-label="Dates of service" allowClear={false} format={DATE_FORMATS} value={[dayjs(from), dayjs(to)]} onChange={(d) => { if (d?.[0] && d[1]) onChange(d[0].format(DAY), d[1].format(DAY)); }} />
   </>;
 }

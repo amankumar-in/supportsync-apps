@@ -42,6 +42,7 @@ export function UndoMerges({ def, record }: { def: ObjectDef; record: RecordRow 
 
 function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | false> {
   const { meta, can } = useMeta(); const { message } = App.useApp(); const save = useSaveRecord(def.key);
+  const stopped = useQuery({ queryKey: ['email-exclusion', def.key, record.id, record.updated_at], enabled: (def.key === 'contact' || def.key === 'lead') && record.email_opt_out === true, queryFn: () => api<{ reason: string | null; at: string | null }>('/api/actions/email_exclusion', { json: { object: def.key, id: record.id } }) });
   if (def.key !== 'lead' && def.key !== 'contact') return [];
   const reviews = ['supervisor', 'agency_admin'].includes(meta.role.key) && can(`${def.key}.edit`);
   const reviewed = async () => { try { await save.mutateAsync({ id: record.id, values: { other_ecm: 'reviewed' } }); message.success('Review saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
@@ -49,9 +50,10 @@ function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | f
   return [
     record.do_not_contact === true && { tone: 'bad', title: 'Do not contact', why: 'This person asked not to be called, written to or messaged.' },
     Boolean(record.contact_instructions) && { tone: 'warn', title: 'Before you contact this person', why: String(record.contact_instructions) },
+    Boolean(stopped.data?.reason) && { tone: 'warn', title: 'No bulk email', why: `${stopped.data!.reason} ${formatDate(stopped.data!.at!)}` },
     record.other_ecm === 'reported' && { tone: 'warn', title: 'May have another ECM provider', why: 'A supervisor reviews this before anyone does outreach.', action: reviews && <Button onClick={() => void reviewed()}>Mark reviewed</Button> },
     Boolean(late) && !record.do_not_contact && { tone: 'bad', title: 'First response is late', why: `It was due ${formatDateTime(record.response_due_at)}.` },
-    Boolean(record.details_removed_on) && { tone: 'info', title: 'Personal details removed', why: `Removed ${formatDate(record.details_removed_on)}, after the time closed leads are kept.` },
+    Boolean(record.details_removed_on) && { tone: 'info', title: 'Personal details removed', why: `Removed ${formatDate(record.details_removed_on)} at the end of the retention period` },
   ];
 }
 

@@ -1,5 +1,6 @@
 // Routes and actions of forms beyond the builder and a single response: packets, assignments, time points, responses, the library, PDFs, and
 // filling in through a private link or the member website.
+import { refusePaper } from '../clinical/trainees.js';
 import { env } from '../../env.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fileFor, staffFile } from './embedded.js';
@@ -78,7 +79,7 @@ defineAction({
 defineAction({
   name: 'save_form_settings', title: 'Save form settings', effect: 'change', permission: ['setup.customize'], description: 'The agency’s form look, whether publishing needs a second person, and where each category shows on the member’s record.',
   input: z.object({
-    theme: z.object({ accent: z.enum(ACCENTS), background: z.enum(BACKGROUNDS), logo: z.string().max(280_000).regex(/^data:image\/(png|jpeg);base64,/, 'Use a PNG or JPG picture.').nullable().optional() }).optional().describe('Accent color, background and logo.'),
+    theme: z.object({ accent: z.enum(ACCENTS), background: z.enum(BACKGROUNDS), logo: z.string().max(280_000).regex(/^data:image\/(png|jpeg);base64,/, 'Choose a PNG or JPG image.').nullable().optional() }).optional().describe('Accent color, background and logo.'),
     requireApproval: z.boolean().optional().describe('A second person approves before a form is published.'),
     sendOnBooking: z.boolean().optional().describe('Booking an appointment asks the member for what its type requires.'),
     chartPlaces: z.record(z.string().max(60), z.enum(CHART_PLACES)).optional().describe('Category to part of the member record.'),
@@ -195,7 +196,7 @@ export async function formsRoutes(app: FastifyInstance) {
     const def = (form.draft ?? (await publishedForm(ctx, form.id)).definition) as FormDefinition;
     return reply.type('application/pdf').header('Cache-Control', 'no-store').send(Buffer.from(await samplePdf(ctx, ownPdfInput.parse(r.body), def)));
   });
-  app.get('/api/forms/responses/:id/pdf', async (r, reply) => send(reply, await responsePdf(await requireMember(r), idParam(r))));
+  app.get('/api/forms/responses/:id/pdf', async (r, reply) => { const ctx = await requireMember(r); refusePaper(ctx); return send(reply, await responsePdf(ctx, idParam(r))); });
   app.get('/api/forms/responses/:id/comments', async (r) => comments(await requireMember(r), idParam(r)));
   app.get('/api/forms/blocks', async (r) => listBlocks(await requireMember(r), z.object({ kind: z.enum(['field', 'section', 'form']).optional() }).parse(r.query).kind));
   app.get('/api/forms/pdf-questions/:id', async (r) => proposeFromPdf(await requireMember(r), idParam(r)));

@@ -30,12 +30,12 @@ export function FundingHome() {
   const label = (words: string, k: number) => <>{words}{k > 0 && <Count n={k} />}</>;
   return (
     <Page className="ss-list">
-      <Head title="Grants" actions={<><MoreActions items={[{ key: 's', label: 'Funding settings', onClick: () => navigate(fundingPaths.settings) }]}>{can('funding_flag.view') && <Button onClick={() => navigate(fundingPaths.flags)}>Duplicate funding{flags > 0 && <Count n={flags} />}</Button>}</MoreActions>{add}</>} />
+      <Head title="Grants" actions={<><MoreActions items={[{ key: 's', label: 'Funding settings', onClick: () => navigate(fundingPaths.settings) }, { key: 'c', label: 'Funding sources and cost codes', onClick: () => navigate('/funding/sources') }]}>{can('funding_flag.view') && <Button onClick={() => navigate(fundingPaths.flags)}>Duplicate funding{flags > 0 && <Count n={flags} />}</Button>}</MoreActions>{add}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'active' ? {} : { tab: t })} items={[{ key: 'active', label: label('Active', n('active')) }, { key: 'due', label: label('Due to funders', data?.upcoming.length ?? 0) }, { key: 'draft', label: label('Drafts', n('draft')) }, { key: 'ended', label: 'Ended' }]} />
       <Loaded query={query} rows={8} title="Could not load the grants">{(d) => {
         if (tab === 'due') return (
           <DataTable opens={{ to: (r) => fundingPaths.grantTab(r.grant_id, 'deliverables') }} rowKey="id" dataSource={d.upcoming} pagination={false} cards={['Due', 'Grant']} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="Nothing is due" /> }} columns={[
-            { title: 'Deliverable', key: 't', render: (_, r) => <><b>{r.title}</b><span className="bl-under"><PickTag list="grant_duty_type" value={r.type} /></span></> }, { title: 'Grant', key: 'g', render: (_, r) => r.grant_name }, { title: 'Owner', key: 'o', render: (_, r) => r.assignee_name ?? 'Nobody' }, { title: 'Due', key: 'd', render: (_, r) => <DeadlineTag date={r.due_date} /> },
+            { title: 'Deliverable', key: 't', render: (_, r) => <><b>{r.title}</b><span className="bl-under"><PickTag list="grant_duty_type" value={r.type} /></span></> }, { title: 'Grant', key: 'g', render: (_, r) => r.grant_name }, { title: 'Owner', key: 'o', render: (_, r) => r.assignee_name ?? 'No one' }, { title: 'Due', key: 'd', render: (_, r) => <DeadlineTag date={r.due_date} /> },
           ]} />
         );
         const mine = d.grants.filter((g) => IN[tab]!.includes(g.status)); const funders = [...new Map(d.grants.filter((g) => g.funder_id).map((g) => [g.funder_id!, g.funder_name ?? 'Unknown funder'])).entries()]; const words = q.trim().toLowerCase();

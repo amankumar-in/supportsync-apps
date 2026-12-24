@@ -1,127 +1,37 @@
-import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Col, Collapse, Empty, Form, Input, List, Radio, Row, Space, Tag, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+// Admin, Roles and permissions: the roles of the agency, and one page for each with what it may do.
+// Precedent: the profile and permission set pages of the leading CRM, with access by area first and single functions inside it.
+import { useQuery } from '@tanstack/react-query';
+import { Button, Dropdown, Input } from 'antd';
+import { useState } from 'react';
+import { Route, Routes, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
-import { useMeta } from '../../lib/meta';
-import { GROUPS } from '../../shell/nav';
-import { DataTable, useRowOpens } from '../../platform/DataTable';
+import { DataTable } from '../../platform/DataTable';
+import { Icon } from '../../ui/Icon';
+import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { RolePage } from './RolePage';
 
-interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number }
-interface Catalog { actions: string[]; objects: Array<{ key: string; label: string; group: string }>; special: Array<{ key: string; group: string; label: string }>; recordAccess: Array<{ key: string; label: string; description: string }> }
-const ACTION_LABEL: Record<string, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete', import: 'Import' };
+export interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number; assigned: boolean; retired: boolean; based_on: string | null; locks?: Record<string, string> }
+export const REACH: Record<Role['record_access'], string> = { own: 'Own records', team: 'Team records', all: 'All records' };
+export const useAllRoles = () => useQuery({ queryKey: ['setup-roles', 'all'], queryFn: () => api<{ roles: Role[]; new_locks: Record<string, string> }>('/api/setup/roles?retired=1') });
 
-export function RolesSetup() {
-  const rowOpens = useRowOpens<Role>();
-  const { message, modal } = App.useApp();
-  const { refresh } = useMeta();
-  const client = useQueryClient();
-  const roles = useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Role[] }>('/api/setup/roles') });
-  const catalog = useQuery({ queryKey: ['permission-catalog'], queryFn: () => api<Catalog>('/api/permissions/catalog'), staleTime: Infinity });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ name: string; description: string; permissions: Set<string>; recordAccess: Role['record_access'] } | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const selected = roles.data?.roles.find((r) => r.id === selectedId) ?? null;
-
-  useEffect(() => { if (!selectedId && roles.data?.roles[0] && !creating) setSelectedId(roles.data.roles[0].id); }, [roles.data, selectedId, creating]);
-  useEffect(() => { if (selected && !creating) setDraft({ name: selected.name, description: selected.description ?? '', permissions: new Set(selected.permissions), recordAccess: selected.record_access }); }, [selected, creating]);
-
-  const groups = useMemo(() => GROUPS.map((g) => ({ ...g, objects: (catalog.data?.objects ?? []).filter((o) => o.group === g.key) })).filter((g) => g.objects.length), [catalog.data]);
-  const specialGroups = useMemo(() => [...new Set((catalog.data?.special ?? []).map((s) => s.group))], [catalog.data]);
-  const dirty = Boolean(draft && (creating || !selected || draft.name !== selected.name || draft.description !== (selected.description ?? '') || draft.recordAccess !== selected.record_access || draft.permissions.size !== selected.permissions.length || selected.permissions.some((p) => !draft.permissions.has(p))));
-
-  const toggle = (keys: string[], on: boolean) => setDraft((d) => {
-    if (!d) return d;
-    const permissions = new Set(d.permissions);
-    for (const key of keys) {
-      if (on) { permissions.add(key); if (!key.endsWith('.view') && /\.(create|edit|delete|import)$/.test(key)) permissions.add(key.replace(/\.[a-z]+$/, '.view')); }
-      else { permissions.delete(key); if (key.endsWith('.view')) for (const a of ['create', 'edit', 'delete', 'import']) permissions.delete(key.replace(/\.view$/, `.${a}`)); }
-    }
-    return { ...d, permissions };
-  });
-
-  const save = async () => {
-    if (!draft) return;
-    if (draft.name.trim().length < 2) { message.error('Role name is required.'); return; }
-    setBusy(true);
-    try {
-      const body = { name: draft.name.trim(), description: draft.description || null, permissions: [...draft.permissions], recordAccess: draft.recordAccess };
-      if (creating) { const created = await api<{ id: string }>('/api/setup/roles', { json: body }); setCreating(false); setSelectedId(created.id); }
-      else await api(`/api/setup/roles/${selected!.id}`, { method: 'PATCH', json: body });
-      await client.invalidateQueries({ queryKey: ['setup-roles'] });
-      await refresh();
-      message.success('Role saved');
-    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
-  };
-  const startNew = (from?: Role) => { setCreating(true); setSelectedId(null); setDraft({ name: from ? `${from.name} (clone)` : '', description: from?.description ?? '', permissions: new Set(from?.permissions ?? []), recordAccess: from?.record_access ?? 'own' }); };
-  const remove = (role: Role) => modal.confirm({ title: `Delete role “${role.name}”?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/setup/roles/${role.id}`, { method: 'DELETE' }); setSelectedId(null); await client.invalidateQueries({ queryKey: ['setup-roles'] }); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); } } });
-
+function Roles() {
+  const navigate = useNavigate(); const { data, isLoading, error, refetch } = useAllRoles(); const [search, setSearch] = useState(''); const all = data?.roles ?? []; const term = search.trim().toLowerCase(); const rows = all.filter((r) => !term || `${r.name} ${r.description ?? ''}`.toLowerCase().includes(term));
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div><Typography.Title level={3} className="ss-page-title">Roles and permissions</Typography.Title></div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => startNew()}>New role</Button>
-      </header>
-      <div className="ss-setup">
-        <Card size="small" className="ss-setup-nav" loading={roles.isLoading}>
-          <List
-            size="small" dataSource={roles.data?.roles ?? []}
-            renderItem={(role) => (
-              <List.Item {...rowOpens(role, { run: (r) => { setCreating(false); setSelectedId(r.id); } })} className={role.id === selectedId ? 'ss-opens ss-here' : 'ss-opens'}>
-                <List.Item.Meta title={role.name} description={`${role.people} ${role.people === 1 ? 'person' : 'people'}${role.system ? '' : ' · custom'}`} />
-              </List.Item>
-            )}
-          />
-        </Card>
-        {!draft ? <Empty description="Select a role" /> : (
-          <div>
-            <Card title={creating ? 'New role' : selected?.name} extra={<Space>{selected && !creating && <Button icon={<CopyOutlined />} onClick={() => startNew(selected)}>Clone</Button>}{selected && !selected.system && !creating && <Button danger icon={<DeleteOutlined />} onClick={() => remove(selected)}>Delete</Button>}<Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button></Space>}>
-              <Form layout="vertical">
-                <Row gutter={16}>
-                  <Col xs={24} md={10}><Form.Item label="Role name" required><Input value={draft.name} maxLength={80} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Form.Item></Col>
-                  <Col xs={24} md={14}><Form.Item label="Description"><Input value={draft.description} maxLength={400} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Form.Item></Col>
-                </Row>
-                <Form.Item label="Record access">
-                  <Radio.Group value={draft.recordAccess} onChange={(e) => setDraft({ ...draft, recordAccess: e.target.value })}>
-                    <Space orientation="vertical">{(catalog.data?.recordAccess ?? []).map((r) => <Radio key={r.key} value={r.key}><strong>{r.label}</strong> <Typography.Text type="secondary">{r.description}</Typography.Text></Radio>)}</Space>
-                  </Radio.Group>
-                </Form.Item>
-              </Form>
-            </Card>
-            <Card title="Object permissions" className="ss-gap-top" loading={catalog.isLoading}>
-              <Collapse
-                defaultActiveKey={groups.slice(0, 3).map((g) => g.key)}
-                items={groups.map((group) => {
-                  const all = group.objects.flatMap((o) => catalog.data!.actions.map((a) => `${o.key}.${a}`));
-                  const on = all.filter((k) => draft.permissions.has(k)).length;
-                  return {
-                    key: group.key,
-                    label: <Space>{group.label}<Tag>{on === 0 ? 'No access' : on === all.length ? 'Full access' : 'Partial access'}</Tag></Space>,
-                    extra: <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="link" onClick={() => toggle(all, true)}>All</Button><Button size="small" type="link" onClick={() => toggle(all, false)}>None</Button></Space>,
-                    children: (
-                      <DataTable opens={null} size="small" className="ss-perm-grid" pagination={false} rowKey="key" dataSource={group.objects} scroll={{ x: 'max-content' }}
-                        columns={[
-                          { title: 'Record type', dataIndex: 'label' },
-                          ...catalog.data!.actions.map((action) => ({ title: ACTION_LABEL[action] ?? action, key: action, width: 90, align: 'center' as const, render: (_: unknown, row: { key: string; label: string }) => <Checkbox aria-label={`${ACTION_LABEL[action]} ${row.label}`} checked={draft.permissions.has(`${row.key}.${action}`)} onChange={(e) => toggle([`${row.key}.${action}`], e.target.checked)} /> })),
-                        ]}
-                      />
-                    ),
-                  };
-                })}
-              />
-            </Card>
-            <Card title="System permissions" className="ss-gap-top" loading={catalog.isLoading}>
-              {specialGroups.map((group) => (
-                <div key={group} className="ss-gap-bottom">
-                  <Typography.Text strong>{group}</Typography.Text>
-                  <Row>{(catalog.data?.special ?? []).filter((s) => s.group === group).map((s) => <Col xs={24} lg={12} key={s.key}><Checkbox checked={draft.permissions.has(s.key)} onChange={(e) => toggle([s.key], e.target.checked)}>{s.label}</Checkbox></Col>)}</Row>
-                </div>
-              ))}
-            </Card>
-          </div>
-        )}
-      </div>
-    </div>
+    <Page>
+      <Head title="Roles and permissions" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate('/setup/roles/new')}>New role</Button>} />
+      {error ? <Nothing title="The roles could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : <>
+        {all.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search roles" aria-label="Search roles" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
+        <DataTable<Role> opens={{ to: (r) => `/setup/roles/${r.id}` }} rowKey="id" loading={isLoading} dataSource={rows} pagination={false} cards={['about', 'people', 'reach']} locale={{ emptyText: <Nothing title={all.length ? 'No roles found' : 'No roles'} /> }} columns={[
+          { title: 'Role', key: 'name', width: '24%', render: (_, r) => <><b>{r.name}</b>{r.retired && <> <Status tone="none">Retired</Status></>}</> },
+          { title: 'Description', key: 'about', width: '38%', render: (_, r) => r.description },
+          { title: 'Record access', key: 'reach', render: (_, r) => REACH[r.record_access] },
+          { title: 'Kind', key: 'kind', render: (_, r) => (r.system ? 'Standard' : 'Custom') },
+          { title: 'People', key: 'people', align: 'right', render: (_, r) => r.people },
+          { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => (r.retired ? null : <Dropdown trigger={['click']} menu={{ items: [{ key: 'copy', label: 'Copy', onClick: () => navigate(`/setup/roles/new?from=${r.id}`) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown>) },
+        ]} />
+      </>}
+    </Page>
   );
 }
+
+export function RolesSetup() { return <Routes><Route index element={<Roles />} /><Route path="new" element={<RolePage key="new" />} /><Route path=":id" element={<RolePage />} /></Routes>; }

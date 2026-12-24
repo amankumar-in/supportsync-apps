@@ -24,7 +24,7 @@ export async function followUpSentFiles(ctx: Ctx): Promise<number> {
   const task = async (key: string, t: { subject: string; due: string; who: string | null; priority?: string }) => { const [had] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key]); if (had) return; await createTask(ctx, { subject: t.subject, assignee_id: t.who, due_date: t.due, priority: t.priority, source: 'Plan data files', source_key: key }); made += 1; };
   for (const f of files) {
     const who = f.delivered_by ?? f.prepared_by; const plan = await name(ctx, f.payer_id); const days = settings.ackDays[f.payer_id];
-    if (!days) { await task(`payer:${f.payer_id}:ack_window`, { subject: `Ask ${plan} how many days it takes to confirm a file, and record it under File setup`, due: today, who }); continue; }
+    if (!days) { await task(`payer:${f.payer_id}:ack_window`, { subject: `Ask ${plan} how long file confirmation takes, and record it under File setup`, due: today, who }); continue; }
     const due = addDays(dayIn(ctx.agency.timezone, f.delivered_at), days); if (due >= today) continue;
     await task(`exchange_file:${f.id}:ack`, { subject: `Ask ${plan} whether it received ${f.number}`, due, who, priority: 'high' });
     if (addDays(due, 3) < today && who) await task(`exchange_file:${f.id}:ack_late`, { subject: `${plan} has not confirmed ${f.number}: follow up`, due: addDays(due, 3), who: await supervisorOf(ctx, who), priority: 'high' });
@@ -51,11 +51,12 @@ defineAction({
     reference: z.string().trim().max(250).nullish().describe('The plan’s reference, or who said so.'), note: z.string().trim().max(1000).nullish().describe('What is wrong, in the plan’s words.'), document_id: z.uuid().nullish().describe('The plan’s report, uploaded as a document.'), due_on: z.iso.date().nullish().describe('When the corrected file is due. Needed for a rejection or a correction.'),
   }),
   run: async (ctx, i) => {
-    const f = await getRecord(ctx, 'exchange_file', i.file_id); if (f.direction !== 'outbound' || !['acknowledged', 'accepted', 'rejected'].includes(String(f.status))) throw conflict(f.status === 'sent' ? 'Record that the plan received the file first.' : 'Only a file the plan received can have an answer.');
-    if (i.on > todayOf(ctx)) throw fieldError('on', 'Date of the answer can’t be in the future.'); const bad = i.answer !== 'accepted'; if (bad && !i.due_on) throw fieldError('due_on', 'Due date of the corrected file is required.'); if (bad && !i.note && !i.document_id) throw fieldError('note', 'Say what is wrong, or add the plan’s report.');
+    const f = await getRecord(ctx, 'exchange_file', i.file_id); if (f.direction !== 'outbound' || !['sent', 'recorded', 'acknowledged', 'accepted', 'rejected'].includes(String(f.status))) throw conflict('Only a file that was sent can have an answer.');
+    if (i.on > todayOf(ctx)) throw fieldError('on', 'Date of the answer can’t be in the future.'); const bad = i.answer !== 'accepted'; if (bad && !i.due_on) throw fieldError('due_on', 'Due date of the corrected file is required.'); if (bad && !i.note && !i.document_id) throw fieldError('note', 'Describe the problem or attach the plan’s report.');
     if (i.document_id) await getRecord(ctx, 'document', i.document_id);
     const replies = [{ answer: i.answer, on: i.on, reference: i.reference || null, note: i.note || null, document_id: i.document_id ?? null, by: ctx.user.name }, ...((f.plan_replies as unknown[]) ?? [])];
-    const saved = await sysUpdate(ctx, 'exchange_file', f.id, { status: i.answer === 'accepted' ? 'accepted' : 'rejected', plan_replies: replies });
+    const saved = await sysUpdate(ctx, 'exchange_file', f.id, { status: i.answer === 'accepted' ? 'accepted' : 'rejected', plan_replies: replies, /* An answer proves that the plan has the file. */ ...(f.ack_on ? {} : { ack_on: i.on, ack_reference: i.reference || f.delivery_reference || null, ack_recorded_by: ctx.user.id }) });
+    for (const k of ['ack', 'ack_late']) await closeTask(ctx, `exchange_file:${f.id}:${k}`);
     await logEvent(ctx, f.id, i.answer === 'accepted' ? 'plan_accepted' : 'plan_rejected', `${i.answer === 'accepted' ? 'The plan accepted the file' : i.answer === 'rejected' ? 'The plan rejected the file' : 'The plan asked for a correction'}${i.reference ? ` (${i.reference})` : ''}.${i.note ? ` ${i.note}` : ''}`, { on: i.on, documentId: i.document_id ?? null });
     if (bad) await createTask(ctx, { subject: `Correct ${String(f.number)} for ${await name(ctx, f.payer_id)}`, assignee_id: owner(f), due_date: i.due_on!, priority: 'high', source: 'Plan data files', source_key: `exchange_file:${f.id}:correct` }); else await closeTask(ctx, `exchange_file:${f.id}:correct`);
     return { status: saved.status };

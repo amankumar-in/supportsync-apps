@@ -27,3 +27,4 @@
 .pr-past > .pr-acts { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .pr-case > .pg-section:first-child { margin-top: 0; }
 .pr-total { margin: 8px 0 0; text-align: right; font-weight: 600; }
+.pr-lines { white-space: pre-line; overflow-wrap: anywhere; }

@@ -1,16 +1,17 @@
 // Admin, Documents: storage, sharing rules, the Trash period, refused types, category setup, tag colors, and what left
 // the agency or could be reached from outside.
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { query, transaction } from '../../db/client.js';
+import { audit } from '../../platform/audit.js';
+import { recordSetupChange } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
 import { listDocuments, storageUsage } from './files.js';
 import { librarySettings, saveLibrarySettings } from './library-settings.js';
 import { ALLOWED_TYPES, removeQuarantined, virusScanner } from './storage.js';
-import { audit } from '../../platform/audit.js';
 
 export interface CategorySetup { category: string; required_fields: string[]; folders: Record<string, string> }
 /** Records that have a chart of folders: a view over the documents linked to them, never copies. */
@@ -20,14 +21,18 @@ export const REQUIRED_DETAILS = ['document_date', 'expires_on', 'member_id', 'de
 
 export const categorySetups = (agencyId: string) => query<CategorySetup>(`select category, required_fields, folders from doc_category_setup where agency_id = $1`, [agencyId]);
 
+/** Who a category is limited to, by name. A category without a line is open. */
+export const categoryAccess = (agencyId: string) => query<{ category: string; type: 'role' | 'user' | 'team'; id: string; name: string }>(`select a.category, a.who_type as type, a.who_id as id, coalesce(r.name, t.name, u.name, 'Deleted') as name from doc_category_access a
+  left join role r on a.who_type = 'role' and r.id::text = a.who_id and r.agency_id = a.agency_id left join team t on a.who_type = 'team' and t.id::text = a.who_id and t.agency_id = a.agency_id left join "user" u on a.who_type = 'user' and u.id = a.who_id where a.agency_id = $1 order by a.who_type, 4`, [agencyId]);
+
 export async function librarySetup(ctx: Ctx) {
   const [setups, colors, picklists, fields] = await Promise.all([
     categorySetups(ctx.agency.id), query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1 order by tag`, [ctx.agency.id]),
     agencyPicklists(ctx.agency.id), resolveObject(ctx.agency.id, 'document'),
   ]);
-  const byCategory = new Map(setups.map((s) => [s.category, s]));
+  const byCategory = new Map(setups.map((s) => [s.category, s])); const access = await categoryAccess(ctx.agency.id);
   const categories = (picklists.find((p) => p.key === 'document_category')?.options ?? []).filter((o) => o.active !== false)
-    .map((o) => ({ value: o.value, label: o.label, color: o.color ?? null, required_fields: byCategory.get(o.value)?.required_fields ?? [], folders: byCategory.get(o.value)?.folders ?? {} }));
+    .map((o) => ({ value: o.value, label: o.label, color: o.color ?? null, required_fields: byCategory.get(o.value)?.required_fields ?? [], folders: byCategory.get(o.value)?.folders ?? {}, access: access.filter((a) => a.category === o.value).map(({ type, id, name }) => ({ type, id, name })) }));
   return { settings: librarySettings(ctx.agency), categories, tags: colors, custom_fields: fields.fields.filter((f) => f.custom).map((f) => ({ key: f.key, label: f.label, type: f.type })), types: Object.keys(ALLOWED_TYPES) };
 }
 
@@ -76,6 +81,28 @@ defineAction({
     admin(ctx);
     const folders = Object.fromEntries(Object.entries(i.folders).filter(([, v]) => v));
     await query(`insert into doc_category_setup (agency_id, category, required_fields, folders) values ($1,$2,$3,$4) on conflict (agency_id, category) do update set required_fields = excluded.required_fields, folders = excluded.folders`, [ctx.agency.id, i.category, i.required_fields, JSON.stringify(folders)]);
+    return librarySetup(ctx);
+  },
+});
+const WHO_EXISTS = {
+  user: `select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, role: `select 1 from role where agency_id = $1 and id::text = $2 and retired_at is null`, team: `select 1 from team where agency_id = $1 and id::text = $2`,
+} as const;
+/** The names a history line shows. */
+const accessWords = (rows: Array<{ type: string; name: string }>) => ({ 'Opens for': rows.length ? rows.map((r) => r.name).join(', ') : 'Everyone who can open documents' });
+defineAction({
+  name: 'set_document_category_access', title: 'Limit who opens a document category', effect: 'final', permission: ['setup.customize'], description: 'Limits the documents of one category to the roles, teams and people named, or opens the category again to everyone who can open documents. Whoever added a document keeps it.',
+  input: z.object({ category: z.string().min(1, 'Category is required.').max(60).describe('Category.'), access: z.array(z.object({ type: z.enum(['role', 'team', 'user']).describe('Role, team or person.'), id: z.string().min(1).max(80).describe('Its id.') })).max(200).describe('Who may open it. Empty: everyone who can open documents.') }),
+  run: async (ctx, i) => {
+    admin(ctx); const category = (await librarySetup(ctx)).categories.find((c) => c.value === i.category); if (!category) throw fieldError('category', 'Choose a category of your agency.');
+    const had = new Set(category.access.map((a) => `${a.type}:${a.id}`));
+    for (const a of i.access) if (!had.has(`${a.type}:${a.id}`) && !(await query(WHO_EXISTS[a.type], [ctx.agency.id, a.id])).length) throw fieldError('access', 'Choose a role, team or person of your agency.');
+    await transaction(async (q) => {
+      await q(`delete from doc_category_access where agency_id = $1 and category = $2`, [ctx.agency.id, i.category]);
+      for (const a of i.access) await q(`insert into doc_category_access (agency_id, category, who_type, who_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, i.category, a.type, a.id, ctx.user.id, now()]);
+    });
+    const after = (await categoryAccess(ctx.agency.id)).filter((a) => a.category === i.category);
+    await recordSetupChange(ctx, { kind: 'document_category', item: i.category, label: `Document category: ${category.label}`, before: accessWords(category.access), after: accessWords(after) });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Changed who opens documents of the category ${category.label}`, changes: { access: { from: category.access.map((a) => a.name), to: after.map((a) => a.name) } }, ip: ctx.ip });
     return librarySetup(ctx);
   },
 });

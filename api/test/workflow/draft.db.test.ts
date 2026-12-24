@@ -76,7 +76,7 @@ describe.skipIf(!url)('a workflow draft', () => {
   }, 180_000);
 
   it('is used only after a named second person approves exactly what was tested', async () => {
-    await expect(check.publishAlone(ann, id)).rejects.toThrow(/Another person approves/); await expect(check.askApproval(ann, id, ann.user.id, null)).rejects.toThrow(/another person/);
+    await expect(check.publishAlone(ann, id)).rejects.toThrow(/Someone else must approve/); await expect(check.askApproval(ann, id, ann.user.id, null)).rejects.toThrow(/another person/);
     const asked = await check.askApproval(ann, id, ben.user.id, 'Clearer title'); expect(asked.approval).toMatchObject({ status: 'waiting', approver: { name: 'Ben Second' }, mine: true, forMe: false, current: true });
     const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where agency_id = $1 and source = 'workflow_setup' and status = 'open'`, [agencyId]); expect(task).toEqual({ subject: 'Review the workflow “CenCal Health ECM”', assignee_id: ben.user.id });
     await expect(check.decideDraft(carl, id, true, null)).rejects.toThrow(/Ben Second was asked/); await expect(check.decideDraft(ann, id, true, null)).rejects.toThrow(/Ben Second was asked/);
@@ -85,7 +85,7 @@ describe.skipIf(!url)('a workflow draft', () => {
     await change((b) => { step(b, 'c_plan').description = 'Ask which number is safe.'; }); await check.withdrawFor(ann, id, true); expect((await check.checkOf(ann, id)).approval?.status).toBe('withdrawn');
     await expect(check.askApproval(ann, id, ben.user.id, null)).rejects.toThrow(/changed after its last test/);
     await check.testDraft(ann, id); await check.askApproval(ann, id, ben.user.id, 'Clearer title');
-    await expect(check.decideDraft(ben, id, false, null)).rejects.toThrow(/is required/); const back = await check.decideDraft(ben, id, false, 'Name the safe hours too'); expect(back.approval).toMatchObject({ status: 'returned', comment: 'Name the safe hours too' });
+    await expect(check.decideDraft(ben, id, false, null)).rejects.toThrow(/Describe what needs to change/); const back = await check.decideDraft(ben, id, false, 'Name the safe hours too'); expect(back.approval).toMatchObject({ status: 'returned', comment: 'Name the safe hours too' });
     await check.askApproval(ann, id, ben.user.id, 'Clearer title'); const done = await check.decideDraft(ben, id, true, null); expect(done.published?.version).toBe(2);
     expect((await db.query(`select 1 from o_task where agency_id = $1 and source = 'workflow_setup' and status = 'open'`, [agencyId])).length).toBe(0);
     const [line] = await db.query<{ before: Record<string, Record<string, string>>; after: Record<string, Record<string, string>>; user_name: string; source: string; note: string }>(`select * from setup_change where agency_id = $1 and kind = 'workflow' and item = $2 order by number desc limit 1`, [agencyId, id]);

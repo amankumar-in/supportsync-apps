@@ -101,7 +101,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
   return (
     <Page>
       <Head title={name ?? 'Form responses'} tab="Form responses" back={{ to: '/forms/responses', label: 'Form responses' }} actions={<>
-        {can('data.export') && <MoreActions label="Export" items={[
+        {can('data.export&form_response.export') && <MoreActions label="Export" items={[
           { key: 'csv', label: 'CSV with labels', onClick: () => get('csv', 'labels') }, { key: 'csvc', label: 'CSV with codes', onClick: () => get('csv', 'codes') },
           { key: 'xlsx', label: 'Excel with labels', onClick: () => get('xlsx', 'labels') }, { key: 'xlsxc', label: 'Excel with codes', onClick: () => get('xlsx', 'codes') },
           { key: 'pdf', label: 'PDF', onClick: () => get('pdf', 'labels') },

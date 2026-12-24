@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { reachOf } from '../../platform/staff-roles.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
 import { overdueDaysSql } from '../casework/caseload-fields.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
@@ -11,7 +12,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { getRecord, openSql } from '../../platform/engine.js';
 import { approveCarePlan, returnCarePlan } from './careplans.js';
-import { settingsOf, closeReview, notify, sysUpdate, todayOf } from './common.js';
+import { assertChecked, settingsOf, closeReview, createTask, notify, sysUpdate, todayOf } from './common.js';
 import { consentUpkeep } from './consents.js';
 import { reviewResponse } from './forms.js';
 import { cosignNote, returnNote } from './notes.js';
@@ -27,13 +28,13 @@ type Row = Record<string, unknown>;
 export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 'sent'; type?: string; status?: string } = {}) {
   assertCan(ctx, 'review_item.view');
   const scope = options.scope ?? 'mine';
-  if (scope !== 'sent' && !ctx.can('notes.cosign')) throw forbidden('The review queue is for supervisors. Use “sent” to see what you are waiting on.');
+  if (scope !== 'sent' && !ctx.can('notes.cosign')) throw forbidden('The review queue is for supervisors. Choose “Sent” to see what you’re waiting on.');
   const params: unknown[] = [ctx.agency.id, options.status ?? 'pending'];
-  const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or r.reviewer_id is null) and r.requested_by <> $${params.length}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
+  const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and (r.reviewer_role_id is null or r.reviewer_role_id = $${params.push(ctx.role.id)}))) and r.requested_by <> $${params.length - 1}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
   const type = options.type ? `and r.type = $${params.push(options.type)}` : '';
-  const open = ctx.role.record_access === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or r.requested_by = $${params.length} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
+  const open = reachOf(ctx, 'review_item') === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and r.reviewer_role_id = $${params.push(ctx.role.id)}) or r.requested_by = $${params.length - 1} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length - 1}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
-    `select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, vu.name as reviewer_name, r.due_date,
+    `select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, coalesce(vu.name, (select name from role where id::text = r.reviewer_role_id)) as reviewer_name, r.due_date,
             r.decided_at, r.comment, r.member_id, m.first_name, m.last_name, r.episode_id, r.history
        from o_review_item r left join o_member m on m.id = r.member_id left join "user" ru on ru.id = r.requested_by left join "user" vu on vu.id = r.reviewer_id
       where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type} ${open}
@@ -49,10 +50,11 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
 export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved' | 'returned', comment?: string | null) {
   assertCan(ctx, 'notes.cosign');
   const item = await getRecord(ctx, 'review_item', itemId, { system: true });
-  if (item.status !== 'pending') throw badRequest('This item was already decided.');
+  if (item.status !== 'pending') throw badRequest('This item was already approved or returned.');
   if (item.requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
-  if (decision === 'approved') await assertSupervises(ctx, item.requested_by as string | null);
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
+  if (item.reviewer_role_id && !item.reviewer_id && item.reviewer_role_id !== ctx.role.id && ctx.role.key !== 'agency_admin') throw forbidden('This review waits for somebody in the role your agency named for it.');
+  if (decision === 'approved') { await assertSupervises(ctx, item.requested_by as string | null); await assertChecked(ctx, String(item.object), String(item.record_id), String(item.type)); }
   const recordId = String(item.record_id);
   if (item.type === 'cosign') return decision === 'approved' ? cosignNote(ctx, recordId, { comment }) : returnNote(ctx, recordId, comment!);
   if (item.type === 'care_plan') return decision === 'approved' ? approveCarePlan(ctx, recordId, comment) : returnCarePlan(ctx, recordId, comment!);
@@ -61,6 +63,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
   if (item.object === 'plan_form') { await (await import('../planforms/forms.js')).decideReview(ctx, recordId, decision, comment); return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) }; }
   if (item.object === 'form_response' && item.type !== 'screening_override') return reviewResponse(ctx, recordId, decision, comment);
   await closeReview(ctx, String(item.object), recordId, String(item.type), decision, comment);
+  if (decision === 'returned') await createTask(ctx, { subject: `Returned for changes: ${String(item.summary ?? item.number)}`, description: comment!.trim(), assignee_id: String(item.requested_by), member_id: item.member_id as string | null, episode_id: item.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:${String(item.object)}:${recordId}`, words: true });
   return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
 }
 
@@ -68,13 +71,13 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
 export async function reassignReview(ctx: Ctx, itemId: string, reviewerId: string) {
   assertCan(ctx, 'notes.cosign');
   const item = await getRecord(ctx, 'review_item', itemId, { system: true });
-  if (item.status !== 'pending') throw badRequest('This item was already decided.');
+  if (item.status !== 'pending') throw badRequest('This item was already approved or returned.');
   if (reviewerId === item.requested_by) throw badRequest('The person who sent it cannot review it.');
-  const person = await query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
+  const person = await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
   if (!person[0]?.permissions.includes('notes.cosign')) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
   await assertSupervises(ctx, item.requested_by as string | null, reviewerId);
   const history = [...((item.history ?? []) as unknown[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, action: 'reassigned', to: reviewerId }];
-  const saved = await sysUpdate(ctx, 'review_item', itemId, { reviewer_id: reviewerId, history, owner_id: reviewerId });
+  const saved = await sysUpdate(ctx, 'review_item', itemId, { reviewer_id: reviewerId, reviewer_role_id: null, history, owner_id: reviewerId });
   if (item.object === 'note' && item.type === 'cosign') await sysUpdate(ctx, 'note', String(item.record_id), { cosigner_id: reviewerId });
   if (item.object === 'care_plan') await sysUpdate(ctx, 'care_plan', String(item.record_id), { reviewer_id: reviewerId });
   await notify(ctx, reviewerId, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
@@ -184,7 +187,7 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   const today = todayOf(ctx);
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
-  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx);
+  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
   const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
   return { ran: true, today, consents, referrals, cosigns, planReviews };
 }

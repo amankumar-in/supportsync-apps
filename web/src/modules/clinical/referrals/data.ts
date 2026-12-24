@@ -37,14 +37,14 @@ export const useMemberReferrals = (memberId: string | undefined) => useQuery({ q
 export const useReferral = (id: string | null) => useQuery({ queryKey: ['clinical', 'referrals-out', 'one', id], enabled: Boolean(id), retry: false, queryFn: () => api<RecordRow>(`/api/o/referral_out/${id}`) });
 export const AGE_LABEL: Record<Aging['bucket'], string> = { under_30: 'Under 30 days', '30_to_59': '30 to 59 days', '60_to_89': '60 to 89 days', '90_plus': '90 days and more' };
 
-export interface PlanDuty { key: 'decision' | 'closure' | 'inquiry'; label: string; due: string | null; state: 'done' | 'waiting' | 'overdue' | 'later'; note: string; source: string }
+export interface PlanDuty { key: 'decision' | 'referrer_told' | 'member_told' | 'closure' | 'inquiry'; label: string; due: string | null; state: 'done' | 'waiting' | 'overdue' | 'later'; note: string; source: string }
 export interface PlanLine { id: string; kind: 'authorization' | 'inquiry' | 'notice'; status: string | null; notice_kind: string | null; closure_reason: string | null; on_date: string; received_on: string | null; method: string | null; source: string | null; note: string | null; document_id: string | null; answer: string | null; answered_on: string | null; answered_by: string | null; by_name: string }
 /** What to expect from the plan, what it said, the status the recorded work points to, and what nobody has recorded yet. */
 export interface ReferralGuide {
   planDuties: PlanDuty[]; planLines: PlanLine[]; planCalendar: { confirmed: boolean; source: string | null }; closureNotice: { how: string | null; confirmed: boolean } | null;
   suggestion: { status: string; closureReason?: string | null; why: string } | null; unknown: string[];
 }
-export interface Routes { agreement: { state: 'current' | 'expired' | 'none'; type: string | null; expires_on: string | null }; problem: string | null; electronic: string[]; kinds: Record<string, string[]>; routes: Array<{ id: string; kind: string; value: string; confirmed_on: string; confirmed_with: string }> }
+export interface Routes { agreement: { state: 'current' | 'expired' | 'none'; type: string | null; expires_on: string | null }; problem: string | null; link_problem: string | null; electronic: string[]; kinds: Record<string, string[]>; routes: Array<{ id: string; kind: string; value: string; confirmed_on: string; confirmed_with: string }> }
 export const useRoutesOf = (organizationId: string | null | undefined) => useQuery({ queryKey: ['partners', 'routes', organizationId], enabled: Boolean(organizationId), retry: false, queryFn: () => act<Routes>('get_referral_routes', { organization_id: organizationId }) });
 /** Where a referral came from: the record the need was found on. The referral keeps the link. */
 export interface From { goalId?: string | null; noteId?: string | null; episodeId?: string | null; reason?: string | null; referralId?: string | null; service?: string | null; needId?: string | null; resourceId?: string | null; organizationId?: string | null; organizationName?: string | null; screeningId?: string | null; screeningSummary?: string | null }

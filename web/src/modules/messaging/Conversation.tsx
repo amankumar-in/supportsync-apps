@@ -44,7 +44,7 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
       <Typography.Text type="secondary">Team inbox</Typography.Text>
       <Select allowClear placeholder="None" className="ss-full" value={t.queue_id ?? undefined} aria-label="Move to a team inbox" options={boot.queues.filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))}
         onChange={(v) => { onOpenChange(false); void onPatch({ queueId: v ?? null }, 'Moved'); }} />
-      <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their cover.</Typography.Text>
+      <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their backup.</Typography.Text>
     </div>
   );
   return (
@@ -182,7 +182,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const lastIn = detail.messages.findLast((m) => m.direction === 'in' && m.body.trim())?.body;
   const replying = others.filter((o) => o.state === 'replying');
   const viewing = others.filter((o) => o.state === 'viewing');
-  const move = async (m: Message, to: string | null) => { try { await act('reschedule_message', { message_id: m.id, send_at: to }); message.success(to ? 'Send time changed' : 'On its way'); await changed(); } catch (e) { message.error(errorText(e)); } };
+  const move = async (m: Message, to: string | null) => { try { await act('reschedule_message', { message_id: m.id, send_at: to }); message.success(to ? 'Send time changed' : 'Sending'); await changed(); } catch (e) { message.error(errorText(e)); } };
   const onAction = async (action: ItemAction, m: Message) => {
     switch (action) {
       case 'task': setTaskMessage(m.id); setDialog('task'); return;
@@ -209,7 +209,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
-      { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'make', label: 'Create from this', children: [
+      { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'make', label: 'Create from conversation', children: [
         { key: 'task', label: 'Task' }, { key: 'calltask', label: 'Call task' },
         ...(t.member_id && !t.sensitive_tags && can('member.edit') ? [{ key: 'todo', label: 'To-do for the member' }] : []),
         ...(t.member_id && can('referral.create') ? [{ key: 'new:referral', label: 'Referral' }] : []), ...(t.member_id && can('episode.create') ? [{ key: 'new:episode', label: 'Episode' }] : []),
@@ -272,7 +272,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },
         t.replies_off && { tone: 'info' as const, title: 'Replies are off', why: 'The member can read this and ask for a call.' },
         detail.care_warning && { tone: 'warn' as const, title: 'Do not write care details', why: detail.care_warning },
-        t.trashed_at ? { tone: 'info', title: 'In the trash', action: canEdit && <Button size="small" onClick={() => void patch({ trash: false }, 'Moved to the inbox')}>Take out</Button> }
+        t.trashed_at ? { tone: 'info', title: 'In the trash', action: canEdit && <Button size="small" onClick={() => void patch({ trash: false }, 'Moved to the inbox')}>Restore</Button> }
           : t.spam_at ? { tone: 'warn', title: 'In spam', why: 'Do not open links or files you did not expect.', action: canEdit && <Button size="small" onClick={() => void patch({ spam: false }, 'Moved to the inbox')}>Not spam</Button> }
           : unknown && !detail.person && { tone: 'warn', title: (t.tags ?? []).includes('shared phone') ? 'Shared phone, sender not identified' : 'Not linked to a record', why: 'You can reply by text or email after you link the person.', action: canEdit && (
             <Space.Compact><Button size="small" onClick={() => setDialog('link')}>Link record</Button><Dropdown trigger={['click']} menu={{ items: [...(can('contact.create') ? [{ key: 'contact', label: 'New contact' }] : []), ...(can('lead.create') ? [{ key: 'lead', label: 'New lead' }] : [])], onClick: ({ key }) => setAdding(key as 'contact' | 'lead') }}><Button size="small" icon={<Icon name="down" size={12} />} aria-label="New contact or lead" /></Dropdown></Space.Compact>) },

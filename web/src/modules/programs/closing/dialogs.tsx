@@ -33,7 +33,7 @@ function ReasonFields({ d }: { d: View }) {
       <Form.Item name="dhcsReason" label="Reason services end" rules={need('Reason')} extra={r?.safety ? 'A supervisor reviews a safety closure. Only people who may read restricted notes see the details.' : d.reasons.dhcsSource}><Select placeholder="Select" showSearch={searchBox(d.reasons.dhcs.length)} options={d.reasons.dhcs.map((x) => ({ value: x.code, label: coded(x) }))} /></Form.Item>
       {against.length > 0 && <div className="pr-against"><b>The record does not match this reason.</b>{against.map((x) => <span key={x}>{x}</span>)}</div>}
       <Form.Item name="detail" label={against.length ? 'Explain the difference' : 'Details'} rules={against.length ? words('Explanation') : other ? need('Details') : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
-      {d.reasons.loopOpen && <Form.Item name="loopReason" label="Reason for the closed-loop referral" rules={need('Reason for the closed-loop referral')} extra={r?.loop && loop !== r.loop ? <>Usually goes with it: {loopLabel(d, r.loop)}. <Button type="link" size="small" onClick={() => form.setFieldValue('loopReason', r.loop)}>Use it</Button></> : 'Goes to the health plan with the referral status.'}><Select placeholder="Select" options={d.reasons.loop.map((x) => ({ value: x.code, label: coded(x) }))} /></Form.Item>}
+      {d.reasons.loopOpen && <Form.Item name="loopReason" label="Reason for the closed-loop referral" rules={need('Reason for the closed-loop referral')} extra={r?.loop && loop !== r.loop ? <>Usual choice: {loopLabel(d, r.loop)}. <Button type="link" size="small" onClick={() => form.setFieldValue('loopReason', r.loop)}>Use it</Button></> : 'Goes to the health plan with the referral status.'}><Select placeholder="Select" options={d.reasons.loop.map((x) => ({ value: x.code, label: coded(x) }))} /></Form.Item>}
     </>
   );
 }
@@ -58,11 +58,12 @@ export function DiscussionDialog({ d, onClose }: P) {
 }
 
 function HandoffFields({ d }: { d: View }) {
-  const form = Form.useFormInstance();
+  const form = Form.useFormInstance(); const { picklist } = useMeta();
   return (
     <>
       {!d.closing!.handoff_note && <TextDraft kind="closing" record={{ type: 'case_closing', id: d.episode.id }} useLabel="Use as handoff notes" onUse={(t) => form.setFieldValue('note', t)} />}
       <Form.Item name="endDate" label="Services end" rules={need('Services end')} extra={d.closing!.review_status === 'approved' ? 'The case closes on or after this day. With another date the closure needs approval again.' : 'The case closes on or after this day.'}><DateInput /></Form.Item>
+      <Form.Item name="disposition" label="Disposition"><Select allowClear placeholder="Select" options={(picklist('episode_disposition')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
       <div className="pr-pair"><Form.Item name="receivingService" label="Who takes over"><Input maxLength={300} placeholder="Service, program or person" /></Form.Item><Form.Item name="levelOfCare" label="Level of care"><Input maxLength={300} /></Form.Item></div>
       <Form.Item name="note" label="Handoff notes"><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>
     </>
@@ -70,7 +71,7 @@ function HandoffFields({ d }: { d: View }) {
 }
 export function HandoffDialog({ d, onClose }: P) {
   const c = d.closing!;
-  return <Ask wide title="Handoff" ok="Save handoff" done="Handoff saved" onClose={onClose} initial={{ receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ?? undefined }} run={(v) => at(d, 'handoff', { receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate })}><HandoffFields d={d} /></Ask>;
+  return <Ask wide title="Handoff" ok="Save handoff" done="Handoff saved" onClose={onClose} initial={{ disposition: d.episode.disposition ?? undefined, receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ?? undefined }} run={(v) => at(d, 'handoff', { disposition: v.disposition || null, receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate })}><HandoffFields d={d} /></Ask>;
 }
 
 export function TaskDialog({ d, task, action, onClose }: P & { task: Task; action: 'reassign' | 'cancel' }) {
@@ -88,13 +89,13 @@ export function ReferralDialog({ d, referral, action, onClose }: P & { referral:
   return (
     <Ask title={end ? `Close ${referral.number}` : `Hand over ${referral.number}`} ok={end ? 'Close referral' : 'Hand over'} done={end ? 'Referral closed' : 'Handed over'} onClose={onClose} run={(v) => at(d, `referrals/${referral.id}`, { action, reason: v.reason ?? null, note: v.note || null })}>
       {end && <Form.Item name="reason" label={referral.plan_tracked ? 'Reason' : 'Outcome'} rules={need(referral.plan_tracked ? 'Reason' : 'Outcome')}><Select placeholder="Select" options={reasons} /></Form.Item>}
-      <Form.Item name="note" label={end ? 'Note' : 'Who follows it up, and how'} rules={end ? [] : words('Who follows it up')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="note" label={end ? 'Note' : 'Follow-up owner and method'} rules={end ? [] : words('Follow-up owner')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
     </Ask>
   );
 }
 
 export function SendDialog({ d, onClose }: P) {
-  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra="Leave empty to send it to your supervisor. You cannot approve your own request."><UserInput /></Form.Item></Ask>;
+  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra="Leave empty to send it to your supervisor. You cannot approve your own request."><UserInput reviewers /></Form.Item></Ask>;
 }
 export function ReturnDialog({ d, onClose }: P) {
   return <Ask title="Return closure" ok="Return closure" done="Closure returned" onClose={onClose} run={(v) => at(d, 'approval', { decision: 'returned', comment: v.comment })}><Form.Item name="comment" label="What has to change" rules={need('Comment')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item></Ask>;
@@ -104,7 +105,7 @@ export function StopDialog({ d, onClose }: P) {
 }
 export function ShortNoticeDialog({ d, onClose }: P) {
   const fact = d.notice.fact; const said = d.closing!.short_notice_reason ?? ''; const was = fact?.known?.find((k) => said.startsWith(`${k}. `)); const [known, setKnown] = useState<string | undefined>(was ?? (said && fact?.known ? 'none' : undefined));
-  const ask = !fact ? `Why less than ${d.notice.days} days’ notice` : known === 'none' ? fact.none! : fact.ask;
+  const ask = !fact ? `Reason for less than ${d.notice.days} days’ notice` : known === 'none' ? fact.none! : fact.ask;
   return (
     <Ask title="Short notice" ok="Save reason" done="Reason saved" onClose={onClose} initial={{ known, why: was ? said.slice(was.length + 2) : said }} run={(v) => at(d, 'handoff', { shortNoticeReason: v.known && v.known !== 'none' ? `${String(v.known)}. ${String(v.why)}` : v.why })}>
       {fact?.known && <Form.Item name="known" label="What is known about the move" rules={need('What is known about the move')}><Select placeholder="Select" onChange={setKnown} options={[...fact.known.map((k) => ({ value: k, label: k })), { value: 'none', label: 'None of these' }]} /></Form.Item>}
@@ -117,7 +118,7 @@ export function ResponseDialog({ d, onClose }: P) {
   return (
     <Ask title="Record the plan’s response" ok="Save response" done="Response saved" onClose={onClose} initial={{ on: d.today }} run={(v) => (v.response === 'none' ? at(d, 'no-response', { reason: v.why }) : at(d, 'plan-response', { response: v.response, on: v.on, source: v.source, note: v.note || null }))}>
       <Form.Item name="response" label="Response" rules={need('Response')}><Select placeholder="Select" onChange={(x) => setNone(x === 'none')} options={[{ value: 'accepted', label: 'Accepted' }, { value: 'asked_for_more', label: 'More information requested' }, { value: 'not_accepted', label: 'Not accepted' }, { value: 'none', label: 'No response, close without it' }]} /></Form.Item>
-      {none ? <Form.Item name="why" label="Why the case closes without it" rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item> : (
+      {none ? <Form.Item name="why" label="Reason for closing without it" rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item> : (
         <><Form.Item name="on" label="Response date" rules={need('Response date')}><DateInput disabledDate={after(d.today)} /></Form.Item><Form.Item name="source" label="How it came" rules={words('How it came', 3)}><Input maxLength={300} placeholder="Letter, portal message or call, with a name" /></Form.Item><Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} maxLength={2000} /></Form.Item></>
       )}
     </Ask>

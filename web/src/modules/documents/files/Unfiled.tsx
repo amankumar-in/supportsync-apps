@@ -60,7 +60,7 @@ export function Unfiled() {
               <li key={i.document_id}>
                 <button type="button" aria-current={i.document_id === item.document_id} onClick={() => setChosen(i.document_id)}>
                   <b>{i.document.name}</b><small>{SOURCE[i.source] ?? i.source}{i.sender ? ` from ${i.sender}` : ''} · {formatDateTime(i.received_at)}</small>
-                  {i.needs_check && <Status tone="warn">Filed by cover sheet: check</Status>}
+                  {i.needs_check && <Status tone="warn">Filed by cover sheet. Please verify.</Status>}
                 </button>
               </li>
             ))}

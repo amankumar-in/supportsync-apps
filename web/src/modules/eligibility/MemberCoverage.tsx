@@ -7,6 +7,7 @@ import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { CodeWords } from './CodeWords';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
@@ -90,7 +91,7 @@ export function useCoverageSituations(member: RecordRow): { of: Array<Situation 
 }
 
 /** Every detail with where it comes from: a payer's answer opens its check, a typed value names the person. */
-function details(c: CoverageRow, open: (id: string) => void): Array<[ReactNode, ReactNode]> {
+function details(c: CoverageRow, open: (id: string) => void, county: (value: string) => string): Array<[ReactNode, ReactNode]> {
   const line = (label: string, value: ReactNode, field?: string): Array<[ReactNode, ReactNode]> => {
     if (value === null || value === undefined || value === '') return []; const fact = field ? c.payer_facts?.[field] : undefined;
     return [[label, <>{value}{fact && <small className="elig-source">{fact.check_id ? <button type="button" onClick={() => open(fact.check_id!)}>{fact.source}, {formatDate(fact.on)}</button> : `${fact.source}, ${formatDate(fact.on)}`}</small>}</>]];
@@ -98,8 +99,8 @@ function details(c: CoverageRow, open: (id: string) => void): Array<[ReactNode, 
   const money = (v: number | null | undefined) => (v === null || v === undefined ? null : formatMoney(v)); const range = (a?: string | null, b?: string | null) => (a ? `${formatDate(a)} to ${formatDate(b) || 'no end date'}` : null);
   return [
     ...line('Plan', c.plan_name), ...line('Member ID', c.member_number_text || <Status tone="warn">Missing</Status>), ...line('Group number', c.group_number), ...line('Coverage dates', `${formatDate(c.effective_date) || 'No start date'} to ${formatDate(c.end_date) || 'no end date'}`), ...line('Subscriber', c.subscriber_name),
-    ...line('Aid code', c.aid_code, 'aid_code'), ...line('County', c.county, 'county'), ...line('Managed care plan', c.managed_care_plan, 'managed_care_plan'), ...line('Share of cost', c.share_of_cost ? money(c.share_of_cost) : null, 'share_of_cost'), ...line('Other health coverage code', c.ohc_code, 'ohc_code'), ...line('Card issued', formatDate(c.card_issue_date), 'card_issue_date'), ...line('State eligibility verified', formatDate(c.state_verified_on)), ...line('Plan enrollment verified', formatDate(c.plan_verified_on)),
-    ...line('Medicare Part A', range(c.part_a_start, c.part_a_end), 'part_a_start'), ...line('Medicare Part B', range(c.part_b_start, c.part_b_end), 'part_b_start'), ...line('Medicare Advantage', [c.advantage_plan, c.advantage_contract].filter(Boolean).join(', '), 'advantage_plan'), ...line('Part D plan', c.part_d_plan, 'part_d_plan'), ...line('Qualified Medicare Beneficiary', range(c.qmb_from, c.qmb_to), 'qmb_from'), ...line('Before Medicare', c.medicare_secondary ? 'Another payer pays first' : null), ...line('Secondary payer questions', c.msp_answered_on ? `Answered ${formatDate(c.msp_answered_on)} by ${c.msp_answers?.answered_by ?? ''}` : null),
+    ...line('Aid code', c.aid_code ? <CodeWords set="medi_cal_aid" code={c.aid_code} /> : null, 'aid_code'), ...line('County', c.county ? county(c.county) : null, 'county'), ...line('Managed care plan', c.managed_care_plan, 'managed_care_plan'), ...line('Share of cost', c.share_of_cost ? money(c.share_of_cost) : null, 'share_of_cost'), ...line('Other health coverage code', c.ohc_code ? <CodeWords set="medi_cal_ohc" code={c.ohc_code} /> : null, 'ohc_code'), ...line('Card issued', formatDate(c.card_issue_date), 'card_issue_date'), ...line('State eligibility verified', formatDate(c.state_verified_on)), ...line('Plan enrollment verified', formatDate(c.plan_verified_on)),
+    ...line('Medicare Part A', range(c.part_a_start, c.part_a_end), 'part_a_start'), ...line('Medicare Part B', range(c.part_b_start, c.part_b_end), 'part_b_start'), ...line('Medicare Advantage', [c.advantage_plan, c.advantage_contract, c.advantage_start ? `from ${formatDate(c.advantage_start)}${c.advantage_end ? ` to ${formatDate(c.advantage_end)}` : ''}` : null].filter(Boolean).join(', '), 'advantage_plan'), ...line('Part D plan', c.part_d_plan, 'part_d_plan'), ...line('Qualified Medicare Beneficiary', range(c.qmb_from, c.qmb_to), 'qmb_from'), ...line('Primary before Medicare', c.medicare_secondary ? 'Another payer pays first' : null), ...line('Secondary payer questions', c.msp_answered_on ? `Answered ${formatDate(c.msp_answered_on)} by ${c.msp_answers?.answered_by ?? ''}` : null),
     ...(c.no_copay ? line('Copay', 'No copay') : line('Copay', money(c.copay), 'copay')), ...line('Deductible', money(c.deductible), 'deductible'), ...line('Coinsurance', c.coinsurance_pct === null || c.coinsurance_pct === undefined ? null : `${c.coinsurance_pct}%`, 'coinsurance_pct'),
   ];
 }
@@ -116,7 +117,7 @@ function CoverageDialog({ kind, coverage, checks, onClose, onSaved }: { kind: Di
     <Drawer open title="Medicare Secondary Payer questions" size={640} onClose={onClose} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save answers</Button></div>}>
       {error}{msp.isLoading ? <Skeleton active /> : <Form form={form} layout="vertical" initialValues={{ answered_on: agencyToday(), ...(coverage.msp_answers ? { answers: coverage.msp_answers.answers, details: coverage.msp_answers.details } : {}) }} onFinish={(v) => void run('save_medicare_secondary_questions', v as Record<string, unknown>, 'Answers saved')}>
         {(msp.data?.questions ?? []).map((q) => <Form.Item key={q.key} name={['answers', q.key]} label={q.label} rules={[{ required: true, message: 'Choose an answer.' }]}><Choose options={ANSWERS} /></Form.Item>)}
-        <Form.Item name="details" label="Other payers, with policy numbers"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item><div className="elig-two"><Form.Item name="answered_by" label="Who answered" rules={need('Who answered')}><Input maxLength={160} /></Form.Item><Form.Item name="answered_on" label="Date answered" rules={need('Date answered')}><DateInput /></Form.Item></div>
+        <Form.Item name="details" label="Other payers, with policy numbers"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item><div className="elig-two"><Form.Item name="answered_by" label="Answered by" rules={need('Answered by')}><Input maxLength={160} /></Form.Item><Form.Item name="answered_on" label="Date answered" rules={need('Date answered')}><DateInput /></Form.Item></div>
       </Form>}
     </Drawer>
   );
@@ -125,15 +126,16 @@ function CoverageDialog({ kind, coverage, checks, onClose, onSaved }: { kind: Di
     <Modal open title={title} okText={ok} okButtonProps={{ loading: busy, danger: kind === 'stop', disabled: kind === 'confirm' && !proofs.length }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       {error}
       <Form form={form} layout="vertical" initialValues={{ check_id: proofs.length === 1 ? proofs[0]!.id : undefined }} onFinish={(v: Record<string, unknown>) => void (kind === 'said' ? run('report_coverage_change', v, 'Recorded. A task asks for an eligibility check.') : kind === 'stop' ? run('deactivate_coverage', v, 'No longer used') : run('mark_coverage_verified', v, 'Coverage verified'))}>
-        {kind === 'said' && <><Form.Item name="said" label="What the member said" rules={need('What the member said')}><Input.TextArea rows={3} maxLength={1000} /></Form.Item><Form.Item name="new_plan" label="Plan they named"><Input maxLength={200} /></Form.Item></>}
-        {kind === 'stop' && <><p>New checks and charges no longer use it. It stays on file and can be used again. When the plan ended, set the end date instead.</p><Form.Item name="reason" label="Reason" rules={need('Reason')}><Input maxLength={500} /></Form.Item></>}
-        {kind === 'confirm' && (proofs.length ? <Form.Item name="check_id" label="Check that proves it" rules={need('Check')}><Select showSearch={searchBox(proofs.length)} options={proofs.map((k) => ({ value: k.id, label: `${k.number}, ${formatDateTime(k.run_at)}` }))} /></Form.Item> : <p>No check of this payer says that the coverage is active. Check eligibility first.</p>)}
+        {kind === 'said' && <><Form.Item name="said" label="What the member said" rules={need('What the member said')}><Input.TextArea rows={3} maxLength={1000} /></Form.Item><Form.Item name="new_plan" label="Plan reported"><Input maxLength={200} /></Form.Item></>}
+        {kind === 'stop' && <><p>New checks and charges no longer use it. It stays on file and can be used again. If the plan ended, set an end date instead.</p><Form.Item name="reason" label="Reason" rules={need('Reason')}><Input maxLength={500} /></Form.Item></>}
+        {kind === 'confirm' && (proofs.length ? <Form.Item name="check_id" label="Supporting eligibility check" rules={need('Check')}><Select showSearch={searchBox(proofs.length)} options={proofs.map((k) => ({ value: k.id, label: `${k.number}, ${formatDateTime(k.run_at)}` }))} /></Form.Item> : <p>No check of this payer says that the coverage is active. Check eligibility first.</p>)}
       </Form>
     </Modal>
   );
 }
 
 export function MemberCoverageTab({ member }: { member: RecordRow }) {
+  const { meta } = useMeta(); const countyName = (value: string) => meta.picklists.find((l) => l.key === 'county_ca')?.options.find((o) => o.value === value)?.label ?? value;
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const memberName = String(member._name ?? ''); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, memberName);
   const [adding, setAdding] = useState(false); const [editId, setEditId] = useState<string | null>(null); const [old, setOld] = useState(false); const [dialog, setDialog] = useState<{ kind: Dialog; coverage: CoverageRow } | null>(null); const [scanned, setScanned] = useState<string | null>(null);
   const editing = useRecord('coverage', editId ?? undefined); const defaults = useMemo(() => ({ member_id: member.id }), [member.id]); const labels = useMemo(() => ({ member_id: memberName }), [memberName]); const canRun = can('eligibility.run'); const cards = useMemberCards(member.id, can('coverage.view')); const waiting = useOpenScans(member.id, can('coverage.view'));
@@ -147,12 +149,12 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const block = (c: CoverageRow) => {
     const inUse = (c.status ?? 'active') === 'active'; const live = current.includes(c); const manual = runner.payerOf(c)?.manual; const card = cards.data?.cards.find((x) => x.coverage_id === c.id);
     return (
-      <Section key={c.id} title={<>{coverageName(c)} <Status tone="none">{rankLabel(c.rank)}</Status>{!live && <Status tone="warn">{inUse ? 'Not in force' : 'Not used'}</Status>}{c.imported_unverified && <Status tone="warn">Imported, not verified</Status>}</>} extra={<MoreActions label={`Actions for ${coverageName(c)}`} items={[
+      <Section key={c.id} title={<>{coverageName(c)} <Status tone="none">{rankLabel(c.rank)}</Status>{!live && <Status tone="warn">{inUse ? 'Inactive' : 'Not used'}</Status>}{c.imported_unverified && <Status tone="warn">Imported, not verified</Status>}</>} extra={<MoreActions label={`Actions for ${coverageName(c)}`} items={[
           ...(canRun && inUse ? [{ key: 'check', label: manual ? 'Record manual check' : 'Check eligibility', onClick: () => void runner.check(c) }] : []), ...(can('coverage.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(can('coverage.view') && live ? [{ key: 'said', label: 'Member reported a change', onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && can('coverage.edit') ? [{ key: 'msp', label: 'Medicare Secondary Payer questions', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
           ...(can('coverage.edit') && canRun && history.data!.checks.some((k) => k.payer_id === c.payer_id && k.status === 'active' && !k.replaced_by_id) ? [{ key: 'ok', label: 'Mark verified', onClick: () => setDialog({ kind: 'confirm', coverage: c }) }] : []), ...(can('document.view') ? [{ key: 'files', label: 'Files', onClick: () => setDialog({ kind: 'files', coverage: c }) }] : []),
           ...(can('coverage.edit') ? [{ type: 'divider' as const }, inUse ? { key: 'stop', label: 'Stop using', danger: true, onClick: () => setDialog({ kind: 'stop', coverage: c }) } : { key: 'use', label: 'Use again', onClick: () => void again(c) }] : []),
         ]} />}>
-        <Facts items={[['Last checked', <>{c.last_verified_on ? `${formatDate(c.last_verified_on)} ` : <Status tone={live ? 'warn' : 'none'}>Never</Status>}{c.last_verified_result && (c.last_check_id ? <button type="button" className="elig-plain" onClick={() => runner.open(c.last_check_id)}><ResultTextTag text={c.last_verified_result} /></button> : <ResultTextTag text={c.last_verified_result} />)}</>], ...details(c, (id) => runner.open(id))]} />
+        <Facts items={[['Last checked', <>{c.last_verified_on ? `${formatDate(c.last_verified_on)} ` : <Status tone={live ? 'warn' : 'none'}>Never</Status>}{c.last_verified_result && (c.last_check_id ? <button type="button" className="elig-plain" onClick={() => runner.open(c.last_check_id)}><ResultTextTag text={c.last_verified_result} /></button> : <ResultTextTag text={c.last_verified_result} />)}</>], ...details(c, (id) => runner.open(id), countyName)]} />
         {card && <CardThumbs card={card} />}
       </Section>
     );

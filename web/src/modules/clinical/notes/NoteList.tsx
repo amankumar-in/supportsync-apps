@@ -52,7 +52,7 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
   if (!loading && !rows.length) return <>{empty ?? <Nothing title="No notes" />}</>;
   const more = (row: NoteListRow) => [row.number, row.late_entry ? 'Late entry' : '', row.sensitive ? 'Restricted' : '', row.encounter_status && row.encounter_status !== 'completed' ? label('encounter_status', row.encounter_status) : ''].filter(Boolean).join(' · ');
   return (
-    <DataTable<NoteListRow> opens={{ to: (row) => `/notes/${row.id}` }} cards={['Status', 'Date of service', 'Type']}
+    <DataTable<NoteListRow> locale={{ emptyText: 'No notes' }} opens={{ to: (row) => `/notes/${row.id}` }} cards={['Status', 'Date of service', 'Type']}
       rowKey="id" size="middle" loading={loading} dataSource={rows} pagination={pagination ?? false} scroll={{ x: 'max-content' }} onChange={(p) => onChange?.(p)}
       columns={[
         { title: showMember ? 'Member' : 'Note', key: 'name', render: (_, row) => <div className="nt-name"><strong>{showMember ? row.memberName : label('note_type', row.type)}</strong><span>{more(row)}</span>{row.comment && <span className="nt-comment">{row.comment}</span>}</div> },

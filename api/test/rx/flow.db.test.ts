@@ -62,7 +62,7 @@ describe.skipIf(!url)('prescribing', () => {
     expect(await task(`prescription:${r.id}:approve`)).toMatchObject({ assignee_id: doctor.user.id });
     await expect(approve(nurse, r.id)).rejects.toThrow(/role/); await expect(approve(other, r.id)).rejects.toThrow(/own session/);
     await expect(approve(doctor, r.id, { route: 'electronic' })).rejects.toThrow(/not connected/);
-    await expect(engine.updateRecord(admin, 'prescription', r.id, { quantity: 90 })).rejects.toThrow(/cannot be changed/); await expect(engine.deleteRecord(admin, 'prescription', r.id)).rejects.toThrow(/cannot be deleted/);
+    await expect(engine.updateRecord(admin, 'prescription', r.id, { quantity: 90 })).rejects.toThrow(/cannot be changed/); await expect(engine.deleteRecord(admin, 'prescription', r.id)).rejects.toThrow(/can’t be deleted/);
     const signed = await approve(doctor, r.id);
     expect(signed).toMatchObject({ status: 'signed', prescriber_name: 'Zztest Doctor', route_chosen: 'print', second_factor_at: null });
     expect(await task(`prescription:${r.id}:approve`)).toMatchObject({ status: 'done' });
@@ -72,9 +72,9 @@ describe.skipIf(!url)('prescribing', () => {
   });
 
   it('is signed only by somebody whose license may prescribe', async () => {
-    const r = await rx.prepareRx(nurse, base({ name: 'Zztestazole', prescriber_id: other.user.id })); await expect(approve(other, r.id)).rejects.toThrow(/license that may prescribe. No professional license/);
+    const r = await rx.prepareRx(nurse, base({ name: 'Zztestazole', prescriber_id: other.user.id })); await expect(approve(other, r.id)).rejects.toThrow(/license with prescriptive authority. No professional license/);
     const id = (await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: other.user.id, type: 'professional_license', name: 'ZZTEST counselor license', license_type: 'lpcc', license_standing: 'licensed', expiry_date: '2028-01-31' }, { system: true })).id; await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [id]);
-    await expect(approve(other, r.id)).rejects.toThrow(/Licensed Professional Clinical Counselor is not a license type that counts here/); await db.query(`update o_staff_credential set license_type = 'np' where id = $1`, [id]); expect(await approve(other, r.id)).toMatchObject({ status: 'signed' });
+    await expect(approve(other, r.id)).rejects.toThrow(/Licensed Professional Clinical Counselor isn’t an accepted license type for this/); await db.query(`update o_staff_credential set license_type = 'np' where id = $1`, [id]); expect(await approve(other, r.id)).toMatchObject({ status: 'signed' });
   });
 
   it('returns a prescription to the preparer with a reason', async () => {
@@ -162,7 +162,7 @@ describe.skipIf(!url)('prescribing', () => {
     await db.query(`update o_staff_credential set verification_status = 'verified' where agency_id = $1 and user_id = $2 and type = 'professional_license'`, [admin.agency.id, doctor.user.id]);
     await expect(approve(doctor, controlled.id, { code: '123456' }, signing(false))).rejects.toMatchObject({ code: 'identity_needed' });
     await expect(approve(doctor, controlled.id)).rejects.toThrow(/Authenticator code/);
-    await expect(approve(doctor, controlled.id, { code: '000000' })).rejects.toThrow(/not right/);
+    await expect(approve(doctor, controlled.id, { code: '000000' })).rejects.toThrow(/Incorrect code/);
     expect(await approve(doctor, controlled.id, { code: '123456' })).toMatchObject({ status: 'signed', dea_number: 'ZZ0000001', license_number: 'ZZLIC' });
   });
 
@@ -196,7 +196,7 @@ describe.skipIf(!url)('prescribing', () => {
     expect(await approve(doctor, r.id, { route: 'electronic', override_reason: 'Checked by hand' })).toMatchObject({ status: 'error' });
     expect((await views.list(doctor, { tab: 'failed' })).rows.map((x) => x.id)).toContain(r.id);
     const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(agencyId, { kind: 'production', baaReference: 'ZZTEST BAA' });
-    fail = false;
+    fail = false; await expect(rx.resendRx(nurse, r.id)).resolves.toMatchObject({ status: 'error' }); await (await import('../approve-service.js')).approveService('prescribing', 'ZZTEST network');
     expect(await rx.resendRx(nurse, r.id)).toMatchObject({ status: 'sent', sent_to: 'ZZTEST Pharmacy' });
     expect(await task(`prescription:${r.id}:error`)).toMatchObject({ status: 'done' });
     expect((await views.detail(doctor, (await rx.prepareRx(doctor, base({ name: 'Zztestin' }))).id)).warnings).toContainEqual(expect.objectContaining({ kind: 'interaction', severity: 'Major' }));

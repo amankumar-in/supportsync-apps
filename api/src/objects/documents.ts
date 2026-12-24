@@ -1,6 +1,7 @@
 // Documents and e-signature: files and folders, what each program requires, letter and form
 // templates, signature requests, and the ledger of everything sent outside the agency.
 // File contents, versions, signers and the signing trail live in the documents module's own tables.
+import { roleOffersSql } from '../modules/setup/offered.js';
 import { copyClause } from '../modules/documents/copy-access.js';
 import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -29,7 +30,7 @@ definePicklist('consent_basis', 'Consent basis', [
 ], true);
 definePicklist('document_category', 'Document category', [
   c('consent', 'Consent', 'green'), c('release', 'Release of information', 'green'), c('id', 'Identification', 'blue'), c('insurance', 'Insurance card', 'blue'),
-  c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'),
+  c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'), c('order_form', 'Order form', 'gold'), c('baa', 'Business associate agreement', 'gold'),
   c('assessment', 'Assessment', 'cyan'), c('care_plan', 'Care plan', 'cyan'), c('clinical', 'Clinical record', 'cyan'),
   c('billing', 'Billing', 'gold'), c('correspondence', 'Letters and correspondence', 'default'), c('legal', 'Legal and court papers', 'red'),
   c('policy', 'Policy or procedure', 'default'), c('template', 'Template', 'default'), c('other', 'Other', 'default'),
@@ -54,14 +55,14 @@ definePicklist('signature_status', 'Signature status', [
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
-  c('none', 'The private link is enough'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
+  c('none', 'Private link only'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
 ], true);
 definePicklist('send_route', 'Submission method', [
-  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Another way'),
+  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Other'),
 ], true);
 definePicklist('send_status', 'Status', [
   c('sent', 'Sent', 'blue'), c('acknowledged', 'Acknowledged', 'cyan'), c('accepted', 'Accepted', 'green', true),
-  c('rejected', 'Rejected', 'red', true), c('failed', 'Did not go through', 'orange', true),
+  c('rejected', 'Rejected', 'red', true), c('failed', 'Failed', 'orange', true),
 ], true);
 
 defineObject({
@@ -129,7 +130,7 @@ defineObject({
       if (existing?.locked && !own) {
         const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
         const blocked = Object.keys(next).filter((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null));
-        if (blocked.length) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+        if (blocked.length) throw badRequest('This signed or finished copy can’t be changed. You can move, tag, or describe it, but not rename or recategorize it.');
       }
     },
   },
@@ -141,12 +142,12 @@ defineObject({
   nameField: 'label',
   fields: [
     text('label', 'Requirement', { required: true, searchable: true, placeholder: 'Signed consent to participate' }), pick('category', 'Category', 'document_category', { required: true }),
-    ref('program_id', 'Program', 'program', { }),
+    ref('program_id', 'Program', 'program', { }), pick('service_key', 'Only for the service', 'plan_service', { help: 'For a document that only one service asks for.' }),
     bool('must_be_current', 'Must be current', { default: true }), bool('must_be_signed', 'Must be signed'),
     bool('active', 'Active', { default: true }), area('help', 'Staff note'), num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Required document', columns: 2, fields: ['label', 'category', 'program_id', 'must_be_current', 'must_be_signed', 'active', 'position', 'help'] }],
-  listColumns: ['label', 'category', 'program_id', 'must_be_current', 'must_be_signed', 'active'],
+  sections: [{ key: 'main', label: 'Required document', columns: 2, fields: ['label', 'category', 'program_id', 'service_key', 'must_be_current', 'must_be_signed', 'active', 'position', 'help'] }],
+  listColumns: ['label', 'category', 'program_id', 'service_key', 'must_be_current', 'must_be_signed', 'active'],
   defaultSort: { field: 'position', dir: 'asc' },
 });
 
@@ -160,7 +161,7 @@ defineObject({
     text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
-    area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
+    area('summary', 'Summary'), area('what_it_means', 'Meaning of signature'),
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
     json('signer_roles', 'Signer roles'), json('placed_fields', 'Placed fields'), area('signing_message', 'Message to signers'),
@@ -168,10 +169,12 @@ defineObject({
     pick('consent_type', 'Consent type', 'consent_type'), num('valid_months', 'Ends after (months)', { min: 1, max: 120 }), json('questions', 'Questions for the signer'), area('wording_source', 'Wording source'),
     ref('blank_document_id', 'Blank form', 'document'), text('blank_sha256', 'Blank form hash', { readOnly: true }),
     json('mapping', 'Form mapping'), num('mapping_version', 'Mapping version', { readOnly: true }), bool('flatten_on_finalize', 'Flatten on finalize', { default: true }),
+    json('program_ids', 'Programs', { listOf: 'program', help: 'Empty offers it for every program.' }), json('role_ids', 'Roles', { listOf: 'role', help: 'Empty offers it to every role.' }),
     num('version', 'Version', { readOnly: true }), num('times_used', 'Use count', { readOnly: true }),
   ],
+  rowFilter: (ctx, p) => roleOffersSql(ctx, p),
   sections: [
-    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'version', 'times_used', 'description'] },
+    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'program_ids', 'role_ids', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
     { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
@@ -279,11 +282,11 @@ defineObject({
     ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     text('ack_reference', 'Confirmation number'), date('ack_date', 'Confirmation date'), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }),
     area('outcome_reason', 'Outcome reason'), ref('retry_of_id', 'Retry of', 'document_send'), area('retry_reason', 'Retry reason'),
-    area('note', 'Note', { }), num('pages', 'Pages', { readOnly: true }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
+    ref('proof_document_id', 'Proof', 'document', { readOnly: true }), area('note', 'Note', { }), num('pages', 'Pages', { readOnly: true }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Document', columns: 2, fields: ['number', 'document_id', 'document_version', 'member_id', 'destination', 'destination_detail', 'route', 'pages', 'sent_by', 'sent_at', 'note'] },
-    { key: 'result', label: 'Result', columns: 2, fields: ['status', 'ack_reference', 'ack_date', 'ack_recorded_by', 'outcome_reason'] },
+    { key: 'result', label: 'Result', columns: 2, fields: ['status', 'ack_reference', 'ack_date', 'ack_recorded_by', 'proof_document_id', 'outcome_reason'] },
     { key: 'again', label: 'Retry', columns: 2, fields: ['retry_of_id', 'retry_reason', 'file_sha256'] },
   ],
   listColumns: ['number', 'document_id', 'member_id', 'destination', 'route', 'status', 'sent_by', 'sent_at', 'ack_reference', 'ack_date'],
@@ -296,10 +299,10 @@ defineObject({
         const [doc] = await ctx.query<{ sha256: string; version: number; kind: string; member_id: string | null; name: string }>(
           `select sha256, version, kind, member_id, name from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [next.document_id, ctx.agencyId]);
         if (!doc) throw badRequest('Choose the document that was sent.');
-        if (doc.kind === 'form_draft') throw badRequest('This is a draft that nobody has checked yet. Finish the form before sending it.');
+        if (doc.kind === 'form_draft') throw badRequest('This is a draft that no one has checked yet. Finish the form before sending it.');
         // A member's document leaves only with its disclosure on file (documents/sharing.ts, sendOutside).
         if (doc.member_id && !next.disclosure_id) throw badRequest('This is a member’s document. Record the send from the document with its recipient, purpose, and information shared, so the disclosure is logged.');
-        if (!String(next.destination ?? '').trim()) throw badRequest('Say where it was sent.');
+        if (!String(next.destination ?? '').trim()) throw badRequest('Enter where it was sent.');
         next.file_sha256 = doc.sha256;
         next.document_version = doc.version;
         next.member_id ??= doc.member_id;
@@ -314,23 +317,24 @@ defineObject({
           throw conflict(`This exact file was already sent to ${same.destination} on ${new Date(same.sent_at).toLocaleDateString('en-US')} (${same.number}). To send it again, give a reason.`);
         }
         const failed = earlier.find((row) => normalize(row.destination) === normalize(next.destination));
-        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier try to send this file there did not go through (${failed.number}). Give a reason for sending it again.`);
+        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier attempt to send this file failed (${failed.number}). Enter a reason to send it again.`);
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
+        if (String(next.ack_reference ?? '').trim()) { next.ack_recorded_by = ctx.userId; next.ack_date ??= await todayAt(ctx.query, ctx.agencyId); if (!next.status || next.status === 'sent') next.status = 'acknowledged'; }
         return;
       }
       // What was sent never changes afterwards; only what came back is added.
       for (const key of ['document_id', 'destination', 'route', 'sent_at', 'sent_by']) {
         if (next[key] !== undefined && normalize(next[key] instanceof Date ? next[key].toISOString() : next[key]) !== normalize(existing[key] instanceof Date ? (existing[key] as Date).toISOString() : existing[key])) {
           if (key === 'sent_at' && new Date(String(next[key])).getTime() === new Date(String(existing[key])).getTime()) continue;
-          throw badRequest('What was sent, where and when cannot be changed after it is recorded. Record a new send instead.');
+          throw badRequest('You can’t edit the details of a recorded send. Record a new one instead.');
         }
       }
       const status = String(next.status ?? existing.status);
       const reference = String((next.ack_reference === undefined ? existing.ack_reference : next.ack_reference) ?? '').trim();
       if (['accepted', 'rejected'].includes(String(existing.status)) && status !== existing.status) throw badRequest('The result of this send is final. If it was recorded wrongly, add a note and tell your supervisor.');
       if ((OUTCOMES.has(status) || status === 'acknowledged') && !reference) throw badRequest('Enter the confirmation number you were given.');
-      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Say why it was rejected or did not go through.');
+      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Rejection or failure reason is required.');
       if (next.ack_reference !== undefined && reference && reference !== String(existing.ack_reference ?? '')) {
         next.ack_recorded_by = ctx.userId;
         if (next.ack_date === undefined && !existing.ack_date) next.ack_date = await todayAt(ctx.query, ctx.agencyId);

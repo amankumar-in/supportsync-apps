@@ -13,7 +13,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, picklistOptions } from '../../platform/engine.js';
 import { disclosureCategories } from '../clinical/rules.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask, sys, sysUpdate } from '../clinical/common.js';
+import { closeTask, createTask, sys, sysUpdate } from '../clinical/common.js';
 import { givenAloneSql } from '../documents/minor-rules.js';
 import { textToPdf } from '../documents/pdf.js';
 import { manages } from './flow.js';
@@ -31,7 +31,7 @@ export interface DisclosureFile { document_id?: string | null; name: string; sha
 export interface Entry {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null;
   /** The recipient's US state. Left out, it is taken from the organization on file; still unknown, it stays empty. */ recipientState?: string | null; recipientAddress?: string | null; outOfState?: boolean;
-  purpose: string; purposeDetail?: string | null; categories: string[]; description: string; route?: string | null; documentRef?: string | null; files?: DisclosureFile[]; referralOutId?: string | null;
+  purpose: string; purposeDetail?: string | null; categories: string[]; description: string; route?: string | null; /** The confirmed address or number it went to; its delivery is then followed. */ routeId?: string | null; documentRef?: string | null; files?: DisclosureFile[]; referralOutId?: string | null;
   legalBasis: string; consentId?: string | null; basisDetail?: string | null; checkResult?: unknown; /** The notice of 42 CFR 2.32 and the scope of the consent went with it. */ part2Notice?: boolean;
   at?: Date | string | null; by?: string | null; /** Correcting an earlier entry. */ correctsId?: string; correction?: string; voided?: boolean;
 }
@@ -48,11 +48,28 @@ export async function writeDisclosure(ctx: Ctx, e: Entry): Promise<RecordRow> {
   return createRecord(ctx, D, sys({
     member_id: e.memberId, episode_id: e.episodeId ?? null, recipient_name: e.recipientName, recipient_organization_id: e.recipientOrganizationId ?? null, care_team_member_id: e.careTeamMemberId ?? null,
     recipient_state: place.state, recipient_address: place.address, out_of_state: place.state ? place.state !== 'CA' : e.outOfState ?? false,
-    purpose: e.purpose, purpose_detail: e.purposeDetail ?? null, categories: e.categories, description: e.description, route: e.route ?? null, document_ref: e.documentRef ?? null, files: e.files?.length ? e.files : null, referral_out_id: e.referralOutId ?? null,
+    purpose: e.purpose, purpose_detail: e.purposeDetail ?? null, categories: e.categories, description: e.description, route: e.route ?? null, route_id: e.routeId ?? null, delivery: e.routeId ? 'waiting' : null, document_ref: e.documentRef ?? null, files: e.files?.length ? e.files : null, referral_out_id: e.referralOutId ?? null,
     legal_basis: e.legalBasis, consent_id: e.consentId ?? null, basis_detail: e.basisDetail ?? null, check_result: e.checkResult ?? null, part2_notice: e.part2Notice === true,
     disclosed_at: new Date(e.at ?? now()).toISOString(), disclosed_by: e.by ?? null, corrects_id: e.correctsId ?? null, correction: e.correction ?? null, voided: e.voided === true,
   }), { system: true });
 }
+
+// ---------- Whether it arrived ----------
+
+defineAction({
+  name: 'record_disclosure_delivery', title: 'Record whether a disclosure arrived', effect: 'change', permission: ['disclosure.create'],
+  description: 'Records on an entry of the disclosure log whether the recipient received what was sent, on which day, and what went wrong when it failed. A failed one asks its sender to send it again.',
+  input: z.object({ disclosure_id: z.uuid().describe('The entry of the disclosure log.'), outcome: z.enum(['received', 'failed']).describe('Received, or failed.'), on: z.iso.date().describe('The day it was received or failed.'), note: z.string().trim().max(1000).default('').describe('How it was confirmed, or why it failed.') }),
+  run: async (ctx, i) => {
+    const d = await getRecord(ctx, D, i.disclosure_id); if (d.voided) throw conflict('This entry was entered in error.'); if (d.disclosed_by !== ctx.user.id && !manages(ctx)) throw forbidden('Only the person who sent it, or the privacy officer, records its delivery.');
+    if (i.on > agencyToday(ctx)) throw fieldError('on', 'Date cannot be in the future.'); if (i.on < dayIn(ctx.agency.timezone, new Date(String(d.disclosed_at)))) throw fieldError('on', 'Date cannot be before the disclosure.');
+    if (i.note.length < 3) throw fieldError('note', i.outcome === 'failed' ? 'What went wrong is required.' : 'How it was confirmed is required.');
+    await sysUpdate(ctx, D, d.id, { delivery: i.outcome, delivery_on: i.on, delivery_by: ctx.user.id, delivery_note: i.note });
+    const key = `disclosure:${d.id}:resend`;
+    if (i.outcome === 'failed') await createTask(ctx, { subject: `Send disclosure ${String(d.number)} again`, assignee_id: (d.disclosed_by as string | null) ?? ctx.user.id, due_date: agencyToday(ctx), member_id: String(d.member_id), episode_id: (d.episode_id as string | null) ?? null, source: 'Disclosure log', source_key: key }); else await closeTask(ctx, key);
+    return { id: d.id, delivery: i.outcome };
+  },
+});
 
 // ---------- Refused tries ----------
 
@@ -78,7 +95,7 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
-  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
+  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'records' }), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
 }
 /** Refuses to log a send of these records while nobody has said that the notice went along. */
 export function needPart2Notice(categories: string[], consentId: string | null | undefined, attached: boolean | undefined): void {
@@ -112,9 +129,9 @@ export async function correctDisclosure(ctx: Ctx, id: string, c: Correction): Pr
 export interface Suspension { until: string; asked_by: string; form: 'written' | 'oral'; stated_on: string; reason?: string | null }
 export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Promise<RecordRow> {
   if (!manages(ctx)) throw forbidden('Only a person who manages compliance can do this.');
-  const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only a disclosure to an oversight or law enforcement agency can be left out for a time (45 CFR 164.528(a)(2)).');
+  const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only disclosures to oversight or law enforcement agencies can be temporarily excluded (45 CFR 164.528(a)(2)).');
   if (s.stated_on > agencyToday(ctx)) throw fieldError('stated_on', 'Request date cannot be in the future.'); if (s.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
-  if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `A spoken request holds for 30 days at most, until ${words(addDays(s.stated_on, 30))}. Get it in writing for longer.`);
+  if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `An oral request is valid for up to 30 days, until ${words(addDays(s.stated_on, 30))}. Get it in writing to extend it.`);
   // Accounting lists it again by itself the day after; somebody looks whether the member got an accounting without it.
   await createTask(ctx, { subject: `Check whether the member needs a new accounting: ${String(d.number)} is listed again`, assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
   return sysUpdate(ctx, D, id, { suspended_until: s.until, suspended_for: s.asked_by.trim(), suspended_form: s.form, suspended_stated_on: s.stated_on }, `Left out of the member’s accounting until ${words(s.until)}: ${s.asked_by.trim()}`);
@@ -155,7 +172,7 @@ export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representativ
     if (d.legal_basis === 'required_by_law') out.push({ ...d, why: `A report of suspected abuse is confidential (Welfare and Institutions Code 15633, Penal Code 11167.5). Leave it out if telling the ${representative ? 'representative, who may be the person responsible,' : 'member'} could put the member at risk (45 CFR 164.512(c)(2)).` });
     if (d.legal_basis === 'none') {
       const [i] = await query<{ number: string; decision: string | null }>(`select number, decision from o_privacy_incident where agency_id = $1 and deleted_at is null and (disclosure_ids ? $2 or what_happened like '%' || $3 || '%') order by created_at desc limit 1`, [ctx.agency.id, d.id, d.number]);
-      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident names this entry.'}` });
+      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident is linked to this entry.'}` });
     }
   }
   return out;
@@ -175,7 +192,7 @@ defineAction({
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },
 });
 defineAction({
-  name: 'suspend_disclosure_accounting', title: 'Leave a disclosure out of the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
+  name: 'suspend_disclosure_accounting', title: 'Temporarily exclude a disclosure from the member’s accounting', effect: 'final', duty: true, permission: ['compliance.manage'],
   description: 'For a disclosure to an oversight or law enforcement agency that states that telling the member would impede its work. A spoken request holds for 30 days at most.',
   input: z.object({ id: entryId, asked_by: z.string().trim().min(2, 'Agency and official is required.').max(250).describe('The agency and the official who asked.'), form: z.enum(['written', 'oral'], 'Request is required.').describe('In writing or spoken.'), stated_on: z.iso.date('Request date is required.').describe('The day of the request.'), until: z.iso.date('End date is required.').describe('The last day to leave it out.') }),
   run: async (ctx, { id, ...i }) => { const saved = await suspendAccounting(ctx, id, i); return { id: saved.id, until: i.until }; },

@@ -13,6 +13,7 @@ import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { loadEventRow } from '../scheduling/events.js';
 import { askerOf, pauseCapture, resumeCapture, sealBytes, sessionGate, startCapture, stopCapture, type Agreed } from './capture.js';
 import { mediaProvider } from './media.js';
+import { shownName, type NameRules } from './shown-name.js';
 import { closingFor, keepChat } from './share.js';
 import { canTranslate, translateLine, type CaptionLanguage } from './translate.js';
 import { agencyOf, endVisit, markSession, OBSERVER, refreshVisit, seatByTicket, touchSeat, writeLog, type SeatRow, type VisitRow } from './service.js';
@@ -32,9 +33,9 @@ interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>
 /** Sound recording for the visit note. It runs only while every person in the visit has agreed: it waits when somebody new comes in, and
  *  ends when a person takes their agreement back. `id` is the run in visit_capture; `words` says that the devices also send speech for the transcript. */
 interface Recording { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; bySeat: string | null; why: 'host' | 'joined' | null; words: boolean; answers: Map<string, Agreed> }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>;
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>; /** The captions of this room are in the AI activity log once. */ logged?: boolean;
   /** Who reads captions, and in which language. */ readers: Map<string, CaptionLanguage>; saveChat: boolean; private: boolean;
-  /** Observers waiting for the member's answer, and who answered. */ observing: Map<string, Map<string, boolean>> }
+  /** Observers waiting for the member's answer, and who answered. */ observing: Map<string, Map<string, boolean>>; names: NameRules }
 /** Captions made from what people say: each person's device sends its own speech, so every line has a name. */
 interface LiveCaptions { language: string }
 const noRecording = (): Recording => ({ state: 'off', id: null, by: null, bySeat: null, why: null, words: false, answers: new Map() });
@@ -70,13 +71,14 @@ const live = (visitId: string) => rooms.get(visitId);
 const send = (conn: Conn | undefined, message: Record<string, unknown>) => { if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
 const isHost = (seat: SeatRow) => seat.role === 'host';
 const admitted = (room: Room) => [...room.conns.values()].filter((c) => c.seat.state === 'admitted');
-const peerOf = (c: Conn) => ({ id: c.seat.id, name: c.seat.name, role: c.seat.role, guestRole: c.seat.guest_role, ...c.live });
+const nameFor = (room: Room, viewer: Conn, subject: Conn) => shownName(room.names, viewer.seat, subject.seat);
+const peerOf = (room: Room, viewer: Conn, c: Conn) => ({ id: c.seat.id, name: nameFor(room, viewer, c), role: c.seat.role, guestRole: c.seat.guest_role, ...c.live });
 const waitingList = (room: Room) => [...room.conns.values()].filter((c) => c.seat.state === 'waiting').map((c) => ({ id: c.seat.id, name: c.seat.name, role: c.seat.guest_role ?? c.seat.role, since: c.seat.joined_at, consent: c.seat.consent ?? null }));
 /** Only hosts learn who is waiting. People waiting never learn of each other. */
 const tellHosts = (room: Room) => { const list = waitingList(room); for (const c of admitted(room)) if (isHost(c.seat)) send(c, { t: 'waiting', list }); };
 const broadcast = (room: Room, message: Record<string, unknown>, except?: string) => { for (const c of admitted(room)) if (c.seat.id !== except) send(c, message); };
 /** To the people who can see and hear this person: everyone, or their breakout room. */
-const broadcastNear = (room: Room, from: Conn, message: Record<string, unknown>, includeSelf = true) => { for (const c of admitted(room)) if ((includeSelf || c.seat.id !== from.seat.id) && together(room, c.seat.id, from.seat.id)) send(c, message); };
+const broadcastNear = (room: Room, from: Conn, message: Record<string, unknown> | ((viewer: Conn) => Record<string, unknown>), includeSelf = true) => { for (const c of admitted(room)) if ((includeSelf || c.seat.id !== from.seat.id) && together(room, c.seat.id, from.seat.id)) send(c, typeof message === 'function' ? message(c) : message); };
 /** What each person is told about breakout rooms: hosts see every room and who is in it; everyone else sees only their own. */
 function tellBreakout(room: Room): void {
   const b = room.breakout;
@@ -101,7 +103,7 @@ function regroup(room: Room, change: () => void): void {
     const a = list[i]!; const b = list[j]!;
     const was = before.get(a.seat.id) === before.get(b.seat.id); const now = together(room, a.seat.id, b.seat.id);
     if (was && !now) { send(a, { t: 'peer_left', id: b.seat.id }); send(b, { t: 'peer_left', id: a.seat.id }); }
-    if (!was && now) { send(a, { t: 'peer_joined', peer: peerOf(b) }); send(b, { t: 'peer_joined', peer: peerOf(a) }); }
+    if (!was && now) { send(a, { t: 'peer_joined', peer: peerOf(room, a, b) }); send(b, { t: 'peer_joined', peer: peerOf(room, b, a) }); }
   }
   tellBreakout(room);
 }
@@ -159,7 +161,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
   const inRoom = conn.seat.state === 'admitted';
   send(conn, {
     t: 'welcome', you: { id: conn.seat.id, name: conn.seat.name, role: conn.seat.role, guestRole: conn.seat.guest_role }, state: conn.seat.state, locked: visit.locked, modality: visit.modality,
-    peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id && together(room, c.seat.id, conn.seat.id)).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
+    peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id && together(room, c.seat.id, conn.seat.id)).map((c) => peerOf(room, conn, c)) : [], hideList: room.names.group && room.names.hideList && !['host', 'staff'].includes(conn.seat.role), spotlight: inRoom ? room.spotlight : null,
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
     board: inRoom ? room.board : undefined, recording: inRoom ? recordingFor(room, conn) : undefined,
@@ -193,7 +195,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
     const settings = visitSettings(agency ?? { settings: {} });
-    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() }, recording: noRecording(), captions: null, live: null, inFlight: new Map(), language: settings.speechLanguage, vocabulary: settings.capture.vocabulary, asked: new Map(), readers: new Map(), saveChat: settings.saveChat, private: visit.private, observing: new Map() };
+    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() }, recording: noRecording(), captions: null, live: null, inFlight: new Map(), language: settings.speechLanguage, vocabulary: settings.capture.vocabulary, asked: new Map(), readers: new Map(), saveChat: settings.saveChat, private: visit.private, observing: new Map(), names: { group: (await loadEventRow(visit.agency_id, visit.event_id))?.is_group === true, ...settings.group } };
     rooms.set(visit.id, room);
     const earlier = room.conns.get(seat.id);
     if (earlier) { earlier.socket.removeAllListeners('close'); try { earlier.socket.close(); } catch { /* already closed */ } }
@@ -204,7 +206,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     room.conns.set(seat.id, conn);
     welcome(room, conn, visit, settings.waitingMessage[seat.language === 'es' ? 'es' : 'en']);
     if (seat.state === 'admitted') {
-      broadcastNear(room, conn, { t: 'peer_joined', peer: peerOf(conn) }, false);
+      { const joined = conn; broadcastNear(room, joined, (viewer) => ({ t: 'peer_joined', peer: peerOf(room!, viewer, joined) }), false); }
       if (room.breakout.active) tellBreakout(room);
       if (!earlier) await writeLog(visit, { kind: returning ? 'rejoined' : 'joined', seat });
       await askNewcomer(room, visit, conn);
@@ -273,7 +275,7 @@ async function captionTo(room: Room, from: Conn, line: string, spoken: string | 
   await Promise.all([...wanted].map(async ([lang, list]) => {
     const other = lang !== 'spoken' && lang !== spoken; const words = other ? await translateLine(room.agencyId, line, lang).catch(() => null) : line;
     // A line that could not be translated is shown as it was said, and says so.
-    for (const c of list) send(c, { t: 'caption', seat: from.seat.id, name: from.seat.name, text: words ?? line, translated: other && words !== null, language: other && words !== null ? lang : spoken, at: at.toISOString() });
+    for (const c of list) send(c, { t: 'caption', seat: from.seat.id, name: nameFor(room, c, from), text: words ?? line, translated: other && words !== null, language: other && words !== null ? lang : spoken, at: at.toISOString() });
   }));
 }
 /** One stretch of one person's speech (16 kHz mono 16-bit PCM) becomes a caption line for the people who can hear them. */
@@ -281,11 +283,14 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   const live = room.live; const run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
   if ((!live && !run) || conn.seat.state !== 'admitted') return;
   if (pcm.length < PCM_BYTES_PER_SECOND * 0.3 || pcm.length > PCM_BYTES_PER_SECOND * 13) return;
+  // The emergency off switch of AI stops captions and transcripts too (TELE-252).
+  const { switchedOff } = await import('../platform-console/switches.js'); if (await switchedOff('ai', room.agencyId)) return;
   // At most two stretches from one person at a time: a slow answer must not pile up behind someone who keeps talking.
   const running = room.inFlight.get(conn.seat.id) ?? 0;
   if (running >= 2) return;
   room.inFlight.set(conn.seat.id, running + 1);
   const at = now();
+  if (!room.logged) { room.logged = true; void import('./speech-log.js').then((m) => m.logSpeech(room.agencyId, conn.seat.user_id ?? `visit:${room.visitId}`, 'visit', 'captions', 'speech service')).catch(logFailure('caption log')); }
   try {
     const { transcribeLive } = await import('./speech.js');
     const heard = await transcribeLive(pcm, room.language, room.vocabulary);
@@ -318,7 +323,7 @@ async function letIn(room: Room, by: Conn, c: Conn, v: VisitRow): Promise<void> 
   c.seat = await touchSeat(c.seat.id, { state: 'admitted', admitted: true });
   welcome(room, c, v, '');
   if (c.seat.role === 'member') await askAboutObservers(room, by, c, v);
-  broadcastNear(room, c, { t: 'peer_joined', peer: peerOf(c) }, false);
+  broadcastNear(room, c, (viewer) => ({ t: 'peer_joined', peer: peerOf(room, viewer, c) }), false);
   // Someone new has not agreed to be recorded: recording waits for their answer.
   await askNewcomer(room, v, c);
   await writeLog(v, { kind: 'admitted', seat: c.seat, detail: { by: by.seat.name } });
@@ -335,7 +340,7 @@ export const isInside = (visitId: string, seatId: string): boolean => { const c 
 /** Sends something to one person in a running visit. False when they are not there. */
 export function pushTo(visitId: string, seatId: string, message: Record<string, unknown>): boolean { if (!isInside(visitId, seatId)) return false; send(rooms.get(visitId)!.conns.get(seatId), message); return true; }
 /** A file was sent: everyone who can see the sender's chat gets its name. */
-export function tellFile(visitId: string, seatId: string, file: { id: string; name: string; mime: string; size: number }): void { const room = rooms.get(visitId); const c = room?.conns.get(seatId); if (room && c) broadcastNear(room, c, { t: 'chat', from: seatId, name: c.seat.name, text: '', file, at: now().toISOString() }); }
+export function tellFile(visitId: string, seatId: string, file: { id: string; name: string; mime: string; size: number }): void { const room = rooms.get(visitId); const c = room?.conns.get(seatId); if (room && c) broadcastNear(room, c, (viewer) => ({ t: 'chat', from: seatId, name: nameFor(room, viewer, c), text: '', file, at: now().toISOString() })); }
 
 async function handle(room: Room, conn: Conn, body: string): Promise<void> {
   let m: Record<string, unknown>;
@@ -371,7 +376,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
     case 'chat': {
       const message = text(m.text, 2000);
       if (message && room.saveChat) await keepChat(room.visitId, room.agencyId, conn.seat.name, message);
-      if (message) broadcastNear(room, conn, { t: 'chat', from: conn.seat.id, name: conn.seat.name, text: message, at: new Date().toISOString() });
+      if (message) { const at = new Date().toISOString(); broadcastNear(room, conn, (viewer) => ({ t: 'chat', from: conn.seat.id, name: nameFor(room, viewer, conn), text: message, at })); }
       return;
     }
     case 'breakout_help': {
@@ -473,7 +478,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const v = await visit(); const owner = await agencyOf(v.agency_id); const rule = visitSettings(owner ?? { settings: {} }).capture.onWithdraw; const run = r.id;
       if (run && rule === 'ask') room.asked.set(conn.seat.id, run);
       await query(`update video_visit set capture_declined = $2 where id = $1`, [v.id, JSON.stringify({ name: conn.seat.name, at: now().toISOString() })]);
-      await endRecording(room, v, conn.seat, 'withdrawn', 'agreement taken back', { name: conn.seat.name, at: now().toISOString(), choice: null });
+      await endRecording(room, v, conn.seat, 'withdrawn', 'consent withdrawn', { name: conn.seat.name, at: now().toISOString(), choice: null });
       if (!run) return;
       if (rule === 'ask') send(conn, { t: 'withdrawn_ask', id: run }); else { const { settleWithdrawn } = await import('./recordings.js'); await settleWithdrawn(v, run, rule, actor(conn.seat)); }
       return;
@@ -584,11 +589,11 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const who = kind === 'admit_all' ? [...room.conns.values()].filter((c) => c.seat.state === 'waiting') : target && target.seat.state === 'waiting' ? [target] : [];
       const v = await visit();
       for (const c of who) {
-        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let somebody else in.' }); break; }
-        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This visit holds ${mediaProvider().maxParticipants} people at once with the current video service. Nobody else can be let in.` }); break; }
+        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let someone else in.' }); break; }
+        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This video service allows ${mediaProvider().maxParticipants} participants. The visit is full.` }); break; }
         if (c.seat.role === 'staff' && c.seat.guest_role === OBSERVER) {
           const members = admitted(room).filter((x) => x.seat.role === 'member');
-          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether somebody may observe.' }); continue; }
+          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether someone may observe.' }); continue; }
           room.observing.set(c.seat.id, new Map(members.map((x) => [x.seat.id, false])));
           await writeLog(v, { kind: 'observer_asked', seat: conn.seat, detail: { observer: c.seat.name } });
           for (const x of members) send(x, { t: 'observe', state: 'asking', seat: c.seat.id, name: c.seat.name }); send(conn, { t: 'observe', state: 'waiting', seat: c.seat.id, name: c.seat.name, of: members.map((x) => x.seat.name) });
@@ -625,7 +630,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (!target || !name) return;
       const was = target.seat.name;
       target.seat = await touchSeat(target.seat.id, { name });
-      broadcast(room, { t: 'renamed', id: target.seat.id, name });
+      for (const c of admitted(room)) send(c, { t: 'renamed', id: target.seat.id, name: nameFor(room, c, target) });
       await writeLog(await visit(), { kind: 'renamed', seat: target.seat, detail: { was, by: conn.seat.name } });
       return;
     }

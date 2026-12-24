@@ -28,9 +28,19 @@ async function chartOf(ctx: Ctx, memberId: string, kinds: Set<Kind>): Promise<Ma
   for (const kind of kinds) {
     const object = OBJECT_OF[kind]; if (!object || !ctx.can(`${object}.view`)) continue;
     const got = await listRecords(ctx, object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 5000 });
+    // Goals are compared with the plan in use and the draft, not with plans that were replaced.
+    if (kind === 'goal') { const plans = new Set((ctx.can('care_plan.view') ? await openPlans(ctx, memberId) : []).map((p) => p.id)); out.set(kind, got.records.filter((r) => plans.has(String(r.care_plan_id)))); continue; }
     out.set(kind, got.records.filter((r) => r.status !== 'entered_in_error' && !r.replaced_by_id));
   }
   return out;
+}
+
+const openPlans = async (ctx: Ctx, memberId: string) => (await listRecords(ctx, 'care_plan', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['draft', 'returned', 'in_review', 'active'] }], pageSize: 50 })).records;
+/** A goal from outside goes into a draft of our care plan: an approved plan is locked, and nothing starts a plan by itself. */
+async function draftPlan(ctx: Ctx, memberId: string, wanted: unknown): Promise<RecordRow> {
+  const drafts = (await openPlans(ctx, memberId)).filter((p) => ['draft', 'returned'].includes(String(p.status))); const one = wanted ? drafts.find((p) => p.id === wanted) : drafts.length === 1 ? drafts[0] : null;
+  if (!one) throw badRequest(drafts.length ? 'Choose the care plan.' : 'A goal is added to a draft care plan, and this member has none. Start a care plan or a new version first.');
+  return one;
 }
 
 const WRITES = (ctx: Ctx, kind: Kind, what: 'create' | 'edit') => { const o = OBJECT_OF[kind]; return Boolean(o) && ctx.can(`${o}.${what}`); };
@@ -41,7 +51,7 @@ export async function openRecord(ctx: Ctx, id: string) {
   const member = record.member_id ? await getRecord(ctx, 'member', String(record.member_id)) : null; const chart = member ? await chartOf(ctx, String(member.id), new Set(mine.map((i) => i.kind))) : new Map<Kind, ChartRow[]>();
   const orders = member ? await matchingOrders(ctx, String(member.id), mine) : new Map<string, { id: string; number: string }>();
   const label = await labeller(ctx.agency.id); const day = (v: unknown) => toDay(v as string | Date | null);
-  const ours = (kind: Kind, r: ChartRow) => detailOf({ kind, code: (r.code as string | null) ?? null, data: { ...r, target_date: day(r.target_date), admit_date: day(r.admit_date), discharge_date: day(r.discharge_date) } }, label); const nameOf = (r: ChartRow) => String(r.description ?? r.vaccine ?? r.allergen ?? r.test_name ?? r.name ?? r._name ?? 'Entry');
+  const ours = (kind: Kind, r: ChartRow) => detailOf({ kind, code: (r.code as string | null) ?? null, data: { ...r, target_date: day(r.target_date), admit_date: day(r.admit_date), discharge_date: day(r.discharge_date) } }, label); const nameOf = (r: ChartRow) => String(r.description ?? r.vaccine ?? r.allergen ?? r.test_name ?? r.name ?? r.goal ?? r._name ?? 'Entry');
   const compared = (i: ItemRow, kind: Kind) => { if (!member || !OBJECT_OF[kind] || !chart.has(kind)) return { standing: null, match: null, differences: [] }; const c = compareEntry(i.entry, chart.get(kind)!); return { standing: c.standing, match: c.match ? { id: c.match.id, name: nameOf(c.match), detail: ours(kind, c.match) } : null, differences: c.differences }; };
   const groups = KINDS.filter((k) => mine.some((i) => i.kind === k)).map((kind) => ({
     kind, label: KIND_LABELS[kind], object: OBJECT_OF[kind] ?? null, can_add: WRITES(ctx, kind, 'create'), can_update: WRITES(ctx, kind, 'edit'),
@@ -75,6 +85,7 @@ function recordFrom(ctx: Ctx, r: RecordRow, i: ItemRow, source: string): Record<
   if (object === 'lab_result') return { ...base, source, sensitive: i.restricted, document_id: r.document_id };
   if (object === 'health_history') return { ...base, kind: i.kind, source, sensitive: i.restricted };
   if (object === 'vital_sign') return { ...base, source, taken_by: null };
+  if (object === 'care_plan_goal') return { member_id: r.member_id, goal: d.goal ?? i.entry.name, target_date: d.target_date ?? null, start_date: d.start_date ?? null };
   if (object === 'care_team_member') return { ...base, kind: 'outside', sharing_basis: 'none', active: true };
   return { ...base, source: 'facility', source_detail: from, learned_on: todayOf(ctx), ...(i.entry.data.discharge_date && r.format !== 'hl7' ? { discharge_papers_received: true } : {}) };
 }
@@ -95,7 +106,7 @@ export async function decideItems(ctx: Ctx, id: string, decisions: Decision[]) {
         await setItem(ctx, i, 'open', null, null, null); changed += 1; continue;
       }
       if (i.state !== 'open') throw conflict('Someone already decided this entry.');
-      const object = OBJECT_OF[i.kind]; if (!object) throw badRequest('This entry is kept with the original only.');
+      const object = OBJECT_OF[i.kind]; if (!object) throw badRequest('This entry can only be kept with the original.');
       if (d.choice === 'leave_out') { await setItem(ctx, i, 'left_out', null, null, d.reason ?? null); changed += 1; continue; }
       if (i.entry.data.cancelled && d.choice === 'add') throw badRequest('The sender canceled this.');
       const compared: Compared = compareEntry(i.entry, (await chartOf(ctx, String(r.member_id), new Set([i.kind]))).get(i.kind) ?? []);
@@ -115,7 +126,9 @@ export async function decideItems(ctx: Ctx, id: string, decisions: Decision[]) {
       }
       if (compared.standing === 'same') { await setItem(ctx, i, 'in_chart', object, compared.match!.id, null); changed += 1; continue; }
       const allowed = Object.fromEntries(Object.entries(d.values ?? {}).filter(([k]) => !['member_id', 'source', 'sensitive', 'notes', 'document_id'].includes(k)));
+      if (i.kind === 'goal') { if (!allowed.domain) throw badRequest('Care domain is required.'); allowed.care_plan_id = (await draftPlan(ctx, String(r.member_id), allowed.care_plan_id)).id; }
       const made = await createRecord(ctx, object, { ...recordFrom(ctx, r, i, await sourceOf(ctx)), ...allowed }, { reason: `Added from outside record ${r.number}` });
+      if (i.kind === 'goal') await sysUpdate(ctx, object, String(made.id), { came_from: `${r.sender ?? 'Another organization'}, ${r.title} (${r.number})` });
       await setItem(ctx, i, 'added', object, String(made.id), null); changed += 1;
     } catch (error) {
       const known = error as { statusCode?: number; message: string }; if (!known.statusCode || known.statusCode >= 500) throw error;
@@ -136,8 +149,8 @@ async function setItem(ctx: Ctx, i: ItemRow, state: ItemRow['state'], object: st
 export async function finishReview(ctx: Ctx, id: string, reason: string | null): Promise<RecordRow> {
   const r = await assertOpenRecord(ctx, id); if (!r.member_id) throw badRequest('Confirm the member first.');
   const items = await itemsOf(ctx, id); const open = items.filter((i) => i.state === 'open' && OBJECT_OF[i.kind]);
-  if (open.some((i) => i.restricted) && !ctx.can('phi.sensitive')) throw forbidden('This record has restricted entries. Someone who may see them finishes the review.');
-  if (open.length && !reason?.trim()) throw badRequest(`${count(open.length, 'entry has', 'entries have')} no decision. Give a reason for leaving them out.`);
+  if (open.some((i) => i.restricted) && !ctx.can('phi.sensitive')) throw forbidden('This record has restricted entries. Someone with access must finish the review.');
+  if (open.length && !reason?.trim()) throw badRequest(`${count(open.length, 'entry has', 'entries have')} no decision. Enter a reason for leaving them out.`);
   for (const i of open) await setItem(ctx, i, 'left_out', null, null, reason!.trim());
   await closeTask(ctx, `${RECORD}:${id}:review`); const n = (s: ItemRow['state']) => items.filter((i) => i.state === s).length;
   return sysUpdate(ctx, RECORD, id, { status: 'done', to_review: 0, reviewed_by: ctx.user.id, reviewed_at: now().toISOString() }, `Reviewed: ${n('added')} added, ${n('updated')} updated, ${n('in_chart')} already in the chart, ${n('left_out')} left out`);

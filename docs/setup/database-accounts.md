@@ -117,3 +117,11 @@ With the rule for sensitive tags as well (2026-12-24, 4 agencies, 20,000 members
 Opening 500 encrypted notes in one answer takes 28 ms more.
 
 The rule names the agency once per question and the database compares it with the indexed column, so it reads no more rows than before. Counting the 240,000 notes took 64 ms without it and 58 ms with it.
+
+## Two-step sign-in for Operators
+
+Operators must set up two-step verification. A test console may set `OPERATOR_TWO_STEP=off`; the console then says so on every page, and the setting is ignored as soon as it holds a real agency.
+
+## Where data is kept
+
+`SERVER_LOCATION` and `BACKUP_LOCATION` are plain words, such as the country and region. The console shows them under Health, Server; while they are empty it says "Not confirmed".

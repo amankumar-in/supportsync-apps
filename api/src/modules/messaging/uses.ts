@@ -11,7 +11,9 @@ export const SEND_USES = {
   form_request: { label: 'Forms to complete', purpose: 'action_prompt', topic: 'todos', discreet: 'link', event: 'todo', tell: 'forms to complete', afterClose: false },
   document_request: { label: 'Document to send in', purpose: 'action_prompt', topic: 'todos', discreet: 'link', event: 'todo', tell: 'a document to send in', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', topic: 'todos', discreet: 'site', event: 'document', tell: 'a signed copy', afterClose: true, answers: true },
-  security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', discreet: 'site', event: null, tell: 'a change to how they sign in', afterClose: true, answers: true },
+  security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', discreet: 'site', event: null, tell: 'a change to your sign-in', afterClose: true, answers: true },
+  /** To the phone or email that was on the record, when it is replaced: neutral, and it says nothing of the new one (COMP-164). */
+  contact_notice: { label: 'Contact details changed', purpose: 'operational', topic: 'conversation', discreet: 'call', event: null, tell: 'a change to their phone number or email', afterClose: true, answers: true },
   sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', discreet: 'code', event: null, tell: 'a sign-in code', afterClose: true, answers: true, secret: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', discreet: 'site', event: 'message', tell: 'a new secure message', afterClose: false },
   /** The invitation to the member website by text (PORT-014): the agency's name, the single-use link and how to stop, nothing else. */

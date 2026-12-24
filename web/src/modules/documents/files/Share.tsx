@@ -108,7 +108,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
             {data.inherited.map((e) => row(e, true))}
           </ul>
           {target.type === 'folder' && data.may_share && (
-            <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder limited' : 'Limit removed')} /> Limit to the people listed</label>
+            <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder access restricted' : 'Access restriction removed')} /> Limit to the people listed</label>
           )}
           {target.type === 'folder' && <Notices id={target.id} />}
           {data.may_share && (
@@ -118,7 +118,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
                 <ul className="dx-people">
                   {data.links.map((l) => (
                     <li key={l.id}><Icon name="link" /><span><b>{l.kind === 'request' ? `Upload: ${l.title}` : l.audience === 'invited' ? l.guests.map((g) => g.email).join(', ') : 'Anyone with the link'}</b><small>Ends {formatDate(l.expires_at)} · {l.kind === 'view' ? count(l.opens, 'open') : count(l.uploads, 'upload')}{l.has_password ? ' · Password' : ''}{l.watermark ? ' · Watermark' : ''}{l.no_download ? ' · No download' : ''}</small>{l.audience === 'invited' && l.guests.length > 1 && l.guests.some((g) => g.opens) && <small>Opened by {l.guests.filter((g) => g.opens).map((g) => g.email).join(', ')}</small>}</span>
-                      <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'People who have it can’t use it anymore.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
+                      <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'The link stops working for everyone who has it.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
                   ))}
                 </ul>
                 {target.type === 'file' && library?.guest_links && !data.about_member && <Button onClick={() => { setMade(null); setLink('invite'); }}>Invite by email</Button>}
@@ -145,7 +145,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
                 <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
                   {link === 'invite' && <Form.Item name="emails" label="Email" extra={library?.share_domains.length ? `Addresses at ${library.share_domains.join(', ')}` : undefined} rules={[{ required: true, message: 'Email is required.' }]}><Select mode="tags" tokenSeparators={[',', ';', ' ']} open={false} suffixIcon={null} /></Form.Item>}
                   {link === 'request' && <Form.Item name="title" label="Requested document" rules={[{ required: true, whitespace: true, message: 'Requested document is required.' }]}><Input maxLength={120} /></Form.Item>}
-                  <Form.Item name="days" label="Ends after (days)" rules={[{ required: true, message: 'Ends after is required.' }]}><InputNumber min={1} max={link === 'request' ? 90 : 365} /></Form.Item>
+                  <Form.Item name="days" label="Expires after (days)" rules={[{ required: true, message: 'Number of days is required.' }]}><InputNumber min={1} max={link === 'request' ? 90 : 365} /></Form.Item>
                   {link !== 'request' && (
                     <>
                       {link === 'view' && <Form.Item name="password" label="Password" rules={[{ min: 8, message: 'Password needs at least 8 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>}

@@ -18,8 +18,8 @@ export const FORMATS = [{ value: 'number', label: 'Number' }, { value: 'currency
 export function FormulaHelp({ where }: { where: 'column' | 'summary' }) {
   const help = useQuery({ queryKey: ['reports', 'formula-help'], queryFn: () => api<{ functions: Array<{ name: string; help: string; where: string }> }>('/api/reports/formula-help'), staleTime: Infinity });
   return (
-    <Popover trigger="click" placement="left" title="Formulas" content={<div className="rb-formula-help"><p>{where === 'column' ? 'Fields stand in square brackets, such as [end_date] or [member_id.date_of_birth].' : 'Use the short names of other figures, such as accepted / total * 100.'} You can use + - * / = &lt; &gt; AND OR NOT.</p><ul>{(help.data?.functions ?? []).filter((f) => f.where === 'both' || f.where === where).map((f) => <li key={f.name}><code>{f.help}</code></li>)}</ul></div>}>
-      <Button type="link" className="ss-link-flush">What a formula can hold</Button>
+    <Popover trigger="click" placement="left" title="Formulas" content={<div className="rb-formula-help"><p>{where === 'column' ? 'Put field names in square brackets, such as [end_date] or [member_id.date_of_birth].' : 'Use the short names of other figures, such as accepted / total * 100.'} You can use + - * / = &lt; &gt; AND OR NOT.</p><ul>{(help.data?.functions ?? []).filter((f) => f.where === 'both' || f.where === where).map((f) => <li key={f.name}><code>{f.help}</code></li>)}</ul></div>}>
+      <Button type="link" className="ss-link-flush">Formula syntax</Button>
     </Popover>
   );
 }
@@ -105,7 +105,7 @@ export function RelatedDialog({ open, initial, definition, objects, onClose, onS
 export interface SaveValues { name: string; description?: string | null; folderId?: string | null; visibility: 'private' | 'shared'; sharedRoles?: string[]; audience: Audience; note?: string }
 /** The name of a report, who opens it, and whose records it counts. */
 export function SaveReportDialog({ open, report, defaults, onCancel, onSave, saving }: { open: boolean; report?: SavedReport | null; defaults?: Partial<SaveValues>; onCancel: () => void; onSave: (values: SaveValues) => void; saving?: boolean }) {
-  const home = useReportsHome(); const { modal } = App.useApp(); const [form] = Form.useForm<SaveValues>(); const visibility = Form.useWatch('visibility', form); const roles = (home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name })); const folders = (home.data?.folders ?? []).map((f) => ({ value: f.id, label: f.name })); const least = home.data?.settings.suppressThreshold ?? 11;
+  const home = useReportsHome(); const { modal } = App.useApp(); const [form] = Form.useForm<SaveValues>(); const visibility = Form.useWatch('visibility', form); const roles = (home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name })); const folders = (home.data?.folders ?? []).filter((f) => f.level !== 'view' && (!f.private || visibility !== 'shared')).map((f) => ({ value: f.id, label: f.name })); const least = home.data?.settings.suppressThreshold ?? 11;
   const close = () => { if (form.isFieldsTouched()) void modal.confirm({ title: 'Discard changes?', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: onCancel }); else onCancel(); };
   return (
     <Drawer open={open} onClose={close} size={640} className="ss-form-drawer" title={report ? 'Name and sharing' : 'Save report'} destroyOnHidden footer={<div className="rp-foot"><span /><Button onClick={close}>Cancel</Button><Button type="primary" loading={saving} onClick={() => form.submit()}>{report ? 'Save changes' : 'Save report'}</Button></div>}>
@@ -115,8 +115,8 @@ export function SaveReportDialog({ open, report, defaults, onCancel, onSave, sav
         <Form.Item name="folderId" label="Folder"><Select allowClear placeholder="No folder" showSearch={searchBox(folders.length)} options={folders} /></Form.Item>
         <Form.Item name="visibility" label="Who can open it" rules={[need('Who can open it')]}><Choose options={[{ value: 'private', label: 'Only me' }, { value: 'shared', label: 'The agency' }]} /></Form.Item>
         {visibility === 'shared' && <Form.Item name="sharedRoles" label="Only these roles"><Select mode="multiple" allowClear placeholder="All roles" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>}
-        {report?.kind !== 'pack' && <Form.Item name="audience" label="What a reader sees" rules={[need('What a reader sees')]}><Choose options={[
-          { value: 'internal', label: 'The records they may open', note: 'Each reader’s numbers count their own access.' }, { value: 'totals', label: 'Totals of the whole agency', note: `Without records. Numbers from 1 to ${least - 1} are not shown to people without access.` },
+        {report?.kind !== 'pack' && <Form.Item name="audience" label="Viewer access" rules={[need('Viewer access')]}><Choose options={[
+          { value: 'internal', label: 'The records they may open', note: 'Each viewer’s numbers reflect their own access.' }, { value: 'totals', label: 'Totals of the whole agency', note: `Totals only, no records. Numbers from 1 to ${least - 1} are not shown to people without access.` },
           { value: 'outside', label: 'Totals for readers outside the agency', note: `Numbers from 1 to ${least - 1} are never shown. A second person approves each copy.` },
         ]} /></Form.Item>}
         {report && report.kind !== 'pack' && <Form.Item name="note" label="What changed"><Input maxLength={300} /></Form.Item>}

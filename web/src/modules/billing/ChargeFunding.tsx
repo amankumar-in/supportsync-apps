@@ -11,6 +11,7 @@ import { useSecondPerson } from './SecondPerson';
 import { errorText, FormDialog, ReasonField } from './shared';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
+import { CostCodeField } from '../time/CostCode';
 import type { Charge } from './types';
 
 export interface Share { source_id: string; name: string; percent: number; plan: boolean }
@@ -30,7 +31,7 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
       {asked && canEdit && (asked.by !== meta.user.id || alone) && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}
       <Notice of={[nobody]} />
       {ask === 'change' && (
-        <FormDialog<{ shares: Array<{ source_id: string; percent: number }>; reason: string }> wide title="Change what pays for this service" ok="Save funding" initial={{ shares: charge.funding?.length ? charge.funding.map((s) => ({ source_id: s.source_id, percent: s.percent })) : [{ source_id: undefined as unknown as string, percent: 100 }] }} onClose={() => setAsk(null)} onSave={(v) => run('set_service_funding', { ...v, reason: v.reason.trim() }, (r) => (r.applied ? 'Funding saved' : 'Sent to a second person for approval'))}>
+        <FormDialog<{ shares: Array<{ source_id: string; percent: number }>; reason: string }> wide title="Change funding source" ok="Save funding" initial={{ shares: charge.funding?.length ? charge.funding.map((s) => ({ source_id: s.source_id, percent: s.percent })) : [{ source_id: undefined as unknown as string, percent: 100 }] }} onClose={() => setAsk(null)} onSave={(v) => run('set_service_funding', { ...v, reason: v.reason.trim() }, (r) => (r.applied ? 'Funding saved' : 'Sent to a second person for approval'))}>
           <Form.List name="shares" rules={[{ validator: async (_, v: Array<{ percent?: number }> = []) => { const total = Math.round(v.reduce((n, s) => n + (Number(s?.percent) || 0), 0) * 100) / 100; if (total !== 100) throw new Error(`The shares add up to ${total}%. They must add up to 100%.`); } }]}>{(fields, { add, remove }, { errors }) => (
             <>
               {fields.map((f) => <div key={f.key} className="bl-share"><Form.Item name={[f.name, 'source_id']} label={f.name === 0 ? 'Funding source' : undefined} rules={[{ required: true, message: 'Funding source is required.' }]}><Select showSearch={searchBox(list.length)} loading={q.isLoading} placeholder="Select" options={list.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
@@ -44,5 +45,17 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
       )}
       {ask === 'return' && <FormDialog<{ reason: string }> title="Return funding change" ok="Return" onClose={() => setAsk(null)} onSave={(v) => run('decide_service_funding', { approve: false, note: v.reason.trim() }, () => 'Funding change returned')}><ReasonField /></FormDialog>}
     </div>
+  );
+}
+
+/** The agency's own accounting code. It never goes on a claim. */
+export function ChargeCostCode({ charge, canEdit }: { charge: Charge; canEdit: boolean }) {
+  const { picklist, option } = useMeta(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false); const label = charge.cost_code ? option('wf_cost_code', charge.cost_code)?.label ?? 'Unknown code' : 'None';
+  return (
+    <span className="bl-row">{label}{canEdit && !charge.voided_at && <Button size="small" onClick={() => setOpen(true)}>Change</Button>}
+      {open && <FormDialog<{ cost_code?: string }> title="Change cost code" ok="Save cost code" initial={{ cost_code: charge.cost_code ?? undefined }} onClose={() => setOpen(false)} onSave={async (v) => { await act('set_charge_cost_code', { charge_id: charge.id, cost_code: v.cost_code ?? null }); refresh(); }}>
+        <CostCodeField codes={(picklist('wf_cost_code')?.options ?? []).map((o) => ({ value: o.value, label: o.label, active: o.active !== false }))} current={charge.cost_code} />
+      </FormDialog>}
+    </span>
   );
 }

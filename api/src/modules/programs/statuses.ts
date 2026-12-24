@@ -15,7 +15,7 @@ defineAction({
   input: z.object({ program_id: z.uuid('Program is required.').describe('The program.') }),
   run: async (ctx, i) => {
     const program = await getRecord(ctx, 'program', i.program_id); const set = new Map(rowsOf(program).map((r) => [r.status, r]));
-    const statuses = (await listed(ctx, 'episode_sub_status')).map((o) => ({ status: o.value, label: o.label, engagement: set.get(o.value)?.engagement ?? null, next: set.get(o.value)?.next ?? [] }));
+    const stages = new Map((await listed(ctx, 'episode_stage')).map((o) => [o.value, o.label])); const statuses = (await listed(ctx, 'episode_sub_status')).map((o) => ({ status: o.value, label: o.label, in_stage: o.in_stage ? stages.get(o.in_stage) ?? null : null, engagement: set.get(o.value)?.engagement ?? null, next: set.get(o.value)?.next ?? [] }));
     return { statuses, engagement: (await listed(ctx, 'engagement_status')).map((o) => ({ value: o.value, label: o.label })), can_edit: ctx.can('program.edit') };
   },
 });

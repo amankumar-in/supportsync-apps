@@ -3,8 +3,10 @@
 import { query, transaction } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
-import { badRequest, notFound } from '../../../lib/errors.js';
+import { inAgency } from '../../../db/scope.js';
+import { badRequest, logFailure, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
+import { FORMS_ITEM } from './review.js';
 import { chainHash, type Operator } from '../access.js';
 import { PLANS, planById, programByKey } from '../registry.js';
 import { platformInfo } from '../tenant-info.js';
@@ -57,7 +59,13 @@ async function withRecord<T>(cellId: string, agencyId: string | null, change: (r
     await q(`update pc_cell set golive_status = $2, production = $3, approvals = $4, production_info = $5, last_hash = $6 where id = $1`,
       [cellId, record.state.status, record.state.production, JSON.stringify(record.state.approvals), holder.info ? JSON.stringify(holder.info) : null, record.state.lastHash]);
     return result;
-  });
+  }).then(async (result) => { await planGoesLive(cellId); return result; });
+}
+
+/** A plan and program that went into production has its funding source from that moment (WORK-181). */
+async function planGoesLive(cellId: string): Promise<void> {
+  const [cell] = await query<{ agency_id: string; production: string }>(`select agency_id, production from pc_cell where id = $1`, [cellId]); if (!cell || cell.production === 'hold') return;
+  await inAgency(cell.agency_id, async () => (await import('../../time/cost-codes.js')).sourcesOfAgency(cell.agency_id)).catch(logFailure('funding source of a plan in production'));
 }
 
 export async function goLiveView(cellId: string, agencyId?: string) {
@@ -68,6 +76,7 @@ export async function goLiveView(cellId: string, agencyId?: string) {
   const proof = verifyChain(chain.map((c) => ({ body: c.body, prevHash: c.prev_hash, hash: c.hash })), chainHash);
   return {
     cell, approver: await goLiveApproverName(cell.agencyId), intact: proof.intact,
+    formsReview: (await query<{ forms_review: string | null }>(`select forms_review from pc_cell where id = $1`, [cellId]))[0]?.forms_review ?? null,
     items: items.map((item) => { const c = checks.find((x) => x.item_id === item.id); return { ...item, check: c ? { by: c.by_name, at: new Date(c.at).toISOString(), evidenceRef: c.evidence_ref } : null }; }),
     history: chain.map((c) => ({ at: new Date(c.at).toISOString(), ...(JSON.parse(c.body) as { kind: string }) })).reverse(),
   };
@@ -79,6 +88,7 @@ export async function checkItem(cellId: string, itemId: string, evidenceRef: str
   // Each side checks its own items; an item owned by both can be checked by either.
   if (agencyId && item.owner === 'supportsync') throw badRequest('SupportSync checks this item.');
   const cell = await withRecord(cellId, agencyId, (record, c) => { record.check({ itemId, by: actor.user.name, byId: actor.user.id, at: now().toISOString(), evidenceRef }); return c; });
+  if (itemId === FORMS_ITEM) await query(`update pc_cell set forms_review = null where id = $1`, [cellId]);
   const summary = `Go-live item ${itemId} for ${cell.label} was checked with reference ${evidenceRef.trim()}.`;
   await recordChange(actor, { action: 'golive.check', area: 'readiness', agencyId: cell.agency_id, target: cellId, summary, agencySummary: summary }, Boolean(agencyId));
 }

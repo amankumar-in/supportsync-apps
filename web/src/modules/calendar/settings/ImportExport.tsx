@@ -41,7 +41,7 @@ export function ImportExport({ calendar, canImport }: { calendar: CalendarInfo; 
     setBusy(true);
     try {
       const r = await act<{ created: number; updated: number; skipped: number }>('import_calendar_entries', { calendar_id: calendar.id, file_type: file.type, text: file.text, kind });
-      void message.success(`${r.created} added · ${r.updated} updated${r.skipped ? ` · ${r.skipped} left out` : ''}`, 6);
+      void message.success(`${r.created} added · ${r.updated} updated${r.skipped ? ` · ${r.skipped} skipped` : ''}`, 6);
       refresh(); close();
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
@@ -54,9 +54,9 @@ export function ImportExport({ calendar, canImport }: { calendar: CalendarInfo; 
       </Space>
       {preview && file && (
         <Modal open title={`Import ${file.name}`} width={720} okText={ready ? `Import ${ready} ${ready === 1 ? 'entry' : 'entries'}` : 'Import'} okButtonProps={{ disabled: !ready, loading: busy }} onCancel={close} onOk={() => void run()} destroyOnHidden>
-          <Typography.Paragraph>{[`${preview.new} new`, preview.update ? `${preview.update} already here, to update` : null, preview.problem_count ? `${preview.problem_count} can’t be read` : null].filter(Boolean).join(' · ')}</Typography.Paragraph>
+          <Typography.Paragraph>{[`${preview.new} new`, preview.update ? `${preview.update} already exist and will be updated` : null, preview.problem_count ? `${preview.problem_count} can’t be read` : null].filter(Boolean).join(' · ')}</Typography.Paragraph>
           <Space wrap className="ss-gap-bottom">
-            <Select aria-label="Import as" value={kind} onChange={setKind} options={[{ value: 'event', label: 'As events' }, { value: 'blocked', label: 'As blocked time' }, { value: 'out_of_office', label: 'As out of office' }]} />
+            <Select aria-label="Import as" value={kind} onChange={setKind} options={[{ value: 'event', label: 'Events' }, { value: 'blocked', label: 'Blocked time' }, { value: 'out_of_office', label: 'As out of office' }]} />
             {preview.problem_count > 0 && <Segmented value={show} onChange={(v) => setShow(v as 'entries' | 'problems')} options={[{ value: 'entries', label: 'Entries' }, { value: 'problems', label: `Problems (${preview.problem_count})` }]} />}
           </Space>
           {show === 'problems' ? (
@@ -71,7 +71,7 @@ export function ImportExport({ calendar, canImport }: { calendar: CalendarInfo; 
           {ready > preview.first.length && show === 'entries' && <Typography.Text type="secondary">First {preview.first.length} of {ready}</Typography.Text>}
         </Modal>
       )}
-      {exporting && <ExportDialog calendar={calendar} mayDetail={can('data.export')} onClose={() => setExporting(false)} />}
+      {exporting && <ExportDialog calendar={calendar} mayDetail={can('data.export&calendar_event.export')} onClose={() => setExporting(false)} />}
     </Section>
   );
 }

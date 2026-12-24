@@ -30,7 +30,7 @@ export function ManualCheckForm({ open, onClose, memberId, memberName, coverageI
       <Notice of={[problem && { tone: 'bad', title: problem }, !corrects && payer && { tone: 'info', title: `Look up ${memberName || 'the member'} with ${payer.name}`, why: payer.steps ? <>{payer.steps.lines.join(' ')} <small>{payer.steps.source}</small></> : portal ? undefined : 'The payer has no website on file.', action: portal ? <Button size="small" href={portal} target="_blank" rel="noreferrer noopener">Open website</Button> : undefined }]} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ serviceDate: corrects?.service_date?.slice(0, 10) ?? serviceDate ?? agencyToday(), checkedOn: agencyToday(), source: 'portal' }}>
         {corrects && <Form.Item name="correctionReason" label="What was wrong" rules={REQUIRED('What was wrong')}><Input maxLength={500} /></Form.Item>}
-        <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Choose options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Not active' }, { value: 'not_found', label: 'Member not found' }]} /></Form.Item>
+        <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Choose options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'not_found', label: 'Member not found' }]} /></Form.Item>
         <div className="elig-two">
           <Form.Item name="serviceDate" label="Date asked about" rules={[{ required: true, message: 'Date asked about is required.' }]}><DateInput /></Form.Item><Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DateInput /></Form.Item>
           <Form.Item required name="source" label="Source"><Choose options={SOURCES} /></Form.Item>
@@ -43,7 +43,7 @@ export function ManualCheckForm({ open, onClose, memberId, memberName, coverageI
           </>}
           {result === 'inactive' && <Form.Item name="coverageEnd" label="Coverage end"><DateInput /></Form.Item>}
         </div>
-        <Form.Item name="evidenceNote" label="What was looked at and what it showed" rules={[...REQUIRED('What was looked at'), { min: 3, message: 'Write a few more words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="evidenceNote" label="What you checked and the result" rules={[...REQUIRED('Source checked'), { min: 3, message: 'Write a few more words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
         <Form.Item name="file" label="Screenshot or file"><FileField object="member" record={memberId} /></Form.Item><Form.Item name="evidenceReference" label="Confirmation number or link"><Input maxLength={500} autoComplete="off" /></Form.Item>
       </Form>
     </Drawer>

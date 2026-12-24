@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { openTags } from '../../db/scope.js';
 import { orOpened } from '../../platform/sensitive.js';
@@ -105,13 +106,18 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
-  if (options.via && options.via.object !== 'member' && ctx.role.record_access !== 'all') where.push(memberFileSql(ctx, params, options.via));
-  if (!options.viaRecord && ctx.role.record_access !== 'all') {
+  if (options.via && options.via.object !== 'member' && reachOf(ctx, 'document') !== 'all') where.push(memberFileSql(ctx, params, options.via));
+  // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038).
+  if (reachOf(ctx, 'document') !== 'all') {
+    const p = (v: unknown) => params.p(v); const me = p(ctx.user.id);
+    for (const object of ['episode', 'note', 'care_plan', 'form_response']) where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = '${object}' and not (${openSql(ctx, object, 'cl.record_id', p)})))`);
+  }
+  if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
     const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
     const shared = () => `${sharedFile()} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
-    if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+    if (reachOf(ctx, 'document') === 'team' && ctx.membership.team_id) {
       where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared()})`);
     } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared()})`);
   }
@@ -221,7 +227,7 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
   where.push(`d.id = ${params.p(id)}`);
   if (!options.deleted) where.push('d.deleted_at is null');
   let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);
-  if (!row && !options.viaRecord && ctx.role.record_access !== 'all') {
+  if (!row && !options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     // People with "own" or "team" access may still open a file attached to a record they can open.
     const linked = await query<{ object: string; record_id: string }>(
       `select 'member' as object, member_id as record_id from o_document where id = $1 and agency_id = $2 and member_id is not null union select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
@@ -399,7 +405,7 @@ export const listVersions = (ctx: Ctx, id: string) => query<{ id: string; versio
 export async function assertChangeable(ctx: Ctx, doc: DocumentRow, tried: string): Promise<void> {
   if (doc.locked) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'security_event', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: `Refused to ${tried} a finished copy`, ip: ctx.ip, userAgent: ctx.userAgent });
-    throw badRequest(doc.lock_reason || 'This document is kept exactly as it was and cannot be changed.');
+    throw badRequest(doc.lock_reason || 'This document is locked and can’t be changed.');
   }
   const [held] = await query<{ name: string | null; kind: string }>(`select u.name, k.kind from doc_lock k left join "user" u on u.id = k.user_id where k.document_id = $1 and k.user_id <> $2 and (k.until is null or k.until > $3)`, [doc.id, ctx.user.id, now()]);
   if (held) throw badRequest(`${held.name ?? 'Another user'} has this document ${held.kind === 'checkout' ? 'checked out' : 'locked'}.`);
@@ -428,7 +434,7 @@ export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; s
     await q(`update o_document set sha256 = $2, size = $3, mime = $4, extension = $5, version = $6, current_version_id = $7, updated_at = $8, updated_by = $9 where id = $1 and agency_id = $10`,
       [id, file.sha256, file.size, file.mime, extensionOf(file.name) || doc.extension, next, row!.id, at, ctx.user.id, ctx.agency.id]);
   });
-  await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Brought back version ${restoredFrom}${note ? `: ${note}` : ''}`);
+  await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Restored version ${restoredFrom}${note ? `: ${note}` : ''}`);
   await indexDocument(ctx.agency.id, id, typeof file.text === 'string' ? { text: file.text, with: 'known' } : await extractText(() => readStored(ctx.agency.id, file.sha256), file.mime));
   if (doc.sensitive_tags) await sealBlobs(ctx.agency.id, [file.sha256]);
   return getDocument(ctx, id);
@@ -472,7 +478,7 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   const { custom, ...known } = patch;
   if (doc.locked) {
     const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
-    if (Object.keys(known).some((key) => !allowed.has(key)) || custom) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+    if (Object.keys(known).some((key) => !allowed.has(key)) || custom) throw badRequest('This signed or finished copy can’t be changed. You can move, tag, or describe it, but not rename or recategorize it.');
   }
   // Only fields the agency added itself are accepted from the "custom" part; built-in facts about the file are never set from outside.
   const customKeys = new Set((await resolveObject(ctx.agency.id, 'document')).fields.filter((f) => f.custom).map((f) => f.key));
@@ -545,13 +551,13 @@ export async function restoreDocument(ctx: Ctx, id: string): Promise<DocumentRow
   // If its folder is gone, the file comes back at the top level rather than vanishing.
   const folder = doc.folder_id ? await query(`select 1 from o_document_folder where id = $1 and agency_id = $2 and deleted_at is null`, [doc.folder_id, ctx.agency.id]) : [1];
   await query(`update o_document set deleted_at = null, folder_id = $3, updated_at = $4, updated_by = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, folder.length ? doc.folder_id : null, now(), ctx.user.id]);
-  await logAccess(ctx, doc, 'restore', 'Brought back from the trash');
+  await logAccess(ctx, doc, 'restore', 'Restored from Trash');
   return getDocument(ctx, id);
 }
 
 // ---------- Required documents ----------
 
-export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; /** Asked for by one service only. */ service: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
 
 /** What a member must have on file (by the programs of their open episodes) and what is there, missing or expired. */
 export async function memberChecklist(ctx: Ctx, memberId: string): Promise<ChecklistItem[]> {
@@ -559,9 +565,10 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
   const today = todayIn(ctx.agency.timezone);
   const programs = await query<{ program_id: string; name: string }>(
     `select distinct e.program_id, ${programNameSql('p', 'e.member_id', 'e')} as name from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.closed_on is null and e.program_id is not null`, [ctx.agency.id, memberId]);
-  const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
-    `select id, label, category, program_id, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[])) order by position nulls last, label`,
-    [ctx.agency.id, programs.map((p) => p.program_id)]);
+  const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; service_key: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
+    `select id, label, category, program_id, service_key, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[]))
+        and (service_key is null or exists (select 1 from o_episode e where e.agency_id = $1 and e.member_id = $3 and e.deleted_at is null and e.closed_on is null and e.service_key = o_document_requirement.service_key and (o_document_requirement.program_id is null or e.program_id = o_document_requirement.program_id))) order by position nulls last, label`,
+    [ctx.agency.id, programs.map((p) => p.program_id), memberId]);
   if (!requirements.length) return [];
   const { documents } = await listDocuments(ctx, { memberId, pageSize: 500, viaRecord: true, sort: 'created_at', dir: 'desc' });
   return requirements.map((req) => {
@@ -574,7 +581,7 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
       const soon = Boolean(chosen.expires_on && !expired && chosen.expires_on <= new Date(new Date(`${today}T00:00:00Z`).getTime() + 30 * 86400_000).toISOString().slice(0, 10));
       state = expired ? (req.must_be_current === false ? 'present' : 'expired') : soon ? 'expiring' : 'present';
     }
-    return { id: req.id, label: req.label, category: req.category, program: programs.find((p) => p.program_id === req.program_id)?.name ?? null, state, help: req.help, document: chosen ? { id: chosen.id, name: chosen.name, expires_on: chosen.expires_on } : null };
+    return { id: req.id, label: req.label, category: req.category, program: programs.find((p) => p.program_id === req.program_id)?.name ?? null, service: req.service_key, state, help: req.help, document: chosen ? { id: chosen.id, name: chosen.name, expires_on: chosen.expires_on } : null };
   });
 }
 

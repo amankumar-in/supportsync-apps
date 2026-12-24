@@ -42,12 +42,12 @@ function CopyRates({ rates, contract, onClose }: { rates: Rate[]; contract: Cont
     return made;
   };
   return (
-    <FormDialog<{ day: string; source: string }> title="Copy rates to a new period" ok="Copy rates" about="Each rate ends the day before and starts again with the same amounts. Change the amounts that are new afterwards." onClose={onClose}
+    <FormDialog<{ day: string; source: string }> title="Copy rates to a new period" ok="Copy rates" about="Each rate ends the day before and restarts with the same amounts. Then edit the new amounts." onClose={onClose}
       onSave={async (v) => { if (!from(v.day).length) throw new Error('No rate is in effect before that day.'); await done(copy(v.day, v.source.trim()), (n) => `${count(n, 'rate')} copied`); }}>
       {(form) => <>
         <Form.Item name="day" label="First day of the new period" rules={[required('First day')]}><DateInput /></Form.Item>
         <Form.Item name="source" label="Source document and page" rules={[required('Source')]}><Input maxLength={200} placeholder="Amendment 3, exhibit B" /></Form.Item>
-        <Form.Item noStyle dependencies={['day']}>{() => { const day = form.getFieldValue('day') as string | undefined; const already = day ? rates.filter((r) => r.effective_from === day).length : 0; return day ? <p role="status">{count(from(day).length, 'rate')} will be copied.{already ? ` ${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} that day, so check for doubles.` : ''}</p> : null; }}</Form.Item>
+        <Form.Item noStyle dependencies={['day']}>{() => { const day = form.getFieldValue('day') as string | undefined; const already = day ? rates.filter((r) => r.effective_from === day).length : 0; return day ? <p role="status">{count(from(day).length, 'rate')} will be copied.{already ? `${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} that day. Check for duplicates.` : ''}</p> : null; }}</Form.Item>
       </>}
     </FormDialog>
   );
@@ -75,13 +75,13 @@ function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contrac
         <div className="bl-form-row"><Form.Item name="description" label="Service"><Input maxLength={200} /></Form.Item><Form.Item name="service_group" label="Service group" extra="Groups rates in the list."><Input maxLength={60} list="bl-rate-groups" /></Form.Item></div><datalist id="bl-rate-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
         <Form.Item name="payment_basis" label="Paid" rules={[required('Paid')]}><PicklistInput picklist="payment_basis" /></Form.Item>
         <div className="bl-form-row">
-          <Form.Item noStyle dependencies={['payment_basis']}>{() => (unpaid(form.getFieldsValue(true) as RateValues) ? null : <Form.Item name="amount" label="Rate" extra="Left empty, charges wait for it."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>)}</Form.Item>
-          <Form.Item name="charge_amount" label="Amount charged" extra="Left empty, the rate."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
+          <Form.Item noStyle dependencies={['payment_basis']}>{() => (unpaid(form.getFieldsValue(true) as RateValues) ? null : <Form.Item name="amount" label="Rate" extra="If blank, charges are on hold until it’s entered."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>)}</Form.Item>
+          <Form.Item name="charge_amount" label="Amount charged" extra="Leave blank to use the rate."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
         </div>
         <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
-        <h3>When this rate is used</h3>
-        <Form.Item name="staff_classification" label="Staff classification" extra="Left empty, for all staff."><PicklistInput picklist="staff_classification" /></Form.Item>
-        <div className="bl-form-row"><YesNo name="telehealth" label="Contact" no="In person" yes="Telehealth" /><YesNo name="outreach" label="What for" no="Service" yes="Outreach" /></div>
+        <h3>Rate conditions</h3>
+        <Form.Item name="staff_classification" label="Staff classification" extra="If blank, applies to all staff."><PicklistInput picklist="staff_classification" /></Form.Item>
+        <div className="bl-form-row"><YesNo name="telehealth" label="Contact" no="In person" yes="Telehealth" /><YesNo name="outreach" label="Purpose" no="Service" yes="Outreach" /></div>
         <div className="bl-form-row"><Form.Item name="max_units_per_day" label="Most units in a day"><InputNumber className="ss-full" min={1} precision={0} /></Form.Item><Form.Item name="max_units_per_month" label="Most units in a month"><InputNumber className="ss-full" min={1} precision={0} /></Form.Item></div>
         <Form.Item name="contract_clause" label="Contract document and page" rules={[required('Contract document and page')]}><Input maxLength={200} placeholder="Exhibit B, page 12" /></Form.Item>
       </>}
@@ -101,13 +101,13 @@ export function SetupRates({ contract }: { contract: Contract }) {
   const codes = useAll<ServiceCode>('service_code', {}, can('service_code.view')); const listed = new Set((codes.data ?? []).filter((c) => c.status === 'active').map((c) => sameCode(c, c.code)));
   const unlisted = codes.data ? [...new Set(all.filter((r) => r.service_code && periodOf(r) !== 'ended' && !listed.has(sameCode(r, r.service_code))).map(rateCode))] : [];
   const remove = (row: Rate) => modal.confirm({ title: `Remove rate ${rateCode(row)}?`, okText: 'Remove', okButtonProps: { danger: true }, content: 'Only for a rate entered by mistake. To end a rate, give it a last day.', onOk: async () => {
-    try { const pending = pendingOf(await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } })); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); setPanel(null); } catch (e) { message.error(errorText(e)); }
+    try { const pending = pendingOf(await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed (entered by mistake)${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } })); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); setPanel(null); } catch (e) { message.error(errorText(e)); }
   } });
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
-    <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? files('rate', { filters: [{ field: 'contract_id', op: 'eq', value: contract.id }, { field: 'id', op: 'in', value: rows.map((r) => r.id) }], sort: [{ field: 'service_code', dir: 'asc' }] }, ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'contract_clause', 'revenue_code', 'service_group'],
+    <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More actions for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? files('rate', { filters: [{ field: 'contract_id', op: 'eq', value: contract.id }, { field: 'id', op: 'in', value: rows.map((r) => r.id) }], sort: [{ field: 'service_code', dir: 'asc' }] }, ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'contract_clause', 'revenue_code', 'service_group'],
       ['service_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'effective_from', 'effective_to', 'contract_clause']) : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
-      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one wait and are left out of totals.' },
+      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one are on hold and left out of totals.' },
         unlisted.length > 0 && { tone: 'warn', title: `${count(unlisted.length, 'rate')} ${unlisted.length === 1 ? 'has a code that is' : 'have codes that are'} not in Service codes`, why: `${unlisted.slice(0, 6).join(', ')}${unlisted.length > 6 ? ` and ${unlisted.length - 6} more` : ''}. No charge can be saved with ${unlisted.length === 1 ? 'it' : 'them'} until ${unlisted.length === 1 ? 'it is' : 'they are'} added there.`, action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('codes')}>Service codes</Link> }]} />
       <div className="ss-list-toolbar">
         <Select className="bl-filter" aria-label="When the rates apply" value={show} onChange={(k: Period) => setParams((now) => { const next = new URLSearchParams(now); if (k === 'current') next.delete('show'); else next.set('show', k); return next; }, { replace: true })} options={TABS.map(([value, name]) => ({ value, label: `${name} (${all.filter((r) => periodOf(r) === value).length})` }))} />
@@ -123,10 +123,10 @@ export function SetupRates({ contract }: { contract: Contract }) {
           { title: 'Charged', key: 'h', align: 'right', render: (_, r) => (hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <None>The rate</None>) },
           { title: 'Paid', key: 'b', render: (_, r) => <span className="bl-needs">{pick('payment_basis', r.payment_basis)}</span> },
           { title: 'Used for', key: 'w', render: (_, r) => [pick('staff_classification', r.staff_classification) || 'All staff', r.telehealth ? 'telehealth' : 'in person', r.outreach && 'outreach'].filter(Boolean).join(', ') },
-          { title: 'Most units', key: 'm', render: (_, r) => [r.max_units_per_day && `${r.max_units_per_day} a day`, r.max_units_per_month && `${r.max_units_per_month} a month`].filter(Boolean).join(', ') || <None>No limit</None> },
+          { title: 'Maximum units', key: 'm', render: (_, r) => [r.max_units_per_day && `${r.max_units_per_day} a day`, r.max_units_per_month && `${r.max_units_per_month} a month`].filter(Boolean).join(', ') || <None>No limit</None> },
           { title: 'In effect', key: 'd', render: (_, r) => <span className="bl-nowrap">{formatDate(r.effective_from)} to {r.effective_to ? formatDate(r.effective_to) : 'no end'}</span> },
           { title: 'Contract', key: 'l', render: (_, r) => <span className="bl-needs">{r.contract_clause || <None>Not recorded</None>}</span> },
-          ...(add || drop ? [{ title: '', key: 'x', render: (_: unknown, r: Rate) => <MoreActions label={`More for ${rateCode(r)}`} items={[...(add ? [{ key: 'like', label: 'Add one like it', onClick: () => setPanel({ row: null, like: r }) }] : []), ...(drop ? [{ key: 'rm', label: 'Remove', danger: true, onClick: () => remove(r) }] : [])]} /> }] : []),
+          ...(add || drop ? [{ title: '', key: 'x', render: (_: unknown, r: Rate) => <MoreActions label={`More actions for ${rateCode(r)}`} items={[...(add ? [{ key: 'like', label: 'Add one like it', onClick: () => setPanel({ row: null, like: r }) }] : []), ...(drop ? [{ key: 'rm', label: 'Remove', danger: true, onClick: () => remove(r) }] : [])]} /> }] : []),
         ]} />
       {panel && <RatePanel key={panel.row?.id ?? panel.like?.id ?? 'new'} contract={contract} row={panel.row} like={panel.like} groups={groups} onRemove={panel.row && drop ? () => remove(panel.row!) : undefined} onClose={() => setPanel(null)} />}
       {copying && <CopyRates rates={all} contract={contract} onClose={() => setCopying(false)} />}

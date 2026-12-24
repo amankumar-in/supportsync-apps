@@ -29,7 +29,7 @@ export async function matchSettings(agencyId: string): Promise<MatchSettings> {
   const [row] = await query<{ s: Partial<MatchSettings> | null }>(`select settings->'restricted_match' as s from agency where id = $1`, [agencyId]);
   return { emergency: row?.s?.emergency === true, minutes: Number(row?.s?.minutes ?? 60) };
 }
-const byAPerson = () => { if (assistantScope()) throw forbidden('Restricted information is opened by a person, never by the assistant.'); };
+const byAPerson = () => { if (assistantScope()) throw forbidden('The assistant can’t open restricted information. Open it yourself.'); };
 const orders = (ctx: Ctx) => ctx.can('med_order.create') || ctx.can('rx.prescribe');
 const log = (ctx: Ctx, memberId: string, summary: string, reason?: string, restricted = false) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_opening', object: 'member', recordId: memberId, summary, reason, restricted, ip: ctx.ip, userAgent: ctx.userAgent });
 
@@ -45,7 +45,7 @@ const usable = (o: Opening | null): boolean => Boolean(o && (o.closes_at ? new D
 const latest = async (matchId: string): Promise<Opening | null> => { const all = await query<Opening>(`select * from restricted_opening where match_id = $1 order by created_at desc`, [matchId]); return all.find(usable) ?? all.find((o) => o.kind === 'request' && !o.decision) ?? all[0] ?? null; };
 /** Who decides: the privacy officer or the backup, else a person whose role may. Never the person who asks. */
 async function decider(ctx: Ctx): Promise<string | null> {
-  const people = new Set((await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'privacy.grant_sensitive' = any(r.permissions) and m.user_id <> $2 order by m.created_at`, [ctx.agency.id, ctx.user.id])).map((p) => p.user_id));
+  const people = new Set((await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'privacy.grant_sensitive' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2 order by m.created_at`, [ctx.agency.id, ctx.user.id])).map((p) => p.user_id));
   const officer = await officerFor(ctx.agency.id, [ctx.user.id]); return officer && people.has(officer) ? officer : [...people][0] ?? null;
 }
 /** The privacy officer gets a task and a notice without a name in it. */
@@ -73,7 +73,7 @@ async function entries(ctx: Ctx, m: Match) {
 }
 
 defineAction({
-  name: 'get_restricted_match', title: 'See what a restricted match allows', effect: 'read', permission: ['member.view'],
+  name: 'get_restricted_match', title: 'View options for a restricted match', effect: 'read', permission: ['member.view'],
   description: 'For your own warning that restricted information matters for an order: whether a medical emergency can open it, and how your request stands. It does not show what is restricted.',
   input: z.object({ match_id: z.uuid().describe('The warning, from the check of the new order.') }),
   run: async (ctx, i) => {
@@ -87,18 +87,18 @@ defineAction({
   description: 'Opens only the entry that matters for this order, only to the person who orders, in a medical emergency. The privacy officer is told at once and the disclosure is recorded (42 CFR 2.51).',
   input: z.object({
     match_id: z.uuid().describe('The warning, from the check of the new order.'), nature: z.string({ error: 'Nature of the emergency is required.' }).trim().min(10, 'Describe the emergency in at least 10 characters.').max(1000).describe('The nature of the emergency.'),
-    no_consent: z.string({ error: 'Say why the member’s written consent cannot be obtained.' }).trim().min(5, 'Say why the member’s written consent cannot be obtained.').max(500).describe('Why the member’s written consent cannot be obtained now.'),
+    no_consent: z.string({ error: 'Enter why the member’s written consent can’t be obtained.' }).trim().min(5, 'Enter why the member’s written consent can’t be obtained.').max(500).describe('Why the member’s written consent cannot be obtained now.'),
     affiliation: z.string({ error: 'Your health care facility is required.' }).trim().min(2, 'Your health care facility is required.').max(200).describe('The health care facility of the person who orders.'),
   }),
   run: async (ctx, i) => {
-    byAPerson(); const s = await matchSettings(ctx.agency.id); if (!orders(ctx)) throw forbidden('Only a person who prescribes or orders can open this.');
+    byAPerson(); const s = await matchSettings(ctx.agency.id); if (!orders(ctx)) throw forbidden('Only a prescriber or ordering provider can open this.');
     if (!s.emergency) throw forbidden('Your agency has not turned this on. Ask the privacy officer.');
     const m = await matchOf(ctx, i.match_id); if (usable(await latest(m.id))) throw conflict('This entry is already open to you.');
     const at = now();
     const [o] = await query<Opening>(`insert into restricted_opening (agency_id, member_id, match_id, user_id, user_name, affiliation, kind, need, no_consent, created_at, disclosed_by, disclosed_at, closes_at) values ($1,$2,$3,$4,$5,$6,'emergency',$7,$8,$9,$4,$9,$10) returning *`,
       [ctx.agency.id, m.member_id, m.id, ctx.user.id, ctx.user.name, i.affiliation, i.nature, i.no_consent, at, new Date(at.getTime() + s.minutes * 60_000)]);
     await log(ctx, m.member_id, 'One restricted entry opened in a medical emergency', i.nature, true);
-    await tell(ctx, o!, `Review the emergency opening by ${ctx.user.name}`, `${ctx.user.name} opened restricted information in a medical emergency`);
+    await tell(ctx, o!, `Review emergency access by ${ctx.user.name}`, `${ctx.user.name} opened restricted information in a medical emergency`);
     return { closes_at: o!.closes_at, entries: await entries(ctx, m) };
   },
 });
@@ -111,7 +111,7 @@ defineAction({
     byAPerson(); const m = await matchOf(ctx, i.match_id); const last = await latest(m.id); if (usable(last)) throw conflict('This entry is already open to you.');
     const [o] = await query<Opening>(`insert into restricted_opening (agency_id, member_id, match_id, user_id, user_name, kind, need, created_at) values ($1,$2,$3,$4,$5,'request',$6,$7) on conflict do nothing returning *`, [ctx.agency.id, m.member_id, m.id, ctx.user.id, ctx.user.name, i.need, now()]);
     if (!o) throw conflict('You have already asked. The privacy officer has not decided yet.');
-    if (!(await decider(ctx))) { await query(`delete from restricted_opening where id = $1`, [o.id]); throw badRequest('Nobody else at your agency can decide about restricted records. Ask an administrator to name a privacy officer.'); }
+    if (!(await decider(ctx))) { await query(`delete from restricted_opening where id = $1`, [o.id]); throw badRequest('No one else at your agency can decide about restricted records. Ask an administrator to name a privacy officer.'); }
     await log(ctx, m.member_id, 'Asked to see one restricted entry', i.need);
     await tell(ctx, o, `Decide a request by ${ctx.user.name} to see restricted information`, `${ctx.user.name} asks to see restricted information`);
     return { waiting: true };
@@ -133,7 +133,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'list_restricted_openings', title: 'List openings of restricted entries', effect: 'read', permission: ['privacy.grant_sensitive'], duty: true,
+  name: 'list_restricted_openings', title: 'View restricted entry access log', effect: 'read', permission: ['privacy.grant_sensitive'], duty: true,
   description: 'Emergencies to review and requests to decide, newest first, with the record of each disclosure. Your own are not shown.',
   input: z.object({ status: z.enum(['to_decide', 'all']).default('to_decide').describe('to_decide: waiting for you. all: also what was decided.') }),
   run: async (ctx, i) => {
@@ -146,7 +146,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'decide_restricted_opening', title: 'Decide about an opening of a restricted entry', effect: 'final', permission: ['privacy.grant_sensitive'], duty: true,
+  name: 'decide_restricted_opening', title: 'Decide on a restricted entry access request', effect: 'final', permission: ['privacy.grant_sensitive'], duty: true,
   description: 'Approves or refuses a request, or reviews an emergency: in order, or a privacy incident, which is then opened. Nobody decides about their own.',
   input: z.object({
     opening_id: z.uuid('Opening is required.').describe('The opening.'), decision: z.enum(['approved', 'refused', 'in_order', 'incident'], { error: 'Decision is required.' }).describe('approved or refused for a request. in_order or incident for an emergency.'),
@@ -168,20 +168,20 @@ defineAction({
       catch (error) { await query(`update restricted_opening set decision = null, decided_by = null, decided_at = null, note = null where id = $1`, [o.id]); throw error; }
       await query(`update restricted_opening set incident_id = $2 where id = $1`, [o.id, incident.id]);
     }
-    const WORDS = { approved: 'Request to see one restricted entry approved', refused: 'Request to see one restricted entry refused', in_order: 'Emergency opening reviewed: in order', incident: `Emergency opening reviewed: incident ${incident?.number ?? ''}` };
+    const WORDS = { approved: 'Request to see one restricted entry approved', refused: 'Request to see one restricted entry refused', in_order: 'Emergency access reviewed: no issues', incident: `Emergency opening reviewed: incident ${incident?.number ?? ''}` };
     await log(ctx, o.member_id, WORDS[i.decision], i.note); await closeTask(ctx, `restricted_opening:${o.id}:decide`);
-    if (o.kind === 'request') await notify(await systemCtxFor(ctx.agency), o.user_id, i.decision === 'approved' ? 'Your request was approved' : 'Your request was refused', i.decision === 'approved' ? 'Enter the medication again to see the restricted information. It opens once.' : 'Enter the medication again to see the comments.', `/o/member/${o.member_id}`);
+    if (o.kind === 'request') await notify(await systemCtxFor(ctx.agency), o.user_id, i.decision === 'approved' ? 'Your request was approved' : 'Your request was refused', i.decision === 'approved' ? 'Enter the medication again to see the restricted information. You can view it once.' : 'Enter the medication again to see the comments.', `/o/member/${o.member_id}`);
     return { decision: i.decision, incident };
   },
 });
 
 defineAction({
-  name: 'set_restricted_emergency', title: 'Turn the emergency opening on or off', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Whether a person who orders can open the one matching restricted entry in a medical emergency, and for how many minutes.',
+  name: 'set_restricted_emergency', title: 'Turn emergency access to restricted information on or off', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Whether a person who orders can open the one matching restricted entry in a medical emergency, and for how many minutes.',
   input: z.object({ emergency: z.boolean().describe('On or off.'), minutes: z.number().int().min(5).max(240).describe('How long the entry stays open.') }),
   run: async (ctx, i) => {
     byAPerson(); const before = await matchSettings(ctx.agency.id);
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{restricted_match}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(i)]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: `Emergency opening of restricted information turned ${i.emergency ? 'on' : 'off'}`, changes: { emergency: { from: before.emergency, to: i.emergency }, minutes: { from: before.minutes, to: i.minutes } }, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: `Emergency access to restricted information turned ${i.emergency ? 'on' : 'off'}`, changes: { emergency: { from: before.emergency, to: i.emergency }, minutes: { from: before.minutes, to: i.minutes } }, ip: ctx.ip, userAgent: ctx.userAgent });
     return i;
   },
 });

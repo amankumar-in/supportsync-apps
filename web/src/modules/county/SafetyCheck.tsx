@@ -26,12 +26,12 @@ export function SafetyCheck({ id, name, onClose, onSaved }: { id: string; name?:
     <Modal open title="Record safety check" width={640} destroyOnHidden onCancel={onClose} okText="Save check" onOk={() => void save()} okButtonProps={{ disabled: !s || !s.details.length || left > 0, loading: busy }}>
       {q.isLoading ? <Skeleton active /> : !s ? <Nothing title="The contact details could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : s.details.length === 0 ? <Nothing title="No contact details on file">Add a phone number, email or address to the member first.</Nothing> : (
         <Form layout="vertical">
-          <p className="cy-lead">Ask {name ?? 'the participant'} about each one: is it safe to use?</p>
+          <p className="cy-lead">Ask {name ?? 'the participant'} whether each one is safe to use.</p>
           <ul className="cy-safe">{s.details.map((d) => (
             <li key={d.key}><Icon name={ICON[d.kind]} /><span><b>{shown(d)}</b><small>{d.places.join(', ')}</small>{s.checked_on && (d.safe === null ? <Status tone="warn">New since the last check</Status> : <small>Last answer: {d.safe ? 'safe' : 'not safe'}</small>)}</span>
               <Choose label={`Safe to use ${shown(d)}`} value={answers[d.key] === undefined ? null : answers[d.key] ? 'yes' : 'no'} onChange={(v) => setAnswers({ ...answers, [d.key]: v === 'yes' })} options={[{ value: 'yes', label: 'Safe' }, { value: 'no', label: 'Not safe' }]} /></li>
           ))}</ul>
-          <Form.Item label="What the participant asks for" htmlFor="cy-note" extra="The answers count for 30 days."><Input.TextArea id="cy-note" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={300} placeholder="Call before 3 PM only" value={note ?? s.note ?? ''} onChange={(e) => setNote(e.target.value)} /></Form.Item>
+          <Form.Item label="Member’s requests" htmlFor="cy-note" extra="Answers are valid for 30 days."><Input.TextArea id="cy-note" autoSize={{ minRows: 2, maxRows: 5 }} maxLength={300} placeholder="Call before 3 PM only" value={note ?? s.note ?? ''} onChange={(e) => setNote(e.target.value)} /></Form.Item>
           {problem && <Alert type="error" showIcon title={problem} />}
         </Form>
       )}

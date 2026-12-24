@@ -82,24 +82,27 @@ export async function claimSources(ctx: Ctx, claim: Row, lines: Row[]): Promise<
 }
 
 // ----- The place a finding is fixed -----
-export interface FixPlace { object: string; id: string; field: string | null; line?: number }
+export interface FixPlace { object: string; id: string; field: string | null; line?: number; /** The input inside a dialog that holds several (institutional details). */ at?: string }
 const FIELD_OF: Record<string, string> = {
-  billing_provider_name: 'legal_name', billing_provider_npi: 'npi', billing_provider_tax_id: 'tax_id', billing_provider_address: 'street', billing_provider_zip9: 'zip', billing_provider_po_box: 'street', billing_provider_taxonomy: 'taxonomy',
+  billing_provider_name: 'legal_name', billing_provider_npi: 'npi', billing_provider_tax_id: 'tax_id', billing_provider_address: 'street', billing_provider_zip9: 'zip', billing_provider_po_box: 'street', billing_provider_taxonomy: 'taxonomy', clia_number: 'clia_number',
   member_id: 'member_number_text', member_name: 'last_name', member_dob: 'date_of_birth', member_sex: 'sex_at_birth', member_address: 'street', payer_name: 'name', payer_id: 'payer_id', payer_inactive: 'status',
   terms_not_confirmed: 'terms_confirmed', no_filing_rule: 'filing_rule', line_code: 'service_code', line_modifier: 'modifier_1', line_modifier_repeated: 'modifier_1', line_units: 'units', line_charge: 'charge', line_zero_charge: 'charge', line_date: 'service_date', line_future: 'service_date', line_before_birth: 'service_date',
   line_pointer: 'diagnosis_1', line_telehealth_pos: 'place_of_service', line_revenue_code: 'revenue_code', line_non_covered: 'non_covered', line_repeated: 'service_code',
 };
-const CLAIM_FIELDS = ['diagnosis_codes', 'place_of_service', 'authorization_number', 'delay_reason'];
+const CLAIM_FIELDS = ['diagnosis_codes', 'place_of_service', 'authorization_number', 'delay_reason', 'outside_lab', 'outside_lab_npi'];
+/** Where a finding about the institutional details stands in their dialog; the rest have the name of their input. */
+const FACILITY_AT: Record<string, string> = { type_of_bill: 'bill_type', statement_dates: 'statement_from', attending_provider: 'attending', attending_npi: 'attending', operating_provider: 'operating', operating_npi: 'operating', other_operating_npi: 'other_operating', referring_npi: 'referring', diagnosis_format: 'admitting_diagnosis' };
 export function fixPlace(issue: ScrubIssue, claim: Row, doc: ClaimDoc, staff: Map<string, string>): FixPlace | null {
   const field = FIELD_OF[issue.code] ?? null; const line = issue.line ? doc.lines[issue.line - 1] : undefined; const place = (object: string, id: unknown, f: string | null = field): FixPlace | null => (id ? { object, id: String(id), field: f, ...(issue.line ? { line: issue.line } : {}) } : null);
   if (issue.staff_user_id && staff.get(issue.staff_user_id)) return place('staff_profile', staff.get(issue.staff_user_id), null);
   if (issue.county_id) return place('county_authorization', issue.county_id, null);
   if (/^line_rendering/.test(issue.code) && line) return place('service_line', line.serviceLineId, 'rendering_user_id');
   if (line) return place('service_line', line.serviceLineId);
+  if (issue.code === 'medicare_mac') return doc.macProblem?.place && doc.macProblem.id ? place(doc.macProblem.place, doc.macProblem.id, doc.macProblem.place === 'billing_provider' ? 'state' : 'county') : place('payer', claim.payer_id, 'medicare_mac');
   if (issue.field === 'billing_provider') return place('billing_provider', claim.billing_provider_id);
   if (issue.field === 'coverage') return place('coverage', claim.coverage_id); if (issue.field === 'member') return place('member', claim.member_id);
   if (issue.field === 'payer') return place('payer', claim.payer_id); if (issue.field === 'contract') return place('payer_contract', claim.contract_id);
-  if (issue.field === 'facility') return place('claim', claim.id, 'facility'); if (issue.field === 'payer_claim_number') return place('claim', claim.original_claim_id, 'payer_claim_number');
+  if (issue.field === 'facility') return { ...place('claim', claim.id, 'facility')!, at: FACILITY_AT[issue.code] ?? issue.code }; if (issue.field === 'payer_claim_number') return place('claim', claim.original_claim_id, 'payer_claim_number');
   return issue.field && CLAIM_FIELDS.includes(issue.field) ? place('claim', claim.id, issue.field) : null;
 }
 /** Why the payer turned the claim back, each reason with the record and field where it is put right. */
@@ -177,7 +180,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
       if (change.status?.to === 'held') add(x.at, 'hold', `Charge ${x.record_label} put on hold`, { by: x.user_name, to, detail: String(change.hold_detail?.to ?? '') || label(holdOf, change.hold_reason?.to) });
       if (change.claim_id && change.claim_id.to !== change.claim_id.from && !making(x)) add(x.at, 'changed', `Charge ${x.record_label} ${change.claim_id.to === claimId ? 'added to' : 'taken off'} the claim`, { by: x.user_name, to, detail: x.reason ?? null });
       if (new Date(x.at) >= new Date(claim.created_at as string)) said(x, i, `Charge ${x.record_label} changed`, { to });
-      if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Charge ${x.record_label} taken off hold`, { by: x.user_name, to, detail: x.reason ?? null });
+      if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Hold removed from charge ${x.record_label}`, { by: x.user_name, to, detail: x.reason ?? null });
       continue;
     }
     if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.original_claim_id && claim.frequency === '1' ? 'New claim started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }

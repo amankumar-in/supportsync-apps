@@ -25,12 +25,12 @@ const ROWS: Row[] = [
   ['Q03', 'Organization', 'National Provider Identifier(s) and Medi-Cal provider enrollment status', 'text', true, true, 'Health plans need enrolled providers for Enhanced Care Management and Community Supports.'],
   ['Q04', 'Organization', 'Is any part of the agency a federally assisted substance use disorder program (42 CFR Part 2)?', 'yes_no_unsure', true, true, 'Turns on the stricter Part 2 record protections and consent rules.'],
   ['Q05', 'Contracts', 'For each health plan: is there a signed contract for Enhanced Care Management or Community Supports? Give the reference of the signed page or plan letter.', 'per_plan', true, true, 'Readiness level 3 needs a contract confirmed in writing.'],
-  ['Q06', 'Contracts', 'For each health plan: how does the plan want referrals and authorizations sent (portal, secure file transfer, fax or email)?', 'per_plan', true, true, 'The approved way to send. It is never guessed from a public web page.'],
+  ['Q06', 'Contracts', 'For each health plan: how does the plan want referrals and authorizations sent (portal, secure file transfer, fax or email)?', 'per_plan', true, true, 'The approved sending method. It’s never taken from a public web page.'],
   ['Q07', 'Contracts', 'For each health plan: named staff who hold portal accounts', 'per_plan', true, true, 'Named users only. No shared logins.'],
   ['Q08', 'Contracts', 'Is there a signed business associate agreement with SupportSync?', 'yes_no', true, true, 'Required before any member information is shared.'],
-  ['Q09', 'Programs', 'Which programs does the agency run?', 'list', true, true, 'Sets the program columns of the readiness grid.'],
+  ['Q09', 'Programs', 'Which programs does the agency run?', 'list', true, true, 'Sets which programs appear in the readiness grid.'],
   ['Q10', 'Programs', 'For Community Supports: which services exactly (housing navigation, deposits, tenancy sustaining, meals, recuperative care, other)?', 'list', false, false, 'Community Supports forms differ by service.'],
-  ['Q11', 'Programs', 'Populations of focus served under Enhanced Care Management', 'list', false, false, 'Drives the eligibility prompts.'],
+  ['Q11', 'Programs', 'Populations of focus served under Enhanced Care Management', 'list', false, false, 'Determines the eligibility prompts.'],
   ['Q12', 'Staff', 'Staff list with roles (care manager, supervisor, intake, billing, clinician, administrator)', 'table', true, true, 'Each person gets access by role.'],
   ['Q13', 'Staff', 'Who is the privacy officer and who is the security officer?', 'text', true, true, 'HIPAA requires both roles to be named.'],
   ['Q14', 'Staff', 'Which staff may see sensitive-services records (minor consent, reproductive health, HIV, Part 2)?', 'list', true, true, 'Limits who can open the most protected records.'],
@@ -48,7 +48,7 @@ const ROWS: Row[] = [
   ['Q26', 'Data', 'Current system or systems holding member records', 'text', true, false, 'Used to plan the move of records.'],
   ['Q27', 'Data', 'Approximate active member count (number only)', 'number', true, false, 'Used for sizing.'],
   ['Q28', 'Data', 'Who approves moving records into SupportSync?', 'text', true, true, 'No records are moved without written approval.'],
-  ['Q29', 'Go-live', 'Preferred first health plan and program', 'text', true, false, 'Go-live is one plan and one program at a time, never statewide at once.'],
+  ['Q29', 'Go-live', 'Preferred first health plan and program', 'text', true, false, 'Go-live is one plan and one program at a time, never statewide.'],
   ['Q30', 'Go-live', 'Who signs the go-live decision for the agency?', 'text', true, true, 'This person is the agency’s named go-live approver.'],
 ];
 
@@ -92,7 +92,7 @@ const ITEMS: Array<[string, string, string, ChecklistOwner, string]> = [
   ['G15', 'Training', 'Staff trained on the workflow for this plan and program', 'agency', 'training record'],
   ['G16', 'Support', 'Incident and breach contacts exchanged; escalation tested', 'both', 'test record'],
   ['G17', 'Fallback', 'Manual fallback (level 0) works if SupportSync is unavailable', 'both', 'test record'],
-  ['G18', 'Test', 'End-to-end dry run with a fictional member completed for this cell', 'supportsync', 'test run ID'],
+  ['G18', 'Test', 'End-to-end dry run with a fictional member completed for this plan and program', 'supportsync', 'test run ID'],
 ];
 export const DEFAULT_CHECKLIST: ChecklistItem[] = ITEMS.map(([id, area, item, owner, evidence]) => ({ id, area, item, owner, evidence }));
 export const OWNER_LABEL: Record<ChecklistOwner, string> = { agency: 'Agency', supportsync: 'SupportSync', both: 'Both' };

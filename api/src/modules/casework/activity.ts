@@ -2,6 +2,7 @@
 // eligibility checks, tasks, authorizations, referrals, signatures, forms, plans, stays, visits and assignments) in
 // one list, newest first, each line opening the record it came from. Every source is read only by someone whose role
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -56,8 +57,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; headline: string | null; status: string }>('eligibility_check.view',
     `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
     push('eligibility_check', r.by ? 'checked eligibility' : 'Eligibility was checked', r, `${r.number}${r.headline ? `: ${r.headline}` : ''}`, `/o/eligibility_check/${r.id}`);
+  const taskArgs = args(); const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string; source: string | null }>('task.view',
-    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {
+    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} and ${taskSeen} order by t.created_at desc limit 200`, taskArgs)) {
     // A to-do a person wrote is news; the to-dos a workflow or a rule makes for each step are not (the step's own record is already in this list). Finishing one is shown when a person did it and it was not a workflow step's own to-do.
     if (r.by && !r.source && r.by !== 'SupportSync automation') push('task', 'added a task', r, r.subject, `/o/task/${r.id}`);
     if (r.done_at && r.done_by && r.source !== 'workflow') push('task', 'finished a task', { id: r.id, at: r.done_at, by: r.done_by }, r.subject, `/o/task/${r.id}`);
@@ -68,6 +70,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; service: string | null; organization_name: string | null; status: string | null; loop_status: string | null }>('referral_out.view',
     `select r.id, r.created_at as at, u.name as by, r.number, r.service, r.organization_name, r.status, r.loop_status from o_referral_out r left join "user" u on u.id = r.created_by where r.agency_id = $1 and r.deleted_at is null and ${scope('r', true)} order by r.created_at desc limit 100`))
     push('referral_out', 'made a referral', r, `${r.number}${r.service ? ` ${label('referral_out_service', r.service)}` : ''}${r.organization_name ? ` to ${r.organization_name}` : ''}${r.loop_status || r.status ? ` (${(r.loop_status ? label('referral_loop_status', r.loop_status) : label('referral_out_status', r.status)).toLowerCase()})` : ''}`, `/o/referral_out/${r.id}`);
+  for (const r of await read<Found & { summary: string | null; method: string }>('resource_share.view',
+    `select s.id, s.shared_at as at, u.name as by, s.summary, s.method from o_resource_share s left join "user" u on u.id = s.shared_by where s.agency_id = $1 and s.deleted_at is null and ${scope('s', true)} order by s.shared_at desc limit 100`))
+    push('resource_share', 'shared resources', r, `${r.summary ?? ''} (${label('resource_share_method', r.method).toLowerCase()})`, `/directory/shared/${r.id}`);
   for (const r of await read<Found & { number: string; title: string; done_at: Date | null; status: string }>('signature_request.view',
     `select s.id, coalesce(s.sent_at, s.created_at) as at, u.name as by, s.number, s.title, s.completed_at as done_at, s.status from o_signature_request s left join "user" u on u.id = s.created_by where s.agency_id = $1 and s.deleted_at is null and ${scope('s', true)} order by 2 desc limit 100`)) {
     push('signature_request', 'sent a document for signature', r, `${r.number} ${r.title}`, `/documents/signing/${r.id}`);

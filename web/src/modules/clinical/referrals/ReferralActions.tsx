@@ -1,4 +1,5 @@
 // The questions behind the buttons of an outgoing referral: its next status, a follow-up, sending it on.
+import { AiText } from '../../ai/AiText';
 import { App, Form, Input, Select } from 'antd';
 import { useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -27,7 +28,7 @@ export function StatusDialog({ referral, preset, reason, onClose }: { referral: 
   return (
     <FormDialog<Record<string, string>> title="Record status" ok="Record status" initial={{ on: agencyToday(), ...(preset ? { status: preset } : {}), ...(reason ? { closureReason: reason } : {}) }} onClose={onClose} onSave={save}>
       <Form.Item name="status" label="Status" rules={[required('Status')]}><Select placeholder="Select" showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} options={options.filter((o) => o.value !== now).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]} extra={last ? `The last status is of ${formatDate(last.on)}.` : undefined}><DateInput disabledDate={future} /></Form.Item>
+      <Form.Item name="on" label="Date of status" rules={[required('Date of status')]} extra={last ? `Last status date: ${formatDate(last.on)}` : undefined}><DateInput disabledDate={future} /></Form.Item>
       <Form.Item noStyle dependencies={['status']}>{(f) => { const s = of(f.getFieldValue('status')); if (!s) return null; const closing = Boolean(s.closed); return <>
         {tracked && (closing || s.value === 'declined') && <Form.Item name="closureReason" label="Closure reason" rules={closing ? [required('Closure reason')] : undefined}><Select placeholder="Select" allowClear options={answers('referral_loop_closure', ['7'])} /></Form.Item>}
         {!tracked && s.required?.includes('decline_reason') && <Form.Item name="reason" label="Reason declined" rules={[required('Reason declined')]}><Input maxLength={500} /></Form.Item>}
@@ -43,8 +44,8 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
   const { message } = App.useApp(); const refresh = useRefreshClinical(); const days = useClinicalSettings().data?.settings.referralFollowUpDays;
   return (
     <FormDialog<{ note: string; nextDate?: string }> title="Record follow-up" ok="Save follow-up" onClose={onClose} onSave={async (v) => { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: v.note.trim(), nextDate: v.nextDate ?? null }); refresh(); message.success('Follow-up saved'); }}>
-      <Form.Item name="note" label="Comments" rules={[required('Comments')]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 10 }} maxLength={4000} /></Form.Item>
-      <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `${days} ${days === 1 ? 'day' : 'days'} from today when left empty.` : undefined}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
+      <AiText place="referral" name="note" label="Comments" rules={[required('Comments')]} rows={[3, 10]} max={4000} autoFocus />
+      <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} from today.` : undefined}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
     </FormDialog>
   );
 }
@@ -53,7 +54,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
 export function ReferAgainDialog({ referral, onClose }: { referral: RecordRow; onClose: () => void }) {
   const refresh = useRefreshClinical(); const navigate = useNavigate(); const closed = Boolean(referral.closed_on);
   return (
-    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other' }} onClose={onClose}
+    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other', organization_name: (referral.forwarded as { organization?: string } | null)?.organization }} onClose={onClose}
       onSave={async (v) => { const out = await cPost<{ referral: RecordRow }>(`/referrals-out/${referral.id}/re-refer`, v.where === 'same' ? {} : { to: { organization_id: v.organization_id ?? null, organization_name: v.organization_name?.trim() || null } }); refresh(); navigate(`/referrals-out/${out.referral.id}`); }}>
       {closed && <Form.Item name="where" label="Refer to" rules={[required('Organization')]}><Choose options={[{ value: 'same', label: 'Same organization' }, { value: 'other', label: 'Another organization' }]} /></Form.Item>}
       <Form.Item noStyle dependencies={['where', 'organization_id']}>{(f) => (f.getFieldValue('where') === 'same' ? null : <>

@@ -12,9 +12,9 @@ export function Part2Notice({ memberId, recipientName, organizationId, purpose, 
   };
   return (
     <div className="cp-part2">
-      <div><b>Notice for substance use treatment records</b><span>Send this page with the records. It holds the federal notice and the scope of the consent.</span></div>
+      <div><b>Notice for substance use treatment records</b><span>Send this page with the records. It includes the federal notice and the consent scope.</span></div>
       <Button size="small" loading={busy} onClick={() => void get()}>Download notice page</Button>
-      <Checkbox id={id} checked={value === true} onChange={(e) => onChange?.(e.target.checked)}>The notice page goes with the records</Checkbox>
+      <Checkbox id={id} checked={value === true} onChange={(e) => onChange?.(e.target.checked)}>Send the notice page with the records</Checkbox>
     </div>
   );
 }

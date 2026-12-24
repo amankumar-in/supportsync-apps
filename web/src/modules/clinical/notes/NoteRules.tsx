@@ -17,7 +17,7 @@ import type { NoteDraft } from './useNoteDraft';
 export function CopiedText({ view, work, edit }: { view: NoteView; work: NoteDraft; edit: boolean }) {
   const { message } = App.useApp(); const [busy, setBusy] = useState<string | null>(null); const from = view.rules.copied?.from; const sections = work.note.copied_fields?.sections ?? []; if (!sections.length) return null;
   const say = async (key: string, confirmed: boolean) => { setBusy(key); try { if (!(await work.save())) return; const r = await act<{ version: string; copied_fields: NoteRow['copied_fields'] }>('confirm_copied_section', { note_id: view.note.id, section: key, confirmed }); work.adopt(r.version, { copied_fields: r.copied_fields }); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
-  return <Side title={`Copied from ${from || 'an earlier note'}`}><p className="nt-hint">Check each part and say that it is still right.</p>{sections.map((s) => <Checkbox key={s.key} className="nt-copied" checked={s.confirmed} disabled={!edit || busy !== null} onChange={(e) => void say(s.key, e.target.checked)}>{s.label}</Checkbox>)}</Side>;
+  return <Side title={`Copied from ${from || 'an earlier note'}`}><p className="nt-hint">Review each section and confirm it’s still correct.</p>{sections.map((s) => <Checkbox key={s.key} className="nt-copied" checked={s.confirmed} disabled={!edit || busy !== null} onChange={(e) => void say(s.key, e.target.checked)}>{s.label}</Checkbox>)}</Side>;
 }
 
 export function Sharing({ view, onDone }: { view: NoteView; onDone: () => void }) {
@@ -26,7 +26,7 @@ export function Sharing({ view, onDone }: { view: NoteView; onDone: () => void }
   return (
     <Side title="Member website" extra={!draft && !s.off && can('notes.sign') && <Button type="link" size="small" onClick={h ? end : () => setHolding(true)}>{h ? 'End hold' : 'Hold back'}</Button>}>
       <p className="pl-step"><span><b>{s.off ? 'Not shown' : h ? (s.shown ? 'The member can read it, helpers cannot' : 'Held back from the member') : draft ? 'The member can read it after it is signed' : 'The member can read it'}</b>
-        {s.off ? <span>{s.off}</span> : h ? <><span>{h.label}</span><span>{[h.held_by_name, h.held_by_license, formatDate(h.held_at)].filter(Boolean).join(', ')}</span>{h.detail && <span>{h.detail}</span>}<span>To be looked at again on {formatDate(h.review_on)}</span></> : view.note.sensitive ? <span>Helpers cannot, because the note is restricted</span> : null}</span></p>
+        {s.off ? <span>{s.off}</span> : h ? <><span>{h.label}</span><span>{[h.held_by_name, h.held_by_license, formatDate(h.held_at)].filter(Boolean).join(', ')}</span>{h.detail && <span>{h.detail}</span>}<span>Review again on {formatDate(h.review_on)}</span></> : view.note.sensitive ? <span>Helpers cannot, because the note is restricted</span> : null}</span></p>
       {holding && <HoldNote view={view} onClose={() => setHolding(false)} onDone={() => { setHolding(false); onDone(); }} />}
     </Side>
   );
@@ -41,8 +41,8 @@ function HoldNote({ view, onClose, onDone }: { view: NoteView; onClose: () => vo
       <p>Members have a right to read their notes. A hold is the exception. The member is told that a note is held and can ask another professional to review it.</p>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="reason" label="Ground" rules={[{ required: true, message: 'Ground is required.' }]}><Radio.Group className="nt-grounds" options={s.reasons} /></Form.Item>
-        <Form.Item name="detail" label="What this is based on" rules={[{ required: true, whitespace: true, min: 10, message: 'Write what you based this on.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
-        <Form.Item name="review_on" label="Look at it again on" rules={[{ required: true, message: 'Review date is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="detail" label="Basis for decision" rules={[{ required: true, whitespace: true, min: 10, message: 'Basis for decision is required.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
+        <Form.Item name="review_on" label="Review date" rules={[{ required: true, message: 'Review date is required.' }]}><DateInput /></Form.Item>
         <Form.Item name="treats" valuePropName="checked" rules={[{ validator: (_, on) => (on ? Promise.resolve() : Promise.reject(new Error('Confirm that you treat this member.'))) }]}><Checkbox>I treat this member and decide this in my professional judgment as {s.license}.</Checkbox></Form.Item>
       </Form>
     </Modal>

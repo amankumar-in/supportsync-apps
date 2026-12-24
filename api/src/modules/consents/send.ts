@@ -4,6 +4,7 @@
 import { programNameSql } from '../../platform/program-name.js';
 import { OWN_SUD_CONSENT, underOwnAge } from '../documents/minor-rules.js';
 import { NOBODY_WORDS, nobodyMaySign } from './hold-task.js';
+import { expectedConsents } from './policy.js';
 import { keptBasis } from '../documents/basis.js';
 import { relationWords } from '../documents/relation.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
@@ -48,8 +49,8 @@ export async function ownContact(agencyId: string, memberId: string): Promise<{ 
   const phoneShared = Boolean(m?.phone) && others.some((o) => lastTen(o.phone) === lastTen(m!.phone)); const emailShared = Boolean(m?.email) && others.some((o) => o.email?.trim().toLowerCase() === m!.email!.trim().toLowerCase());
   const sms = Boolean(m?.phone) && !phoneShared; const email = Boolean(m?.email) && !emailShared;
   const shared = [phoneShared && 'phone number', emailShared && 'email address'].filter(Boolean).join(' and ');
-  return { sms, email, problem: sms || email ? null : shared ? `The member’s ${shared} ${phoneShared && emailShared ? 'are' : 'is'} also a helper’s. Choose In person, on this device.` : 'The member has no phone number or email address of their own. Choose In person, on this device.',
-    note: shared && (sms || email) ? `Sent only by ${sms ? 'text' : 'email'}: the member’s ${shared} is also a helper’s.` : null };
+  return { sms, email, problem: sms || email ? null : shared ? `The member’s ${shared} ${phoneShared && emailShared ? 'are' : 'is'} also used by a helper. Choose In person, on this device.` : 'The member has no phone number or email address of their own. Choose In person, on this device.',
+    note: shared && (sms || email) ? `Sent only by ${sms ? 'text' : 'email'}: a helper also uses the member’s ${shared}.` : null };
 }
 export interface ReleaseInput { categories: string[]; recipient_name?: string | null; recipient_organization_id?: string | null; purpose?: string | null; expires_on?: string | null; expiry_event?: string | null; /** The member asked for an end date more than a year away. */ longer_asked?: boolean | null }
 
@@ -76,7 +77,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
         where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.keys->>'kind' = 'consent_form' order by r.sent_at, (r.keys->>'packet_position')::int`, [ctx.agency.id, memberId]),
     query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
   ]);
-  const waiting = asked.map(({ payload, ...r }) => ({ ...r, recipient: payload?.release?.recipient_name ?? null })); const list = settingsOf(ctx).consentChecklist; const out = [];
+  const waiting = asked.map(({ payload, ...r }) => ({ ...r, recipient: payload?.release?.recipient_name ?? null })); const list = await expectedConsents(ctx, memberId); const out = [];
   for (const form of forms) {
     if (form.key === 'ascmi_revocation' || !form.active || form.consent_type === 'electronic_records') continue;
     const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];
@@ -96,6 +97,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
 export interface SendInput {
   member_id: string; forms: string[]; signers?: SignerRef[]; language?: FormLanguage | null; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Criteria | null; release?: ReleaseInput | null; message?: string | null;
   /** A young child and a sharing form: does the child get substance use treatment? */ child_treatment?: boolean | null;
+  /** No text, email or call goes out: the member did not agree to be contacted that way. The form still waits for them. */ quiet?: boolean;
 }
 export async function sendConsents(ctx: Ctx, input: SendInput) {
   const options = await consentOptions(ctx, input.member_id); const member = await getRecord(ctx, 'member', input.member_id);
@@ -105,11 +107,11 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   let treatment: ChildTreatment | null = null;
   if (options.child_treatment.ask && input.forms.some((key) => isAscmi(key))) {
     const answer = options.child_treatment.on_file ? true : input.child_treatment;
-    if (answer === null || answer === undefined) throw fieldError('child_treatment', 'Say whether this child gets substance use treatment.');
+    if (answer === null || answer === undefined) throw fieldError('child_treatment', 'Answer whether this child gets substance use treatment.');
     treatment = { answer, from: options.child_treatment.on_file ? 'records' : 'staff', by: ctx.user.id, name: ctx.user.name };
     if (answer) {
       if (!input.forms.every((key) => isAscmi(key))) throw fieldError('forms', 'Send the sharing form on its own: the child signs it too.');
-      if (!refs.some((r) => r.kind === 'member') || !refs.some((r) => r.kind === 'helper')) throw fieldError('signers', 'Both must sign: the child gets substance use treatment, so the child and a parent or guardian both permit sharing it.');
+      if (!refs.some((r) => r.kind === 'member') || !refs.some((r) => r.kind === 'helper')) throw fieldError('signers', 'Both must sign. Because the child gets substance use treatment, sharing it needs permission from the child and a parent or guardian.');
     }
   }
   const signers: Array<SignerInput & { contact?: Record<string, unknown> }> = [];
@@ -127,7 +129,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   const own = signers.length === 1 && signers[0]!.kind === 'member' && Boolean(options.signers.find((s) => s.kind === 'member')?.own_part2) && input.forms.every((key) => isAscmi(key));
   if (own && input.delivery === 'send') { const reach = await ownContact(ctx.agency.id, input.member_id); if (reach.problem) throw fieldError('delivery', reach.problem); }
   // Signing on this device is electronic too: a member who took the agreement back gets paper.
-  if (input.delivery !== 'paper' && options.agreement.state === 'withdrawn' && signers.some((s) => s.kind === 'member')) throw fieldError('delivery', 'This member took back their agreement to electronic documents. Choose On paper.');
+  if (input.delivery !== 'paper' && options.agreement.state === 'withdrawn' && signers.some((s) => s.kind === 'member')) throw fieldError('delivery', 'This member withdrew consent to electronic documents. Choose On paper.');
   if (input.delivery === 'send') {
     if (signers.some((s) => !s.email && !s.phone)) throw fieldError('delivery', `${signers.find((s) => !s.email && !s.phone)!.name} has no email address or phone number. Choose In person or Paper.`);
   }
@@ -163,7 +165,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   let link: string | null = null; let delivered = false;
   for (const [index, request] of requests.entries()) {
     // One message for the whole set: each finished document opens the next.
-    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
+    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 || input.quiet === true } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
     if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); }
   }
   // The member's own paper is a restricted record: no helper finds it among the member's documents.
@@ -181,7 +183,7 @@ function checkRelease(release: ReleaseInput | null | undefined, today: string): 
   if (!release.expires_on && !release.expiry_event?.trim()) throw fieldError('release.expires_on', 'End date or end event is required.');
   if (release.expires_on && release.expires_on < today) throw fieldError('release.expires_on', 'The end date cannot be in the past.');
   // Civil Code 56.11(b)(8): one year or less, unless the person who signs asks for a later date.
-  if (release.expires_on && release.expires_on > addMonths(today, 12) && !release.longer_asked) throw fieldError('release.expires_on', 'A release ends within one year, unless the member asks for a later date.');
+  if (release.expires_on && release.expires_on > addMonths(today, 12) && !release.longer_asked) throw fieldError('release.expires_on', 'A release expires within one year unless the member asks for a later date.');
 }
 
 /** The number as a person reads it; the record keeps it as it is. */

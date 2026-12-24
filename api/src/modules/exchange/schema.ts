@@ -24,6 +24,27 @@ const data = statewide as unknown as {
 };
 
 export const SCHEMA_VERSION = data.version;
+
+// ---------- editions ----------
+// The layout in this folder is the first edition. DHCS publishes new ones; an Operator loads them in the console (layouts.ts) as new
+// versions beside the old, each with the day from which it counts. A file keeps the edition it was checked against.
+export interface Edition { version: string; kind: FileKind; effectiveOn: string; schema: FileSchema; codeLists: Record<string, CodeOption[]>; /** Taken out of use: files checked against it still name it, no new file does. */ retired?: boolean }
+/** Values of a list that DHCS names but does not print (gender, race or ethnicity, language), and the form of the Medi-Cal ID. Nothing is checked against them until an Operator loads them. */
+export type ValueListKey = 'gender' | 'race_ethnicity' | 'language' | 'cin';
+export interface ValueList { key: ValueListKey; source: string; edition: string; values: CodeOption[]; pattern: string | null }
+/** The day the first edition counts from, as each DHCS document is dated. */
+export const FIRST_EFFECTIVE: Record<FileKind, string> = { MIF: '2024-12-01', ECM_RTF: '2024-12-01', OUTREACH: '2024-12-01', CS_AUTH: '2026-01-01', CS_RTF: '2026-01-01' };
+
+let loaded: Edition[] = [];
+let lists = new Map<ValueListKey, ValueList>();
+export function useLayouts(editions: Edition[], values: ValueList[]): void { loaded = [...editions].sort((a, b) => a.effectiveOn.localeCompare(b.effectiveOn)); lists = new Map(values.map((v) => [v.key, v])); }
+export const loadedEditions = (): Edition[] => loaded;
+const editionOf = (kind: FileKind, version?: string | null): Edition | undefined => (version ? loaded.find((e) => e.version === version && e.kind === kind) : undefined);
+/** The edition that counts on a day: the newest loaded one that has started, or the first. */
+export const versionInForce = (kind: FileKind, day: string): string => loaded.filter((e) => e.kind === kind && !e.retired && e.effectiveOn <= day).at(-1)?.version ?? SCHEMA_VERSION;
+export const effectiveOf = (kind: FileKind, version?: string | null): string => editionOf(kind, version)?.effectiveOn ?? FIRST_EFFECTIVE[kind];
+export const valueListKey = (column: Pick<Column, 'format' | 'label'>): ValueListKey | null => (column.format === 'cin' ? 'cin' : column.format === 'code834' ? 'language' : column.format === 'code_encounter' ? (/gender/i.test(column.label) ? 'gender' : 'race_ethnicity') : null);
+export const valueListFor = (column: Pick<Column, 'format' | 'label'>): ValueList | null => { const key = valueListKey(column); return key ? lists.get(key) ?? null : null; };
 export const FILE_KINDS: FileKind[] = data.files.map((f) => f.id);
 export const isFileKind = (value: unknown): value is FileKind => typeof value === 'string' && (FILE_KINDS as string[]).includes(value);
 export const allFiles = (): FileSchema[] => data.files;
@@ -31,17 +52,18 @@ export const formats = (): Record<string, FormatDef> => data.formats;
 export const codeLists = (): Record<string, CodeOption[]> => data.codeLists;
 export const sourceIssues = () => data.sourceIssues;
 
-export function fileSchema(kind: FileKind): FileSchema {
+export function fileSchema(kind: FileKind, version?: string | null): FileSchema {
+  const other = editionOf(kind, version); if (other) return other.schema;
   const found = data.files.find((f) => f.id === kind);
   if (!found) throw new Error(`Unknown file ${kind}`);
   return found;
 }
-export const columnsOf = (kind: FileKind): Column[] => fileSchema(kind).columns;
-export const codesOf = (list: string): CodeOption[] => data.codeLists[list] ?? [];
+export const columnsOf = (kind: FileKind, version?: string | null): Column[] => fileSchema(kind, version).columns;
+export const codesOf = (list: string, kind?: FileKind, version?: string | null): CodeOption[] => (kind ? editionOf(kind, version)?.codeLists[list] : undefined) ?? data.codeLists[list] ?? [];
 export const codeMeaning = (list: string, code: string): string | null => codesOf(list).find((c) => c.code === code)?.meaning ?? null;
 
 const byLabel = new Map<string, Map<string, string>>();
-/** The column id for a label as DHCS prints it, e.g. col('MIF', 'Member First Name') gives MIF.T1.03. */
+/** The column id for a label as DHCS prints it in the first edition (an id keeps its meaning in every later one), e.g. col('MIF', 'Member First Name') gives MIF.T1.03. */
 export function col(kind: FileKind, label: string): string {
   let map = byLabel.get(kind);
   if (!map) { map = new Map(columnsOf(kind).map((c) => [c.label, c.id])); byLabel.set(kind, map); }

@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { templateBytes } from './library/store.js';
 import { type FormDef, type FormSet } from './maps.js';
@@ -18,7 +18,7 @@ async function fromPublisher(form: FormDef): Promise<Buffer> {
   let response: Response;
   // Some publishers do not serve their files to software. That is respected: a person downloads the blank once and
   // adds it, and its fingerprint is checked against the mapped edition.
-  const needed = () => new HttpError(409, 'blank_needed', `The blank for “${form.title}” could not be fetched from ${host}, which does not serve it to software. Download it from the publisher’s page and add it here once; its fingerprint is checked against the edition this form was mapped from.`);
+  const needed = () => new HttpError(409, 'blank_needed', `${form.title} doesn’t allow automatic download of the “${host}” blank form. Download it from the publisher’s page and upload it here once.`);
   try { response = await fetch(form.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) }); }
   catch { throw needed(); }
   if (!response.ok) throw needed();
@@ -41,7 +41,7 @@ async function fromFolders(dirs: string, form: FormDef): Promise<Buffer> {
     }
   }
   if (named) return named;
-  throw conflict(`The blank for “${form.title}” is not in the local folder.`);
+  throw conflict(`The blank form for “${form.title}” wasn’t found.`);
 }
 
 /** The blank PDF for a form, exactly as the plan published the edition the map was made for. */
@@ -64,9 +64,9 @@ export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
       `insert into plan_form_edition_check (form_set, form_id, matches, found_sha256, message) values ($1,$2,false,$3,$4)
        on conflict (form_set, form_id) do update set checked_at = now(), matches = false, found_sha256 = excluded.found_sha256, message = excluded.message`,
       [set.key, form.id, found, 'The plan’s current file is not the edition this form was mapped from.']);
-    throw conflict(`${set.plan} has posted a different edition of “${form.title}” than ${form.number || 'the one on record'}. The form is on hold until its field map is updated to the new edition; use the plan’s portal or the plan’s current PDF meanwhile.`);
+    throw conflict(`${set.plan} posted a new edition of “${form.title}” (not ${form.number || 'the one on record'}). The form is on hold until its field map is updated. Meanwhile, use the plan’s portal or current PDF.`);
   }
-  await query(
+  await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
      on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`,
     [set.key, form.id, found, bytes, source]);
@@ -87,7 +87,7 @@ export async function storeBlank(set: FormSet, form: FormDef, bytes: Buffer, by:
   if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw badRequest('That file is not a PDF.');
   const found = sha(bytes);
   if (found !== form.sha256) throw badRequest(`That file is not the edition this form was mapped from (${form.number || form.title}). Download the current blank from the publisher’s page without filling anything in. If the publisher has posted a new edition, the form stays on hold until its field map is updated.`);
-  await query(
+  await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
      on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`, [set.key, form.id, found, bytes, `added by ${by}`]);
   await query(

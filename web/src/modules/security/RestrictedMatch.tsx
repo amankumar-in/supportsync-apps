@@ -17,7 +17,7 @@ export function RestrictedMatch({ id }: { id: string }) {
   const { message } = App.useApp(); const [form] = Form.useForm();
   const q = useQuery({ queryKey: ['restricted-match', id], queryFn: () => act<State>('get_restricted_match', { match_id: id }) });
   const [dialog, setDialog] = useState<'emergency' | 'ask' | null>(null); const [shown, setShown] = useState<Shown | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  const s = q.data; if (q.isError) return <span className="ss-quiet">The ways to open it could not be loaded.</span>; if (!s) return null;
+  const s = q.data; if (q.isError) return <span className="ss-quiet">Access options couldn’t be loaded.</span>; if (!s) return null;
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(null); try { await work(); setDialog(null); await q.refetch(); } catch (e) { if (dialog) setError(text(e)); else void message.error(text(e)); } finally { setBusy(false); } };
   const show = () => run(async () => { setShown(await act<Shown>('show_restricted_match', { match_id: id })); });
   const save = async () => {
@@ -39,9 +39,9 @@ export function RestrictedMatch({ id }: { id: string }) {
         <Form form={form} layout="vertical" initialValues={{ affiliation: s.facility }}>
           {dialog === 'emergency' ? <>
             <Form.Item name="nature" label="Nature of the emergency" rules={[{ required: true, min: 10, message: 'Describe the emergency in at least 10 characters.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
-            <Form.Item name="no_consent" label="Why the member’s written consent cannot be obtained" rules={[{ required: true, min: 5, message: 'Say why the member’s written consent cannot be obtained.' }]}><Input maxLength={500} /></Form.Item>
+            <Form.Item name="no_consent" label="Why the member’s written consent cannot be obtained" rules={[{ required: true, min: 5, message: 'Enter why the member’s written consent can’t be obtained.' }]}><Input maxLength={500} /></Form.Item>
             <Form.Item name="affiliation" label="Your health care facility" rules={[{ required: true, whitespace: true, message: 'Your health care facility is required.' }]}><Input maxLength={200} /></Form.Item>
-            <Alert type="warning" showIcon title={`The privacy officer is told now. Only the entry that matters for this order opens, for ${s.minutes} minutes.`} />
+            <Alert type="warning" showIcon title={`The privacy officer is notified now. Only the entry relevant to this order opens, for ${s.minutes} minutes.`} />
           </> : <Form.Item name="need" label="Reason" rules={[{ required: true, min: 10, message: 'Describe the need in at least 10 characters.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>}
         </Form>
       </Modal>}

@@ -4,10 +4,11 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
-import { decide, onApprovalDecided, recall, submitForApproval, type RequestRow } from '../workflow/approvals.js';
+import { decide, fixApprover, onApprovalDecided, recall, submitForApproval, type RequestRow } from '../workflow/approvals.js';
 
 export const GRANT_PROCESS = 'helper_access';
-const BODY = { steps: [{ label: 'Check the proof and approve', approver: { type: 'supervisor_of_submitter' } }], lockFields: [], noSelfApproval: true };
+const BODY = { steps: [{ label: 'Check the proof and approve', approver: { type: 'supervisor_of_submitter' } }], lockFields: [] };
+fixApprover(GRANT_PROCESS, ['supervisor', 'agency_admin', 'privacy_officer']);
 
 const pending = async (agencyId: string, contactId: string): Promise<RequestRow | null> => (await query<RequestRow>(
   `select r.* from approval_request r join approval_process p on p.id = r.process_id and p.key = $3 where r.agency_id = $1 and r.record_id = $2 and r.status = 'pending'`, [agencyId, contactId, GRANT_PROCESS]))[0] ?? null;

@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, logFailure } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { INTERNAL } from './objects-people.js';
 import { workforceSettings } from './settings.js';
@@ -35,14 +35,19 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 export async function followCalendar(ctx: Ctx, eventIds: string[], quiet = false): Promise<void> {
   if (!eventIds.length) return;
   const entries = await query<Entry & Record<string, unknown>>(`select ${ENTRY} from o_calendar_event where agency_id = $1 and id = any($2::uuid[]) and staff_id is not null and rrule is null and series_id is null and (kind = 'out_of_office' or id in (select calendar_event_id from o_time_off_request where agency_id = $1 and calendar_event_id = any($2::uuid[])))`, [ctx.agency.id, eventIds]);
-  for (const e of entries) {
+  // One entry that cannot be taken over is logged and does not stop the others.
+  const { isSystem } = await import('../workflow/store.js');
+  for (const e of entries) await one(e).catch(logFailure(`Time off could not follow calendar entry ${e.id}`));
+  async function one(e: (typeof entries)[number]): Promise<void> {
     const [r] = await query<Record<string, unknown>>(`select * from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ctx.agency.id, e.id]);
-    const status = statusOf(e); if (!r && status === 'cancelled') continue;
+    const status = statusOf(e); if (!r && status === 'cancelled') return;
     const values = facts(e, ctx.agency.timezone); const decided = ['approved', 'declined'].includes(status);
     const same = r && r.status === status && r.user_id === values.user_id && r.type === values.type && day(r.start_date) === values.start_date && day(r.end_date) === values.end_date && (r.hours === null ? null : Number(r.hours)) === values.hours;
     await askToReschedule(ctx, e, status);
-    if (same) continue;
-    const patch = { ...values, status, ...(r?.status === status ? {} : { decided_by: decided ? e.approved_by ?? ctx.user.id : null, decided_at: decided ? now().toISOString() : null, ...(status === 'pending' ? { decision_note: null } : {}) }), [INTERNAL]: true };
+    if (same) return;
+    const patch = { ...values, status, ...(r?.status === status ? {} : { decided_by: decided ? e.approved_by ?? (isSystem(ctx) ? null : ctx.user.id) : null,
+      // Nobody is named for a decision that the product only found on the calendar.
+      ...(decided && !e.approved_by && isSystem(ctx) ? { decision_note: 'Taken over from the calendar' } : {}), decided_at: decided ? now().toISOString() : null, ...(status === 'pending' ? { decision_note: null } : {}) }), [INTERNAL]: true };
     if (r) await updateRecord(ctx, 'time_off_request', String(r.id), patch, SYS); else await createRecord(ctx, 'time_off_request', { ...patch, calendar_event_id: e.id }, SYS);
     if (status === 'pending' && r?.status !== 'pending' && !quiet) {
       const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, e.staff_id]);

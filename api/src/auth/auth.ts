@@ -1,3 +1,4 @@
+import { logFailure } from '../lib/errors.js';
 import type { BetterAuthPlugin, GenericEndpointContext } from 'better-auth';
 import { sendResetEmail } from './reset-email.js';
 import { now } from '../lib/clock.js';
@@ -6,19 +7,35 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/a
 import { forgetPasswordExpiry, lockedUntil, lockMessage, passwordProblem, rememberPassword } from './passwords.js';
 import { twoFactor } from 'better-auth/plugins';
 import { passkeyPlugin, passkeyBefore, passkeyAfter } from './passkeys.js';
-import { countryOf, recordSignIn } from './events.js';
+import { countryOf, placeOf, recordSignIn } from './events.js';
+import { abroad, afterWrongTry, boundKey, closedByTries, DEVICE_COOKIE, factOf, sessionOpened, switchedOffByTries, tellStaff, worksHere, type Method } from './devices.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { db, query } from '../db/client.js';
+import { createOTP } from '@better-auth/utils/otp';
+import { symmetricDecrypt } from 'better-auth/crypto';
+import { db, query, queryAs } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
 import { env } from '../env.js';
 
-const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')) });
+const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')), place: placeOf(request?.headers) });
+
+// Whose second step a request is about. After a wrong code the answer no longer says it, so it is looked up before.
+const secondStepOf = new WeakMap<Request, string>();
+const SECOND_STEP: Record<string, Method> = { '/two-factor/verify-totp': 'authenticator', '/two-factor/verify-backup-code': 'backup_code', '/two-factor/verify-otp': 'text_code' };
+const SIGN_IN: Record<string, Method> = { '/sign-in/email': 'password', '/passkey/verify-authentication': 'passkey', ...SECOND_STEP };
 
 // The proof a reset was let through with, until the answer says whether the password was changed.
 const recoveries = new Map<string, { userId: string; id: string; channel: string }>();
 
 /** The code of a reset link, wherever it stands: Better Auth takes it from the address too, so a check that reads only the body is walked around. */
 export const resetToken = (ctx: { body?: unknown; query?: unknown }): string | null => { const from = (x: unknown) => { const t = (x as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t ? t : null; }; return from(ctx.body) ?? from(ctx.query); };
+
+/** Whether a code is the one the person's authenticator app shows now. */
+async function appCode(context: { secretConfig: Parameters<typeof symmetricDecrypt>[0]['key'] }, userId: string, code: string): Promise<boolean> {
+  const [own] = await queryAs<{ secret: string }>('sign-in', `select secret from two_factor where user_id = $1`, [userId]); if (!own) return false;
+  return createOTP(await symmetricDecrypt({ key: context.secretConfig, data: own.secret }), { period: 30, digits: 6 }).verify(code);
+}
+
+const ABROAD = { code: 'OUTSIDE_US', message: 'Your agency allows sign-in only from the United States.' };
 
 /** One line in the sign-in history for a password or code, and, when a member's code is still to come, the note the code page reads. */
 async function noteSignIn(ctx: GenericEndpointContext): Promise<void> {
@@ -28,6 +45,7 @@ async function noteSignIn(ctx: GenericEndpointContext): Promise<void> {
   const session = ctx.context.newSession;
   const secondStep = !failed && returned && typeof returned === 'object' && 'twoFactorRedirect' in (returned as object);
   const found = secondStep && body.email ? await ctx.context.internalAdapter.findUserByEmail(body.email.trim().toLowerCase()) : null;
+  const whose = session?.user.id ?? found?.user.id ?? (ctx.request ? secondStepOf.get(ctx.request) : null) ?? null;
   // Said only here, after the password was right, so that it tells nobody whether an account exists. A member or a helper is texted a
   // code and has this note with the days a device may be remembered; staff use their authenticator and have none.
   if (ctx.path === '/sign-in/email' && !failed) {
@@ -37,9 +55,10 @@ async function noteSignIn(ctx: GenericEndpointContext): Promise<void> {
     } else ctx.setCookie('ss_remember_days', '', { path: '/', maxAge: 0 });
   }
   await recordSignIn({
-    email: body.email ?? session?.user.email ?? null, userId: session?.user.id ?? found?.user.id ?? null, ...visitor(ctx.request),
-    outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: ctx.path === '/sign-in/email' ? 'password' : ctx.path.endsWith('backup-code') ? 'backup_code' : ctx.path.endsWith('otp') ? 'text_code' : 'authenticator',
+    email: body.email ?? session?.user.email ?? null, userId: whose, ...visitor(ctx.request),
+    outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: SIGN_IN[ctx.path]!,
   }).catch(() => undefined);
+  if (failed) { const id = whose ?? (body.email ? (await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [body.email.trim()]))[0]?.id : null); if (id) await afterWrongTry(id, SIGN_IN[ctx.path]!, visitor(ctx.request)).catch(logFailure('A notice about wrong tries could not be made')); }
 }
 
 export const auth = betterAuth({
@@ -87,8 +106,24 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       const body = (ctx.body ?? {}) as { email?: string; newPassword?: string };
       await passkeyBefore(ctx);
+      const step2 = SECOND_STEP[ctx.path];
+      if (step2 && ctx.request) {
+        const id = await ctx.getSignedCookie(ctx.context.createAuthCookie('two_factor').name, ctx.context.secret); const userId = id ? (await ctx.context.internalAdapter.findVerificationValue(id))?.value : null;
+        if (userId) {
+          secondStepOf.set(ctx.request, userId);
+          if (await switchedOffByTries(userId, step2)) throw new APIError('FORBIDDEN', { code: 'METHOD_OFF', message: step2 === 'backup_code' ? 'Your backup codes stopped working after too many wrong tries. Ask your administrator for help.' : 'Your authenticator app stopped working after too many wrong tries. Use a backup code, or ask your administrator for help.' });
+          if (await closedByTries(userId, step2)) throw new APIError('FORBIDDEN', { code: 'METHOD_OFF', message: 'Too many wrong codes. Wait 15 minutes, or use another way to sign in.' });
+          if (await abroad(userId, visitor(ctx.request))) throw new APIError('FORBIDDEN', ABROAD);
+          // No device of staff is remembered in place of the second step (PLAT-108).
+          if (await worksHere(userId) && ctx.body) (ctx.body as { trustDevice?: boolean }).trustDevice = false;
+        }
+      }
+      if (ctx.path === '/sign-out') { const s = await getSessionFromCtx(ctx).catch(() => null); if (s) await recordSignIn({ email: s.user.email, userId: s.user.id, ...visitor(ctx.request), outcome: 'signed_out', method: 'sign_out' }).catch(logFailure('A sign-out could not be recorded')); return; }
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
+        const [who] = until ? [] : await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [body.email.trim()]);
+        if (who && (await switchedOffByTries(who.id, 'password'))) throw new APIError('FORBIDDEN', { code: 'METHOD_OFF', message: 'This password stopped working after too many wrong tries. Set a new password to sign in.' });
+        if (who && (await abroad(who.id, visitor(ctx.request)))) throw new APIError('FORBIDDEN', ABROAD);
         if (!until) {
           // Whether a member's password takes the second step is decided here, just before Better Auth reads the flag.
           const found = await ctx.context.internalAdapter.findUserByEmail(body.email.trim().toLowerCase(), { includeAccounts: true });
@@ -123,6 +158,10 @@ export const auth = betterAuth({
           const found = await recovery.checkCode(userId, (ctx.body as { code?: unknown } | undefined)?.code);
           if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask for a new code, or call your care team.' });
           recoveries.set(link, { userId, ...found });
+        } else if (userId && (await recovery.isStaff(userId))) {
+          const found = await recovery.staffProof(userId, link, (ctx.body as { code?: unknown } | undefined)?.code, (code) => appCode(ctx.context, userId, code));
+          if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask your administrator for a new code.' });
+          recoveries.set(link, { userId, ...found });
         }
       }
       // Kept before it is replaced. If the change then fails, the entry is only the password still in use.
@@ -130,6 +169,18 @@ export const auth = betterAuth({
     }),
     after: createAuthMiddleware(async (ctx) => {
       await passkeyAfter(ctx, visitor(ctx.request));
+      // An account is made for somebody by an invitation or by an administrator: that signs nobody in.
+      if (ctx.path === '/sign-up/email') { if (ctx.context.newSession) await ctx.context.internalAdapter.deleteSession(ctx.context.newSession.session.token); return; }
+      const opened = ctx.context.newSession;
+      if (opened && !(ctx.context.returned instanceof Error)) {
+        // A session made anew (after a new password, or when the second step is turned on) was opened the way the one before it was.
+        const was = ctx.context.session?.session.id; const before = SIGN_IN[ctx.path] || !was ? null : await factOf(was); const method = SIGN_IN[ctx.path] ?? before?.method ?? 'password';
+        const bound = ctx.path === '/passkey/verify-authentication' ? await boundKey((ctx.body as { response?: { id?: string } } | undefined)?.response?.id) : before?.key_bound ?? null;
+        const cookie = (await ctx.getSignedCookie(DEVICE_COOKIE, ctx.context.secret)) || null; const value = await sessionOpened({ id: opened.session.id, userId: opened.user.id }, method, visitor(ctx.request), cookie, bound);
+        if (value) await ctx.setSignedCookie(DEVICE_COOKIE, value, ctx.context.secret, { path: '/', maxAge: 400 * 86_400, httpOnly: true, sameSite: 'lax', secure: env.BETTER_AUTH_URL.startsWith('https:') });
+        if (method === 'backup_code' && (await worksHere(opened.user.id))) await tellStaff(opened.user.id, 'Signed in with a backup code', 'A backup code was used to sign in to your account', visitor(ctx.request));
+        if (ctx.path === '/two-factor/verify-totp' && was) await tellStaff(opened.user.id, 'Set up an authenticator app', 'An authenticator app was added to your account', visitor(ctx.request));
+      }
       if (ctx.path === '/reset-password') {
         const token = resetToken(ctx); const proof = token ? recoveries.get(token) : undefined;
         if (proof && !(ctx.context.returned instanceof Error)) { recoveries.delete(token!); await (await import('../modules/portal/recovery.js')).recovered(proof.userId, proof).catch((error: unknown) => console.error('A recovery could not be recorded', error)); }
@@ -139,8 +190,8 @@ export const auth = betterAuth({
         const step = await import('../modules/portal/second-step.js'); const userId = ctx.context.newSession.user.id; const { days } = await step.secondStepRules(userId);
         if (days > 0) await ctx.setSignedCookie(step.REMEMBER_COOKIE, step.rememberValue(userId, days), ctx.context.secret, { path: '/', maxAge: days * 86_400, httpOnly: true, sameSite: 'lax', secure: env.BETTER_AUTH_URL.startsWith('https:') });
       }
-      // A password sign-in is noted by the plugin below, which runs after the second step has had its say.
-      if (['/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp'].includes(ctx.path)) await noteSignIn(ctx);
+      // A password sign-in is noted by the plugin above, which runs after the second step has had its say.
+      if (SECOND_STEP[ctx.path]) await noteSignIn(ctx);
     }),
   },
   // Behind Cloudflare and Coolify's proxy the visitor's address arrives in these headers.

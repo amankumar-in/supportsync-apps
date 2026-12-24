@@ -1,5 +1,6 @@
 // What the funding screens do beyond plain records: grant status moves, deliverable tasks, linking services,
 // the possible-duplicate-funding check, budget figures and settings.
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { dayIn } from '../../../lib/agency-date.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -19,7 +20,7 @@ import {
 } from './rules.js';
 
 export function assertFunding(ctx: Ctx, permission?: string): void {
-  if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access funding.');
+  if (isTrainee(ctx)) throw forbidden('Trainees can’t access funding.');
   if (permission && !ctx.can(permission)) throw forbidden();
 }
 export const todayIn = dayIn;
@@ -80,7 +81,7 @@ export async function changeGrantStatus(ctx: Ctx, grantId: string, to: GrantStat
   const grant = await getRecord(ctx, 'grant', grantId);
   const from = String(grant.status) as GrantStatus;
   if (from === to) return grant;
-  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant stays closed.' : `A grant can’t move from ${from} to ${to}.`);
+  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant can’t be reopened.' : `A grant can’t move from ${from} to ${to}.`);
   if (['withdrawn', 'declined'].includes(to) && !reason?.trim()) throw badRequest('Reason is required.');
   if (to === 'active' && from === 'closing' && !reason?.trim()) throw badRequest('Reason is required to reactivate a grant in close-out.');
   const patch: Record<string, unknown> = { status: to, status_reason: reason?.trim() || null };

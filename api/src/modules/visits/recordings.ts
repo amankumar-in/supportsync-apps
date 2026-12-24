@@ -2,6 +2,8 @@
 // Sound and words are sealed with the agency's own key (capture.ts) and follow the access rules of the member, the case and the note.
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
+import { isTrainee } from '../../platform/staff-roles.js';
+import { logSpeech } from './speech-log.js';
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { query, transaction } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -25,7 +27,7 @@ interface Recording {
   transcript_status: string | null; transcript_error: string | null; capture_id: string | null; sealed: boolean; audio_deleted_at: Date | null; deleted_at: Date | null;
 }
 const COLUMNS = `r.id, r.visit_id, r.agency_id, r.mime, r.size, r.seconds, r.started_at, r.recorded_by, r.recorded_by_name, r.consents, r.created_at, r.transcript_status, r.transcript_error, r.capture_id, r.sealed, r.audio_deleted_at, r.deleted_at`;
-const may = (ctx: Ctx, key: (typeof NEVER_TRAINEE)[number]) => ctx.can(key) && !(ctx.role.key === 'trainee' && NEVER_TRAINEE.includes(key));
+const may = (ctx: Ctx, key: (typeof NEVER_TRAINEE)[number]) => ctx.can(key) && !(isTrainee(ctx) && NEVER_TRAINEE.includes(key));
 const trail = (ctx: Ctx, visit: Pick<VisitRow, 'event_id'>, action: string, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: `visit.${action}`, object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary, ip: ctx.ip, userAgent: ctx.userAgent });
 
 /** Whether this person may open what the session belongs to: the member, and the note when it is written. */
@@ -58,7 +60,7 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only an audio recording can be saved.');
   const run = input.captureId ? await captureOf(visit.id, input.captureId) : (await capturesOf(visit.id)).at(-1) ?? null;
   if (!run?.consents.length) throw badRequest('No recording with everyone’s consent was started in this visit, so nothing can be saved.');
-  if (run.withdrawn?.choice === 'delete') { await writeLog(visit, { kind: 'recording_discarded', label: ctx.user.name, userId: ctx.user.id, detail: { reason: 'agreement taken back' } }); return { id: null, discarded: true }; }
+  if (run.withdrawn?.choice === 'delete') { await writeLog(visit, { kind: 'recording_discarded', label: ctx.user.name, userId: ctx.user.id, detail: { reason: 'consent withdrawn' } }); return { id: null, discarded: true }; }
   const [row] = await query<{ id: string }>(
     `insert into visit_recording (visit_id, agency_id, mime, bytes, size, seconds, started_at, recorded_by, recorded_by_name, consents, created_at, capture_id, sealed) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true) returning id`,
     [visit.id, ctx.agency.id, input.mime.slice(0, 60), await sealBytes(ctx.agency.id, input.audio), input.audio.length, input.seconds, run.started_at, ctx.user.id, ctx.user.name, JSON.stringify(run.consents), now(), run.id]);
@@ -75,7 +77,7 @@ export async function settleWithdrawn(visit: VisitRow, captureId: string, choice
   if (!done) throw conflict('This was already answered.');
   if (choice === 'delete') {
     await query(`delete from visit_caption where visit_id = $1 and capture_id = $2`, [visit.id, captureId]);
-    for (const r of await query<{ id: string }>(`select id from visit_recording where visit_id = $1 and capture_id = $2 and deleted_at is null`, [visit.id, captureId])) await wipe(r.id, 'all', who.id, 'The member took back their agreement');
+    for (const r of await query<{ id: string }>(`select id from visit_recording where visit_id = $1 and capture_id = $2 and deleted_at is null`, [visit.id, captureId])) await wipe(r.id, 'all', who.id, 'The member withdrew recording consent');
   }
   await writeLog(visit, { kind: choice === 'delete' ? 'withdrawn_deleted' : 'withdrawn_kept', label: who.name, userId: who.id });
   await audit({ agencyId: visit.agency_id, userId: who.id, userName: who.name, action: 'visit.recording_withdrawn', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary: choice === 'delete' ? 'Consent withdrawn: the part already recorded was deleted' : 'Consent withdrawn: the part already recorded is kept', ip: 'visit' });
@@ -124,12 +126,14 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   const [claimed] = await query<{ bytes: Buffer }>(`update visit_recording set transcript_status = 'running', transcript_error = null where id = $1 and coalesce(transcript_status, '') <> 'running' returning bytes`, [rec.id]);
   if (!claimed) throw badRequest('A transcript is already being made.');
   const user = { id: ctx.user.id, name: ctx.user.name };
+  // Each use of a speech model is in the AI activity log and counted by feature, like every other AI call (TELE-252).
+  await logSpeech(ctx.agency.id, user.id, ctx.role.key, 'transcription', adapter.label);
   // A long recording takes minutes on a small GPU, so the work goes on after this answer; the screen asks again.
   const work = (async () => {
     try {
       const audio = rec.sealed ? await openBytes(rec.agency_id, claimed.bytes) : claimed.bytes;
       const made = await adapter.transcribe(audio, rec.mime, rec.seconds, { vocabulary: settings.capture.vocabulary, language: settings.speechLanguage });
-      if (!made.length) throw new Error('No speech was heard in this recording. Listen to it, or write the note by hand.');
+      if (!made.length) throw new Error('No speech was detected in this recording. Listen to it, or write the note yourself.');
       const run = await runOf(rec);
       const segments = adapter.test ? named(made, run) : withSpeakers(made, run ? await linesOf(visit, run) : []);
       const [still] = await query(`select 1 from visit_recording where id = $1 and deleted_at is null`, [rec.id]); if (!still) return;
@@ -264,7 +268,7 @@ async function putInNote(ctx: Ctx, id: string, block: string) {
 export async function transcriptToNote(ctx: Ctx, id: string, recordingId: string) {
   const { rec } = await reach(ctx, id, recordingId); const words = await wordsOf(rec.agency_id, rec.id);
   if (!words?.segments.length) throw badRequest('This recording has no transcript yet.');
-  const heading = words.source === 'simulator' ? 'Transcript (simulated, not from the recording)' : 'Transcript (machine-made, check against the recording)';
+  const heading = words.source === 'simulator' ? 'Transcript (simulated, not from the recording)' : 'Automated transcript. Check it against the recording.';
   return putInNote(ctx, id, `${heading}\n${words.segments.map((s) => (s.speaker ? `${s.speaker}: ${s.text}` : s.text)).join('\n')}`);
 }
 /** What was heard live while the visit was being recorded. */
@@ -278,7 +282,7 @@ export async function liveTranscript(ctx: Ctx, id: string) {
 export async function liveTranscriptToNote(ctx: Ctx, id: string) {
   const { lines } = await liveTranscript(ctx, id);
   if (!lines.length) throw badRequest('This visit has no live transcript.');
-  return putInNote(ctx, id, `Live transcript (machine-made, check before signing)\n${lines.map((l) => `${l.speaker}: ${l.text}`).join('\n')}`);
+  return putInNote(ctx, id, `Automated live transcript. Check before signing. ${lines.map((l) => `${l.speaker}: ${l.text}`).join('\n')}`);
 }
 export async function deleteLiveTranscript(ctx: Ctx, id: string, reason: string) {
   const { visit } = await hostVisit(ctx, id);
@@ -328,7 +332,7 @@ export async function deleteRecording(ctx: Ctx, id: string, recordingId: string,
   const holds = await holdsOf(visit); if (holds.length) throw conflict(sayHeld(ctx, holds));
   await wipe(rec.id, part, ctx.user.id, reason.trim());
   await writeLog(visit, { kind: part === 'transcript' ? 'transcript_deleted' : 'recording_deleted', label: ctx.user.name, userId: ctx.user.id, detail: { part, reason: reason.trim().slice(0, 300) } });
-  await trail(ctx, visit, 'recording_deleted', `Deleted ${{ all: 'a session recording and its transcript', audio: 'the sound of a session recording', transcript: 'a session transcript' }[part]}: ${reason.trim()}`);
+  await trail(ctx, visit, 'recording_deleted', `Deleted ${{ all: 'a session recording and its transcript', audio: 'the audio of a session recording', transcript: 'a session transcript' }[part]}: ${reason.trim()}`);
   return recordings(ctx, id);
 }
 
@@ -380,7 +384,7 @@ export async function storage(ctx: Ctx) {
       where r.agency_id = $1 and r.deleted_at is null`, [ctx.agency.id]));
   // A total of one member's recordings would say in which restricted program that member is.
   const alone = (r: (typeof rows)[number]) => r.tagged && new Set(rows.filter((x) => x.program === r.program).map((x) => x.member_id)).size < 2;
-  const AGES: Array<[string, number]> = [['Up to 30 days', 30], ['31 to 90 days', 90], ['91 to 365 days', 365], ['More than a year', Infinity]];
+  const AGES: Array<[string, number]> = [['Up to 30 days', 30], ['31 to 90 days', 90], ['91 to 365 days', 365], ['Over 1 year', Infinity]];
   const group = (key: (r: (typeof rows)[number]) => string) => { const m = new Map<string, { label: string; count: number; bytes: number }>(); for (const r of rows) { const k = key(r); const g = m.get(k) ?? { label: k, count: 0, bytes: 0 }; g.count++; if (r.audio) g.bytes += r.size; m.set(k, g); } return [...m.values()]; };
   const due = (r: (typeof rows)[number], what: 'audio' | 'transcript') => { const d = dueAt(keepRule(rules, what, r.program, r.type), new Date(r.created_at), r.signed_at && ['signed', 'amended'].includes(String(r.status)) ? new Date(r.signed_at) : null); return Boolean(d && d <= soon); };
   const age = (r: (typeof rows)[number]) => AGES.find(([, days]) => now().getTime() - new Date(r.created_at).getTime() <= days * 86_400_000)![0];

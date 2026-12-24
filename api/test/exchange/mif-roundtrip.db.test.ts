@@ -45,6 +45,13 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
   const rowsOf = (fileId: string) => db.query<Record<string, any>>(`select * from exchange_file_row where file_id = $1 order by row_index`, [fileId]);
   const receive = (name: string, data: Buffer, as: Ctx = intake) => inbound.receiveInbound(as, { kind: 'MIF', payerId: payer.id, fileName: name, data, source: 'upload' });
 
+  /** Rows with wrong values wait; the person says to take them in without those values, and applies the file. */
+  const takeIn = async (as: Ctx, fileId: string) => {
+    const held = (await rowsOf(fileId)).filter((r) => r.match_status === 'review' && r.fits); await import('../../src/modules/exchange/queue.js');
+    if (held.length) expect(await (await import('../../src/platform/actions.js')).runAction(as, 'take_in_plan_file_rows', { row_ids: held.map((r) => r.id) })).toMatchObject({ failed: [] });
+    return inbound.applyInbound(as, fileId, { acknowledgeNotConfirmed: true });
+  };
+
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:4310', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'zzfresh-mif-')) });
     await import('../../src/objects/index.js');
@@ -88,7 +95,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const rows = await rowsOf(file.id);
     const byName = (first: string) => rows.filter((r) => r.raw['Member First Name'] === first);
     // Elena is on the file twice: the first row is used, the second kept and not applied.
-    expect(byName('Elena').map((r) => r.match_status)).toEqual(['new', 'skipped']);
+    expect(byName('Elena').map((r) => [r.match_status, r.fits])).toEqual([['review', 'new'], ['skipped', null]]);
     expect(byName('Elena')[1]!.problems.some((p: { code: string }) => p.code === 'repeated')).toBe(true);
     expect(byName('Nocin')[0]!.match_status).toBe('invalid');
     expect(byName('Badrow')[0]!.match_status).toBe('invalid');
@@ -99,7 +106,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
   });
 
   it('applying puts the plan’s data on the member record: languages, sex, state, race code as sent, primary care clinic', async () => {
-    const outcome = await inbound.applyInbound(intake, novId, { acknowledgeNotConfirmed: true });
+    const outcome = await takeIn(intake, novId);
     expect(outcome.summary.failed).toBe(0);
     const alma = await member('Alma');
     expect(alma).toMatchObject({ spoken_language: 'spanish', written_language: 'english', sex_at_birth: 'F', state: 'CA', zip: '93454', plan_race_code: '7', cin: '91000001A' });
@@ -133,7 +140,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const referrals = await recordsOf('o_referral', felix.id);
     expect(referrals.map((r) => r.id)).toEqual([hospitalReferral.id]);
     expect(referrals[0]).toMatchObject({ payer_id: payer.id, person_cin: '91000006F' });
-    const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files'`, [admin.agency.id]);
+    const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files' and subject not like '% plan file EXF-%'`, [admin.agency.id]); // work on the file itself stays with whoever applied it
     expect(tasks.length).toBeGreaterThan(0);
     expect(tasks.filter((t) => t.assignee_id === admin.user.id)).toEqual([]);
     expect(tasks.every((t) => t.assignee_id !== null)).toBe(true);
@@ -216,10 +223,12 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(change('Bruno')).toBe('same'); // New → Continuing only
     expect(change('Alma')).toBe('changed');
     expect(change('Carmen')).toBe('changed'); // Termed is a change
-    await inbound.applyInbound(intake, file.id, { acknowledgeNotConfirmed: true });
+    await takeIn(intake, file.id);
+    // The move is not written over what is on the record: a person decides, and the address is one decision.
+    const alma = await member('Alma'); expect(alma).toMatchObject({ street: '101 Fictional Ave' }); const { runAction } = await import('../../src/platform/actions.js');
+    const { members } = await runAction(admin, 'list_plan_file_values', { member_id: alma.id }) as any; expect(members[0].values.map((v: any) => v.part).sort()).toEqual(expect.arrayContaining(['address', 'phone']));
+    await runAction(admin, 'decide_plan_file_values', { take: members[0].values.map((v: any) => v.id) });
     expect(await member('Alma')).toMatchObject({ street: '800 Moved Fictional Blvd', city: 'Lompoc', phone: '+18055550901' });
-    const [task] = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where agency_id = $1 and subject like 'Plan reports new contact details for ZZFRESH, Alma%'`, [admin.agency.id]);
-    expect(task!.description).toContain('101 Fictional Ave → 800 Moved Fictional Blvd');
     expect(await db.query(`select 1 from o_task where agency_id = $1 and subject like '%ZZFRESH, Carmen%Termed%'`, [admin.agency.id])).toHaveLength(1);
   });
 
@@ -246,7 +255,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const row = text.find((l) => l.startsWith('91000003C'))!.replace(/91000003C/g, '91000077Z').replace(/Carmen/g, 'Petra').replace('metformin 500mg; lisinopril 10mg', 'None on file').replace('ZZ Dr. Fictional Prescriber', 'None on file');
     void cols;
     const { file } = await receive('ZZFRESH_placeholder_test.csv', Buffer.from([header, row].join('\n') + '\n'), admin);
-    await inbound.applyInbound(admin, file.id, { acknowledgeNotConfirmed: true });
+    await takeIn(admin, file.id);
     const petra = await member('Petra');
     expect(await recordsOf('o_medication', petra.id)).toEqual([]);
     const team = await recordsOf('o_care_team_member', petra.id);
@@ -293,6 +302,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const { file } = await receive('ZZFRESH_review_rows.csv', Buffer.from([lines[0], ...rows].join('\n') + '\n'), admin);
     const stored = await rowsOf(file.id);
     expect(stored.find((r) => r.raw['Member First Name'] === 'Rex')!.match_status).toBe('review');
+    await (await import('../../src/platform/actions.js')).runAction(admin, 'take_in_plan_file_rows', { row_ids: stored.filter((r) => r.fits && r.raw['Member First Name'] !== 'Rex').map((r) => r.id) });
     await inbound.applyInbound(admin, file.id, { acknowledgeNotConfirmed: true });
     const saul = await member('Saul');
     expect(await recordsOf('o_transition_event', saul.id)).toEqual([]);

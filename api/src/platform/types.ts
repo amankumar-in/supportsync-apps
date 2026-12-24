@@ -8,6 +8,7 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags'
   | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
+export type FieldDisplay = 'rating' | 'duration' | 'masked' | 'address' | 'file';
 export interface FieldDef {
   key: string;
   label: string;
@@ -45,8 +46,12 @@ export interface FieldDef {
   wholeFile?: boolean;
   /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
   privateOf?: string;
+  /** Part of an address that nobody reads on the record while it is confidential: the yes/no field that says so, or 'household' for somebody who lives with the member (platform/confidential-address.ts). */
+  apart?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
+  /** Read-only on the page of this agency (page layout). Only what a person sends from a form is refused; steps of the product still set it. */
+  locked?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
   ownControl?: boolean;
   /** The default is only for a person entering the record, never for one the software makes on their behalf. */
@@ -77,10 +82,16 @@ export interface FieldDef {
   after?: string;
   /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
   dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Records offered in the picker: those whose field `key` holds the answer to the field `from` of this form (a person's own certificates). */
+  offers?: { key: string; from: string };
   /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
   access?: Record<string, 'hidden' | 'read'>;
-  /** A number shown as stars, or as hours and minutes. */
-  display?: 'rating' | 'duration';
+  /** Another way to enter and show the same kind of value: a number as stars or as hours and minutes, a text of which only the end is shown, a long text as an address, a link to a document as a file. */
+  display?: FieldDisplay;
+  /** What is said when a text does not have its form. */
+  patternMessage?: string;
+  /** Protected by the rules of restricted records: only people approved for this kind see the value, one record at a time and with a reason (platform/shown-values.ts). */
+  kind?: string;
   /** Numbers given one after the other when a record is added. */
   numbering?: { prefix?: string; digits?: number };
   /** Worked out from other fields when it is read (platform/formula.ts), so it is never out of date. */
@@ -99,6 +110,9 @@ export interface SectionDef {
   columns?: 1 | 2 | 3 | 4;
   fields: string[];
   collapsed?: boolean;
+  /** Fields of this section that a person must fill in, and fields that a person only reads on this page (what the product fills in still arrives). */
+  required?: string[];
+  locked?: string[];
 }
 
 export interface RelatedDef {
@@ -128,6 +142,8 @@ export interface HookContext {
   userName: string;
   /** True when a system process (an import, a migration, the case engine) saves, not a person's screen. */
   system?: boolean;
+  /** Whether the person saving has a named permission. */
+  can: (permission: string) => boolean;
   /** Run SQL inside the same transaction as the save. */
   query: <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 }
@@ -218,12 +234,24 @@ export interface PicklistOption {
   label: string;
   color?: string;
   active?: boolean;
+  /** Left out of the lists people choose from, and still valid (`hidden-options.ts`). */
+  hidden?: boolean;
+  /** What a reason means in plain words, shown beside it to the person who works on it. */
+  tells?: string;
+  /** A program added in the console after the agency made the list its own: it joins the end of that list. */
+  added?: boolean;
   /** A value the agency added to a billing list: the built-in value that rules and reports treat it as. */
   counts_as?: string;
+  /** A small picture shown with the value (task types). */
+  icon?: string;
   /** For stage lists: this value ends the process (won/lost/closed). */
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
   pipelines?: string[];
+  /** For stage lists: the stages a record may go to from here. Any when empty. */
+  moves_to?: string[];
+  /** For sub-statuses of a case: the stage of the case in which the value can be chosen. Any when empty. */
+  in_stage?: string | null;
   /** For stage lists: a closed value that was won or lost. */
   outcome?: 'won' | 'lost' | null;
   /** Chance of winning in this stage, 0 to 100, and where it counts in the forecast. */

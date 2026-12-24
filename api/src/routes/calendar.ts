@@ -1,6 +1,8 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -32,13 +34,14 @@ import { buildIcs } from '../modules/scheduling/ics.js';
 import { toIcsEvent } from '../modules/scheduling/notify.js';
 import { assertCanImport, eventIcs, feedIcs, feedUrl, importIcs, refreshSubscription, resetFeedToken } from '../modules/scheduling/interop.js';
 import { startSchedulingJobs } from '../modules/scheduling/jobs.js';
+import { referrerStatusPage } from '../modules/intake/referrer-status.js';
 import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents, memberAppointments, missingNotes, nextAvailable, parseRange, pendingRequests, searchEvents, trash } from '../modules/scheduling/queries.js';
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
-const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
+const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
 const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
@@ -99,7 +102,7 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
   // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
-  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. You need permission to manage other people’s calendars to change theirs.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -112,7 +115,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const [types, resources, staff, sites] = await Promise.all([
       query(`select id, name, color, description, default_duration, modalities, default_location_type, service_code, place_of_service, buffer_before, buffer_after, telehealth_allowed, group_allowed, capacity, requires_authorization, intake_form, min_notice_minutes, max_advance_days, slot_increment, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, online_bookable, default_reminders, note_type from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [ctx.agency.id]),
       query(`select id, name, type, site_id, capacity, features, color, allow_double_booking from o_schedule_resource where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by type, name`, [ctx.agency.id]),
-      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
+      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, p.specialties, p.populations, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       query(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]),
     ]);
     // Everyone gets a personal calendar the first time the calendar is opened, so teammates can be added to the side panel.
@@ -165,7 +168,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
       participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),
       agency_statuses: z.array(z.object({ key: z.string().max(60).optional(), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().default(null), base: z.enum(STATUS_BASES), active: z.boolean().default(true) })).max(30),
-      week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), type_color_style: z.enum(['fill', 'outline']), offer_expires_hours: z.number().min(1).max(720).nullable(), feed_refresh_minutes: z.number().int().min(15).max(1440), search_scope: z.enum(['own', 'team', 'agency']), feedback_after_visit: z.boolean(), check_in_details: z.boolean(),
+      week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), type_color_style: z.enum(['fill', 'outline']), offer_expires_hours: z.number().min(1).max(720).nullable(), feed_refresh_minutes: z.number().int().min(15).max(1440), sync_minutes: z.number().int().min(2).max(60), search_scope: z.enum(['own', 'team', 'agency']), feedback_after_visit: z.boolean(), check_in_details: z.boolean(),
       contact_from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), contact_to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       status_rules: z.record(z.string(), z.array(z.string()).max(10)), status_labels: z.array(z.object({ value: z.string().max(40), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().optional() })).max(12),
     }).partial().parse(request.body);
@@ -251,7 +254,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/calendar/calendars/:id/export.ics', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
     const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]));
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -295,7 +298,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if ((await getEvent(ctx, ref.id, null)).event.access !== 'details') throw notFound('Calendar entry');
     const [messages, reminders] = await Promise.all([
       query(`select id, channel, kind, status, subject, send_after, created_at, sent_at, error, (member_id is not null) as to_member from outbox_message where agency_id = $1 and related_event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
-      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
+      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 and ($3::text is null or occurrence = $3) order by created_at desc limit 200`, [ctx.agency.id, ref.id, ref.occurrence ?? null]),
     ]);
     return { messages, reminders };
   });
@@ -304,7 +307,8 @@ export async function calendarRoutes(app: FastifyInstance) {
     const q = request.query as Record<string, string | undefined>;
     const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
-    assertCan(ctx, 'data.export');
+    if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
+    assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });
@@ -582,7 +586,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const { event } = await getEvent(ctx, ref.id, null);
     if (!event.can_edit) throw forbidden('You can see this entry but not change it.');
     const row = (await loadEventRow(ctx.agency.id, ref.id))!;
-    if (row.rrule) throw badRequest('Open the single occurrence to ask for its confirmation.');
+    if (row.rrule) throw badRequest('Open a single appointment in the series to request confirmation.');
     return requestConfirmation(ctx, row, body.channel);
   });
   app.post('/api/calendar/undo', async (request) => {
@@ -708,7 +712,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // A link for one person changes nothing on the page: whoever books meetings may hand one out.
     assertCan(ctx, 'booking_page.view'); assertCan(ctx, 'calendar_event.create');
-    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
+    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish() }).parse(request.body ?? {});
     reply.code(201);
     return createBookingLink(ctx, request.params.id, body);
   });
@@ -774,6 +778,14 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/feedback/:token', async (request) => {
     limit(request, 'appt-write', 12, 10 * 60_000);
     return giveFeedback(request.params.token, z.object({ rating: z.number().int().min(1).max(5), comment: z.string().max(1000).nullable(), language: z.enum(['en', 'es']) }).parse(request.body));
+  });
+  // Where a referral stands, for the person who referred, from the link in the email.
+  app.get<{ Params: { token: string } }>('/api/public/referral-status/:token', async (request) => { limit(request, 'appt-read', 60, 60_000); return referrerStatusPage(request.params.token); });
+  // An outside guest's answer, from the link in the invitation.
+  app.get<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => { limit(request, 'appt-read', 60, 60_000); return guestInvitation(request.params.id, request.params.key); });
+  app.post<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => {
+    limit(request, 'appt-write', 12, 10 * 60_000);
+    return answerInvitation(request.params.id, request.params.key, z.object({ response: z.enum(['yes', 'no', 'maybe']), note: z.string().max(500).nullish(), proposed_start: instant.nullish() }).parse(request.body));
   });
   app.get<{ Params: { token: string } }>('/api/public/appointment/:token', async (request) => { limit(request, 'appt-read', 60, 60_000); return publicAppointmentView(request.params.token); });
   app.get<{ Params: { token: string } }>('/api/public/appointment/:token/slots', async (request) => { limit(request, 'appt-read', 60, 60_000); return publicRescheduleSlots(request.params.token, request.query as { from?: string; to?: string }); });

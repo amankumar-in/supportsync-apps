@@ -2,6 +2,7 @@
 // staff screen and by the member's join page alike.
 import { startSpeechCapture, type SpeechCapture } from './speechCapture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { markActivity } from '../../lib/activity';
 import type { LocalMedia } from './devices';
 import { Live, type LiveStatus, type Msg } from './live';
 import { Mesh, type IceServer, type PeerMedia, type Quality } from './mesh';
@@ -40,6 +41,8 @@ export interface Closing { next: { start: string; timeZone: string; video: boole
 
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
   const [status, setStatus] = useState<RoomStatus>('connecting');
+  // Somebody in a call is there, also without touching a key: the screen does not lock under a visit.
+  useEffect(() => { if (status !== 'in') return; const t = window.setInterval(markActivity, 30_000); return () => window.clearInterval(t); }, [status]);
   const [link, setLink] = useState<LiveStatus>('connecting');
   const [me, setMe] = useState<{ id: string; name: string; role: Role; guestRole: string | null }>({ id: seatId, name: '', role: 'member', guestRole: null });
   const [peers, setPeers] = useState<PeerInfo[]>([]);
@@ -48,7 +51,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [unread, setUnread] = useState(0);
   const [waitingMessage, setWaitingMessage] = useState('');
   const [staffMessages, setStaffMessages] = useState<Array<{ id: number; from: string; text: string }>>([]);
-  const [spotlight, setSpotlight] = useState<string | null>(null);
+  const [spotlight, setSpotlight] = useState<string | null>(null); const [hideList, setHideList] = useState(false);
   const [board, setBoard] = useState<BoardState>({ open: false, everyone: false, strokes: [] });
   const [breakout, setBreakout] = useState<BreakoutState>({ active: false, mine: null });
   const [recording, setRecording] = useState<RecordingState>(() => recordingOf({}));
@@ -99,7 +102,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'welcome': {
           const you = msg.you as { id: string; name: string; role: Role; guestRole: string | null };
           setMe(you); setLocked(msg.locked === true); setCapacity(Number(msg.maxParticipants ?? 6));
-          if (msg.recording) setRecording(recordingOf(msg.recording as Record<string, unknown>)); setPrivate(msg.private === true); setSavesChat(msg.saveChat === true); setDropped(null);
+          if (msg.recording) setRecording(recordingOf(msg.recording as Record<string, unknown>)); setPrivate(msg.private === true); setHideList(msg.hideList === true); setSavesChat(msg.saveChat === true); setDropped(null);
           if (msg.captions) { const c = msg.captions as { on?: boolean; test?: boolean; live?: boolean; mine?: unknown }; setCaptions({ on: c.on === true, test: c.test === true, live: c.live === true, mine: mineOf(c.mine), lines: [] }); }
           const inRoom = msg.state === 'admitted';
           setStatus(inRoom ? 'in' : 'waiting');
@@ -138,7 +141,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
         case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, closes: typeof msg.seconds === 'number' ? Date.now() + msg.seconds * 1000 : undefined, rooms: msg.rooms as BreakoutState['rooms'] }); return;
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
-        case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
+        case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} is asking you to join ${String(msg.room ?? 'a room')}.` }); return;
         case 'recording': setRecording(recordingOf(msg)); return;
         case 'withdrawn_ask': setWithdrawn(String(msg.id)); return;
         case 'withdrawn_done': setWithdrawn(null); note({ kind: 'withdrawn', name: msg.who ? String(msg.who) : undefined, text: String(msg.choice ?? '') }); return;
@@ -254,6 +257,6 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   }), [send, shareScreen, stopShare]);
 
   const withMedia: RoomPeer[] = peers.map((p) => ({ ...p, media: streams[p.id] ?? null }));
-  return { isPrivate, savesChat, observe, snapshotAsk, snapshot, tasks, dropped, withdrawn, closing, board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
+  return { isPrivate, savesChat, observe, snapshotAsk, snapshot, tasks, dropped, withdrawn, closing, board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, hideList, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
 }
 export type Room = ReturnType<typeof useRoom>;

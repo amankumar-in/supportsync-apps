@@ -42,7 +42,7 @@ async function relationships(ctx: Ctx, memberId: string) {
   return {
     hold: member.safety_hold === true,
     people,
-    outside: team.map((t) => ({ id: String(t.id), name: String(t.name), role: word(roles, t.role), organization: t.organization_name ? String(t.organization_name) : null, phone: t.phone ? String(t.phone) : null })),
+    outside: team.map((t) => ({ id: String(t.id), name: String(t.name), role: word(roles, t.role), organization: t.organization_name ? String(t.organization_name) : null, organization_id: (t.organization_id as string | null) ?? null, phone: t.phone ? String(t.phone) : null })),
     helperFor: theirs.filter((c) => names.has(String(c.member_id))).map((c) => ({ id: String(c.id), memberId: String(c.member_id), name: names.get(String(c.member_id))!, relationship: label(c.relationship) })),
   };
 }
@@ -75,7 +75,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'set_outside_safety_hold', title: 'Set a helper apart from a safety hold', effect: 'final', permission: ['member.edit'],
+  name: 'set_outside_safety_hold', title: 'Exclude a helper from a safety hold', effect: 'final', permission: ['member.edit'],
   description: 'While a safety hold is on a member, records that a helper is not covered by it, with the reason, or that the hold covers them again. The date and your name are recorded.',
   input: z.object({
     contact_id: z.uuid('Helper is required.').describe('The family or helper record.'),
@@ -97,7 +97,7 @@ defineAction({
   description: 'Adds a person who is also a member of this agency to a member’s family and helpers, linked to their own record so that nothing is typed twice.',
   input: z.object({ member_id: memberId, other_id: z.uuid('Choose the person.').describe('The person’s own member record.'), relationship: z.string().min(1, 'Relationship is required.').describe('What the person is to the member.'), lives_with: z.boolean().default(false).describe('They live together.') }),
   run: async (ctx, i) => {
-    if (i.other_id === i.member_id) throw fieldError('other_id', 'A person is not their own family member.');
+    if (i.other_id === i.member_id) throw fieldError('other_id', 'You can’t add someone as their own family member.');
     await getRecord(ctx, 'member', i.member_id);
     const other = await getRecord(ctx, 'member', i.other_id);
     const [had] = await query(`select 1 from o_member_contact where agency_id = $1 and member_id = $2 and linked_member_id = $3 and deleted_at is null`, [ctx.agency.id, i.member_id, i.other_id]);

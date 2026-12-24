@@ -30,9 +30,12 @@ export interface Control {
   preset?: string;
 }
 
+export interface FormWhen { referrer?: 'contracted' | 'other'; counties?: string[]; service?: string; product?: string }
 export interface FormDef {
   id: string; title: string; number: string; language: string; url: string; sha256: string; pages: number; purpose: string;
   needsAuth: boolean; age?: [number, number]; step: string; phase: number; kind: 'referral' | 'screening' | 'assessment' | 'care_plan' | 'discontinuation' | 'consent'; channel: string;
+  /** Whom the edition is for, as the plan says: the referrer's standing with the plan, the member's county, one service, one product line. Each is met by a recorded value only. */
+  when?: FormWhen;
   /** Signed by hand even though the file has no signature control. */
   signed?: boolean;
   /** For a consent form: the consent it records, and which controls hold each of the member's answers. */
@@ -92,11 +95,14 @@ export function setLibrary(library: FormSet[], retired: Array<{ set_key: string;
 export const formSets = () => SETS;
 export const formSet = (key: string) => SETS.find((s) => s.key === key) ?? null;
 
+/** True when the forms chosen for a payer belong to another health plan and that payer has not confirmed in writing that it takes them (PROG-245). */
+export function foreignForms(payer: Record<string, unknown> | null | undefined, planId?: string | null): boolean { const set = typeof payer?.form_set === 'string' ? formSet(payer.form_set) : null; return Boolean(set?.planId && set.planId !== (planId ?? null) && !String(payer?.form_set_ref ?? '').trim()); }
+
 /** The form set for a payer: the one chosen in its setup, else the one of its health plan (`planOfPayer`) or payer ID. */
 export function formSetFor(payer: Record<string, unknown> | null | undefined, planId?: string | null): FormSet | null {
   if (!payer) return null;
   if (payer.form_set === 'none') return null;
-  if (typeof payer.form_set === 'string' && payer.form_set) return formSet(payer.form_set);
+  if (typeof payer.form_set === 'string' && payer.form_set && !(planId && foreignForms(payer, planId))) return formSet(payer.form_set);
   return SETS.find((s) => !s.statewide && typeof payer.payer_id === 'string' && s.payerIds.includes(payer.payer_id)) ?? (planId ? SETS.find((s) => s.planId === planId) : null) ?? null;
 }
 

@@ -7,7 +7,7 @@ import { getObject } from '../../platform/registry.js';
 import type { ActionEnv } from './actions.js';
 import type { Scope, TriggerEvent } from './conditions.js';
 
-export async function recordScope(ctx: Ctx, object: string, record: Record<string, unknown>, uses: unknown, event?: TriggerEvent): Promise<{ scope: Scope; relatedObjects: ActionEnv['relatedObjects'] }> {
+export async function recordScope(ctx: Ctx, object: string, record: Record<string, unknown>, uses: unknown, event?: TriggerEvent, /** A person who tries it out: linked records are read with their own access, and one that is closed to them counts as empty. */ reader?: Ctx): Promise<{ scope: Scope; relatedObjects: ActionEnv['relatedObjects'] }> {
   const def = getObject(object);
   const text = JSON.stringify(uses ?? null);
   const related: Record<string, Record<string, unknown> | null> = {};
@@ -17,7 +17,7 @@ export async function recordScope(ctx: Ctx, object: string, record: Record<strin
     const alias = field.key.slice(0, -3);
     if (!text.includes(`${alias}.`) && !text.includes(`"${alias}"`)) continue;
     const value = record[field.key];
-    related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(ifMissing(null)) : null;
+    related[alias] = isUuid(value) ? await getRecord(reader ?? ctx, field.ref, value, reader ? {} : { system: true }).catch(ifMissing(null)) : null;
     if (related[alias]) relatedObjects[alias] = { object: field.ref, id: value as string };
   }
   if (text.includes('owner.') && typeof record.owner_id === 'string') {

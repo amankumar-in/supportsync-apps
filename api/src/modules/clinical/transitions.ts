@@ -4,6 +4,7 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -23,7 +24,7 @@ import { leadFor, startStay } from './tcs.js';
 export const ENDING_TYPES = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
 const STAY_TYPES = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
 
-export interface TemplateTask { subject: string; dueDays: number; priority?: 'normal' | 'high' }
+export interface TemplateTask { subject: string; dueDays: number; priority?: 'normal' | 'high'; /** For a date that is the plan’s or the state’s: what it is and where it comes from. */ label?: string; source?: string }
 /** Follow-up tasks made when a transition is recorded, unless the agency wrote its own for that kind. Due dates count from the day it happened. */
 export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
   custody_release: [{ subject: 'Contact the member after release from custody', dueDays: 2, priority: 'high' }, { subject: 'Check coverage is active again and help with reinstatement if it is not', dueDays: 5 }, { subject: 'Help the member with medicines, appointments and a place to stay', dueDays: 7 }],
@@ -32,7 +33,7 @@ export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
   coverage_loss: [{ subject: 'Confirm the loss of coverage with an eligibility check', dueDays: 2, priority: 'high' }, { subject: 'Help the member with renewal or reinstatement', dueDays: 5, priority: 'high' }],
   moved_away: [{ subject: 'Confirm the member’s new address and county', dueDays: 3, priority: 'high' }, { subject: 'Help the member connect with services where they now live', dueDays: 10 }],
   incarceration: [{ subject: 'Confirm the custody status and the expected release date, from a named source', dueDays: 3, priority: 'high' }],
-  provider_change: [{ subject: 'Confirm with the plan which ECM provider now serves the member', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', dueDays: 7 }],
+  provider_change: [{ subject: 'Confirm with the plan which ECM provider now serves the member', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', dueDays: 7 }, { subject: 'Check the plan has put the requested change of ECM provider in place', dueDays: 30, label: 'Plan’s deadline: change of ECM provider', source: 'State guidance: plans put a requested change of ECM provider in place within 30 days' }],
   death: [{ subject: 'Confirm the death from a named source and record the date', dueDays: 1, priority: 'high' }, { subject: 'Tell the care team, and cancel the member’s future appointments', dueDays: 1, priority: 'high' }],
   other: [{ subject: 'Follow up with the member after the change', dueDays: 3, priority: 'high' }],
 };
@@ -41,11 +42,11 @@ export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
 const INFORMATION: Record<string, string[]> = {
   plan_change: [
     'The new plan must automatically authorize ECM for a member who had it in the last 90 days with the old plan (DHCS ECM Policy Guide).',
-    'A change of plan is a person’s decision to record: the payer on the case is never switched automatically, and nothing is copied from one plan’s forms to another’s.',
+    'A person records a plan change. The payer on the case is never switched automatically, and nothing is copied from one plan’s forms to another’s.',
   ],
   provider_change: ['State guidance: plans are expected to put a requested change of ECM provider in place within 30 days.', 'A warm handoff shares information only with the member’s permission.'],
   incarceration: ['Pre-release services for a member in custody are a separate fee-for-service process. They are not billed or reported as ECM with this agency.'],
-  coverage_loss: ['Care records are kept. Services after coverage ends are recorded and their charges wait; nothing is sent for payment for those dates.'],
+  coverage_loss: ['Care records are kept. Record services after coverage ends; their charges are held and nothing is billed for those dates.'],
   moved_away: ['A move out of the plan’s service area usually means a change of plan. The new plan decides about ECM there.'],
   death: ['Every message to the member has been stopped. The case is closed through the closing steps, by a person, with the date and the source recorded.'],
 };
@@ -106,7 +107,7 @@ onRecordEvent(async (event) => {
   for (const [index, t] of templateFor(ctx, type).entries()) {
     if (stay && ((type === 'custody_release' && t.subject === RELEASE_CONTACT.subject) || (type === 'incarceration' && index === 0 && t.subject === DEFAULT_TASKS.incarceration![0]!.subject && stay.expected_release_on))) continue;
     const due = addDays(happened, t.dueDays);
-    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
+    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', ...(t.label && t.source ? { deadline: { label: t.label, source: t.source } } : {}), description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));
   }
   // A transition triggers a care plan review. Where the change may end ECM here, a person decides that first.
@@ -126,7 +127,7 @@ onRecordEvent(async (event) => {
   if (!STAY_TYPES.includes(type) && !record.follow_up_due) patch.follow_up_due = addDays(happened, settingsOf(ctx).transitionFollowUpDays);
   await sysUpdate(ctx, 'transition_event', String(record.id), patch);
   await startStay(ctx, String(record.id));
-  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are in your list.`, link: `/clinical/hospital-follow-ups/${String(record.id)}`, kind: 'action' });
+  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are on your task list.`, link: `/clinical/hospital-follow-ups/${String(record.id)}`, kind: 'action' });
   if (type === 'death') { await stopMessagesFor(ctx, String(record.member_id), toDay(record.admit_date)); await (await import('../casework/care-rules.js')).closeAfterDeath(ctx, String(record.member_id)); }
 });
 
@@ -140,7 +141,7 @@ export async function escalateUnacknowledged(): Promise<number> {
   for (const t of late) await inAgency(t.agency_id, async () => {
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [t.agency_id]);
     const people = new Set([t.backup_user_id, ...supervisors.map((s) => s.user_id)].filter((id): id is string => Boolean(id) && id !== t.owner_user_id));
-    for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'Its owner has not acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
+    for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'The owner hasn’t acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
     await query(`update o_transition_event set escalated_at = $2 where id = $1`, [t.id, now()]);
     const ctx = await systemCtx(t.agency_id);
     const { audit } = await import('../../platform/audit.js');
@@ -159,7 +160,7 @@ export async function takeOver(ctx: Ctx, id: string): Promise<{ event: RecordRow
   const from = (event.owner_user_id as string | null) ?? null;
   const saved = await sysUpdate(ctx, 'transition_event', id, { owner_user_id: ctx.user.id, taken_over_from: from, acknowledged_at: event.acknowledged_at ?? now().toISOString(), acknowledged_by: event.acknowledged_by ?? ctx.user.id }, `Taken over by ${ctx.user.name}`);
   const moved = await query<{ id: string }>(`update o_task set assignee_id = $3, updated_at = $4, updated_by = $3 where agency_id = $1 and source_key like $2 and deleted_at is null and status not in ('done', 'cancelled') returning id`, [ctx.agency.id, `transition:${id}:%`, ctx.user.id, now()]);
-  if (from && from !== ctx.user.id) await notify(ctx.agency.id, from, { title: `${ctx.user.name} took over transition ${String(event.number)}`, body: 'Its open follow-up tasks moved with it.', link: `/clinical/hospital-follow-ups/${id}`, kind: 'info' });
+  if (from && from !== ctx.user.id) await notify(ctx.agency.id, from, { title: `${ctx.user.name} took over transition ${String(event.number)}`, body: 'Its open follow-up tasks moved too.', link: `/clinical/hospital-follow-ups/${id}`, kind: 'info' });
   return { event: saved, tasks: moved.length };
 }
 
@@ -168,9 +169,9 @@ export async function transitionGuide(ctx: Ctx, id: string) {
   assertCan(ctx, 'transition_event.view');
   const event = await getRecord(ctx, 'transition_event', id);
   const type = String(event.type);
+  const taskArgs: unknown[] = [ctx.agency.id, `transition:${id}:%`];
   const tasks = await query<{ id: string; subject: string; status: string; due_date: string | null; assignee: string | null }>(
-    `select t.id, t.subject, t.status, to_char(t.due_date, 'YYYY-MM-DD') as due_date, u.name as assignee from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source_key like $2 and t.deleted_at is null order by t.due_date nulls last, t.created_at`,
-    [ctx.agency.id, `transition:${id}:%`]);
+    `select t.id, t.subject, t.status, to_char(t.due_date, 'YYYY-MM-DD') as due_date, u.name as assignee from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source_key like $2 and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`)} order by t.due_date nulls last, t.created_at`, taskArgs);
   const [plan] = event.episode_id || event.member_id ? await query<{ id: string; number: string; version: number; status: string }>(
     `select p.id, p.number, p.version, p.status from o_care_plan p where p.agency_id = $1 and p.deleted_at is null and p.member_id = $2 and p.status in ('active', 'draft', 'in_review', 'returned') order by (p.status = 'active') desc, p.version desc limit 1`, [ctx.agency.id, event.member_id]) : [];
   const ackDue = event.ack_due_at ? new Date(String(event.ack_due_at)) : null;

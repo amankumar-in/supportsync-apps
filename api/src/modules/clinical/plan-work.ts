@@ -1,8 +1,10 @@
 // What hangs on a care plan: its actions as tasks and as things for the member to do, finished together from either side; ratings of objectives with
 // their history; reminders before a review; what a new authorization asks of the plan; the member's own summary; flexible funds; and the line from each
 // need to the notes and charges. Precedents: Salesforce Health Cloud (care plan tasks), the "golden thread" view of behavioral health records.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { loadPerson } from '../messaging/people.js';
 import { langOf } from '../messaging/rules.js';
+import { assertMaySend, sendKey } from '../workforce/trainee-grants.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -23,8 +25,9 @@ const actionKey = (id: unknown) => `care_plan_action:${String(id)}`;
 /** The tasks, referrals and money that belong to the goals of a plan, as far as this person may see them. */
 export async function workOf(ctx: Ctx, plan: Row, goals: Row[]): Promise<{ tasks: Row[]; referrals: Row[]; funds: Row[] }> {
   const lineages = goals.map((g) => String(g.lineage_id ?? g.id));
+  const taskArgs: unknown[] = [ctx.agency.id, plan.id]; const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   const [tasks, referrals, funds] = await Promise.all([
-    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null order by t.due_date nulls last`, [ctx.agency.id, plan.id]) : [],
+    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null and ${taskSeen} order by t.due_date nulls last`, taskArgs) : [],
     ctx.can('referral_out.view') && lineages.length ? query<Row>(`select r.id, r.number, r.service, r.status, r.loop_status, r.sent_on::text as sent_on, r.follow_up_date::text as follow_up_date, coalesce(r.organization_name, o.name) as organization, coalesce(g.lineage_id::text, g.id::text) as lineage from o_referral_out r join o_care_plan_goal g on g.id = r.goal_id left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and coalesce(g.lineage_id::text, g.id::text) = any($3::text[]) order by r.created_at desc`, [ctx.agency.id, plan.member_id, lineages]) : [],
     ctx.can('flex_fund.view') ? query<Row>(`select f.id, f.number, f.category, f.amount::float as amount, f.vendor, f.purpose, f.status, f.requested_on::text as requested_on, f.requested_by, f.approver_name, f.approved_at, f.decision_note, f.paid_on::text as paid_on, f.receipt_id, f.goal_id from o_flex_fund f join o_care_plan p on p.id = f.care_plan_id where f.agency_id = $1 and f.deleted_at is null and p.episode_id = $2 order by f.created_at desc`, [ctx.agency.id, plan.episode_id]) : [],
@@ -69,14 +72,19 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     // A new authorization period asks for the plan again. A person starts the version; nothing is copied by itself.
     if (object === 'authorization' && record.type === 'reauthorization' && record.episode_id && record.status === 'approved' && (changes.status || type === 'created')) {
       const [plan] = await query<Row>(`select id, number, author_id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active' limit 1`, [ctx.agency.id, record.episode_id]);
-      if (plan) await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: `Go over care plan ${String(plan.number)} with the member and start a new version.`, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      if (plan) {
+        // The date and its source as the plan published them; without a published time the task has no date, and says so.
+        const { clockSources, renewedPlanDue } = await import('../casework/due-dates.js'); const episode = await getRecord(ctx, 'episode', String(record.episode_id), { system: true });
+        const due = await renewedPlanDue(ctx, episode, toDay(record.decision_on)); const source = (await clockSources(ctx.agency.id, episode)).care_plan_due;
+        await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: [`Go over care plan ${String(plan.number)} with the member and start a new version.`, source?.text && `${source.label === 'PLAN' ? `Health plan document${source.checked ? '' : ', not confirmed for this agency'}` : 'Source'}: ${source.text}`, !due && 'No due date: the health plan published none, or the decision date is missing.'].filter(Boolean).join('\n'), due_date: due, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      }
     }
   }
 });
 onTodoVerified(async (ctx, todoId) => {
   const [todo] = await query<{ source_key: string | null; choice: string | null }>(`select source_key, response ->> 'choice' as choice from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
   if (!todo?.source_key?.startsWith('care_plan_action:') || todo.choice !== 'correct') return;
-  for (const a of await actionsBehind(ctx, 'coalesce(i.lineage_id::text, i.id::text) = $2', todo.source_key.slice('care_plan_action:'.length))) if (!FINISHED.includes(String(a.status))) await sysUpdate(ctx, 'care_plan_intervention', String(a.id), { status: 'done', completed_on: todayOf(ctx) }, 'The member said it is done, and staff checked it');
+  for (const a of await actionsBehind(ctx, 'coalesce(i.lineage_id::text, i.id::text) = $2', todo.source_key.slice('care_plan_action:'.length))) if (!FINISHED.includes(String(a.status))) await sysUpdate(ctx, 'care_plan_intervention', String(a.id), { status: 'done', completed_on: todayOf(ctx) }, 'The member reported it done, and staff confirmed');
 });
 
 /** One task per review, made at the first reminder day. At the later ones it becomes urgent and its owner hears of it again. */
@@ -129,19 +137,19 @@ defineAction({
 });
 defineAction({
   name: 'send_plan_summary', title: 'Send the plan to the member', effect: 'final', permission: ['care_plan.edit'], description: 'Puts the plain summary of the approved care plan on the member’s website for them to read, and records that the plan was shared. The member confirms that they read it.',
-  input: z.object({ care_plan_id: z.uuid().describe('The approved care plan.'), language: z.enum(['en', 'es']).describe('Language of the text.'), text: z.string().trim().min(10, 'Write what the member should read.').max(2000, 'Use 2,000 characters or fewer.').describe('The text, as the person checked it.') }),
+  input: z.object({ care_plan_id: z.uuid().describe('The approved care plan.'), language: z.enum(['en', 'es']).describe('Language of the text.'), text: z.string().trim().min(10, 'Write the text the member will read.').max(2000, 'Use 2,000 characters or fewer.').describe('The text, as the person checked it.') }),
   run: async (ctx, i) => {
-    const { plan, goals, left_out } = await summaryParts(ctx, i.care_plan_id); if (!goals.length && left_out) throw badRequest('Every open goal is marked to be left out of the member’s copy.');
+    await assertMaySend(ctx, 'care_plan', i.care_plan_id); const { plan, goals, left_out } = await summaryParts(ctx, i.care_plan_id); if (!goals.length && left_out) throw badRequest('Every open goal is marked to be left out of the member’s copy.');
     const title = SAY.en.title; const { id } = await createTodo(ctx, String(plan.member_id), { kind: 'review', title: i.language === 'es' ? SAY.es.title : title, detail: i.text, ...(i.language === 'es' ? { in_spanish: { title: SAY.es.title } } : {}), source_key: `care_plan_summary:${plan.id}` });
     await sysUpdate(ctx, 'care_plan', String(plan.id), { summary_shared_at: now().toISOString(), summary_shared_how: i.language === 'es' ? 'Sent to the member website in Spanish' : 'Sent to the member website' });
-    await logEvent(ctx, 'care_plan', plan, 'update', 'Sent the plan summary to the member website'); return { todo_id: id };
+    await logEvent(ctx, 'care_plan', plan, 'update', 'Sent the plan summary to the member website'); await closeTask(ctx, sendKey('care_plan', String(plan.id))); return { todo_id: id };
   },
 });
 
 // ---------- From the need to the charge ----------
 
 defineAction({
-  name: 'care_plan_thread', title: 'From need to charge', effect: 'read', permission: ['care_plan.view'], description: 'Shows, for one care plan, each need with where it was found, the goal written for it, the notes that worked on the goal and the charges made from those notes.',
+  name: 'care_plan_thread', title: 'Needs, notes and charges', effect: 'read', permission: ['care_plan.view'], description: 'Shows, for one care plan, each need with where it was found, the goal written for it, the notes that worked on the goal and the charges made from those notes.',
   input: z.object({ care_plan_id: z.uuid().describe('The care plan.') }),
   run: async (ctx, i) => {
     const plan = await getRecord(ctx, 'care_plan', i.care_plan_id); const goals = await query<Row>(`select id, coalesce(lineage_id::text, id::text) as lineage, domain, problem, need_status, goal, status, found_in from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [ctx.agency.id, plan.id]);
@@ -160,7 +168,7 @@ defineAction({
 
 // ---------- Flexible funds ----------
 
-async function fund(ctx: Ctx, id: string, ...states: string[]): Promise<RecordRow> { const f = await getRecord(ctx, 'flex_fund', id); if (!states.includes(String(f.status))) throw conflict('This entry has already been decided.'); return f; }
+async function fund(ctx: Ctx, id: string, ...states: string[]): Promise<RecordRow> { const f = await getRecord(ctx, 'flex_fund', id); if (!states.includes(String(f.status))) throw conflict('This entry was already approved or declined.'); return f; }
 defineAction({
   name: 'request_flex_funds', title: 'Request flexible funds', effect: 'change', permission: ['flex_fund.create'], description: 'Asks for money for one member as part of the care plan. Another person approves it.',
   input: z.object({ care_plan_id: z.uuid().describe('The care plan.'), goal_id: z.uuid().nullish().describe('The goal it serves.'), category: z.string().max(60).describe('Category.'), amount: z.number().positive('Enter the amount.').max(1_000_000).describe('Amount in dollars.'), vendor: z.string().trim().min(1, 'Vendor is required.').max(200).describe('Who is paid.'), purpose: z.string().trim().max(1000).nullish().describe('What it is for.') }),
@@ -175,7 +183,7 @@ defineAction({
   name: 'decide_flex_funds', title: 'Approve or decline flexible funds', effect: 'final', permission: ['notes.approve_funds'], description: 'Approves or declines a request for flexible funds. The person who asked cannot decide.',
   input: z.object({ id: z.uuid().describe('The entry.'), decision: z.enum(['approved', 'declined']).describe('The decision.'), note: z.string().trim().max(1000).nullish().describe('A note. Needed when it is declined.') }),
   run: async (ctx, i) => {
-    const f = await fund(ctx, i.id, 'requested'); if (f.requested_by === ctx.user.id) throw forbidden('Another person decides on your own request.'); if (i.decision === 'declined' && !i.note) throw fieldError('note', 'Say why it is declined.');
+    const f = await fund(ctx, i.id, 'requested'); if (f.requested_by === ctx.user.id) throw forbidden('Someone else must decide your own request.'); if (i.decision === 'declined' && !i.note) throw fieldError('note', 'Reason for declining is required.');
     await sysUpdate(ctx, 'flex_fund', i.id, { status: i.decision, approver_id: ctx.user.id, approver_name: ctx.user.name, approved_at: now().toISOString(), decision_note: i.note || null }); await closeTask(ctx, `flex_fund:${i.id}:decide`); await logEvent(ctx, 'flex_fund', f, 'approve', i.decision === 'approved' ? 'Approved' : 'Declined');
     await notify(ctx, f.requested_by as string, i.decision === 'approved' ? 'Your flexible funds request was approved' : 'Your flexible funds request was declined', 'Open the care plan to see it.', `/care-plans/${String(f.care_plan_id)}`); return { status: i.decision };
   },

@@ -11,11 +11,12 @@ import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { TaskSummaryButton } from './Summary';
 
 
 type Day = { tasks: number; minutes: number; load: number; off: 'day' | 'part' | 'holiday' | null };
 type Load = { user_id: string; days: Record<string, Day>; overdue: number; undated: number };
-const OFF = { day: 'Off', part: 'Off part of the day', holiday: 'Holiday' } as const;
+const OFF = { day: 'Off', part: 'Partial day off', holiday: 'Holiday' } as const;
 const hoursWords = (minutes: number) => `${Math.round((minutes / 60) * 10) / 10} h`;
 
 /** Each person's week, after Asana Workload: a grid on a wide screen; on a phone a list of people, one opened at a time for the days. */
@@ -69,6 +70,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
                       const key = d.format('YYYY-MM-DD'); const day = r.days[key];
                       return <button key={key} type="button" className={`tk-wl-day ${level(day)}`} disabled={!day?.tasks} onClick={() => toDay(r.user_id, key)}><span>{d.format('ddd, MMM D')}</span><span>{words(day)}</span></button>;
                     })}
+                    <TaskSummaryButton purpose="handover" userId={r.user_id} name={personName(r.user_id)} size="small" />
                     <Button type="link" onClick={() => onPerson(r.user_id)}>All tasks{r.undated ? ` (${r.undated} with no due date)` : ''}</Button>
                   </div>
                 )}
@@ -85,7 +87,8 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
           </div>
           {rows.map((r) => (
             <div key={r.user_id} className="tk-wl-row">
-              <button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} title={`All tasks for ${personName(r.user_id)}`}>{who(r.user_id)}</button>
+              <span className="tk-wl-who"><button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} title={`All tasks for ${personName(r.user_id)}`}>{who(r.user_id)}</button>
+                {days.some((d) => { const off = r.days[d.format('YYYY-MM-DD')]?.off; return off && off !== 'holiday' && off !== 'part'; }) && <TaskSummaryButton purpose="handover" userId={r.user_id} name={personName(r.user_id)} size="small" />}</span>
               <span className={r.overdue ? 'tk-wl-overdue' : 'tk-wl-zero'}>{r.overdue || ''}</span>
               {days.map((d) => {
                 const key = d.format('YYYY-MM-DD'); const day = r.days[key];

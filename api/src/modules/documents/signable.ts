@@ -7,7 +7,7 @@ export interface Signable {
 }
 export function signableMissing(t: Signable): string[] {
   return [
-    !t.title?.trim() && 'Title', !t.body?.trim() && !t.file && 'Text or file', !t.summary?.trim() && 'Summary', !t.what_it_means?.trim() && 'Signing meaning',
+    !t.title?.trim() && 'Title', !t.body?.trim() && !t.file && 'Text or file', !t.summary?.trim() && 'Summary', !t.what_it_means?.trim() && 'Meaning of signature',
     !t.font_size && 'Font size',
   ].filter((x): x is string => Boolean(x));
 }
@@ -21,7 +21,7 @@ export function releaseProblem(t: Signable): string | null {
 /** Where each missing part stands on the template page, so that it can be marked there. */
 export function signableFields(t: Signable): Array<{ path: string; message: string }> {
   const at: Record<string, [string, string]> = {
-    Title: ['name', 'Name is required.'], 'Text or file': ['body', 'Text is required.'], Summary: ['summary', 'Summary for the signer is required.'], 'Signing meaning': ['what_it_means', 'Signing meaning is required.'],
+    Title: ['name', 'Name is required.'], 'Text or file': ['body', 'Text is required.'], Summary: ['summary', 'Summary for the signer is required.'], 'Meaning of signature': ['what_it_means', 'Signing meaning is required.'],
     'Font size': ['font_size', 'Font size is required.'],
   };
   const out = signableMissing(t).map((name) => ({ path: at[name]![0], message: at[name]![1] }));

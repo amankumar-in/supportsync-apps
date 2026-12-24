@@ -16,7 +16,7 @@ interface Data {
   lists: Record<string, string[]>; counts: Record<string, number>; rejected: Array<{ cause: string | null; n: number }>;
   workload: Array<{ user_id: string; caseload: number; high_acuity: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number }>;
   clocks: Array<{ label: string | null; confirmed: boolean; at_risk: number; due: number; overdue: number; met: number; missed: number }>;
-  returnFile: { status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
+  returnFile: { id: string; status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
 }
 interface Line { key: string; label: string; to?: string; late?: boolean; n?: number }
 const SOURCES: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Health plan', AGENCY: 'Agency' };
@@ -63,6 +63,8 @@ export function SupervisorHome() {
           { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
         ])}
       </Section>
+      {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
+      {can('reports.view') && can('member.view') && <Section title="Quality"><Link to="/reports/quality">Care gaps by measure</Link></Section>}
       <div className="hm-two hm-below">
         <Section title="Open referrals">
           {lines([
@@ -106,7 +108,7 @@ export function SupervisorHome() {
         />
       </Section>
       <Section title="Monthly return file">
-        {file ? <ul className="hm-lines"><li><Link to="/exchange?tab=send">{file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{Boolean(file.error_count) && <span className="dy-late">{file.error_count} errors</span>}</li></ul>
+        {file ? <ul className="hm-lines"><li><Link to={`/exchange/files/${file.id}`}>{file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{Boolean(file.error_count) && <span className="dy-late">{file.error_count} errors</span>}</li></ul>
           : <p className="dy-none">No return file. <Link to="/exchange?tab=send">Start return file</Link></p>}
       </Section>
     </>

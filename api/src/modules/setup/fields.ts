@@ -15,13 +15,15 @@ import { agencyObjects, invalidateAgencySetup, listRecords, resolveObject, tried
 import { columnExpr, FIELD_SETTINGS, OPEN_ROLE, STANDARD_SETTINGS } from '../../platform/fields.js';
 import { FormulaError, FUNCTIONS, toKeys, toLabels, type FormulaObject } from '../../platform/formula.js';
 import { getObject, getPicklist, slug } from '../../platform/registry.js';
+import { mustBeSeen } from '../../platform/safety-fields.js';
+import { SENSITIVE_TAGS } from '../../platform/sensitive.js';
 import { latestNumber, recordSetupChange, refuseStale, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 import type { FieldDef, FieldType, PicklistOption } from '../../platform/types.js';
 import { usesOf } from './field-uses.js';
 
 registerDdl(`alter table custom_field add column if not exists deleted_at timestamptz`, `alter table custom_field add column if not exists deleted_by_name text`);
 
-export const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'autonumber'] as const;
+export const CUSTOM_TYPES = ['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'autonumber'] as const;
 const NUMBERS: FieldType[] = ['number', 'currency', 'percent']; const DATES: FieldType[] = ['date', 'datetime']; const LISTS: FieldType[] = ['picklist', 'multipicklist']; const WORDS: FieldType[] = ['text', 'textarea'];
 export const ownList = (object: string, key: string) => `custom.${object}.${key}`;
 type Config = Record<string, unknown>; type How = { source: SetupSource; note?: string | null };
@@ -45,25 +47,33 @@ async function formulaObjects(ctx: Ctx, object: string): Promise<{ object: Formu
 
 const bad = (path: string, message: string): never => { throw fieldError(path, message); };
 const number = (config: Config, key: string, label: string, least: number, most: number, whole = true) => { const v = config[key]; if (v === undefined) return; if (typeof v !== 'number' || !Number.isFinite(v) || v < least || v > most || (whole && !Number.isInteger(v))) bad(key, `${label}: enter ${whole ? 'a whole number' : 'a number'} from ${least} to ${most}.`); };
+/** The other ways in which a kind of value can be entered and shown. */
+const DISPLAYS: Partial<Record<FieldType, string[]>> = { number: ['rating', 'duration'], text: ['masked'], textarea: ['address'], lookup: ['file'] };
+const inItsName = (object: string, key: string) => { const base = getObject(object)!; return base.nameField === key || Boolean(base.nameTemplate?.includes(`{${key}`)) || base.stageField === key; };
 /** Checks the settings of a field and keeps only those its type can have. */
 async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldType, raw: Config, standard: FieldDef | null): Promise<Config> {
   const allowed = (standard ? STANDARD_SETTINGS : FIELD_SETTINGS) as readonly string[]; const c: Config = Object.fromEntries(Object.entries(raw).filter(([k, v]) => allowed.includes(k) && v !== undefined && v !== null && v !== '' && v !== false)); const drop = (...keys: string[]) => { for (const k of keys) delete c[k]; };
   const resolved = await resolveObject(ctx.agency.id, object); const other = (k: unknown) => resolved.fieldMap.get(String(k));
   const computed = Boolean(c.formula || c.rollup); if (c.formula && c.rollup) bad('formula', 'A field is a formula or a total, not both.');
-  if (computed) drop('required', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'pattern', 'dates', 'after', 'dependsOn', 'numbering', 'display', 'picklist', 'ref'); if (type === 'autonumber') drop('required', 'default', 'placeholder', 'unique', 'dependsOn');
-  if (!LISTS.includes(type)) drop('picklist', 'dependsOn'); if (type !== 'lookup') drop('ref'); if (!NUMBERS.includes(type)) drop('min', 'max', 'decimals', 'display'); if (type !== 'number') drop('display'); if (type !== 'text') drop('pattern'); if (!WORDS.includes(type)) drop('maxLength'); if (!DATES.includes(type)) drop('dates', 'after'); if (type !== 'autonumber') drop('numbering');
+  if (computed) drop('required', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'pattern', 'dates', 'after', 'dependsOn', 'patternMessage', 'numbering', 'display', 'kind', 'picklist', 'ref'); if (type === 'autonumber') drop('required', 'default', 'placeholder', 'unique', 'dependsOn');
+  if (!LISTS.includes(type)) drop('picklist', 'dependsOn'); if (type !== 'lookup') drop('ref'); if (!NUMBERS.includes(type)) drop('min', 'max', 'decimals'); if (type !== 'text' || c.display === 'masked') drop('pattern'); if (!c.pattern) drop('patternMessage'); if (!WORDS.includes(type)) drop('maxLength'); if (!DATES.includes(type)) drop('dates', 'after'); if (type !== 'autonumber') drop('numbering');
   if (!['text', 'number', 'email', 'phone', 'url', 'date'].includes(type)) drop('unique'); if (['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', 'autonumber'].includes(type)) drop('placeholder');
+  if (c.kind !== undefined && !(String(c.kind) in SENSITIVE_TAGS)) bad('kind', 'Choose a kind of protected information.');
+  if (c.display === 'file') { if (type !== 'lookup') drop('display'); else c.ref = 'document'; }
+  // What is covered on the page cannot be filled in for everybody, compared between records or offered as a filter.
+  if (c.kind || c.display === 'masked') { drop('default', 'placeholder', 'unique', 'dependsOn'); if (!standard) { c.sensitive = true; c.offFilters = true; } } if (type === 'richtext' || c.display === 'address') drop('default', 'placeholder', 'unique', 'maxLength');
   if (type === 'lookup' && !standard && !(c.ref && getObject(String(c.ref)))) bad('ref', 'Choose which record type this field links to.');
   if (LISTS.includes(type) && !standard && c.picklist !== ownList(object, key) && !getPicklist(String(c.picklist ?? ''))) bad('picklist', 'Choose a picklist or enter the values.');
   number(c, 'maxLength', 'Most characters', 1, type === 'text' ? 255 : 100_000); number(c, 'decimals', 'Decimals', 0, 6); number(c, 'min', 'Lowest', -1e12, 1e12, false); number(c, 'max', 'Highest', -1e12, 1e12, false);
   if (typeof c.min === 'number' && typeof c.max === 'number' && c.min > c.max) bad('max', 'Highest must not be below Lowest.');
-  if (c.display !== undefined && !['rating', 'duration'].includes(String(c.display))) bad('display', 'Choose how the number is shown.'); if (c.display === 'rating') { c.max ??= 5; number(c, 'max', 'Stars', 2, 10); drop('min', 'decimals'); } if (c.display === 'duration') { c.min ??= 0; drop('decimals'); }
-  if (c.pattern !== undefined && (String(c.pattern).length > 40 || !/[9A*]/.test(String(c.pattern)))) bad('pattern', 'Form: use 9 for a digit, A for a letter and * for either, up to 40 signs.');
+  if (c.display !== undefined && !(DISPLAYS[type] ?? []).includes(String(c.display))) bad('display', 'Choose another way to show this kind of value.'); if (c.patternMessage !== undefined && String(c.patternMessage).trim().length > 200) bad('patternMessage', 'Message: use 200 characters or fewer.'); if (c.display === 'rating') { c.max ??= 5; number(c, 'max', 'Stars', 2, 10); drop('min', 'decimals'); } if (c.display === 'duration') { c.min ??= 0; drop('decimals'); }
+  if (c.pattern !== undefined && (String(c.pattern).length > 40 || !/[9A*]/.test(String(c.pattern)))) bad('pattern', 'Format: use 9 for a digit, A for a letter, and * for either (up to 40 characters).');
   if (c.dates !== undefined && !['not_future', 'not_past'].includes(String(c.dates))) bad('dates', 'Choose which dates are allowed.');
   if (c.after !== undefined && (c.after === key || !DATES.includes(other(c.after)?.type as FieldType))) bad('after', 'Choose another date of this record.');
-  if (c.numbering !== undefined) { const n = c.numbering as { prefix?: unknown; digits?: unknown }; const prefix = String(n.prefix ?? '').trim(); const digits = Number(n.digits ?? 4); if (prefix.length > 12 || !Number.isInteger(digits) || digits < 1 || digits > 10) bad('numbering', 'Use a beginning of up to 12 characters and 1 to 10 digits.'); c.numbering = { prefix, digits }; }
+  if (c.numbering !== undefined) { const n = c.numbering as { prefix?: unknown; digits?: unknown }; const prefix = String(n.prefix ?? '').trim(); const digits = Number(n.digits ?? 4); if (prefix.length > 12 || !Number.isInteger(digits) || digits < 1 || digits > 10) bad('numbering', 'Use a prefix of up to 12 characters and 1 to 10 digits.'); c.numbering = { prefix, digits }; }
   if (c.access !== undefined) {
     const roles = new Set((await query<{ key: string }>(`select key from role where agency_id = $1`, [ctx.agency.id])).map((r) => r.key)); const access = Object.fromEntries(Object.entries(c.access as Record<string, unknown>).filter(([, v]) => v === 'hidden' || v === 'read'));
+    if (standard && Object.values(access).includes('hidden')) { const must = mustBeSeen(object, key); if (must) bad('access', `${standard.label} cannot be hidden. ${must}`); if (inItsName(object, key)) bad('access', `${standard.label} is part of the name of the record, so it cannot be hidden.`); if (standard.required) bad('access', `${standard.label} is needed by the product and cannot be hidden.`); }
     if (access[OPEN_ROLE]) bad('access', 'The administrator role always sees and changes every field.'); const gone = Object.keys(access).find((k) => !roles.has(k)); if (gone) bad('access', 'A role in this list no longer exists.'); if (Object.keys(access).length) c.access = access; else drop('access');
   }
   if (c.dependsOn !== undefined) {
@@ -72,8 +82,14 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
     const list = await listOptions(ctx, String(standard?.picklist ?? c.picklist)); const map = Object.fromEntries(Object.entries(d.map ?? {}).filter((x): x is [string, string[]] => Array.isArray(x[1])).map(([k, v]) => [k, v.map(String).filter((x) => list.some((o) => o.value === x))]));
     if (!Object.keys(map).length) bad('dependsOn', `Choose at least one answer of ${parent.label} and the values that go with it.`); c.dependsOn = { field: parent.key, map };
   }
+  if (c.visibleWhen !== undefined) {
+    const w = c.visibleWhen as { field?: unknown; in?: unknown[] }; const parent = other(w.field); if (!parent || parent.key === key || !(['picklist', 'boolean'].includes(parent.type) || (parent.type === 'lookup' && parent.ref === 'program')) || parent.formula || parent.rollup) return bad('visibleWhen', 'Choose a list, a yes/no field or the program of this record.');
+    for (let at: FieldDef | undefined = parent, n = 0; at && n < 20; at = at.visibleWhen && other(at.visibleWhen.field), n++) if (at.key === key) bad('visibleWhen', `“${parent.label}” itself shows only with this field.`);
+    const known: unknown[] = parent.type === 'boolean' ? [true, false] : parent.type === 'lookup' ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null`, [ctx.agency.id])).map((p) => p.id) : (await listOptions(ctx, String(parent.picklist))).map((o) => o.value);
+    const values = [...new Set((Array.isArray(w.in) ? w.in : []).filter((v) => known.includes(v)))]; if (!values.length) bad('visibleWhen', `Choose at least one answer of ${parent.label}.`); c.visibleWhen = { field: parent.key, in: values };
+  }
   if (c.default !== undefined) {
-    const v = c.default; const wrong = () => bad('default', 'The default does not fit this field.');
+    const v = c.default; const wrong = () => bad('default', 'Enter a default value that’s valid for this field.');
     if (DATES.includes(type) ? !(v === '$today' && type === 'date') && !(v === '$now' && type === 'datetime') && !/^\d{4}-\d{2}-\d{2}/.test(String(v)) : type === 'user' ? v !== '$me' : NUMBERS.includes(type) ? typeof v !== 'number' : type === 'boolean' ? typeof v !== 'boolean' : ['lookup', 'json', 'tags'].includes(type) ? true : false) wrong();
     if (LISTS.includes(type)) { const list = await listOptions(ctx, String(standard?.picklist ?? c.picklist)); const values = [v].flat().map(String); if ((type === 'picklist') === Array.isArray(v) || values.some((x) => !list.some((o) => o.value === x))) wrong(); }
   }
@@ -82,7 +98,7 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
   if (c.formula || c.rollup) {
     const env = await formulaObjects(ctx, object);
     if (c.formula) try { c.formula = toKeys(String(c.formula), env); } catch (error) { if (error instanceof FormulaError) bad('formula', error.message); throw error; }
-    if (c.rollup) { const r = c.rollup as NonNullable<FieldDef['rollup']>; if (r.filters?.some((f) => f.value === 'me' || (Array.isArray(f.value) && f.value.includes('me')) || f.field === 'member_group')) bad('rollup', 'A total is the same for everybody, so its conditions cannot name the person looking or a member group.'); }
+    if (c.rollup) { const r = c.rollup as NonNullable<FieldDef['rollup']>; if (r.filters?.some((f) => f.value === 'me' || (Array.isArray(f.value) && f.value.includes('me')) || f.field === 'member_group')) bad('rollup', 'A total’s conditions can’t refer to the current user or a member group.'); }
   }
   return c;
 }
@@ -94,7 +110,7 @@ async function tryIt(ctx: Ctx, object: string, key: string, row: CustomFieldRow 
   const field = after.objects.get(object)?.fieldMap.get(key); if (field?.problem) bad(field.rollup ? 'rollup' : 'formula', field.problem);
   for (const [k, o] of after.objects) for (const f of o.fieldMap.values()) if (f.problem && !(k === object && f.key === key) && !before.objects.get(k)?.fieldMap.get(f.key)?.problem) throw badRequest(`“${f.label}” on ${o.plural} would stop working. ${f.problem}`);
   // A worked-out field is asked for once, so that a mistake no rule foresaw is not found on the list page.
-  if (field?.sql) try { await query(`select ${field.sql('t')} from ${tableOf(object)} t where t.agency_id = $1 limit 1`, [ctx.agency.id]); } catch (error) { if (/^(22|42)/.test((error as { code?: string }).code ?? '')) bad(field.rollup ? 'rollup' : 'formula', 'This cannot be worked out for the records here. Check numbers, dates and text.'); throw error; }
+  if (field?.sql) try { await query(`select ${field.sql('t')} from ${tableOf(object)} t where t.agency_id = $1 limit 1`, [ctx.agency.id]); } catch (error) { if (/^(22|42)/.test((error as { code?: string }).code ?? '')) bad(field.rollup ? 'rollup' : 'formula', 'This formula can’t be calculated for existing records. Check numbers, dates, and text.'); throw error; }
   return field;
 }
 
@@ -104,8 +120,8 @@ export async function applyField(ctx: Ctx, object: string, key: string, state: S
   const known = base.fields.find((f) => f.key === key);
   if (known) {
     const s = (state ?? { label: null, help: null, required: false, shown: null, settings: {} }) as unknown as StandardState; const settings = await checkSettings(ctx, object, key, known.type, s.settings ?? {}, known);
-    if (known.required && s.shown === false) throw badRequest(`${known.label} is needed by the product and cannot be hidden.`); if (s.required && s.shown === false) throw badRequest('A required field cannot be hidden.');
-    if (known.readOnly && (s.required || Object.keys(settings).length)) throw badRequest(`${known.label} is filled by the product. Only its name and help text can change.`);
+    if (known.required && s.shown === false) throw badRequest(`${known.label} is needed by the product and cannot be hidden.`); if (s.required && s.shown === false) throw badRequest('A required field cannot be hidden.'); const must = s.shown === false ? mustBeSeen(object, key) : null; if (must) throw badRequest(`${known.label} cannot be turned off. ${must}`);
+    if (known.readOnly && (s.required || Object.keys(settings).some((k) => k !== 'access'))) throw badRequest(`${known.label} is filled by the product. Only its name, help text and access can change.`);
     const uses = s.shown === false ? (await usesOf(ctx, object, key)).filter((u) => u.blocks) : []; const was = standardState(await configOf(ctx.agency.id, object), key); if (uses.length && was.shown !== false) throw badRequest(`“${known.label}” is used in ${count(uses.length, 'other place')}. Take it out there first.`);
     await transaction(async (q) => {
       const [row] = await q<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2 for update`, [ctx.agency.id, object]); const config: ObjectConfig = { ...(row?.config ?? {}) }; const before = standardState(config, key);
@@ -149,7 +165,7 @@ const split = (item: string): [string, string] => { const at = item.indexOf('.')
 // ---------- What the screens and the assistant call ----------
 
 const OBJECT = z.string().max(60).describe('Record type key, such as member or referral.'); const KEY = z.string().max(80).describe('Field key, from get_record_fields.');
-const settings = z.record(z.string(), z.unknown()).default({}).describe('Settings: required, sensitive, help, default ($today, $now and $me mean the day, moment and person), placeholder, unique, maxLength, min, max, decimals, pattern (9 digit, A letter, * either), dates (not_future or not_past), after (a date field), picklist (list key), ref (record type), dependsOn {field, map}, access {role key: hidden or read}, formula, rollup {object, field, op, of, filters, match}, numbering {prefix, digits}, display (rating or duration). A setting left out is cleared.');
+const settings = z.record(z.string(), z.unknown()).default({}).describe('Settings: required, sensitive, help, default ($today, $now and $me mean the day, moment and person), placeholder, unique, maxLength, min, max, decimals, pattern (9 digit, A letter, * either), patternMessage (what is said when it does not fit), dates (not_future or not_past), after (a date field), picklist (list key), ref (record type), dependsOn {field, map}, access {role key: hidden or read}, formula, rollup {object, field, op, of, filters, match}, numbering {prefix, digits}, display (number: rating or duration; text: masked; text area: address; lookup: file), kind (protected information: sensitive_service, abortion, part2, minor_consent, hiv or mental_health). A setting left out is cleared.');
 
 defineAction({
   name: 'get_record_fields', title: 'View the fields of a record type', effect: 'read', permission: ['setup.customize'], description: 'Every field of a record type with its settings: those of the product and those the agency added, also the ones turned off or deleted. Formulas are written with the names of the fields.',
@@ -161,11 +177,12 @@ defineAction({
     return {
       object: { key: object, label: resolved.label, plural: resolved.plural }, sections: resolved.sections.map((x) => ({ key: x.key, label: x.label })),
       // The most a role can do with the field: what it can do with the record.
+      kinds: Object.entries(SENSITIVE_TAGS).map(([value, label]) => ({ value, label })),
       roles: (await query<{ key: string; name: string; permissions: string[] }>(`select key, name, permissions from role where agency_id = $1 and key <> $2 order by system desc, name`, [ctx.agency.id, OPEN_ROLE])).map((r) => ({ key: r.key, name: r.name, most: r.permissions.includes(`${object}.edit`) || r.permissions.includes(`${object}.create`) ? 'edit' as const : base.everyoneViews || r.permissions.includes(`${object}.view`) ? 'read' as const : 'none' as const })),
       // What a total can count: the record types that link here and are open to the same people.
       linked: (await agencyObjects(ctx.agency.id)).flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === object && !f.listOf).map((f) => ({ object: o.key, field: f.key, label: o.plural, by: f.label, numbers: o.fields.filter((x) => [...NUMBERS, ...DATES].includes(x.type) && !x.sensitive).map((x) => ({ key: x.key, label: x.label, type: x.type })) }))),
       fields: [
-        ...base.fields.filter((f) => f.type !== 'json').map((f) => { const s = standardState(config, f.key); return { key: f.key, custom: false, label: s.label ?? f.label, standard_label: f.label, type: f.type, help: s.help ?? f.help ?? null, required: Boolean(f.required) || s.required, always_required: Boolean(f.required), set_by_product: Boolean(f.readOnly) || f.type === 'autonumber', sensitive: Boolean(f.sensitive), shown: s.shown ?? !f.offByDefault, standard_shown: !f.offByDefault, changed: s.label !== null || s.help !== null || s.required || (s.shown !== null && s.shown === Boolean(f.offByDefault)) || Object.keys(s.settings).length > 0, picklist: f.picklist ?? null, ref: f.ref ?? null, settings: s.settings, version: numbers.get(f.key) ?? 0, state: 'on' as const, problem: null }; }),
+        ...base.fields.filter((f) => f.type !== 'json').map((f) => { const s = standardState(config, f.key); return { key: f.key, custom: false, label: s.label ?? f.label, standard_label: f.label, type: f.type, help: s.help ?? f.help ?? null, required: Boolean(f.required) || s.required, always_required: Boolean(f.required), set_by_product: Boolean(f.readOnly) || f.type === 'autonumber', sensitive: Boolean(f.sensitive), must_show: mustBeSeen(object, f.key), in_name: inItsName(object, f.key) || Boolean(f.required), shown: s.shown ?? !f.offByDefault, standard_shown: !f.offByDefault, changed: s.label !== null || s.help !== null || s.required || (s.shown !== null && s.shown === Boolean(f.offByDefault)) || Object.keys(s.settings).length > 0, picklist: f.picklist ?? null, ref: f.ref ?? null, settings: s.settings, version: numbers.get(f.key) ?? 0, state: 'on' as const, problem: null }; }),
         ...rows.map((r) => ({ key: r.key, custom: true, label: r.label, standard_label: r.label, type: r.type, help: (r.config.help as string | undefined) ?? null, required: Boolean(r.config.required), always_required: false, set_by_product: Boolean(r.config.formula || r.config.rollup) || r.type === 'autonumber', sensitive: Boolean(r.config.sensitive || resolved.fieldMap.get(r.key)?.sensitive), shown: r.active, standard_shown: true, changed: false, picklist: (r.config.picklist as string | undefined) ?? null, ref: (r.config.ref as string | undefined) ?? null, section: r.section, position: r.position,
           settings: { ...r.config, ...(r.config.formula ? { formula: toLabels(String(r.config.formula), env) } : {}) }, version: numbers.get(r.key) ?? 0, state: r.deleted_at ? ('deleted' as const) : r.active ? ('on' as const) : ('off' as const), deleted_at: r.deleted_at, deleted_by: r.deleted_by_name, problem: resolved.fieldMap.get(r.key)?.problem ?? null })),
       ],
@@ -263,7 +280,7 @@ function converted(v: unknown, from: FieldType, to: FieldType, c: { options: Pic
   }
 }
 async function typeChange(ctx: Ctx, object: string, key: string, to: FieldType) {
-  const row = await customRow(ctx.agency.id, object, key); if (!row) throw notFound('Field'); if (row.config.formula || row.config.rollup) throw badRequest('Change what a formula or a total gives in its settings.'); if (!TO[row.type]?.includes(to)) throw badRequest('This field cannot become that type.');
+  const row = await customRow(ctx.agency.id, object, key); if (!row) throw notFound('Field'); if (row.config.formula || row.config.rollup) throw badRequest('To change the result type of a formula or total, edit its settings.'); if (!TO[row.type]?.includes(to)) throw badRequest('This field cannot become that type.');
   const options = row.config.picklist ? await listOptions(ctx, String(row.config.picklist)) : []; const zone = ctx.agency.timezone;
   const rows = await query<{ id: string; v: unknown }>(`select id, custom->$2 as v from ${tableOf(object)} where agency_id = $1 and custom ? $2 and custom->$2 not in ('null'::jsonb, '""'::jsonb, '[]'::jsonb)`, [ctx.agency.id, key]);
   // A date kept as a moment starts at the agency's midnight of that day, which the database knows how to find.

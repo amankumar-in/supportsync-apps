@@ -29,17 +29,18 @@ export async function refreshVolume(organizationId?: string): Promise<void> {
       where x.id = o.id and (o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
 }
 
-export async function partnerVolume(ctx: Ctx, organizationId: string) {
-  await getRecord(ctx, 'organization', organizationId);
+export async function partnerVolume(ctx: Ctx, organizationId: string, of: 'organization' | 'contact' = 'organization') {
+  await getRecord(ctx, of, organizationId);
+  const source = `source_${of}_id`;
   const exact = ctx.can('referral.view'); const today = agencyToday(ctx);
   const rows = await query<{ quarter: string; n: number; accepted: number; days: number | null }>(
     `select to_char(q.start, 'YYYY-MM-DD') as quarter, count(r.id)::int as n, count(r.id) filter (where r.status = 'converted')::int as accepted, avg(e.enrolled_on - agency_day(r.agency_id, r.received_at))::float as days
        from generate_series(date_trunc('quarter', $3::date) - interval '9 months', date_trunc('quarter', $3::date), interval '3 months') as q(start)
-       left join o_referral r on r.agency_id = $1 and r.source_organization_id = $2 and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out' and agency_day(r.agency_id, r.received_at) >= q.start and agency_day(r.agency_id, r.received_at) < q.start + interval '3 months'
+       left join o_referral r on r.agency_id = $1 and r.${source} = $2 and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out' and agency_day(r.agency_id, r.received_at) >= q.start and agency_day(r.agency_id, r.received_at) < q.start + interval '3 months'
        left join lateral (select enrolled_on from o_episode where agency_id = $1 and referral_id = r.id and enrolled_on is not null and deleted_at is null order by enrolled_on limit 1) e on true
       group by q.start order by q.start`, [ctx.agency.id, organizationId, today]);
   const total = rows.reduce((s, r) => s + r.n, 0); const accepted = rows.reduce((s, r) => s + r.accepted, 0); const enrolled = rows.filter((r) => r.days !== null);
-  const [last] = await query<{ on: string | null }>(`select to_char(max(agency_day(agency_id, received_at)), 'YYYY-MM-DD') as on from o_referral where agency_id = $1 and source_organization_id = $2 and deleted_at is null and coalesce(direction, 'in') <> 'out'`, [ctx.agency.id, organizationId]);
+  const [last] = await query<{ on: string | null }>(`select to_char(max(agency_day(agency_id, received_at)), 'YYYY-MM-DD') as on from o_referral where agency_id = $1 and ${source} = $2 and deleted_at is null and coalesce(direction, 'in') <> 'out'`, [ctx.agency.id, organizationId]);
   // Without care access: bands for every number, so that a small one cannot be worked out from the others, and the month of the last referral.
   return {
     exact, quarters: rows.map((r) => ({ start: r.quarter, band: bandOf(r.n), ...(exact ? { count: r.n } : {}) })), band: bandOf(total), last_referral: exact ? last?.on ?? null : last?.on?.slice(0, 7) ?? null,
@@ -125,7 +126,7 @@ defineAction({
   run: async (ctx, i) => {
     const org = await getRecord(ctx, 'organization', i.organization_id); if (i.contact_id) await getRecord(ctx, 'contact', i.contact_id);
     // Whoever can open a referral and works intake; nobody there, then the supervisors.
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('intake_coordinator', 'supervisor', 'agency_admin') and 'referral.view' = any(r.permissions)
+    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('intake_coordinator', 'supervisor', 'agency_admin') and 'referral.view' = any(held_permissions(m.agency_id, m.user_id))
       order by array_position(array['intake_coordinator', 'supervisor', 'agency_admin'], r.key), (select count(*) from o_task t where t.agency_id = m.agency_id and t.assignee_id = m.user_id and t.status not in ('done', 'cancelled') and t.deleted_at is null), m.created_at limit 1`, [ctx.agency.id]);
     const number = i.referral_number?.trim() || null;
     const request = await createRecord(ctx, 'crm_request', { subject: number ? `Question about referral ${number}` : 'Question about a referral', type: 'referral_status', organization_id: org.id, contact_id: i.contact_id ?? null, description: i.question, due_on: addDays(agencyToday(ctx), 2), owner_id: who?.user_id ?? ctx.user.id });
@@ -134,7 +135,7 @@ defineAction({
   },
 });
 
-defineAction({ name: 'get_partner_volume', title: 'Get referral volume', effect: 'read', permission: ['organization.view'], description: 'How many people an organization referred per quarter. Without care access the numbers are ranges.', input: z.object({ organization_id: z.uuid().describe('The organization') }), run: (ctx, i) => partnerVolume(ctx, i.organization_id) });
+defineAction({ name: 'get_partner_volume', title: 'Get referral volume', effect: 'read', permission: ['organization.view'], description: 'How many people an organization or a contact referred per quarter. Without care access the numbers are ranges.', input: z.object({ organization_id: z.uuid().optional().describe('The organization'), contact_id: z.uuid().optional().describe('The contact, instead of an organization') }), run: (ctx, i) => { if (!i.organization_id && !i.contact_id) throw fieldError('organization_id', 'Organization or contact is required.'); return partnerVolume(ctx, (i.contact_id ?? i.organization_id)!, i.contact_id ? 'contact' : 'organization'); } });
 defineAction({ name: 'get_organization_tree', title: 'Get organization hierarchy', effect: 'read', permission: ['organization.view'], description: 'The parent and branch organizations, with their contacts and open opportunities.', input: z.object({ organization_id: z.uuid().describe('Any organization of the group') }), run: async (ctx, i) => ({ organizations: await organizationTree(ctx, i.organization_id) }) });
 defineAction({ name: 'list_relationships', title: 'List relationships', effect: 'read', permission: ['contact.view'], description: 'The people and organizations linked to a CRM record, with the role of each.', input: z.object({ object: which.describe('Type of the record'), record_id: z.uuid().describe('The record') }), run: async (ctx, i) => ({ relationships: await relationshipsOf(ctx, i.object, i.record_id) }) });
 

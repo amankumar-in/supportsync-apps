@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { RecordSelect } from '../../calendar/shared';
 import { cPost, errorText, useClinical, useMemberEpisodes, useRefreshClinical, type FormRow, type ResponseView } from '../api';
+import { TraineeWords } from '../supervision/TraineeAccess';
 import { useMeta } from '../../../lib/meta';
 
 export function StartFormModal({ open, onClose, memberId, memberName, formId, episodeId, hideKeys }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string; hideKeys?: string[] }) {
@@ -37,6 +38,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   return (
     <Modal open={open} title={memberName ? `Start form: ${memberName}` : 'Start form'} okText="Start form" onOk={() => void submit()} okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden width={520}>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ formId, episodeId, language: 'en', fillSource: 'staff', memberId }}>
+        <TraineeWords />
         {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><RecordSelect object="member" placeholder="Search members" /></Form.Item>}
         <Form.Item name="formId" label="Form" rules={[{ required: true, message: 'Form is required.' }]}>
           <Select showSearch={{ optionFilterProp: 'label' }} loading={forms.isLoading} placeholder="Select form"

@@ -15,8 +15,8 @@ const step = (title: ReactNode, detail?: ReactNode, tone?: 'late' | 'warn') => <
 
 /** What would hold the charge, said before signing. The note itself can be signed. */
 const HELD: Record<string, [string, string]> = {
-  'No procedure code': ['This billable note has no procedure code', 'Billing chooses one before the charge goes out'], 'No coverage on this date': ['No coverage on this date', 'The charge waits until coverage is on file'],
-  'No contract': ['No contract with the health plan covers this service', 'The charge waits for billing'], 'No rate': ['The contract has no rate for this code', 'The charge waits for billing'], 'No unit rule': ['The contract does not say how units are counted', 'The charge waits for billing'],
+  'No procedure code': ['This billable note has no procedure code', 'Billing chooses one before the charge goes out'], 'No coverage on this date': ['No coverage on this date', 'Charge on hold until coverage is on file'],
+  'No contract': ['No contract with the health plan covers this service', 'Charge on hold for billing review'], 'No rate': ['The contract has no rate for this code', 'Charge on hold for billing review'], 'No unit rule': ['The contract does not say how units are counted', 'Charge on hold for billing review'],
 };
 export function NoteNext({ view, note, problems, cosigner, warnings, asked, billing, onBilling }: { billing: BillingOutlook | null; onBilling?: () => void; view: NoteView; note: NoteRow; problems: Problem[]; cosigner: string | null; warnings: OverlapWarning[]; /** The person tried to sign: the list is what stands in the way. */ asked: boolean }) {
   const { personName, meta } = useMeta(); const draft = note.status === 'draft'; const late = view.aging && view.aging.daysOverdue > 0; const due = note.sign_due_at ? formatDateTime(note.sign_due_at) : null;
@@ -30,7 +30,7 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked, bill
         {draft && warnings.map((w) => <div key={w.noteId}>{step(w.with === 'same_staff' ? 'The time overlaps another note of yours' : 'The time overlaps another note for this member', <Link to={`/notes/${w.noteId}`} target="_blank">{w.number}</Link>, 'warn')}</div>)}
         {draft && billing?.missing && HELD[billing.missing] && step(HELD[billing.missing]![0], billing.missing === 'No procedure code' && onBilling ? <button type="button" className="pl-fix" onClick={onBilling}>Choose a code</button> : HELD[billing.missing]![1], 'warn')}
         {draft && view.noPlan && step('No active care plan', <Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open care plans</Link>, 'warn')}
-        {draft && note.billable && note.author_id === meta.user.id && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && step('Your staff classification is not set', 'The charge waits until an administrator sets it on your staff profile.', 'warn')}
+        {draft && note.billable && note.author_id === meta.user.id && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && step('Your staff classification is not set', 'The charge is on hold until an administrator sets it on your staff profile.', 'warn')}
       </Side></div>}
     </>
   );
@@ -42,7 +42,7 @@ export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The pl
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>
       {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
-      {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Billing has it', 'You get a task if a fix is needed') : null}
+      {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Sent to billing', 'You get a task if a fix is needed') : null}
     </Side>
   );
 }

@@ -1,4 +1,4 @@
-import { landing } from '../lib/sign-in';
+import { enter as openSite } from '../lib/sign-in';
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -137,7 +137,7 @@ export function SignInPage() {
   const { t } = usePortal();
   const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const client = useQueryClient();
   // Where this account belongs, asked of the server now that the password was right (lib/sign-in.ts): staff who came here go to the staff app.
-  const enterSite = async () => { client.clear(); navigate(await landing(next || '/my')); };
+  const enterSite = async () => { navigate(await openSite(client, next || '/my')); };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Set when the password was right and a code is on its way: the days this device may be remembered, 0 for never.

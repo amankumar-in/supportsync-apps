@@ -16,6 +16,7 @@ import { count, LoadError, money, paths } from './shared';
 interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24_shaded'?: string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }
 interface PrintData {
   insuranceType: string; insuredId: string; patientName: string; dob: string; sex: string; street: string; city: string; state: string; zip: string; phone: string; groupNumber: string; planName: string; otherPlan: boolean; note: string;
+  claimCodes: string; otherClaimId: { type: string; value: string }; facilityId: string; billingId: string; noAssignment: boolean; referring: { name: string; npi: string; type: string; id: string };
   signature?: string; diagnoses: string[]; resubmission: string; originalRef: string; authorization: string; taxId: string; account: string; total: string; paid: string;
   provider: { name: string; street: string; cityStateZip: string; phone: string; npi: string; taxonomy: string }; carrier: { name: string; address: string };
 }
@@ -77,9 +78,12 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
       <At r={18} c={50} w={29}>{p.groupNumber}</At>
       <At r={20} c={35}>{X}</At><At r={22} c={35}>{X}</At><At r={24} c={35}>{X}</At>
       <At r={20} c={53}>{p.dob}</At>{p.sex && <At r={20} c={p.sex === 'M' ? 68 : 75}>{X}</At>}
+      {p.otherClaimId.value && <><At r={22} c={50}>{p.otherClaimId.type}</At><At r={22} c={53} w={26}>{p.otherClaimId.value}</At></>}
       <At r={24} c={50} w={29}>{p.planName}</At>
-      <At r={26} c={p.otherPlan ? 52 : 57}>{X}</At>
+      {p.claimCodes && <At r={26} c={30} w={19}>{p.claimCodes}</At>}<At r={26} c={p.otherPlan ? 52 : 57}>{X}</At>
       {p.signature && <><At r={30} c={7} w={27}>{p.signature}</At><At r={30} c={56} w={22}>{p.signature}</At><At r={61} c={1} w={21}>{p.signature}</At></>}
+      {p.referring.id && <><At r={33} c={29}>{p.referring.type}</At><At r={33} c={32} w={17}>{p.referring.id}</At></>}
+      {p.referring.name && <><At r={34} c={1}>DN</At><At r={34} c={4} w={24}>{p.referring.name}</At><At r={34} c={32}>{p.referring.npi}</At></>}
       {p.note && <At r={36} c={1} w={47}>{p.note}</At>}
       <At r={36} c={57}>{X}</At>
       <At r={37} c={38}>0</At>
@@ -104,14 +108,14 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
         );
       })}
       <At r={56} c={1}>{p.taxId}</At><At r={56} c={18}>{X}</At>
-      <At r={56} c={23} w={14}>{p.account}</At><At r={56} c={38}>{X}</At>
+      <At r={56} c={23} w={14}>{p.account}</At><At r={56} c={p.noAssignment ? 43 : 38}>{X}</At>
       {page === pages - 1 ? <At r={56} c={52} cls="bl-pright" w={8}>{p.total.replace('.', ' ')}</At> : <At r={56} c={52}>CONTINUED</At>}
       {p.paid && page === pages - 1 && <At r={56} c={62} cls="bl-pright" w={7}>{p.paid.replace('.', ' ')}</At>}
       {p.provider.phone && <At r={57} c={66}>{p.provider.phone.slice(0, 3)} {p.provider.phone.slice(3)}</At>}
       <At r={58} c={50} w={29}>{p.provider.name}</At>
       <At r={59} c={50} w={29}>{p.provider.street}</At>
       <At r={60} c={50} w={29}>{p.provider.cityStateZip}</At>
-      <At r={61} c={51}>{p.provider.npi}</At>{p.provider.taxonomy && <At r={61} c={63}>ZZ{p.provider.taxonomy}</At>}
+      <At r={61} c={51}>{p.provider.npi}</At>{p.billingId && <At r={61} c={63}>{p.billingId}</At>}{p.facilityId && <At r={61} c={34}>{p.facilityId}</At>}
       {pages > 1 && <At r={63} c={1}>PAGE {page + 1} OF {pages}</At>}
     </>
   );

@@ -29,7 +29,7 @@ async function keep(agencyId: string, id: string, data: Buffer): Promise<void> {
 export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha256' | 'state'>): Promise<Buffer> {
   if (f.state === 'disposed') throw badRequest('This file was destroyed after sign-off.'); let data: Buffer;
   try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
-  if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file no longer matches its fingerprint. Stop and tell the privacy approver.'); return data;
+  if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file has changed since it was saved. Stop and tell the privacy approver.'); return data;
 }
 /** A copy counts as destroyed only when it is gone. */
 export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });

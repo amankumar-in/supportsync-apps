@@ -4,11 +4,12 @@ import type { FieldDef } from '../../src/platform/types.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string | ((object: string) => string)): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
-  const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = new Date().toISOString(); /* The agency's day, which is not the day in Greenwich in the evening. */ const day = dayIn('America/Los_Angeles', new Date()); const FORMATS: Record<string, string> = { npi: '1234567893' };
+  const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = `${dayIn(sys.agency.timezone)}T12:00:00.000Z`; // The agency's day: in the evening the UTC day is already tomorrow.
+  const FORMATS: Record<string, string> = { npi: '1234567893' };
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
   const value = async (object: string, f: FieldDef, depth: number): Promise<unknown> => {
     if (f.type === 'lookup') return f.ref === 'member' ? known.member : f.ref ? await one(f.ref, depth + 1) : undefined;
-    if (f.type === 'user') return by; if (f.type === 'date') return day; if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
+    if (f.type === 'user') return by; if (f.type === 'date') return today.slice(0, 10); if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
     if (f.type === 'number' || f.type === 'currency' || f.type === 'percent') return Math.max(1, f.min ?? 1); if (f.type === 'boolean') return undefined;
     if (f.type === 'picklist' || f.type === 'multipicklist') { const first = picklistFor(f.picklist!)?.[0]?.value; return f.type === 'picklist' ? first : first ? [first] : undefined; }
     if (f.unique && f.type === 'text' && !f.format) return `zztest-${crypto.randomUUID()}`.slice(0, f.maxLength ?? 200);
@@ -40,14 +41,16 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   const [workflow] = await query<{ id: string; version: string }>(`select definition_id as id, id as version from wf_definition_version where agency_id = $1 limit 1`, [sys.agency.id]); if (workflow) Object.assign(known, { definition: workflow.id, version: workflow.version });
   // A visit kept on a device belongs to a device, which names no member.
   known.device = (await query<{ id: string }>(`insert into offline_device (agency_id, user_id, name, token_hash, created_at, last_seen_at) values ($1, $2, 'ZZTEST', $3, $4, $4) returning id`, [sys.agency.id, by, crypto.randomUUID(), today]))[0]!.id;
+  // The basis for sharing between two programs names both, in the order of their numbers.
+  [known.program_a, known.program_b] = [await make('program', {}, 0), await make('program', {}, 0)].sort() as [string, string];
   // Whoever signs in to the member website has one account of their own.
   const reader = crypto.randomUUID(); await query(`insert into "user" (id, name, email) values ($1, 'ZZTEST reader', $2)`, [reader, `${reader}@zztest.example`]);
   for (const { t, cols } of own) {
     const fill = cols.flatMap(({ n, k, must }): Array<[string, unknown]> => {
       if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (t === 'portal_account' && n === 'user_id') return [[n, reader]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];
-      if (!must) return []; if (t === 'portal_note_hold' && n === 'reason') return [[n, 'danger']]; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${typeof mark === 'string' ? mark : 'ZZTEST'} ${n}`]]; });
+      if (!must) return []; if (t === 'portal_note_hold' && n === 'reason') return [[n, 'danger']]; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${typeof mark === 'string' ? mark : 'ZZTEST'} ${n}${/^id$|token|hash|ticket/.test(n) ? ` ${crypto.randomUUID()}` : ''}`]]; });
     await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, fill.map(([, v]) => v)).then(([row]) => { const id = (row as { id?: unknown } | undefined)?.id; if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) known[t] ??= id; }).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
     if (t === 'video_visit' && known.video_visit) known.visit = known.video_visit; // The tables of a visit come after it.
   }
-  delete known.visit; delete known.definition; delete known.version; delete known.device; return { all, failed };
+  delete known.visit; delete known.definition; delete known.version; delete known.device; delete known.program_a; delete known.program_b; return { all, failed };
 }

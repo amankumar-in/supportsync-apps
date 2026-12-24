@@ -131,7 +131,7 @@ export async function sendReminderRun(ctx: Ctx, input: Criteria & { instance_ids
   if (input.date < localDate(now(), ctx.agency.timezone)) throw fieldError('date', 'Reminders can be sent for today or a later day.');
   const wanted = new Set(input.instance_ids);
   const list = (await build(ctx, input)).filter((r) => wanted.has(r.line.instance_id));
-  if (!list.length) throw badRequest('None of the chosen appointments are on this day’s list any more. Reload the list.');
+  if (!list.length) throw badRequest('None of the chosen appointments are on this day’s list anymore. Reload the list.');
   const results: Array<{ instance_id: string; sent: boolean; reason: string | null }> = [];
   for (const { line, options } of list) {
     if (line.state !== 'ready' && line.state !== 'staff_assisted') { results.push({ instance_id: line.instance_id, sent: false, reason: line.state }); continue; }

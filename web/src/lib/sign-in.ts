@@ -2,6 +2,7 @@
 // (api/src/auth/places.ts) and the person goes there. Precedent: the one sign-in of Google and Slack, which goes on to what the account has.
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { screenUnlocked } from './lock';
 import { startOver } from './trail';
 
 export type Place = 'staff' | 'member' | 'console';
@@ -35,5 +36,7 @@ export async function signIn(client: QueryClient, email: string, password: strin
     if (textedCode() !== null) await api('/api/auth/two-factor/send-otp', { json: {} });
     return `/sign-in/verify${next ? `?next=${encodeURIComponent(next)}` : ''}`;
   }
-  client.clear(); return landing(next);
+  return enter(client, next);
 }
+/** Where to go once signed in. What an earlier person had open is forgotten. */
+export async function enter(client: QueryClient, next?: string | null): Promise<string> { startOver(); screenUnlocked(); client.clear(); return landing(next); }

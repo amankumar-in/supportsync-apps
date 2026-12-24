@@ -1,4 +1,6 @@
 // Drafts for care: an update to the care plan from newly signed notes, a summary before a visit, and a reply to a member's message.
+import { isSpanishDraft } from './spanish-review.js';
+import { forbidden } from '../../lib/errors.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -94,7 +96,7 @@ draftKind('visit', {
   still: async (d) => (await query(`select 1 from o_calendar_event where id::text = $1 and deleted_at is null and coalesce(status, 'scheduled') in ('scheduled', 'confirmed', 'checked_in', 'in_session') and start_at > $2::timestamptz - interval '3 hours'`, [d.record_id, now()])).length > 0,
   make: async (reader, f) => {
     const v = await getRecord(reader, 'calendar_event', f.record_id); const { member, pronouns } = await memberFor(reader, f.member_id); const notes = await notesOf(reader, f.member_id!, { limit: 3 }); if (!notes.length) return null;
-    const tasks = await query<Row>(`select subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('open', 'in_progress', 'waiting') order by due_date nulls last limit 8`, [reader.agency.id, f.member_id]);
+    const tasks = await query<Row>(`select subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(cardinality(episode_tags), 0) = 0 and status in ('open', 'in_progress', 'waiting') order by due_date nulls last limit 8`, [reader.agency.id, f.member_id]);
     const data = { member: { first_name: member?.first_name, pronouns: member?.pronouns }, appointment: { title: v.title, starts: v.start_at }, care_plan: await planOf(reader, f.member_id), last_notes_newest_first: notes.map(({ id: _i, ...n }) => n), open_tasks: tasks };
     const r = await generate(reader, { kind: 'draft_visit', material: { data, pronouns }, schema: Visit, task: 'Prepare a staff member for this appointment, to be read in half a minute. Say what happened at the last contacts and what is still open, then what to ask today because of it and because of the open actions in the care plan.', form: '{"summary": ["one short sentence each, at most four"], "ask": ["one short question or thing to check each, at most four"]}', check: (x) => { const bad = newNumbers([...x.summary, ...x.ask].join(' '), data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
     const at = new Date(String(v.start_at)).toLocaleTimeString('en-US', { timeZone: reader.agency.timezone, hour: 'numeric', minute: '2-digit' }).replace(/ (AM|PM)$/, '');
@@ -122,4 +124,11 @@ draftKind('reply', {
     const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: r.text, message: theirs.body } };
   },
 });
-defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'accepted'); return { ok: true }; } });
+defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => {
+  const d = await draftFor(ctx, i.id);
+  if (d.kind === 'reply' && !ctx.can('messaging.spanish_review')) {
+    const [m] = d.member_id ? await query<{ written_language: string | null }>(`select written_language from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, d.member_id]) : [];
+    if (isSpanishDraft(String(d.content.text ?? ''), m?.written_language)) throw forbidden('A Spanish draft is used by a reviewer your agency names as qualified in Spanish. Ask one to review it, or write the reply yourself.');
+  }
+  await settle(ctx, d, 'accepted'); return { ok: true };
+} });

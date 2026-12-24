@@ -35,11 +35,11 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
   if (!PUT_ON_RECORD.includes(String(o.status))) throw badRequest('This order has not been confirmed yet.');
   if (at.getTime() > now().getTime() + 60_000) throw badRequest('Time cannot be in the future.');
   const taken = isTaken(input.outcome); const plan = planOf(o); const prn = o.schedule === 'prn'; const family = o.method === 'family'; const paper = input.paper === true;
-  if (taken && paper !== (input.outcome === 'caregiver')) throw badRequest(paper ? 'A dose from a paper log was given by a caregiver.' : 'Record a caregiver’s doses from the paper log.');
+  if (taken && paper !== (input.outcome === 'caregiver')) throw badRequest(paper ? 'A dose from a paper log must have been given by a caregiver.' : 'Record a caregiver’s doses from the paper log.');
   if (family && taken && !['caregiver', 'away_taken'].includes(input.outcome)) throw badRequest('This medication is given at home. Record it from the paper log.');
   if (paper && !input.given_by_name?.trim()) throw badRequest('Given by is required.');
   if (NEEDS_REASON.includes(input.outcome) && !input.reason?.trim()) throw badRequest('Reason is required.');
-  if (input.outcome === 'given' && ['injection', 'into_a_vein'].includes(String(o.route)) && !ctx.can('meds.inject')) throw forbidden('Only licensed staff give injections. Staff can assist a member who injects their own.');
+  if (input.outcome === 'given' && ['injection', 'into_a_vein'].includes(String(o.route)) && !ctx.can('meds.inject')) throw forbidden('Only licensed staff can give injections. Staff can help members who inject themselves.');
 
   let due: Date | null = null;
   if (prn) {
@@ -95,13 +95,13 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
       witness_id: o.two_person === true && taken && !paper ? second : null, witness_status: o.two_person === true && taken && !paper ? 'waiting' : null, sensitive: o.sensitive === true,
     });
   } catch (e) {
-    if ((e as { code?: string }).code === '23505' || (e as { cause?: { code?: string } }).cause?.code === '23505') { const [who] = await query<{ given_by_name: string }>(`select given_by_name from o_med_dose where agency_id = $1 and order_id = $2 and due_at = $3 and corrected is not true and deleted_at is null`, [ctx.agency.id, o.id, due]); throw conflict(`${who?.given_by_name ?? 'Someone'} already recorded this dose. Reload to see it.`); }
+    if ((e as { code?: string }).code === '23505' || (e as { cause?: { code?: string } }).cause?.code === '23505') { const [who] = await query<{ given_by_name: string }>(`select given_by_name from o_med_dose where agency_id = $1 and order_id = $2 and due_at = $3 and corrected is not true and deleted_at is null`, [ctx.agency.id, o.id, due]); throw conflict(`${who?.given_by_name ?? 'Someone'} already recorded this dose. Refresh to see it.`); }
     throw e;
   }
   try {
     if (supply && units > 0) await moveStock(ctx, supply, 'dose', -units, { dose_id: dose.id });
     if (supply && wasted > 0) { const e = await moveStock(ctx, supply, 'wasted', -wasted, { dose_id: dose.id, reason: input.reason?.trim() || 'Wasted with this dose', ...(controlled ? { witness_id: second, witness_status: 'waiting' } : {}) }); if (controlled) await askSecond(ctx, 'med_movement', e.id, second!); }
-  } catch (e) { await sysUpdate(ctx, DOSE, dose.id, { corrected: true, correct_reason: 'The container did not hold enough', corrected_by: ctx.user.id, corrected_at: now().toISOString() }); throw e; }
+  } catch (e) { await sysUpdate(ctx, DOSE, dose.id, { corrected: true, correct_reason: 'Not enough in the container', corrected_by: ctx.user.id, corrected_at: now().toISOString() }); throw e; }
   if (supply) await closeIfEmpty(ctx, supply.id, 'dose');
   if (dose.witness_id) await askSecond(ctx, DOSE, dose.id, String(dose.witness_id));
   if (input.outcome === 'missed' || input.outcome === 'unavailable') { const who = await medManager(ctx.agency.id, ctx.user.id); if (who) await createTask(ctx, { subject: input.outcome === 'missed' ? `Review the missed dose of ${o.number}` : `Get more medication for ${o.number}`, member_id: String(o.member_id), assignee_id: who, due_date: today, priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:${input.outcome}` }); }
