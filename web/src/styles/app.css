@@ -21,6 +21,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
+.ss-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ss-tight { margin-bottom: 8px; }
 .ss-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ss-center-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }

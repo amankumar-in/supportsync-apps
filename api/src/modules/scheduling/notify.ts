@@ -162,7 +162,7 @@ export const mostSensitive = (m: Pick<MemberContact, 'safety_flags' | 'confident
 
 /** All that leaves the agency for the most sensitive members. */
 export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms' | 'email'): { subject: string | null; body: string } => (channel === 'sms'
-  ? { subject: null, body: lang === 'es' ? `${agencyName}: Por favor llámenos. Responda STOP para no recibir más mensajes.` : sensitiveSms(agencyName) }
+  ? { subject: null, body: sensitiveSms(agencyName, lang) }
   : { subject: lang === 'es' ? 'Nueva notificación' : 'New notification', body: lang === 'es' ? `Por favor llame a ${agencyName}.` : `Please call ${agencyName}.` });
 
 type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'text_details' | 'safe_contact' | 'staff_assisted' | 'own_choice';

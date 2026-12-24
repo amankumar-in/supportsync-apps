@@ -4,7 +4,7 @@ import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
-import { initials } from '../../../lib/format';
+import { initials, formatNumber } from '../../../lib/format';
 import '../../../styles/workforce.css';
 import { toneOf } from '../../../ui/tone';
 import { Status, Head, Page } from '../../../ui/Page';
@@ -57,4 +57,4 @@ export function PersonCell({ person, sub, own }: { own?: boolean; person: { user
 export const caseloadText = (caseload: number, capacity: number | null | undefined) => (capacity == null ? String(caseload) : `${caseload} of ${capacity}`);
 
 /** A number with its noun, right for 1: "1 day", "3 days". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;

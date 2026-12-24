@@ -4,7 +4,7 @@ import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Tabs }
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { count, formatDateTime } from '../../../lib/format';
+import { count, formatDateTime, formatNumber } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, UserInput } from '../../../platform/FieldInput';
@@ -135,7 +135,7 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
   const remove = () => modal.confirm({ title: `Delete “${rule!.name}”?`, content: 'The rule stops. Its run history is kept.', okText: 'Delete rule', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/automation/rules/${rule!.id}`, { method: 'DELETE' }); message.success('Rule deleted'); await refresh(); navigate('/setup/automation'); } catch (e) { message.error(said(e), 8); } } });
   const copy = async () => { try { const r = await act<{ id: string }>('copy_automation_rule', { rule_id: rule!.id }); await refresh(); message.success('Rule copied. The copy is off.'); navigate(`/setup/automation/${r.id}`); } catch (e) { message.error(said(e)); } };
   const objects = meta.objects.filter((o) => !o.hidden && options.data?.objects.some((x) => x.key === o.key)).map((o) => ({ value: o.key, label: o.label })); const gone = draft.body.trigger.type === 'record_deleted'; const s = draft.body.settings;
-  const changedLimits = [s?.entry === 'once' && 'Once for each record', s?.entry === 'not_waiting' && 'Not while a run waits', s?.runAs && 'Limited access', s?.runsPerHour && `${s.runsPerHour.toLocaleString('en-US')} runs in one hour`].filter(Boolean).join(', ') || 'Usual limits';
+  const changedLimits = [s?.entry === 'once' && 'Once for each record', s?.entry === 'not_waiting' && 'Not while a run waits', s?.runAs && 'Limited access', s?.runsPerHour && `${formatNumber(s.runsPerHour)} runs in one hour`].filter(Boolean).join(', ') || 'Usual limits';
   const editor = (
     <Columns side={def && options.data ? <Trial draft={draft} ruleId={rule?.id} problem={problem} /> : null}>
       <Form layout="vertical" component="div">

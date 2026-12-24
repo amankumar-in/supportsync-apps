@@ -1,8 +1,8 @@
 import { createContext, useContext } from 'react';
 import { STRINGS, type Lang, type Strings } from './strings';
 
-export interface PortalValue { lang: Lang; t: Strings; setLang: (lang: Lang) => void }
-export const PortalContext = createContext<PortalValue>({ lang: 'en', t: STRINGS.en, setLang: () => undefined });
+export interface PortalValue { lang: Lang; /** What the person chose. English is shown while the Spanish is not approved. */ wanted: Lang; t: Strings; setLang: (lang: Lang) => void }
+export const PortalContext = createContext<PortalValue>({ lang: 'en', wanted: 'en', t: STRINGS.en, setLang: () => undefined });
 export const usePortal = () => useContext(PortalContext);
 
 /** Dates in the person's language, without a time zone surprise for a plain date. */

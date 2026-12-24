@@ -1,8 +1,11 @@
-import { usePortal } from './context';
 // The one card every screen of the member website is made of.
-import type { ReactNode } from 'react';
+import { App, Button } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../ui/Icon';
+import { papi } from './api';
+import { usePortal } from './context';
+import { say } from './say';
 
 export function Card({ title, icon, children, tone }: { title?: ReactNode; icon?: ReactNode; children: ReactNode; tone?: 'plain' | 'do' }) {
   return <section className={`pt-card${tone === 'do' ? ' is-do' : ''}`}>{title && <h2 className="pt-card-title">{icon}{title}</h2>}{children}</section>;
@@ -18,4 +21,11 @@ export function BackLink({ label, to, onClick }: { label: string; to?: string; o
 export function Typed() {
   const { t, lang } = usePortal();
   return lang === 'es' ? <span className="pt-meta pt-typed">{t.inEnglish}</span> : null;
+}
+
+/** Where the words stand in English for somebody who reads Spanish: a call in their own language instead. */
+export function InEnglish() {
+  const { t } = usePortal(); const { message } = App.useApp(); const [asked, setAsked] = useState(false); const [busy, setBusy] = useState(false);
+  const call = () => { setBusy(true); papi('/api/portal/language/call', { json: {} }).then(() => setAsked(true)).catch((e: unknown) => { void message.error(say(e, t)); }).finally(() => setBusy(false)); };
+  return <div className="pt-row pt-english"><span className="pt-meta">{t.inEnglish}</span>{asked ? <span className="pt-ok" role="status">{t.callAsked}</span> : <Button loading={busy} icon={<Icon name="phone" />} onClick={call}>{t.callMyLanguage}</Button>}</div>;
 }

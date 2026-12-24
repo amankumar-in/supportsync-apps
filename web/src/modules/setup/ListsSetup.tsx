@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { PicklistOption } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -20,7 +20,7 @@ import { Ask } from '../programs/Ask';
 import { moveAll, MovesTo, recordsWord } from './stage-moves';
 
 interface ListRow { key: string; label: string; locked: boolean; own: boolean; changed: boolean; values: number; stages: string | null; used_in: string[] }
-const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+const plural = (n: number, one: string) => `${formatNumber(n)} ${n === 1 ? one : `${one}s`}`;
 type Value = PicklistOption & { own: boolean; records: number };
 interface ListData { /** Its values can carry a sentence that says what to do. */ with_words?: boolean; /** Only the labels can be changed. */ renamed_only: boolean; standing: Record<string, number>; stage_rules: { records: string; fields: Array<{ value: string; label: string }>; roles: Array<{ value: string; label: string }> } | null; in_stages: Array<{ value: string; label: string }> | null; key: string; label: string; locked: string | null; own: boolean; changed: boolean; version: number; stages: string | null; counted: boolean; reverse: boolean; /** The standard values a new one can count as in rules and reports; null where that is not asked. */ counts_as: Array<{ value: string; label: string }> | null; used_in: Array<{ name: string; to: string | null }>; options: Value[] }
 interface Uses { records: Array<{ name: string; n: number }>; uses: Array<{ kind: string; name: string; to: string | null }> }

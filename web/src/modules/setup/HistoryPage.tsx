@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
@@ -25,7 +25,7 @@ export function HistoryPage() {
   const query = useQuery({ queryKey: ['setup-history', filter, page], queryFn: () => act<Answer>('list_setup_changes', { ...filter, page }), placeholderData: keepPreviousData }); const d = query.data;
   const set = (key: string, value: string | null | undefined) => { setPage(1); setParams((p) => { if (value) p.set(key, value); else p.delete(key); return p; }, { replace: true }); };
   const download = async () => {
-    setBusy(true); try { const file = await act<{ name: string; csv: string; lines: number; total: number }>('export_setup_history', filter); const url = URL.createObjectURL(new Blob([file.csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); URL.revokeObjectURL(url); if (file.lines < file.total) message.info(`The file holds the newest ${file.lines.toLocaleString('en-US')} changes.`); }
+    setBusy(true); try { const file = await act<{ name: string; csv: string; lines: number; total: number }>('export_setup_history', filter); const url = URL.createObjectURL(new Blob([file.csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); URL.revokeObjectURL(url); if (file.lines < file.total) message.info(`The file holds the newest ${formatNumber(file.lines)} changes.`); }
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); } finally { setBusy(false); }
   };
   return <Page>

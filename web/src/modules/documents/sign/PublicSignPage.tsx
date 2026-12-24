@@ -24,6 +24,7 @@ import { Miss } from './Miss';
 import { STRINGS, type Lang, type Strings } from './strings';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
+import { hearSpanish, useSpanish } from '../../../lib/spanish';
 
 interface SignField {
   id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
@@ -70,7 +71,7 @@ async function call<T>(token: string, path: string, lang: Lang, json?: unknown):
   try {
     response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`, json === undefined ? { headers: { 'x-language': lang } } : { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-language': lang }, body: JSON.stringify(json) });
   } catch { throw new PublicError(0, 'offline', ''); }
-  const body = await response.json().catch(() => null);
+  hearSpanish(response); const body = await response.json().catch(() => null);
   if (!response.ok) throw refusal(response.status, body);
   return body as T;
 }
@@ -676,9 +677,10 @@ function framedByOthers(): boolean {
   try { return window.top!.location.origin !== window.location.origin; } catch { return true; }
 }
 
+const FRAMED = { en: 'Open this page in your browser', es: 'Abra esta página en su navegador' };
 export function PublicSignPage() {
   const { token = '' } = useParams();
-  if (framedByOthers()) return <p className="ss-center-screen"><a href={window.location.href} target="_top" rel="noreferrer">Open this page in your browser</a></p>;
+  if (framedByOthers()) return <p className="ss-center-screen"><a href={window.location.href} target="_top" rel="noreferrer">{FRAMED[navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en']}</a></p>;
   if (token === 'unlock') return <Locked />;
   if (token.startsWith('link-')) return <LinkStart token={token.slice(5)} />;
   return <SignSession key={token} token={token} />;
@@ -699,7 +701,7 @@ function SignSession({ token }: { token: string }) {
   const [downloading, setDownloading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [passed, setPassed] = useState(false);
-  const lang: Lang = chosen ?? (data?.signer.language === 'es' ? 'es' : 'en');
+  const lang: Lang = useSpanish('consents', chosen ?? (data?.signer.language === 'es' ? 'es' : 'en'));
   const t = STRINGS[lang];
   useEffect(() => { document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name]);
   const reload = () => { void client.invalidateQueries({ queryKey: ['public-sign', token] }); };

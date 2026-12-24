@@ -20,6 +20,7 @@ import { RoomView } from './RoomView';
 import { formatPhone, setDisplayTimeZone } from '../../lib/format';
 import { firstLang, visitStrings, type Lang, type VisitStrings } from './strings';
 import { LEAVE_NOW, useRoom, type Closing } from './useRoom';
+import { useSpanish } from '../../lib/spanish';
 
 const seatKey = (room: string) => `supportsync.visit.seat:${room}`;
 const stored = (room: string) => { try { return sessionStorage.getItem(seatKey(room)); } catch { return null; } };
@@ -41,7 +42,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
 function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className="vv-card">{icon && <Icon name={icon} size={24} />}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
 
 export function VisitJoinPage() {
-  const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [lang, setLang] = useState<Lang>(firstLang); const t = visitStrings(lang);
+  const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [wanted, setLang] = useState<Lang>(firstLang); const lang = useSpanish('video', wanted); const t = visitStrings(lang);
   const q = useQuery({ queryKey: ['visit-public', room, guest], queryFn: () => publicInfo(room, guest), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, refetchInterval: (query) => (['early', 'personal'].includes(query.state.data?.state ?? '') ? 20_000 : false) });
   const media = useLocalMedia(); const [step, setStep] = useState<'details' | 'check' | 'room'>('details'); const [details, setDetails] = useState<{ name: string; passcode?: string; consent?: 'accept' | 'ask' } | null>(null); const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [resume] = useState(() => stored(room)); const info = q.data;
   useEffect(() => { document.title = t.title; document.documentElement.lang = lang; }, [lang, t.title]);

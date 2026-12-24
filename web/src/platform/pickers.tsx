@@ -8,14 +8,14 @@ import type { RangePickerProps } from 'antd/es/date-picker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { DATE_FORMATS, DATETIME_FORMATS, dayShortcut, TIME_FORMATS, typedDate } from '../lib/dates-input';
-import { zoned } from '../lib/format';
+import { regionNow, zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
 /** How it is shown first, then every way a person may type it. No way with a two-digit year. */
-const ways = (format: Format, all: string[]): string[] => [...new Set([...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
+const ways = (format: Format, all: string[]): string[] => [...new Set([...(regionNow().date_format === 'iso' && all === DATE_FORMATS ? ['YYYY-MM-DD'] : []), ...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
 const same = (a: Dayjs | null | undefined, b: Dayjs | null | undefined, unit: 'day' | 'minute') => (a && b ? a.isSame(b, unit) : !a && !b);
 
 /** Hands a value over once: at blur, and not again when Ant's own answer about the same value follows. */

@@ -4,7 +4,7 @@ import { App, Button, Drawer, Form, Input, InputNumber, Select, Steps } from 'an
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyDay } from '../../lib/format';
+import { agencyDay, formatNumber } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -40,7 +40,7 @@ export function BroadcastForm({ picked, group, campaign, onClose, onStarted }: {
       <Steps size="small" responsive={false} current={step} className="ss-gap-bottom" items={[{ title: 'Who' }, { title: 'Message' }, { title: 'Check' }]} />
       <Notice of={[problem && { tone: 'bad', title: problem }, step === 0 && byHand && { tone: 'warn', title: `Select ${AUDIENCE[audience]!.toLowerCase()} using broadcast filters`, why: 'People picked in a list may have been found by health or coverage details.' }, step === 0 && closed && !byHand && { tone: 'warn', title: `Broadcasts to ${AUDIENCE[audience]!.toLowerCase()} are off for your agency`, action: can('setup.integrations') && <Link to="/setup/messaging?tab=rules">Sending rules</Link> },
         step > 0 && link && !link.connected && { tone: link.mode === 'simulator' ? 'info' : 'warn', title: link.mode === 'simulator' ? 'Practice mode: nothing is sent' : `${channel === 'sms' ? 'Texting' : 'Email'} is not connected` }]} />
-      {step === 0 && picked && !byHand && <Facts items={[['Audience', `${picked.ids.length.toLocaleString('en-US')} ${AUDIENCE[audience]!.toLowerCase()} from your list`]]} />}
+      {step === 0 && picked && !byHand && <Facts items={[['Audience', `${formatNumber(picked.ids.length)} ${AUDIENCE[audience]!.toLowerCase()} from your list`]]} />}
       {step === 0 && !picked && <Form layout="vertical" requiredMark="optional">
         <Form.Item label="Audience" required><Choose value={audience} onChange={(a) => { setChosen(a); setOwn(null); }} options={(audiences.includes(audience) ? audiences : [...audiences, audience]).map((a) => ({ value: a, label: AUDIENCE[a]!, disabled: !audiences.includes(a) }))} /></Form.Item>
         <Form.Item label="Who gets it" required extra={audience === 'organization' ? 'The primary contact of each organization.' : undefined}><FilterBuilder object={audience} only={boot?.broadcastFields[audience]} filters={filters} match={match} onChange={(f, m) => { setOwn(f); setMatch(m); }} />{!filters.length && <p className="msg-quiet">Everyone: all {AUDIENCE[audience]!.toLowerCase()} you can see.</p>}</Form.Item>

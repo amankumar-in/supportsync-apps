@@ -1,6 +1,8 @@
 // Agency profile: the facts of the agency, its logo and color, the head of its paper, and beside them what they look like before they are saved.
 // Precedent: Salesforce Setup, "Company Information"; the letterhead of Docusign; the contrast check of the Material theme builder.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { agencyToday, DATE_PATTERN, NUMBER_LOOKS, type Region } from '../../lib/format';
 import { App, Button, Checkbox, ColorPicker, ConfigProvider, Form, Input, Segmented, Select, Skeleton, Upload } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -16,7 +18,7 @@ import { PaperAddresses } from './PlaceLetterhead';
 import { EmailSheet } from '../messaging/EmailSheet';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
-interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null }
+interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null; date_format: Region['date_format']; number_format: Region['number_format']; time_format: Region['time_format'] }
 interface Data { version: number; profile: Profile; logo_on_paper: boolean; print_line: string; sender: string; sign_in: string; member_site: string }
 interface Check { color: string; ratio: number; passes: boolean; nearest: string; needed: number }
 type Values = Profile & { other_mailing: boolean };
@@ -72,6 +74,10 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           {place('address', false)}
           <Form.Item name="other_mailing" valuePropName="checked"><Checkbox>Different mailing address</Checkbox></Form.Item>
           {other && place('mailing', true)}
+        </Section>
+        <Section title="Dates and numbers">
+          <p className="ap-note">For staff who have not chosen their own under Settings.</p>
+          <div className="fs-three"><Form.Item name="date_format" label="Date format"><Select options={(Object.keys(DATE_PATTERN) as Array<keyof typeof DATE_PATTERN>).map((value) => ({ value, label: dayjs(agencyToday()).format(DATE_PATTERN[value]) }))} /></Form.Item><Form.Item name="number_format" label="Number format"><Select options={NUMBER_LOOKS} /></Form.Item><Form.Item name="time_format" label="Time format"><Select options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} /></Form.Item></div>
         </Section>
         <Section title="Logo and color">
           <Form.Item name="logo_url" label="Logo" extra="PNG, JPG or WebP, up to 5 MB. A transparent PNG looks best.">

@@ -10,6 +10,7 @@ import { longDay } from '../../../platform/slot-words';
 import { browserZone, clock, dayOf, minuteOf, zoneName } from '../time';
 import { LanguageSwitch } from './PublicFrame';
 import '../../../styles/calendar-public.css';
+import { useSpanish } from '../../../lib/spanish';
 
 interface Offer { language: 'en' | 'es'; agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; start: string; end: string; time_zone: string; status: 'offered' | 'accepted' | 'filled' | 'expired' }
 
@@ -27,7 +28,7 @@ export function OfferPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone();
   const o = data ?? q.data;
-  const lang = picked ?? o?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
+  const lang = useSpanish<'en' | 'es'>('booking', picked ?? o?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const t = W[lang];
   if (q.isPending) return <main className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></main>;
   if (q.error || !o) return <main className="calp-shell"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></main>;
   const when = `${longDay(dayOf(o.start, tz), lang)}, ${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}`;

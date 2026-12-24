@@ -5,7 +5,7 @@ import { useDeferredValue, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
-import { formatDate, formatDollars } from '../../lib/format';
+import { formatDate, formatDollars, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import type { Filter, RecordRow } from '../../lib/types';
@@ -39,7 +39,7 @@ function AddPeople({ campaign, onClose }: { campaign: RecordRow; onClose: () => 
     catch (e) { setProblem(words(e, 'Could not add these people.')); setBusy(false); }
   };
   return (
-    <Drawer open size={640} title="Add people" onClose={onClose} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={empty} onClick={() => void save()}>{by === 'filter' && n ? `Add ${n.toLocaleString('en-US')} ${n === 1 ? (known(object)?.label ?? '').toLowerCase() : plural}` : 'Add'}</Button></div>}>
+    <Drawer open size={640} title="Add people" onClose={onClose} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={empty} onClick={() => void save()}>{by === 'filter' && n ? `Add ${formatNumber(n)} ${n === 1 ? (known(object)?.label ?? '').toLowerCase() : plural}` : 'Add'}</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form layout="vertical">
         {kinds.length > 1 && <Form.Item required label="Add"><Choose label="Add" value={object} onChange={(o) => { setObject(o); setPicked([]); setFilters([]); }} options={kinds.map((o) => ({ value: o, label: known(o)?.plural ?? o }))} /></Form.Item>}
@@ -104,14 +104,14 @@ function Broadcasts({ campaign }: { campaign: string }) {
     <Section title="Broadcasts" count={q.data?.total}>
       <DataTable<RecordRow> rowKey="id" size="small" dataSource={rows} opens={{ to: (b) => `/messages/broadcasts?b=${b.id}` }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
         { title: 'Name', key: 'name', render: (_, b) => <b>{String(b.name)}</b> }, { title: 'Channel', key: 'channel', render: (_, b) => option('message_channel', b.channel)?.label }, { title: 'Status', key: 'status', render: (_, b) => option('broadcast_status', b.status)?.label },
-        { title: 'Sent', key: 'sent', align: 'right', render: (_, b) => `${Number(b.sent_count ?? 0).toLocaleString('en-US')} of ${Number(b.total_count ?? 0).toLocaleString('en-US')}` }, { title: 'Date', key: 'date', render: (_, b) => formatDate(b.started_at ?? b.scheduled_at ?? b.created_at) },
+        { title: 'Sent', key: 'sent', align: 'right', render: (_, b) => `${formatNumber(Number(b.sent_count ?? 0))} of ${formatNumber(Number(b.total_count ?? 0))}` }, { title: 'Date', key: 'date', render: (_, b) => formatDate(b.started_at ?? b.scheduled_at ?? b.created_at) },
       ]} />
     </Section>
   );
 }
 
 export function CampaignResults({ campaign }: { campaign: RecordRow }) {
-  const { option, can } = useMeta(); const q = useQuery({ queryKey: ['campaign-results', campaign.id, campaign.updated_at], queryFn: () => act<Results>('get_campaign_results', { campaign_id: campaign.id }) }); const r = q.data; const n = (v: number) => v.toLocaleString('en-US'); const o = r?.opportunities;
+  const { option, can } = useMeta(); const q = useQuery({ queryKey: ['campaign-results', campaign.id, campaign.updated_at], queryFn: () => act<Results>('get_campaign_results', { campaign_id: campaign.id }) }); const r = q.data; const n = (v: number) => formatNumber(v); const o = r?.opportunities;
   if (q.isLoading) return <Skeleton active />; if (!r) return <Nothing title="Results could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>

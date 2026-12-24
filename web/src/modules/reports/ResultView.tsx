@@ -4,7 +4,7 @@ import { Button, Drawer, Progress, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
 import { useMeta } from '../../lib/meta';
@@ -224,7 +224,7 @@ export function DetailTable({ result, highlights, onPage, loading, size, view, o
       columns={columns}
       scroll={{ x: 'max-content' }}
       locale={{ emptyText: `No ${result.objectPlural.toLowerCase()}` }}
-      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
+      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${formatNumber(total)} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
     />
   );
 }

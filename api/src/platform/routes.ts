@@ -1,5 +1,6 @@
 // HTTP routes shared by every record type.
 import { recentOutages } from '../modules/compliance/outages.js';
+import { regionOf } from './region.js';
 import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
@@ -100,6 +101,7 @@ export async function platformRoutes(app: FastifyInstance) {
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
+      region: regionOf(ctx.agency, ctx.membership.preferences),
       role: ctx.role,
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
       notCleared: ctx.notCleared ?? null,

@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, Radio } from 'antd';
 import { useState } from 'react';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
@@ -74,7 +74,7 @@ function DeliveryView({ id, data, types, back }: { id: string; data: Webhooks; t
       {q.error ? <Nothing title="The delivery could not be loaded">{errorText(q.error)}</Nothing> : d && <>
         <Facts items={[['Event', eventName(d.event, data.events, types)], ['Result', <Status key="s" tone={DELIVERY[d.state][1]}>{DELIVERY[d.state][0]}</Status>], d.problem && ['Why', d.problem], ['Happened', formatDateTime(d.event_at)], d.next_at && ['Next try', formatDateTime(d.next_at)], d.by_name && [d.event === 'webhook.test' ? 'Sent by' : 'Sent again by', d.by_name]]} />
         <Section title={d.state === 'simulated' ? 'What would be sent' : 'What was sent'}><Code label="JSON">{JSON.stringify(JSON.parse(d.body), null, 2)}</Code></Section>
-        <Section title="Tries"><DataTable rowKey="n" opens={null} pagination={false} dataSource={d.attempts} locale={{ emptyText: d.state === 'simulated' ? 'This agency sends nothing outside, so the address was not called' : 'No tries yet' }} cards={['Response', 'Time']} columns={[{ title: 'Try', dataIndex: 'n', width: 60 }, { title: 'Response', key: 'a', render: (_: unknown, a: DeliveryDetails['attempts'][number]) => a.problem ?? `Accepted with ${a.status}` }, { title: 'Duration', key: 'ms', width: 100, render: (_: unknown, a: DeliveryDetails['attempts'][number]) => `${a.ms.toLocaleString('en-US')} ms` }, { title: 'Time', key: 't', width: 180, render: (_: unknown, a: DeliveryDetails['attempts'][number]) => formatDateTime(a.at) }]} /></Section>
+        <Section title="Tries"><DataTable rowKey="n" opens={null} pagination={false} dataSource={d.attempts} locale={{ emptyText: d.state === 'simulated' ? 'This agency sends nothing outside, so the address was not called' : 'No tries yet' }} cards={['Response', 'Time']} columns={[{ title: 'Try', dataIndex: 'n', width: 60 }, { title: 'Response', key: 'a', render: (_: unknown, a: DeliveryDetails['attempts'][number]) => a.problem ?? `Accepted with ${a.status}` }, { title: 'Duration', key: 'ms', width: 100, render: (_: unknown, a: DeliveryDetails['attempts'][number]) => `${formatNumber(a.ms)} ms` }, { title: 'Time', key: 't', width: 180, render: (_: unknown, a: DeliveryDetails['attempts'][number]) => formatDateTime(a.at) }]} /></Section>
       </>}
     </>
   );

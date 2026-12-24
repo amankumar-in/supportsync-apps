@@ -2,6 +2,7 @@
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
 import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { agencyRegion } from '../platform/region.js';
 import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
@@ -89,7 +90,7 @@ const userSettings = z.object({
   saved_filters: z.record(z.string(), z.unknown()),
 }).partial();
 
-const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, week_start: schedulingSettings(ctx.agency).week_start as number, ...((ctx.membership.preferences.calendar ?? {}) as Partial<typeof USER_DEFAULTS>) });
+const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, week_start: schedulingSettings(ctx.agency).week_start as number, time_format: agencyRegion(ctx.agency).time_format as string, ...((ctx.membership.preferences.calendar ?? {}) as Partial<typeof USER_DEFAULTS>) });
 
 async function availabilityOf(ctx: Ctx, staffId: string) {
   const [schedules, overrides] = await Promise.all([

@@ -1,3 +1,4 @@
+import { spanishIn } from '../languages/review.js';
 import { count } from '../../lib/words.js';
 // The sending rules. Everything here is pure (no database, no clock of its own) so it can be tested
 // with fictional data. The rules run when a message is about to leave, not when it is drafted.
@@ -215,7 +216,7 @@ export const detectDetails = (text: string): string[] => [...new Set(DETAIL_PATT
 
 /** The words the product writes by itself, in English and Spanish. The person's written language decides. */
 export type Lang = 'en' | 'es';
-export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
+export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') && spanishIn('messages') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
 export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un mensaje nuevo' : 'You have a new message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;

@@ -5,6 +5,7 @@ import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
 import { dropTyped, keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
+import { hearSpanish } from '../lib/spanish';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -48,6 +49,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
+  hearSpanish(response);
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) { noteClosed(response.status, body); if (response.status === 401 && !path.startsWith('/api/auth')) { await keepTyped(); window.dispatchEvent(new Event('supportsync:my-ended')); } throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
@@ -92,7 +94,7 @@ export interface Me {
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null; icon?: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  rights_spanish?: string | null; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
+  rights_spanish?: boolean; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';

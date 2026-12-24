@@ -15,6 +15,7 @@ import { browserZone, dayOf, zoneName } from '../time';
 import { longDay, slotWords } from '../../../platform/slot-words';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 interface Appt { /** Set for a time booked with SupportSync itself, which the page calls a demo (or a call) and says with whom. */ demo?: { call: boolean; host: string | null } | null; language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
 
@@ -48,7 +49,7 @@ export function AppointmentPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone(); const dark = useDark();
   const a = data ?? q.data;
-  const lang = picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const named = a?.demo ? DEMO[lang][a.demo.call ? 'call' : 'demo'] : null; const t = { ...W[lang], ...named };
+  const lang = useSpanish<'en' | 'es'>('booking', picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const named = a?.demo ? DEMO[lang][a.demo.call ? 'call' : 'demo'] : null; const t = { ...W[lang], ...named };
   const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [to, setTo] = useState<Slot | null>(null);
   if (q.isPending) return <div className="calb"><Skeleton active /></div>;

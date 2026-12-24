@@ -9,7 +9,9 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { ImportExport } from './settings/ImportExport';
 import { CheckInPoints } from './settings/CheckInPoints';
 import { StatusRules } from './settings/StatusRules';
-import { formatDateTime } from '../../lib/format';
+import dayjs from 'dayjs';
+import { api } from '../../lib/api';
+import { agencyToday, DATE_PATTERN, formatDateTime, NUMBER_LOOKS } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
 import { TimeSelect, ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
@@ -174,11 +176,16 @@ function Zones() {
 function DateTimeFormat() {
   const { boot } = useCalContext();
   const s = boot!.settings;
-  const save = useSave();
+  const saveSettings = useSaveSettings(); const { meta, refresh } = useMeta(); const r = meta.region!; const track = useTrack();
+  // The rest of the app writes the same way, so it reads the choice again after each save.
+  const own = (patch: Partial<typeof r>) => void track(api('/api/me/preferences', { method: 'PATCH', json: { region: { ...(meta.membership.preferences.region as object | undefined), ...patch } } }).then(refresh)); const also = (patch: Parameters<typeof saveSettings>[0]) => { void track(saveSettings(patch).then(refresh)); };
+  const today = agencyToday();
   return (
-    <Section title="Date and time format">
-      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
+    <Section title="Date, time and number format">
+      <Row label="Date format" htmlFor="set-date"><Select id="set-date" className="cal-set-select" value={r.date_format} onChange={(date_format) => own({ date_format })} options={(Object.keys(DATE_PATTERN) as Array<keyof typeof DATE_PATTERN>).map((value) => ({ value, label: dayjs(today).format(DATE_PATTERN[value]) }))} /></Row>
+      <Row label="Number format" htmlFor="set-num"><Radio.Group id="set-num" value={r.number_format} onChange={(e) => own({ number_format: e.target.value })} options={NUMBER_LOOKS} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => also({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => also({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }

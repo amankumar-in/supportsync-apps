@@ -1,4 +1,5 @@
 import type { OwnWords } from './nouns';
+import type { Region } from './format';
 import type { LookupPurpose } from './lookup';
 export type FieldType =
   | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'boolean'
@@ -40,6 +41,7 @@ export interface Meta {
   /** Every record of this agency is made up. */ fictional?: boolean;
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
+  region?: Region;
   role: { id: string; key: string; name: string; record_access: string };
   /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   /** Times in which staff worked without the system (platform/AfterOutage.tsx). */ outages?: Array<{ from: string; to: string }>;

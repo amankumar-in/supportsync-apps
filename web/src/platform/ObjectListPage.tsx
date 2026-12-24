@@ -1,4 +1,5 @@
 import { DataTable } from './DataTable';
+import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Tabs } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
@@ -447,7 +448,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           footer={whole.some((x) => x.value) && total > 1 ? () => <SumLine sums={whole} count={total} plural={def.plural} /> : undefined}
           rowClassName={(record) => (beside && picked === record.id ? 'is-picked' : '')}
           rowSelection={embedded || !mayChoose ? undefined : { selectedRowKeys: selected, onChange: (keys) => { setSelected(keys as string[]); setEveryone(null); }, preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
+          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id), ...(beside ? { run: (record: RecordRow) => setPicked(record.id) } : {}) }}
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (

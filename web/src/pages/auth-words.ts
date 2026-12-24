@@ -1,5 +1,6 @@
 // The words of the sign-in pages, for staff, members and helpers alike: short, and in English and Spanish.
 import { useSyncExternalStore } from 'react';
+import { useSpanish } from '../lib/spanish';
 
 const en = {
   greeting: 'It’s good to see you again',
@@ -32,7 +33,7 @@ const es: typeof en = {
   reset: 'Restablecer contraseña', sendLink: 'Enviarme un enlace', linkSent: 'Revise su correo', linkSentWhy: 'Si ese correo tiene una cuenta, le enviamos un enlace. Sirve una vez, por 30 minutos.', linkFailed: 'No se pudo enviar el enlace. Intente de nuevo.', back: 'Volver a iniciar sesión',
   choosePassword: 'Elija una contraseña nueva', newPassword: 'Contraseña nueva', passwordRule: 'Al menos 12 caracteres.', passwordLong: 'Máximo 128 caracteres.', confirm: 'Escríbala otra vez', confirmNeeded: 'Escriba la contraseña otra vez.', different: 'Las contraseñas no son iguales.',
   changePassword: 'Cambiar contraseña', changed: 'Su contraseña cambió', changedWhy: 'Se cerró la sesión en otros dispositivos.', linkDead: 'Este enlace venció', linkDeadWhy: 'Los enlaces sirven una vez, por 30 minutos.', newLink: 'Enviar otro enlace', changeFailed: 'No se pudo cambiar la contraseña. Intente de nuevo.',
-  choose: '¿A dónde quiere ir?', staff: 'Área del personal', staffWhy: 'Su trabajo en la agencia', member: 'Sitio web para miembros', memberWhy: 'Su propio atención, o alguien a quien ayuda', console: 'Consola de SupportSync', consoleWhy: 'Administrar SupportSync', switchLater: 'Puede cambiar después en el menú de su cuenta.', signOut: 'Cerrar sesión',
+  choose: '¿A dónde quiere ir?', staff: 'Área del personal', staffWhy: 'Su trabajo en la agencia', member: 'Sitio web para miembros', memberWhy: 'Su propia atención, o alguien a quien ayuda', console: 'Consola de SupportSync', consoleWhy: 'Administrar SupportSync', switchLater: 'Puede cambiar después en el menú de su cuenta.', signOut: 'Cerrar sesión',
   security: 'Seguridad', accessibility: 'Accesibilidad', privacy: 'La información de salud es privada.', language: 'Idioma',
 };
 export type Lang = 'en' | 'es';
@@ -45,6 +46,6 @@ const signInLang = (): Lang => {
 const listeners = new Set<() => void>();
 export const setSignInLang = (lang: Lang) => { localStorage.setItem('ss-portal-lang', lang); listeners.forEach((l) => l()); };
 export function useSignInWords() {
-  const lang = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, signInLang);
+  const lang = useSpanish('signin', useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, signInLang));
   return { lang, w: lang === 'es' ? es : en };
 }

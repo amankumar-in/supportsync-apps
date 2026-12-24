@@ -25,7 +25,7 @@ import { across, enterAgency, inAgency, enterTags, enterWay } from '../../db/sco
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
-import { approvedWords } from '../platform-console/wording-review.js';
+import { spanishIn } from '../languages/review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -290,7 +290,7 @@ async function viewOf(request: FastifyRequest): Promise<View> {
 
   const wantedMember = request.headers['x-portal-member'];
   const screen = request.headers['x-language'];
-  const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
+  const lang = (screen === 'es' || screen === 'en' ? screen : account.lang) === 'es' && spanishIn('site', agency.id) ? 'es' as const : 'en' as const;
   const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
   const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
@@ -366,7 +366,7 @@ export async function describeMe(request: FastifyRequest) {
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
     welcome_text: (view.lang === 'es' ? (spanishApproved(view.settings) ? view.settings.welcome_text_es : null) : view.settings.welcome_text) || null,
     /** The Spanish about a member's rights that a named person read. A real agency shows only those words; made-up records see everything. */
-    rights_spanish: isFictionalOnly(view.agency) ? 'any' : await approvedWords('rights'),
+    rights_spanish: spanishIn('rights', view.agency.id),
     confirm_contact: view.self && !account.contact_confirmed_at,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
@@ -426,6 +426,13 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 }
 
 /** A person who cannot read the electronic documents terms, and whose device cannot read them aloud, asks to hear them (PORT-105). */
+/** Somebody whose language the website does not show asks to be called in it (NFR-183). The task gives their spoken language and whether they need an interpreter. */
+export async function askLanguageCall(view: View) {
+  noPreview(view);
+  const task = await followUp(view, 'Call the member in their language', 'The member asked for a call because a page is in English only.', 'call', `language_call:${view.member.id}`);
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
+  return { ok: true };
+}
 export async function askTermsCall(view: View) {
   noPreview(view);
   const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);

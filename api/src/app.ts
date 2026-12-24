@@ -1,3 +1,4 @@
+import { freshSpanish, spanishHeader } from './modules/languages/review.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
@@ -71,7 +72,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
       // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
       : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-spanish'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -169,6 +170,9 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
+  // A page of members is in Spanish only as far as somebody approved it (languages/review.ts).
+  app.addHook('onRequest', async () => { await freshSpanish(); });
+  app.addHook('onSend', async (request, reply) => { if (/^\/api\/(portal|public|visits|status)\b/.test(request.url)) reply.header('x-spanish', spanishHeader(scopes.get(request)?.agency)); });
   // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
   app.addHook('onSend', async function refuseUnrecognized(request, reply) {
     const scope = scopes.get(request);

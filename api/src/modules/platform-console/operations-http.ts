@@ -13,7 +13,6 @@ import { csvCell } from '../export/agency-export.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, workAlert } from './health.js';
 import { DATA, listDifference, listProcessors, removeProcessor, saveList, saveProcessor, SERVICES, type Service } from './processors.js';
-import { currentReviews, PARTS, recordReview, type Part } from './wording-review.js';
 import { correctDrill, endWindow, listDrills, listWindows, noticeFor, planWindow, recordDrill, saveOnCall, saveTarget, serviceLevels, TARGETS, type TargetKey } from './service.js';
 import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
 
@@ -38,12 +37,6 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.post('/api/console/incidents', async (request) => ({ id: await openIncident(await all(request, 'operations.manage'), z.object({ title: words('Title', 200), severity: z.number().int().min(1).max(3), component: z.enum(keys(COMPONENTS)), everyone: z.boolean().default(false), agencies: z.array(z.uuid()).max(1000).default([]), public: z.boolean().default(false), text: words('First update', 2000), started_at: z.iso.datetime({ offset: true }).nullish(), alert_id: z.uuid().nullish() }).parse(request.body) as Parameters<typeof openIncident>[1] & { component: Component }) }));
   app.post<P>('/api/console/incidents/:id/updates', async (request) => ({ told: await updateIncident(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ state: z.enum(keys(STATES)), text: words('Update', 2000), tell: z.boolean().default(false), cause: z.string().max(2000).nullish(), follow_up: z.string().max(2000).nullish() }).parse(request.body) as { state: State; text: string; tell: boolean }) }));
   app.post<P>('/api/console/incidents/:id/privacy', async (request) => { const b = z.object({ answer: z.enum(['yes', 'no']), note: words('Explanation', 1000) }).parse(request.body); await answerPrivacy(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), b.answer, b.note); return { ok: true }; });
-  app.get('/api/console/wording', async (request) => { await all(request); return { reviews: await currentReviews() }; });
-  app.post('/api/console/wording', async (request) => {
-    const o = await all(request, 'operations.manage'); const b = z.object({ part: z.enum(keys(PARTS) as [Part, ...Part[]]), fingerprint: z.string().regex(/^[0-9a-f]{14}$/), words: z.array(z.object({ key: z.string().max(80), en: z.string().max(4000), es: z.string().max(4000) })).min(1).max(300), reviewer: words('Reviewer', 160), qualification: words('Qualification', 300), reviewed_on: day }).parse(request.body);
-    if (b.reviewed_on > dayIn('America/Los_Angeles', now())) throw badRequest('The day of the review cannot be later than today.');
-    await recordReview({ id: o.user.id, name: o.user.name }, b); await consoleAudit(o, { action: 'wording.review', area: 'operations', summary: `Recorded that ${b.reviewer} read the Spanish of “${PARTS[b.part]}”.` }); return { ok: true };
-  });
   app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes() }; });
   app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
   // Maintenance, targets, who is on call, and restore drills.

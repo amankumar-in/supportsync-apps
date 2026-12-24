@@ -1,6 +1,7 @@
 // Search over everything: "/" or Ctrl K from any page. While typing, the best matches by record type; Enter opens the page of results, one tab per type with its own filters and sorting.
 // Precedent: Salesforce global search. The words searched for never stand in the address, because they are mostly names.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatNumber } from '../lib/format';
 import { AutoComplete, Button, Input, Skeleton, Tabs } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -66,11 +67,11 @@ export function SearchPage() {
   const total = groups.reduce((n, g) => n + g.total, 0);
   return (
     <Page className="ss-list">
-      <Head title={`Results for “${q}”`} tab="Search" about={data && total > 0 ? `${total.toLocaleString('en-US')} ${total === 1 ? 'record' : 'records'}` : undefined} />
+      <Head title={`Results for “${q}”`} tab="Search" about={data && total > 0 ? `${formatNumber(total)} ${total === 1 ? 'record' : 'records'}` : undefined} />
       {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : error ? <Nothing title="The search did not finish" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : (
         <>
           {groups.length > 0 && <Tabs activeKey={tab} onChange={(k) => setParams(k === 'all' ? {} : { type: k }, { replace: true, state })} items={[{ key: 'all', label: 'Top results' }, ...groups.map((g) => ({ key: g.object, label: <>{g.label}<Count n={g.total} /></> }))]} />}
-          {tab !== 'all' ? <ObjectListPage key={`${tab}:${q}`} object={tab} embedded words={q} noCreate /> : groups.map((g) => <Section key={g.object} title={g.label} count={g.total} extra={g.total > g.results.length && <Button type="link" onClick={() => setParams({ type: g.object }, { replace: true, state })}>All {g.total.toLocaleString('en-US')}</Button>}>{rows(g)}</Section>)}
+          {tab !== 'all' ? <ObjectListPage key={`${tab}:${q}`} object={tab} embedded words={q} noCreate /> : groups.map((g) => <Section key={g.object} title={g.label} count={g.total} extra={g.total > g.results.length && <Button type="link" onClick={() => setParams({ type: g.object }, { replace: true, state })}>All {formatNumber(g.total)}</Button>}>{rows(g)}</Section>)}
           {tab === 'all' && data!.alike.map((g) => <Section key={`a-${g.object}`} title={`${g.label} with a similar name`}>{rows(g)}</Section>)}
           {!groups.length && !data!.alike.length && <><Nothing title={`No matches for “${q}”`} action={makes.length > 0 && <span className="ls-first">{makes.map((k) => <Button key={k} onClick={() => setCreate(k)}>New {object(k)!.label.toLowerCase()}</Button>)}</span>}>{data!.near.length ? 'Check the spelling, or choose one of the names below.' : 'Check the spelling, or search by number, phone number or date of birth.'}</Nothing>{data!.near.map((g) => <Section key={`n-${g.object}`} title={`${g.label} with a name like this`}>{rows(g)}</Section>)}</>}
         </>

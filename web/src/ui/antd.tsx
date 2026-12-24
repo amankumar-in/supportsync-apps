@@ -9,6 +9,7 @@
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { regionNow } from '../lib/format';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
 import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
@@ -101,6 +102,13 @@ export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole 
 function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {
   const plain = (text: string | undefined) => (text ?? '').replace(/[$,%\s]/g, '') as T;
   if (props.formatter || props.parser) return <Numbers<T> {...(props as object)} />;
+  // Somebody who writes 1.234,56 types a comma before the cents, and the point only parts the thousands (Settings, Language and region).
+  const way = regionNow().number_format;
+  if (way !== 'comma') {
+    const thousands = way === 'dot' ? '.' : ' '; const read = (text: string | undefined) => { const t = (text ?? '').replace(/[$%\s]/g, ''); return (/^-?\d+\.\d{1,2}$/.test(t) ? t : t.replace(/\./g, '').replace(',', '.')) as T; };
+    const show = (v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${props.prefix === '$' ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, thousands) : whole}${part === undefined ? '' : `,${part}`}`; };
+    return <Numbers<T> parser={read as never} formatter={((v: T | undefined, info: { userTyping: boolean; input: string }) => (info.userTyping ? info.input : show(v))) as never} {...(props as object)} />;
+  }
   return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;

@@ -1,6 +1,7 @@
 // Queries and actions shared by every place that browses files: the Documents workspace and the
 // Documents tab on a member, episode, referral or claim.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatNumber } from '../../../lib/format';
 import { api, ApiError } from '../../../lib/api';
 import { getOverview, type ChecklistItem, type DocumentRow, type ListResult } from '../api';
 
@@ -16,7 +17,7 @@ export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 export const documentsKey = ['documents'] as const;
 /** "1 document", "3 documents". */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 export const isSearch = (f: Filters) => Object.values(f).some(Boolean);
 
 export function listPath(scope: Scope, filters: Filters, sort: Sort, page: number, pageSize: number): string {

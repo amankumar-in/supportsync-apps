@@ -118,6 +118,7 @@
 .pt-ask legend { padding: 0; font-weight: 600; font-size: var(--ss-text-section); }
 .pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pt-english { align-items: center; justify-content: space-between; margin: 0 0 var(--ss-16); }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }
 

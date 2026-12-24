@@ -12,6 +12,7 @@ import { longDay, slotWords } from '../../../platform/slot-words';
 import { buildTheme } from '../../../theme';
 import { browserZone, dayOf, zoneName } from '../time';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 const W = {
   en: { gone: 'This invitation is not available', goneSub: 'Ask the person who invited you to send it again.', going: 'Are you going?', yes: 'Yes', no: 'No', maybe: 'Maybe', note: 'Note (optional)', other: 'Propose another time (optional)', send: 'Send answer', need: 'Choose an answer.', sent: 'Your answer was sent.', cancelled: 'Canceled', over: 'This has already taken place.', repeats: 'Repeats. Your answer is for every date.', wrong: 'Something went wrong. Please try again.' },
@@ -23,7 +24,7 @@ export function RsvpPublicPage() {
   const { id, key } = useParams();
   const path = `/api/public/rsvp/${id}/${key}`;
   const dark = useDark(); const tz = browserZone();
-  const [lang, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
+  const [wanted, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const lang = useSpanish('booking', wanted);
   const t = W[lang];
   const page = useQuery({ queryKey: ['rsvp', id, key], queryFn: () => call<Invitation>(path), retry: false });
   const [sent, setSent] = useState<Invitation | null>(null);

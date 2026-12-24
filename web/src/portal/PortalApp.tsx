@@ -25,6 +25,7 @@ import { ConsentsPage } from './consents';
 import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
+import { InEnglish } from './parts';
 import { ProveGate } from './prove';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
@@ -38,6 +39,7 @@ import { ProfilePage } from './profile';
 import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
+import { useSpanish } from '../lib/spanish';
 
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
@@ -51,7 +53,7 @@ function Elsewhere({ children }: { children: ReactNode }) {
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
-  const { t, setLang, lang } = usePortal();
+  const { t, setLang, lang, wanted } = usePortal();
   const navigate = useNavigate();
   const queries = useQueryClient();
   const person = me.acting;
@@ -87,7 +89,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const pages: Record<string, string> = { '/my/privacy': t.privacyNotice, '/my/consents': t.consents, '/my/profile': t.profile, '/my/bills': t.bills };
   const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || (x.to !== '/my' && pathname.startsWith(`${x.to}/`)))?.label ?? pages[pathname]; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
-  const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
+  const language = <Select value={wanted} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
   const other = mine.find((p) => p !== 'member');
   const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
@@ -121,7 +123,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
-      <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
+      <main className="pt-main">{wanted === 'es' && lang === 'en' && <InEnglish />}<RouteBoundary>{children}</RouteBoundary></main>
       <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
@@ -207,12 +209,13 @@ function SignedIn() {
 }
 
 export function PortalApp() {
-  const [lang, setLangState] = useState<Lang>(() => {
+  const [wanted, setLangState] = useState<Lang>(() => {
     const first: Lang = (localStorage.getItem('ss-portal-lang') === 'es' || (!localStorage.getItem('ss-portal-lang') && navigator.language.toLowerCase().startsWith('es'))) ? 'es' : 'en';
     setScreenLanguage(first);
     return first;
   });
-  const value = useMemo(() => ({ lang, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setScreenLanguage(next); setLangState(next); void client.invalidateQueries(); } }), [lang]);
+  const lang = useSpanish('site', wanted); useEffect(() => { setScreenLanguage(lang); }, [lang]);
+  const value = useMemo(() => ({ lang, wanted, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setScreenLanguage(next); setLangState(next); void client.invalidateQueries(); } }), [lang, wanted]);
   useEffect(() => { document.documentElement.lang = lang; return () => { document.documentElement.lang = 'en'; }; }, [lang]);
   return (
     <QueryClientProvider client={client}>

@@ -7,7 +7,7 @@ import { App, Avatar, Button, Dropdown, Select, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
-import { formatDate, formatDollars } from '../lib/format';
+import { formatDate, formatDollars, formatNumber } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { useRecords, useSaveRecord, type ListParams } from '../lib/records';
 import type { FieldDef, ObjectDef, PicklistOption, RecordRow } from '../lib/types';
@@ -91,7 +91,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   return (
     <>
       {bar}
-      {data.total > data.records.length && <p className="ss-quiet">First {data.records.length} of {data.total.toLocaleString('en-US')}</p>}
+      {data.total > data.records.length && <p className="ss-quiet">First {data.records.length} of {formatNumber(data.total)}</p>}
       {shown ? (
         <div className="bd-phone">
           <Select className="ss-full" aria-label={field.label} value={shown.value} onChange={setColumn} showSearch={false} options={columns.map((c) => ({ value: c.value, label: `${c.label} (${of(c.value).length})` }))} />

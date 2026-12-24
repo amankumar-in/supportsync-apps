@@ -2,6 +2,7 @@
 // Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
 import { Tabs } from 'antd';
+import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -49,7 +50,7 @@ function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
     <DataTable<Row> rowKey="id" loading={loading} dataSource={shown} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items', 'At stake', 'Oldest', 'Due']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
       { title: 'Work queue', key: 'q', render: (_, r) => (r.under ? r.label : <b>{r.label}</b>) },
       { title: 'Stage', key: 's', render: (_, r) => (r.under ? '' : STAGES[r.stage]) },
-      { title: 'Items', key: 'n', align: 'right', render: (_, r) => r.count.toLocaleString('en-US') },
+      { title: 'Items', key: 'n', align: 'right', render: (_, r) => formatNumber(r.count) },
       ...(amounts ? [{ title: 'At stake', key: 'a', align: 'right' as const, render: (_: unknown, r: Row) => (r.key === 'eligibility' || !r.count ? '' : <Money value={r.amount} />) }] : []),
       { title: 'Oldest', key: 'o', render: (_, r) => (!r.count || r.key === 'deadline' ? '' : <AgeTag since={r.oldest} />) },
       { title: 'Due', key: 'd', render: (_, r) => (r.key === 'deadline' && r.count ? <DeadlineTag date={r.oldest} showDate={false} /> : r.overdue ? <Status tone="bad">{`${r.overdue} overdue`}</Status> : r.dueSoon ? <Status tone="warn">{`${r.dueSoon} due soon`}</Status> : '') },

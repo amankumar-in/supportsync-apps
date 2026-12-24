@@ -21,7 +21,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   sig_staff_signature: ['ways', 'Drawn signature of a person'],
 
   coding_edit_pair: ['everyone', 'National coding edits'],
-  wording_review: ['everyone', 'Who read the Spanish of the member website'],
+  wording_review: ['everyone', 'Who read and approved the Spanish of the product'],
+  wording_correction: ['everyone', 'Corrections of the Spanish of the product'],
   growth_reference: ['everyone', 'National growth charts'],
   coding_unit_limit: ['everyone', 'National unit limits'],
   ref_icd10_all: ['everyone', 'Diagnosis codes of an edition'],
