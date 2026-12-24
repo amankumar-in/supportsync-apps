@@ -10,6 +10,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { agencyToday, addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
+import { usDay } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { supervisorsOn } from '../workforce/supervision.js';
@@ -56,7 +57,7 @@ defineAction({
     await openTask(ctx, i.task_id);
     if (i.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
     await updateRecord(ctx, 'task', i.task_id, { snoozed_until: i.until }, { system: true, reason: i.reason });
-    await addComment(ctx, i.task_id, `Snoozed until ${i.until.slice(5, 7)}/${i.until.slice(8)}/${i.until.slice(0, 4)}: ${i.reason}`);
+    await addComment(ctx, i.task_id, `Snoozed until ${usDay(i.until)}: ${i.reason}`);
     return { snoozed_until: i.until };
   },
 });
@@ -120,7 +121,7 @@ export async function escalateTasks(agencyId: string, settings: Record<string, u
       const heard = to && to !== task.assignee_id && (await mayHear(agencyId, to, task))
         && (await notify(agencyId, to, { event: 'task.escalated', kind: 'task', title: 'A task is overdue', body: noticeWords(task), link: `/tasks?task=${task.id}` }));
       const [person] = heard ? await query<{ name: string }>(`select name from "user" where id = $1`, [to]) : [];
-      await audit({ agencyId, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: task.id, recordLabel: String(task.number ?? ''), summary: person ? `Escalated: told ${person.name}, the ${who}` : `Escalated: there is no ${who} who can be told` });
+      await audit({ agencyId, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: task.id, recordLabel: String(task.number ?? ''), summary: person ? `Escalated: told ${person.name}, the ${who}` : `Not escalated: no ${who} to notify` });
       told += 1;
     }
   }
@@ -136,7 +137,7 @@ onRecordEvent(async (event) => {
   if (!person || !next || next === before) return;
   const agencyId = event.ctx.agency.id;
   const late = await query<{ id: string; number: string }>(`select id, number from o_task where agency_id = $1 and assignee_id = $2 and escalated_supervisor_at is not null and deleted_at is null and status not in ('done','cancelled')`, [agencyId, person]);
-  for (const task of late) await notify(agencyId, next, { event: 'task.escalated', kind: 'task', title: 'An overdue task is now yours to follow', body: `${task.number}. You are now this person’s supervisor.`, link: `/tasks?task=${task.id}` });
+  for (const task of late) await notify(agencyId, next, { event: 'task.escalated', kind: 'task', title: 'You’re now following an overdue task', body: `${task.number}. You are now this person’s supervisor.`, link: `/tasks?task=${task.id}` });
   // Somebody who covers an absence takes over nothing here: cover is read from the calendar and ends with the absence.
   if (before) await (await import('../workflow/approvals.js')).supervisorChanged(agencyId, person, before, next);
 });

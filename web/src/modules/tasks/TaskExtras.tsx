@@ -15,7 +15,7 @@ import { useMeta } from '../../lib/meta';
 
 type Day = { tasks: number; minutes: number; load: number; off: 'day' | 'part' | 'holiday' | null };
 type Load = { user_id: string; days: Record<string, Day>; overdue: number; undated: number };
-const OFF = { day: 'Off', part: 'Off part of the day', holiday: 'Holiday' } as const;
+const OFF = { day: 'Off', part: 'Partial day off', holiday: 'Holiday' } as const;
 const hoursWords = (minutes: number) => `${Math.round((minutes / 60) * 10) / 10} h`;
 
 /** Each person's week, after Asana Workload: a grid on a wide screen; on a phone a list of people, one opened at a time for the days. */
