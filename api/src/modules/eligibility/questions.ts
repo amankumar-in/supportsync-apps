@@ -28,13 +28,16 @@ export async function coveredOn(ctx: Ctx, memberId: string, on: string): Promise
  * The marker beside a member wherever staff meet them (ELIG-109): the newest answer while it is younger than the re-check interval, a
  * check that failed since, or “Unverified”. It reads stored checks and says nothing about days the payer was not asked about.
  */
-export async function eligibilityMarker(ctx: Ctx, memberId: string): Promise<{ state: 'eligible' | 'not_eligible' | 'failed' | 'unverified'; on: string | null; check_id: string | null }> {
+export async function eligibilityMarker(ctx: Ctx, memberId: string): Promise<{ state: 'eligible' | 'not_eligible' | 'failed' | 'unverified'; on: string | null; check_id: string | null; covered?: boolean }> {
   await getRecord(ctx, 'member', memberId, { audit: false });
   const [last] = await query<{ id: string; status: string; on: string }>(
     `select c.id, c.status, to_char(agency_day(c.agency_id, coalesce(c.run_at, c.created_at)), 'YYYY-MM-DD') as on from o_eligibility_check c
       where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.test_check is not true and c.status <> 'pending' order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, memberId]);
   const fresh = last && last.on >= addDays(todayOf(ctx), -eligibilitySettings(ctx).recheckDays);
-  if (!fresh) return { state: 'unverified', on: last?.on ?? null, check_id: last?.id ?? null };
+  if (!fresh) {
+    const [cover] = await query(`select 1 from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, memberId]);
+    return { state: 'unverified', on: last?.on ?? null, check_id: last?.id ?? null, covered: Boolean(cover) };
+  }
   const state = last.status === 'active' ? 'eligible' : last.status === 'inactive' || last.status === 'not_found' ? 'not_eligible' : 'failed';
   return { state, on: last.on, check_id: last.id };
 }
