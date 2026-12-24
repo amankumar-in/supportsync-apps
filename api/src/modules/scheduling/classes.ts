@@ -219,7 +219,7 @@ export async function sendClassReminders(ctx: Ctx, id: string, occurrence: strin
   const list = (await recipients(ctx, row, tokens)).filter((r) => !input.member_ids || input.member_ids.includes(r.member_id));
   let sent = 0;
   for (const r of list) {
-    if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'a class is coming up', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
+    if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'an upcoming class', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
     if (!r.channel || !r.rawTo || !r.text) continue;
     const entry = roster.find((e) => e.member_id === r.member_id)!;
     const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now(),

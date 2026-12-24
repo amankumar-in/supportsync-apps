@@ -234,7 +234,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''} The calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up');
+  await followUp(view, subject, `Appointment: ${when}${note?.trim() ? `\nTheir note: ${note.trim().slice(0, 1000)}` : ''}\nThe calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
@@ -356,7 +356,7 @@ export async function callMeAboutForm(view: View, id: string) {
   // Staff read the task, so it names the form as they know it.
   const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
-  await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call');
+  await followUp(view, `Call the member about the form “${form.title}”`, 'The member asked for help with this form.', 'call');
   return { ok: true };
 }
 
@@ -365,7 +365,7 @@ export async function callMeAboutSign(view: View, id: string) {
   noPreview(view);
   const item = (await listToSign(view)).find((s) => s.id === id);
   if (!item) throw neutral();
-  await followUp(view, `Call the member about signing “${item.title}”`, 'Reason: the member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
+  await followUp(view, `Call the member about signing “${item.title}”`, 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
   return { ok: true };
 }
 

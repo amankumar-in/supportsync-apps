@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { taskLines } from '../../platform/task-lines.js';
 import { rulesOf, ruleStates, type Tick } from './renewal-rules.js';
 import { hasAgreed } from './engagement.js';
 import { isEcmSql } from './program-rules.js';
@@ -202,7 +203,7 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
     // The graduation review opens with where it came from, so that nobody types it again.
     await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
-    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()} Notify the plan with its discontinuation form. The current authorization doesn’t change.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description_rich: taskLines([['Recorded at renewal', input.note.trim()], 'Notify the plan with its discontinuation form. The current authorization doesn’t change.']), assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };

@@ -71,7 +71,7 @@ describe.skipIf(!url)('member app journey', () => {
     // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
     const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member website'`, [memberId]);
-    expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave voicemail/s);
+    expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Language: English.*Voicemail: Not allowed/s);
     const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true, code: setupCode };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, code: setupCode === '000000' ? '111111' : '000000' })).json().message).toMatch(/does not match/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/check the box/);

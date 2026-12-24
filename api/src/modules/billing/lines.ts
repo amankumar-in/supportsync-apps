@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { taskLines } from '../../platform/task-lines.js';
 import { hasAgreed } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
@@ -663,9 +664,9 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
-  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''} Open your list: /billing/fixes. Each charge is rechecked when you save the fix.`;
-  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
-  else await create(ctx, 'task', { subject, description, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+  const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
+  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
+  else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }
 
 /** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */

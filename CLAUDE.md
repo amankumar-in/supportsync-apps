@@ -235,7 +235,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
   `modules/clinical/common.ts`. The subject starts with a verb. `source_key` is `<kind>:<record id>:<step>`, so the same
   work is never asked for twice, and `closeTask(ctx, source_key)` closes it when the work is done elsewhere. The task
-  opens the screen where the work is done. People are assigned from the case (`careManagerOf`, `supervisorOf`,
+  opens the screen where the work is done. What the app writes into a task is `lines` (`platform/task-lines.ts`): one fact to a line as `[label, value]`, and a link as `{ open: 'Open conversation', to }`, never a path written as words. The subject names the member (a notice about the task gives only its number) unless the record is restricted. The call task of `callAboutMessage` is the example to follow.
+  People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.

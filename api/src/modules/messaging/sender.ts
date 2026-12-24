@@ -59,7 +59,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
     if (!good) {
       const author = row.created_by ?? row.user_id;
       const [owner] = await query<{ id: string | null }>(`select t.assignee_id as id from o_conversation t join msg_message m on m.thread_id = t.id where m.id = $1`, [messageId]);
-      await notifyMany(row.agency_id, [author, owner?.id], { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message was stopped' : 'A message could not be delivered', body: `${fields.error ?? ''} Open it to try again or make a call task.`.trim(), link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
+      await notifyMany(row.agency_id, [author, owner?.id], { event: 'message.failed', kind: 'message', title: `${row.channel === 'sms' ? 'Text' : row.channel === 'email' ? 'Email' : 'Message'} ${status === 'blocked' ? 'not sent' : 'not delivered'}`, body: `${fields.error ?? ''} Open the conversation to send it again or create a call task.`.trim(), link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
     }
   }
   const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
@@ -84,7 +84,7 @@ export const emailStaysIn = async (agencyId: string, address: string) => !(await
 async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<void> {
   const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
   const address = row.to_address ?? row.to;
-  if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
+  if (!channel || !address) return finish(row, 'failed', { error: 'There’s no phone number or email address to send it to.' });
   // Nothing goes to, or about, a member who is recorded as deceased, whichever part of the product queued it.
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
   // The same for contact details whose safety check ran out while the message waited, for example for the end of quiet hours. The answer to STOP or HELP still goes.
@@ -110,7 +110,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (row.meta.recheck === true && typeof row.meta.person_object === 'string' && typeof row.meta.person_id === 'string') {
     const agency = await loadAgency(row.agency_id);
     const person = agency ? await loadPerson(row.agency_id, row.meta.person_object, row.meta.person_id) : null;
-    if (!agency || !person) return finish(row, 'blocked', { error: 'The person this message was for no longer has a record.' });
+    if (!agency || !person) return finish(row, 'blocked', { error: 'The record of the person it was for was deleted.' });
     const secret = row.meta.secret === true; const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: secret ? row.body : String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, typed: row.meta.typed === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
@@ -185,7 +185,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); if (agency && row.meta.product !== true) body = withNotice(agency, body); html = agency ? emailHtml(agency, body, publicApiUrl(), row.meta.product === true) : null; }
   // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
   if (channel === 'sms' || adapter.live) {
-    if (row.meta.handed_over) return finish(row, 'failed', { error: `Unknown, check before sending again. The server stopped while this ${channel === 'sms' ? 'text was being handed to the carrier' : 'email was being handed to the email service'}.` });
+    if (row.meta.handed_over) return finish(row, 'failed', { error: `It may or may not have been sent: the system stopped while sending this ${channel === 'sms' ? 'text' : 'email'}. Check with the person before you send it again.` });
     await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
   }
   // Where nobody reads an answer, the email says so.
