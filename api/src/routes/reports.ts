@@ -44,6 +44,7 @@ import {
 import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
 import { AUDIENCES, seesAll } from '../modules/reports/audience.js';
 import type { DashboardDefinition, ReportDefinition, WidgetSpec } from '../modules/reports/types.js';
+import { readSealed } from '../platform/kept-files.js';
 
 const ref = z.string().min(1).max(160).regex(/^(calc:|bucket:|rel:)?[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,2}$/, 'Choose a field.');
 const id = z.string().min(1).max(40).regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Names inside a report use letters, numbers and _.');
@@ -699,7 +700,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
     if (run.target_kind === 'report') { const report = await getReport(ctx, run.target_id); if (report.kind === 'report') assertExport(ctx, report.definition.object); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
-    return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
+    return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(await readSealed(ctx.agency.id, run.file_path));
   });
 
   // ----- ECM provider summary -----

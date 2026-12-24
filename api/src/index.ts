@@ -4,25 +4,30 @@ import { runMigrations } from './db/migrate.js';
 import { checkServingAccount, isolationProblems, NotIsolated, prepareAccounts } from './db/isolation.js';
 import { ownerPool } from './db/owner.js';
 import { across } from './db/scope.js';
+import { checkServerKey, NoKey } from './db/keyring.js';
 import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
 import { guardConsole, safeLogger } from './lib/safe-log.js';
 import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
+import { prepareKeys, startKeyJobs } from './platform/keys.js';
 import { runStartSteps } from './startup.js';
 
 // No name, address or value of a record in the server's log.
 guardConsole();
 
 // Without the limited database account there is no server: it stops here with the reason, and never goes on with the account that owns the tables.
-const orStop = (error: unknown): never => { console.error(error instanceof NotIsolated ? error.message : error); process.exit(1); };
+const orStop = (error: unknown): never => { console.error(error instanceof NotIsolated || error instanceof NoKey ? error.message : error); process.exit(1); };
 
+try { checkServerKey(); } catch (error) { orStop(error); }
 await runMigrations();
 // The application's own database account, which the app needs while it is built. Made at the first start; later starts find it.
 await prepareAccounts().catch(orStop);
 // Timers are set while the app is built, and what they start works over all agencies.
 const app = await across('jobs', () => buildApp({ logger: safeLogger }));
 await syncObjectTables(); tablesDone();
+// Every agency's key is at hand before anybody is answered, or the server does not start.
+await prepareKeys().catch(orStop);
 for (const problem of await isolationProblems()) app.log.error(problem);
 await checkServingAccount().catch(orStop);
 await across('start-up', repairs);
@@ -36,6 +41,7 @@ async function repairs(): Promise<void> {
 await syncRolePermissions();
 await runStartSteps(app.log);
 startClockSync(app.log);
+startKeyJobs(app.log);
 }
 
 const shutdown = async () => {

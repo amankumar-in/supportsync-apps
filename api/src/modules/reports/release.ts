@@ -30,6 +30,7 @@ import { asList, buildMemberRows, logMembers, stillAllowed, type KeptBack, type 
 import { getReport, getSettings, notify, saveSettings, type ReportRow } from './store.js';
 import { NOT_SHOWN_NOTE, SUPPRESSION_SOURCE } from './suppress.js';
 import type { ReportDefinition, ReportResult } from './types.js';
+import { readSealed } from '../../platform/kept-files.js';
 
 registerDdl(
   `create table if not exists report_release_copy (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, release_id uuid not null unique, report_id uuid not null, report_version int not null, name text not null, description text,
@@ -95,7 +96,7 @@ export async function buildCopy(ctx: Ctx, report: ReportRow, period: { from: str
 
 const BLOB = 'blob:';
 /** Copies made before the files were kept encrypted stand in a folder of their own. */
-const readCopy = (agencyId: string, at: string) => (at.startsWith(BLOB) ? readBlob(agencyId, at.slice(BLOB.length)) : readFile(path.resolve(env.UPLOAD_DIR, at)));
+const readCopy = (agencyId: string, at: string) => (at.startsWith(BLOB) ? readBlob(agencyId, at.slice(BLOB.length)) : readSealed(agencyId, path.resolve(env.UPLOAD_DIR, at)));
 const howLines = (how: HowCounted): string[] => [
   `Counts: ${how.records}${how.period ? `, by ${how.period.toLowerCase()}` : ''}`, ...(how.only.length ? [`Only: ${how.only.join('; ')}`] : []),
   ...how.measures.flatMap((m) => [`${m.label}: ${m.what}${m.only.length ? ` (${m.only.join('; ')})` : ''}${m.metric ? `. ${m.metric.name}, version ${m.metric.version}, ${m.metric.basis_label}` : ''}`]), ...(how.left_out.length ? [`Not counted: ${how.left_out.join(' ')}`] : []),

@@ -31,6 +31,7 @@ import { readZip } from '../migration/unzip.js';
 import { exportParts, plainSettings, SETTINGS_HEAD } from './setup-tables.js';
 import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
+import { fileBytes } from '../messaging/files.js';
 
 registerDdl(
   `create table if not exists data_export (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, state text not null, parts text[] not null default '{}', group_id uuid, reason text, app_id uuid, options jsonb not null default '{}', requested_by text, requested_name text, requested_at timestamptz not null, decided_by text, decided_name text, decided_at timestamptz, decline_reason text, progress text, files jsonb not null default '[]', problem text, started_at timestamptz, finished_at timestamptz, expires_at timestamptz)`,
@@ -139,7 +140,7 @@ async function documentZips(ctx: Ctx, row: ExportRow, step: Step): Promise<Expor
     try { const data = await readBlob(ctx.agency.id, d.sha256); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `${d.member ? safe(d.member) : 'Agency'}/${safe(`${d.number} ${d.name}`)}`, data }); bytes += data.length; } catch (e) { missing.push([d.number, d.name, (e as Error).message]); }
   }
   const chat = members ? [] : await query<{ id: string; name: string; storage_key: string }>(`select id, name, storage_key from attachment where agency_id = $1 and object = 'chat_channel' and deleted_at is null and storage_key like 'messaging%'`, [ctx.agency.id]); const { readFile } = await import('node:fs/promises'); const { resolve } = await import('node:path'); const { env } = await import('../../env.js');
-  for (const f of [...(await exportMessages(ctx.agency.id, members)).files, ...chat.map((a) => ({ name: `${a.id} ${a.name}`, read: () => readFile(resolve(env.UPLOAD_DIR, a.storage_key)) }))]) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
+  for (const f of [...(await exportMessages(ctx.agency.id, members)).files, ...chat.map((a) => ({ name: `${a.id} ${a.name}`, read: () => fileBytes(a) }))]) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
   if (missing.length) batch.push({ name: 'files not included.csv', data: csv(['Document', 'Name', 'Why'], missing) }); await close(); return out;
 }
 

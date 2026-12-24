@@ -12,6 +12,7 @@ export const WAYS = {
   sales: 'SupportSync’s own sales staff, in the company workspace: the requests and accounts of the agencies they sold, after the workspace and the record were checked',
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
+  keys: 'The wrapped keys of all agencies: read when the server starts and every few minutes, made for a new agency, renewed each year (platform/keys.ts)',
   jobs: 'Background work that looks for what is due in all agencies',
   'start-up': 'What the server repairs or adds once when it starts',
   script: 'A script that a person runs by hand (src/scripts)',

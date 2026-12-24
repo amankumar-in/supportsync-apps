@@ -64,7 +64,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     for (const p of [ana, ben]) await make('staff_availability', { name: 'Hours', staff_id: p.user.id, time_zone: LA, hours: { mon: every, tue: every, wed: every, thu: every, fri: every }, ...(p === ben ? { max_per_day: 2 } : {}) });
     const { encryptSecret } = await import('../../src/modules/scheduling/crypto.js');
     [connection] = await db.query<any>(`insert into calendar_connection (agency_id, user_id, provider, account_email, tokens_enc, calendar_id, external_calendar_id, external_name) values ($1,$2,'google','ana@example.test',$3,$4,'main','Work') returning *`,
-      [ana.agency.id, ana.user.id, encryptSecret(JSON.stringify({ access_token: 'zztest', refresh_token: 'zztest', expires_at: Date.now() + 9e11 })), (await access.ensurePersonalCalendar(ana)).id]);
+      [ana.agency.id, ana.user.id, encryptSecret(ana.agency.id, JSON.stringify({ access_token: 'zztest', refresh_token: 'zztest', expires_at: Date.now() + 9e11 })), (await access.ensurePersonalCalendar(ana)).id]);
     sync.adapters.google = fake as any;
   }, 180_000);
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end(); });

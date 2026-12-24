@@ -32,13 +32,9 @@ The second name is always the first one with `_system` at the end. The account i
 
 ## The second key, for records with a sensitive tag
 A row with a sensitive tag is refused by the database to every question that has not opened it by a named way (`TAG_WAYS` in `api/src/db/scope.ts`).
-Its words, and the contents of its files, are stored encrypted with a key of their own, so a dump, a backup or a query by hand shows no word of them.
+Its words, and the contents of its files, are stored encrypted, so a dump, a backup or a query by hand shows no word of them.
 
-| Setting | What it is |
-| --- | --- |
-| `SENSITIVE_RECORDS_KEY` | At least 32 random characters, different from `BETTER_AUTH_SECRET`. **Needed at the release.** Without it the server starts, but nobody can add a tag; the reason is shown. |
-
-Keep a copy of this key apart from the backups. If it is lost, the words of tagged records cannot be read again. Do not change it: a change needs every tagged record to be written again, and there is no script for that yet.
+Each agency has its own key for them. `SENSITIVE_RECORDS_KEY` protects those keys, and without it the server does not start: `docs/setup/encryption-keys.md`.
 
 Records tagged Sensitive service or Abortion open only in California. The server reads the place from `cf-ipcountry` and `cf-region-code`. The first comes by itself; the second
 needs "Add visitor location headers" turned on in Cloudflare (Rules, Settings, Managed Transforms). Without it the place counts as unknown and these two tags stay closed to everybody.

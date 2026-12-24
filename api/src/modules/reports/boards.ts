@@ -17,6 +17,7 @@ import { exportReport } from './service.js';
 import { canChange, ctxForUser, fullName, getDashboard, getReport, notify, updateDashboard, type DashboardRow } from './store.js';
 import type { DashboardFilters } from './types.js';
 import { oneReaderProblem } from './widgets.js';
+import { keepSealed } from '../../platform/kept-files.js';
 
 registerDdl(`create table if not exists dashboard_image (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, mime text not null, bytes bytea not null, width int not null, height int not null, created_by text, created_at timestamptz not null)`);
 
@@ -103,7 +104,7 @@ async function makeLater(agencyId: string, userId: string, runId: string, report
   try {
     const ctx = await ctxForUser(agencyId, userId); if (!ctx) return void (await end('failed', 'No longer active')); const report = await getReport(ctx, reportId); const name = fullName(report);
     const file = await exportReport(ctx, report, report.kind === 'pack' ? 'pdf' : format, { dashboard: filters, seconds: LONGEST });
-    const dir = path.resolve(env.UPLOAD_DIR, 'reports', agencyId); await mkdir(dir, { recursive: true }); const at = path.join(dir, `${runId}-${ctx.membership.id}.${file.format}`); await writeFile(at, file.buffer);
+    const dir = path.resolve(env.UPLOAD_DIR, 'reports', agencyId); const at = path.join(dir, `${runId}-${ctx.membership.id}.${file.format}`); await keepSealed(agencyId, at, file.buffer);
     await query(`insert into report_run_copy (agency_id, run_id, user_id, user_name, status, via, row_count, file_name, file_path, file_format, created_at) values ($1,$2,$3,$4,'sent','{app}',$5,$6,$7,$8,$9)`, [agencyId, runId, userId, ctx.user.name, file.rowCount, file.fileName, at, file.format, now()]);
     await end('sent', null); await notify(agencyId, userId, `${name} is ready`, null, link);
   } catch (error) {

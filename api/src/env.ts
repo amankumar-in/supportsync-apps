@@ -17,6 +17,8 @@ const schema = z.object({
   DATABASE_POOL: z.coerce.number().int().min(1).max(100).default(10),
   DATABASE_APP_URL: z.string().min(1).optional(),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
+  /** Only at the start after the one above was replaced (auth/secret-change.ts). */
+  BETTER_AUTH_SECRET_OLD: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.url(),
   /** Minutes a member's or helper's proof of who they are lasts before signing, sending records out or changing how to reach them. */
   STEP_UP_MINUTES: z.coerce.number().int().min(5).max(720).default(30),

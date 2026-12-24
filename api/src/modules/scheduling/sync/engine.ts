@@ -117,7 +117,7 @@ async function connectAccount(ctx: Ctx, provider: string, adapter: CalendarAdapt
   const calendars = await adapter.listCalendars(tokens);
   const [known] = await query<ConnectionRow>(`select * from calendar_connection where agency_id = $1 and user_id = $2 and provider = $3 and lower(account_email) = lower($4)`, [ctx.agency.id, ctx.user.id, provider, email]);
   if (known) {
-    const [row] = await query<ConnectionRow>(`update calendar_connection set tokens_enc = $2, needs_sign_in = false, failures = 0, retry_at = null, last_error = null, updated_at = $3 where id = $1 returning *`, [known.id, encryptSecret(JSON.stringify(tokens)), now()]);
+    const [row] = await query<ConnectionRow>(`update calendar_connection set tokens_enc = $2, needs_sign_in = false, failures = 0, retry_at = null, last_error = null, updated_at = $3 where id = $1 returning *`, [known.id, encryptSecret(ctx.agency.id, JSON.stringify(tokens)), now()]);
     await log(ctx, row!, 'reconnected', `Signed in again to ${email ?? 'the account'}`);
     return { connection: connectionView(row!), calendars };
   }
@@ -125,7 +125,7 @@ async function connectAccount(ctx: Ctx, provider: string, adapter: CalendarAdapt
   const main = calendars.find((c) => c.primary && c.canEdit) ?? calendars.find((c) => c.canEdit) ?? calendars[0] ?? null;
   const [row] = await query<ConnectionRow>(
     `insert into calendar_connection (agency_id, user_id, provider, account_email, tokens_enc, calendar_id, external_calendar_id, external_name, direction, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) returning *`,
-    [ctx.agency.id, ctx.user.id, provider, email, encryptSecret(JSON.stringify(tokens)), calendar.id, main?.id ?? null, main?.name ?? null, main && !main.canEdit ? 'import_only' : 'two_way', now()]);
+    [ctx.agency.id, ctx.user.id, provider, email, encryptSecret(ctx.agency.id, JSON.stringify(tokens)), calendar.id, main?.id ?? null, main?.name ?? null, main && !main.canEdit ? 'import_only' : 'two_way', now()]);
   await log(ctx, row!, 'connected', `Connected ${email ?? 'an account'}`);
   return { connection: connectionView(row!), calendars };
 }
@@ -140,7 +140,7 @@ async function freshTokens(connection: ConnectionRow, adapter: CalendarAdapter):
   let tokens = JSON.parse(decryptSecret(connection.tokens_enc)) as Tokens;
   if (tokens.expires_at < now().getTime() + 60_000) {
     tokens = await adapter.refresh(tokens);
-    await query(`update calendar_connection set tokens_enc = $2, updated_at = $3 where id = $1`, [connection.id, encryptSecret(JSON.stringify(tokens)), now()]);
+    await query(`update calendar_connection set tokens_enc = $2, updated_at = $3 where id = $1`, [connection.id, encryptSecret(connection.agency_id, JSON.stringify(tokens)), now()]);
   }
   return tokens;
 }

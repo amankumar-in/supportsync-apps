@@ -1,19 +1,21 @@
 // Files attached to messages, sent to whoever may open them. The caller has already checked that this person may.
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyReply } from 'fastify';
 import { query } from '../../db/client.js';
 import { env } from '../../env.js';
+import { keepSealed, readSealed } from '../../platform/kept-files.js';
 import { now } from '../../lib/clock.js';
 import { notFound } from '../../lib/errors.js';
 
+/** messaging/<agency>/<file> */
+const agencyOf = (key: string) => key.split(/[\\/]/)[1] ?? '';
 export async function sendUpload(reply: FastifyReply, row: { name: string; mime: string; storage_key: string }) {
   const full = path.resolve(env.UPLOAD_DIR, row.storage_key);
   if (!full.startsWith(path.resolve(env.UPLOAD_DIR)) || !(await stat(full).catch(() => null))) throw notFound('File');
   const inline = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(row.mime);
   reply.header('content-type', inline ? row.mime : 'application/octet-stream').header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename="${row.name.replace(/[^\w. -]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(row.name)}`).header('x-content-type-options', 'nosniff');
-  return reply.send(createReadStream(full));
+  return reply.send(await readSealed(agencyOf(row.storage_key), full));
 }
 
 export interface MessageFile { id: string; name: string; mime?: string; size?: number }
@@ -27,7 +29,7 @@ export async function keepFile(agencyId: string, file: { name: string; mime: str
   const [row] = await query<{ id: string }>(`insert into attachment (agency_id, object, record_id, name, mime, size, storage_key, category, uploaded_by, description, created_at) values ($1,$2,$3,$4,$5,$6,'pending','message',$7,$8,$9) returning id`,
     [agencyId, file.object, file.recordId, name, file.mime || 'application/octet-stream', file.data.length, file.uploadedBy, file.description ?? null, now()]);
   const key = path.join('messaging', agencyId, row!.id); const full = path.resolve(env.UPLOAD_DIR, key);
-  await mkdir(path.dirname(full), { recursive: true }); await writeFile(full, file.data);
+  await keepSealed(agencyId, full, file.data);
   await query(`update attachment set storage_key = $2 where id = $1`, [row!.id, key]);
   return { id: row!.id, name, mime: file.mime || 'application/octet-stream', size: file.data.length };
 }
@@ -39,5 +41,5 @@ export const filesById = (agencyId: string, ids: string[]) => (ids.length
 export async function fileBytes(row: Pick<KeptFile, 'name' | 'storage_key'>): Promise<Buffer> {
   const full = path.resolve(env.UPLOAD_DIR, row.storage_key);
   if (!full.startsWith(path.resolve(env.UPLOAD_DIR))) throw notFound('File');
-  return readFile(full);
+  return readSealed(agencyOf(row.storage_key), full);
 }

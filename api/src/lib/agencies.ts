@@ -9,6 +9,7 @@ import { badRequest, conflict } from './errors.js';
 import { permissionsFor, roleGrants, roleTemplates } from '../platform/default-roles.js';
 import { withoutCases } from '../platform/staff-roles.js';
 import { allObjects } from '../platform/registry.js';
+import { keyForNewAgency } from '../platform/keys.js';
 
 /** Standard roles added to the product after agencies existed. Each is offered to an agency once; one it deleted stays deleted. */
 const ADDED_ROLES = ['nurse', 'prescriber', 'safety_administrator', 'executive_director', 'grants_manager'];
@@ -28,6 +29,7 @@ export async function createAgency(input: { name: string; slug: string; timezone
     `insert into agency (name, slug, legal_name, npi, timezone, settings, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id`,
     [input.name, input.slug, input.legalName ?? null, input.npi ?? null, input.timezone ?? 'America/Los_Angeles', JSON.stringify({ knownObjects: allObjects().map((o) => o.key), knownRoles: ADDED_ROLES }), at],
   );
+  await keyForNewAgency(agency!.id);
   const roles: Record<string, string> = {};
   for (const template of roleTemplates) roles[template.key] = await addRole(agency!.id, template);
   // Its roles were made with the rights of today, so the step that adds them to older roles must not run for it.

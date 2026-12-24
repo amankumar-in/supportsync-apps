@@ -14,16 +14,16 @@ pg.types.setTypeParser(1700, (value) => Number(value));
 pg.types.setTypeParser(20, (value) => Number(value));
 openAnswers();
 
-const POOL = { connectionString: appUrl(), max: env.DATABASE_POOL };
+/** Teaches a new connection the words that travel with every question, before anybody gets it. A connection that cannot learn them is not used. */
+async function prepareConnection(client: pg.ClientBase): Promise<void> {
+  await client.query(`prepare ss_scope(text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true)`);
+  await new Promise<void>((resolve, reject) => { client.query(new PreparedSteps((error) => { if (error) reject(error); else resolve(); }) as unknown as pg.Submittable); });
+}
+const POOL = { connectionString: appUrl(), max: env.DATABASE_POOL, onConnect: prepareConnection };
 /** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
 export const pool = new pg.Pool(POOL);
 /** For what is written beside a transaction, whatever becomes of it (`outside`), and for signing in within one. Work here never asks the pool above, so the two cannot wait for each other. */
 const sidePool = new pg.Pool({ ...POOL, max: 3, allowExitOnIdle: true });
-const failed = (error: unknown) => console.error('A database connection could not be prepared', error);
-for (const p of [pool, sidePool]) p.on('connect', (client) => {
-  client.query(`prepare ss_scope(text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true)`).catch(failed);
-  client.query(new PreparedSteps((error) => { if (error) failed(error); }) as unknown as pg.Submittable);
-});
 const endPool = pool.end.bind(pool) as () => Promise<void>;
 pool.end = (async () => { await Promise.all([endPool(), sidePool.ending ? undefined : sidePool.end()]); }) as typeof pool.end;
 

@@ -6,6 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { registerTables } from '../../platform/ddl.js';
 import { makeCalendar, type BusinessCalendar } from './calendar.js';
+import { sealValue, tagKeyReady } from '../../db/tags.js';
 
 /** The actor recorded when the software acts by itself (a rule fired, a deadline passed). It cannot sign in. */
 export const SYSTEM_USER_ID = 'system-automation';
@@ -193,6 +194,8 @@ async function sharedHolidays(agencyId: string): Promise<Array<{ date: string; n
 export async function saveAgencySetup(agencyId: string, userId: string, patch: { holidays?: Array<{ date: string; name: string }>; workweek?: number[]; settings?: Partial<WorkflowSettings> }): Promise<AgencySetup> {
   const current = await agencySetup(agencyId);
   const settings = { ...current.settings, ...(patch.settings ?? {}) };
+  // The database's answer is open; what is stored is not.
+  if (settings.webhookSecret && tagKeyReady()) settings.webhookSecret = sealValue(agencyId, settings.webhookSecret);
   await query(
     `insert into wf_agency_settings (agency_id, holidays, workweek, settings, updated_at, updated_by) values ($1,$2,$3,$4,$5,$6)
      on conflict (agency_id) do update set holidays = excluded.holidays, workweek = excluded.workweek, settings = excluded.settings, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,

@@ -15,7 +15,7 @@ import { audit } from '../../platform/audit.js';
 import { consentInForce, withClosedConsents } from '../clinical/consents.js';
 import { ageOn, consentStatus, toDay } from '../clinical/rules.js';
 import { allForms, draftAllowed, wordingProblem } from '../consents/forms.js';
-import { agencyKey, seal, unseal } from '../migration/agency-key.js';
+import { openFor, sealFor } from '../migration/agency-key.js';
 import { processorProblem } from '../platform-console/processors.js';
 import { currentAnswers } from '../platform-console/readiness/questionnaire.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
@@ -212,10 +212,8 @@ export function secondsIn(run: Pick<CaptureRow, 'started_at' | 'pauses'>, at: Da
 
 // ---------- Sealed with the agency's own key ----------
 
-const keys = new Map<string, Buffer>();
-async function keyOf(agencyId: string): Promise<Buffer> { let k = keys.get(agencyId); if (!k) { k = await agencyKey(agencyId); keys.set(agencyId, k); } return k; }
-export const sealBytes = async (agencyId: string, data: Buffer) => seal(await keyOf(agencyId), data);
-export const openBytes = async (agencyId: string, data: Buffer) => unseal(await keyOf(agencyId), data);
+export const sealBytes = async (agencyId: string, data: Buffer) => sealFor(agencyId, 'visit', data);
+export const openBytes = (agencyId: string, data: Buffer) => openFor(agencyId, 'visit', data);
 export const sealJson = (agencyId: string, value: unknown) => sealBytes(agencyId, Buffer.from(JSON.stringify(value)));
 export const openJson = async <T>(agencyId: string, data: Buffer): Promise<T> => JSON.parse((await openBytes(agencyId, data)).toString('utf8')) as T;
 

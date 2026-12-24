@@ -1,6 +1,7 @@
-// Encrypts the access and refresh tokens of connected outside calendars before they are stored.
-// The key comes from the environment (CALENDAR_TOKEN_KEY) and is never written to the database.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+// The access and refresh tokens of connected outside calendars, stored encrypted with the key of the agency (db/keyring.ts).
+// Until 2026-12-24 one key of the server (CALENDAR_TOKEN_KEY) sealed them for all agencies; those still open with it, and take the new form when they are renewed.
+import { createDecipheriv, createHash } from 'node:crypto';
+import { sealValue, tagKeyReady } from '../../db/tags.js';
 import { badRequest } from '../../lib/errors.js';
 
 function key(): Buffer {
@@ -12,17 +13,12 @@ function key(): Buffer {
   return b64.length === 32 ? b64 : createHash('sha256').update(raw).digest();
 }
 
-export const tokenKeyConfigured = () => Boolean(process.env.CALENDAR_TOKEN_KEY && process.env.CALENDAR_TOKEN_KEY.length >= 32);
+export const tokenKeyConfigured = tagKeyReady;
+export const encryptSecret = (agencyId: string, plain: string): string => sealValue(agencyId, plain);
 
-/** AES-256-GCM. Output is "v1.<iv>.<tag>.<ciphertext>", all base64url. */
-export function encryptSecret(plain: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key(), iv);
-  const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-  return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), data.toString('base64url')].join('.');
-}
-
+/** What the database answers is open already; only an older token is still closed. */
 export function decryptSecret(stored: string): string {
+  if (!stored.startsWith('v1.')) return stored;
   const [version, iv, tag, data] = stored.split('.');
   if (version !== 'v1' || !iv || !tag || data === undefined) throw new Error('Stored calendar token is not readable');
   const decipher = createDecipheriv('aes-256-gcm', key(), Buffer.from(iv, 'base64url'));

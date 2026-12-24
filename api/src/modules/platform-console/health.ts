@@ -1,6 +1,7 @@
 // How the product is doing: the server, its queues, each agency's connections, the audit chains, storage and errors. It holds counts, codes and times and
 // never a name, a message or a record's content. Each rule below that finds something opens one alert, which closes by itself when the cause is gone.
 // Precedents: Datadog monitors (one open alert per cause, recovery), PagerDuty (acknowledge, assign, incident).
+import { agesOfKeys } from '../../platform/keys.js';
 import { randomBytes } from 'node:crypto';
 import { listsToCompare } from './processors.js';
 import { checkAuditChain, linkNewEntries } from '../../platform/audit-chain.js';
@@ -133,6 +134,7 @@ export async function overview() {
   return {
     // Where data is kept, as the person who runs the server has set it (CONS-267). Not set is said as not confirmed.
     backups: await lastBackups(),
+    keys: await agesOfKeys(),
     locations: { servers: process.env.SERVER_LOCATION?.trim() || null, backups: process.env.BACKUP_LOCATION?.trim() || null },
     alerts: await query(`select x.*, a.name as agency, u.name as assignee, i.number as incident from pc_alert x left join agency a on a.id = x.agency_id left join "user" u on u.id = x.assignee_id left join pc_incident i on i.id = x.incident_id where x.state <> 'closed' or x.closed_at > $1 order by x.state = 'closed', x.severity, x.first_at desc limit 200`, [day]), servers: await query(`select * from pc_beat where seen_at > $1 order by started_at desc`, [day]), traffic: t, hours: await query(`select hour, sum(n)::int as n, sum(failed)::int as failed from pc_traffic where hour > $1 group by 1 order by 1`, [day]), database: { bytes: Number(db!.bytes), connections: db!.connections, max: db!.max },
     slowest: await query(`select route, sum(n)::int as n, sum(failed)::int as failed, round(sum(ms)::numeric / greatest(sum(n), 1))::int as average, max(worst)::int as worst from pc_traffic where hour > $1 group by 1 having sum(n) >= 3 or sum(failed) > 0 order by sum(failed) desc, 4 desc limit 25`, [day]), errors: await query(`select route, kind, code, place, count(*)::int as n, max(at) as last, (array_agg(reference order by at desc) filter (where reference is not null))[1:20] as numbers from pc_server_error where at > $1 group by 1, 2, 3, 4 order by last desc limit 50`, [minutes(7 * 24 * 60)]), screens: await query(`select path, kind, count(*)::int as n, max(at) as last, max(release) as release, (array_agg(reference order by at desc) filter (where reference is not null))[1:20] as numbers from client_error where at > $1 group by 1, 2 order by n desc limit 50`, [minutes(7 * 24 * 60)]),
