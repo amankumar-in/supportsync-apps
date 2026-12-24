@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { markTaken, REPEATED, takenBefore } from '../modules/integrations/repeated-calls.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
 import { inAgency } from '../db/scope.js';
@@ -726,8 +727,9 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) { await noteBadSignature('an incoming text', request.ip, params.To); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = [String(request.headers['x-twilio-signature']), request.url]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     // A text that could not be filed is an error to the provider, which then reports it and may send it again. It is never answered as if it had arrived.
-    const result = await receiveText(params);
+    const result = await receiveText(params); await markTaken(...call);
     // The answer to "1" or "2" on an appointment reminder goes back in the same exchange.
     const answer = result?.handled === 'message' ? result.reply : null;
     const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -737,12 +739,14 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/status', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) { await noteBadSignature('a delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = [String(request.headers['x-twilio-signature']), request.url]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     const status = params.MessageStatus;
     if (params.MessageSid && status) {
       const { twilioErrorText } = await import('../modules/messaging/adapters.js');
       if (status === 'delivered') await recordDeliveryStatus(params.MessageSid, 'delivered', null);
       else if (status === 'failed' || status === 'undelivered') await recordDeliveryStatus(params.MessageSid, 'failed', twilioErrorText(params.ErrorCode));
     }
+    await markTaken(...call);
     return reply.code(204).send();
   });
 
@@ -750,12 +754,14 @@ async function webhookRoutes(app: FastifyInstance) {
     const raw = String(request.body ?? '');
     if (!raw) return reply.code(200).send(); // the "verify" button of the provider's page posts nothing
     if (!validZeptoSignature(env.ZEPTOMAIL_WEBHOOK_KEY, String(request.headers['producer-signature'] ?? ''), raw, now().getTime())) { await noteBadSignature('an email delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    const call = ['zeptomail', String(request.headers['producer-signature'])]; if (await takenBefore(...call)) return reply.code(409).send(REPEATED);
     let event: unknown; try { event = JSON.parse(raw.startsWith('{') ? raw : decodeURIComponent(raw.replace(/^[^=]*=/, '').replace(/\+/g, ' '))); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
     for (const n of zeptoNotices(event)) {
       const whose = await recordMailNotice(n.ids, n.what === 'delivered' ? 'delivered' : 'failed', n.what === 'bounced' ? 'The email bounced: the address does not accept mail.' : n.what === 'complaint' ? 'The person marked the email as unwanted.' : null);
       // Whoever calls our email unwanted gets no more of it.
       if (whose && n.what === 'complaint') { enterAgency(whose.agencyId); await setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null); }
     }
+    await markTaken(...call);
     return reply.code(204).send();
   });
 

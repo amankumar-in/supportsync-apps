@@ -1,6 +1,7 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { giveOpeningReason } from './opening-reason';
+import { askToWait } from './paused';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { once, onlyAsks } from './once';
@@ -83,6 +84,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     // A restricted record says why it is opened first.
     if (response.status === 428 && body?.code === 'opening_reason' && await giveOpeningReason(body.details)) return send<T>(path, init, key);
+    // SupportSync has the service off: the send may wait until it is back.
+    if (response.status === 503 && body?.code === 'switched_off' && body.details?.waits && await askToWait(body.message)) {
+      const held = await send<{ service: string }>('/api/actions/wait_to_send', { json: { action: body.details.waits, input: json } }); throw new ApiError(503, 'waiting', `Waiting. It will be sent when ${held.service} is back on.`);
+    }
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
     throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.details ?? {}, body?.reference);
   }

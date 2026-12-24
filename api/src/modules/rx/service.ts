@@ -16,6 +16,8 @@ import { amountText } from '../meds/rules.js';
 import { mayDo, medManager } from '../meds/settings.js';
 import { systemCtx } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
+import { hold, registerHeldSender } from '../integrations/held.js';
+import { ctxForUser } from '../reports/store.js';
 import { logRx } from './log.js';
 import { network, type HistoryLine } from './network.js';
 import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
@@ -285,8 +287,14 @@ async function dispatch(ctx: Ctx, r: RecordRow): Promise<void> {
     await closeTask(ctx, `${RX}:${r.id}:error`);
   } catch (e) {
     await failed(ctx, r, e instanceof Error ? e.message : 'The pharmacy was not reached.');
+    // SupportSync has the network off: it goes by itself when it is back, unless somebody sent it another way by then.
+    if (e instanceof HttpError && e.code === 'switched_off') await hold({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name }, { key: 'prescribing', action: 'send_prescription', input: { id: r.id }, what: `Prescription ${r.number}` });
   }
 }
+registerHeldSender('send_prescription', async (agencyId, input, userId) => {
+  const ctx = await ctxForUser(agencyId, userId); if (!ctx) throw badRequest('The person who approved it no longer has access.'); const now = await open(ctx, String(input.id));
+  if (now.status !== 'error') throw badRequest('It was sent another way or canceled in the meantime.'); const sent = await resendRx(ctx, String(input.id)); if (sent.status === 'error') throw badRequest(String(sent.transmission_error ?? 'The pharmacy was not reached.'));
+});
 async function failed(ctx: Ctx, r: RecordRow, why: string): Promise<void> {
   await sysUpdate(ctx, RX, r.id, { status: 'error', transmission_error: why.slice(0, 300) });
   await logRx(ctx, { kind: 'send_failed', detail: `${r.number}: ${why.slice(0, 300)}`, prescriber_id: String(r.prescriber_id), prescription_id: r.id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) });

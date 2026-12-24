@@ -1,4 +1,5 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import { callIsOver, REPEATED } from '../modules/integrations/repeated-calls.js';
 import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
@@ -44,6 +45,7 @@ async function callHooks(app: FastifyInstance) {
     app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
       if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      if (await callIsOver(params.CallSid)) return reply.code(409).send(REPEATED);
       const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', params.Digits ?? '') : await phoneAgreed(request.params.id ?? '', params.Digits ?? '');
       return reply.header('content-type', 'text/xml').send(answer);
     });
@@ -52,6 +54,7 @@ async function callHooks(app: FastifyInstance) {
     app.post<{ Params: { id: string } }>(`/api/public/visit-call/:id/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
       if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      if (await callIsOver(params.CallSid)) return reply.code(409).send(REPEATED);
       const { id } = request.params;
       const answer = step === 'connect' ? await connectCall(id, params.Digits ?? '') : step === 'done' ? await callDone(id, params.DialCallStatus ?? '', Number(params.DialCallDuration ?? 0)) : (await callClosed(id), '<?xml version="1.0" encoding="UTF-8"?><Response/>');
       return reply.header('content-type', 'text/xml').send(answer);

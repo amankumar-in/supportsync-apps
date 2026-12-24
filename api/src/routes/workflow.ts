@@ -1,5 +1,6 @@
 // Workflows, automation rules and approvals: everything the visual builder, the record page's
 // timeline, My Work and the supervisor's view need. The contract is written up in docs/api/workflow.md.
+import { markTaken, takenBefore } from '../modules/integrations/repeated-calls.js';
 import { hasRole } from '../platform/by-role.js';
 import '../modules/workflow/seed.js';
 import type { FastifyInstance } from 'fastify';
@@ -624,7 +625,9 @@ export async function workflowRoutes(app: FastifyInstance) {
     const key = /^Bearer (.{20,200})$/.exec(request.headers.authorization ?? '')?.[1] ?? ''; const named = z.object({ record: z.string().trim().min(1).max(80) }).safeParse(request.body);
     const [rule] = isUuid(request.params.id) ? await queryAs<Awaited<ReturnType<typeof getRule>>>('public', `select * from auto_rule where id = $1 and deleted_at is null and ${moduleOn('agency_id', 'workflow')}`, [request.params.id]) : [];
     if (!callAllowed(rule, key)) throw new HttpError(401, 'not_accepted', 'This call was not accepted.');
-    enterAgency(rule!.agency_id); await callRule(rule!, named.success ? named.data.record : ''); return { ok: true };
+    // The other system may name each call, so that one it sends twice starts the rule once.
+    const once = String(request.headers['idempotency-key'] ?? '').trim().slice(0, 200); if (once && await takenBefore('hook', rule!.id, once)) return { ok: true };
+    enterAgency(rule!.agency_id); await callRule(rule!, named.success ? named.data.record : ''); if (once) await markTaken('hook', rule!.id, once); return { ok: true };
   });
 
   app.post('/api/automation/starter', async (request) => {
