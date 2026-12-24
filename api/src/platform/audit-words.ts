@@ -45,8 +45,9 @@ export async function withWords<T extends { changes?: unknown }>(agencyId: strin
   const back = (v: unknown) => (isKept(v) ? kept.get(TOKEN.exec(v as string)![1]!) ?? 'Deleted' : v);
   return lines.map((l) => (l.changes && typeof l.changes === 'object' ? { ...l, changes: Object.fromEntries(Object.entries(l.changes as Changes).map(([k, c]) => [k, c && typeof c === 'object' && ('from' in c || 'to' in c) ? { ...c, from: back(c.from), to: back(c.to) } : c])) } : l));
 }
-/** The texts of changes for the agency's own copy of its data. A restricted record's stand in the part for restricted records. */
-export async function allWords(agencyId: string, restricted: boolean): Promise<Array<{ id: string; object: string; record_id: string; text: string; created_at: Date }>> {
-  const rows = await query<{ id: string; object: string; record_id: string; body: string; created_at: Date }>(`select w.* from audit_words w where w.agency_id = $1 and exists (select 1 from audit_log l where l.agency_id = w.agency_id and l.record_id = w.record_id and l.object = w.object and l.restricted) = $2 order by w.created_at`, [agencyId, restricted]);
+/** The texts of changes for the agency's own copy of its data: only those that the given entries still name. What was taken out of an entry (a confidential address) has no text beside it either. */
+export async function wordsOf(agencyId: string, lines: Array<{ changes?: unknown }>): Promise<Array<{ id: string; object: string; record_id: string; text: string; created_at: Date }>> {
+  const named = new Set(lines.flatMap((l) => (l.changes && typeof l.changes === 'object' ? Object.values(l.changes as Changes) : [])).flatMap((c) => (c && typeof c === 'object' ? [c.from, c.to] : [])).filter(isKept).map((v) => TOKEN.exec(v as string)![1]!));
+  const rows = named.size ? await query<{ id: string; object: string; record_id: string; body: string; created_at: Date }>(`select id, object, record_id, body, created_at from audit_words where agency_id = $1 and id = any($2::text[]) order by created_at`, [agencyId, [...named]]) : [];
   return rows.map(({ body, ...r }) => { const v = open(agencyId, r.id, body); return { ...r, text: typeof v === 'string' ? v : JSON.stringify(v) }; });
 }

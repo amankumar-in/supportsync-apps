@@ -19,14 +19,14 @@ export async function apartRows(agencyId: string, object: { fields: FieldDef[] }
   return new Set(together.filter((r) => closed.has(String(r.member_id))));
 }
 
-/** Entries of the audit trail keep an address that was changed. They are shown without it while the address is confidential today. */
+/** Entries of the audit trail keep an address that was changed. They are shown without it while the address is confidential today, and for good once the record is gone and nobody can tell. */
 export async function withoutAddresses<T extends { changes: Record<string, unknown> | null }>(agencyId: string, objects: ReadonlyMap<string, { fields: FieldDef[] }>, lines: T[], of: (line: T) => { object: string | null; id: string | null }): Promise<T[]> {
   const touched = lines.flatMap((line) => { const { object, id } = of(line); const type = object ? objects.get(object) : undefined; const keys = type && line.changes ? type.fields.filter((f) => f.apart && f.key in line.changes!).map((f) => f.key) : []; return keys.length && id ? [{ line, object: object!, id, type: type!, keys }] : []; });
   if (!touched.length) return lines; const closed = new Map<T, string[]>();
   for (const object of new Set(touched.map((t) => t.object))) {
     const mine = touched.filter((t) => t.object === object); const field = mine[0]!.type.fields.find((f) => f.apart)!;
-    const ids = new Set((await query<{ id: string }>(`select t.id from o_${object} t where t.agency_id = $1 and t.id::text = any($2::text[]) and ${apartSql(field, 't')}`, [agencyId, [...new Set(mine.map((m) => m.id))]])).map((r) => r.id));
-    for (const m of mine) if (ids.has(m.id)) closed.set(m.line, m.keys);
+    const open = new Set((await query<{ id: string }>(`select t.id from o_${object} t where t.agency_id = $1 and t.id::text = any($2::text[]) and not ${apartSql(field, 't')}`, [agencyId, [...new Set(mine.map((m) => m.id))]])).map((r) => r.id));
+    for (const m of mine) if (!open.has(m.id)) closed.set(m.line, m.keys);
   }
   return lines.map((line) => { const keys = closed.get(line); return keys ? { ...line, changes: Object.fromEntries(Object.entries(line.changes!).map(([k, v]) => [k, keys.includes(k) ? { from: null, to: 'Confidential' } : v])) } : line; });
 }
