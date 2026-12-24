@@ -11,7 +11,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { ruleFor } from '../programs/rules.js';
 import { safeContactProblem } from '../programs/safe-contact.js';
 import { markVisit } from './actions.js';
@@ -19,6 +19,7 @@ import type { EventRow } from './events.js';
 import { mostSensitive, type MemberContact } from './notify.js';
 import { getEvent } from './queries.js';
 
+registerSetupItem({ kind: 'visit_location_notice', label: 'Notice about visit locations', permission: 'setup.customize' });
 registerDdl(`create table if not exists visit_location_notice (
     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, language text not null, words text not null, written_by text not null, written_at timestamptz not null,
     approved_by text, approved_at timestamptz, ended_at timestamptz)`,

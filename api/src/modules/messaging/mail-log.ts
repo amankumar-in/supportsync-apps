@@ -15,11 +15,12 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import { activityLogged } from '../../platform/routes.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../scheduling/crypto.js';
 import type { Tokens } from '../scheduling/sync/adapter.js';
 import { mailAdapters, type MailAdapter } from './mail-providers.js';
 
+registerSetupItem({ kind: 'mail_logging', label: 'Email logging', permission: 'setup.customize' });
 registerDdl(
   `create table if not exists mail_connection (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, user_id text not null, provider text not null,
      address text not null, tokens_enc text not null, since timestamptz not null, last_synced_at timestamptz, last_error text, needs_sign_in boolean not null default false, created_at timestamptz not null, unique (agency_id, user_id, address))`,

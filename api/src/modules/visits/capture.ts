@@ -191,18 +191,25 @@ export async function startCapture(visit: VisitRow, who: Actor, consents: Agreed
 }
 export const captureOf = (visitId: string, id: string) => query<CaptureRow>(`select * from visit_capture where id = $1 and visit_id = $2`, [id, visitId]).then((r) => r[0] ?? null);
 export const capturesOf = (visitId: string) => query<CaptureRow>(`select * from visit_capture where visit_id = $1 order by started_at`, [visitId]);
+// A pause and the going on after it can come right behind each other. They are written in the order in which they happened, or the second pause would find the first one still open and be lost, and with it the place of every word after it.
+const lines = new Map<string, Promise<unknown>>();
+function inOrder<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const next = (lines.get(id) ?? Promise.resolve()).catch(() => undefined).then(work); lines.set(id, next);
+  const done = () => { if (lines.get(id) === next) lines.delete(id); }; next.then(done, done); return next;
+}
 export async function pauseCapture(visit: VisitRow, id: string, who: Actor, why: string): Promise<void> {
-  await query(`update visit_capture set pauses = pauses || $2::jsonb where id = $1 and ended_at is null and not exists (select 1 from jsonb_array_elements(pauses) p where p->>'to' is null)`, [id, JSON.stringify([{ from: now().toISOString(), to: null, why }])]);
+  const from = now().toISOString();
+  await inOrder(id, () => query(`update visit_capture set pauses = pauses || $2::jsonb where id = $1 and ended_at is null and not exists (select 1 from jsonb_array_elements(pauses) p where p->>'to' is null)`, [id, JSON.stringify([{ from, to: null, why }])]));
   await trail(visit, who, 'recording_pause', `Recording paused: ${why}`);
 }
 const closePause = (q: typeof query, id: string, at: Date) => q(`update visit_capture set pauses = (select coalesce(jsonb_agg(case when p->>'to' is null then p || jsonb_build_object('to', $2::text) else p end order by n), '[]') from jsonb_array_elements(pauses) with ordinality x(p, n)) where id = $1`, [id, at.toISOString()]);
 export async function resumeCapture(visit: VisitRow, id: string, who: Actor, consents: Agreed[]): Promise<void> {
-  await closePause(query, id, now());
+  const at = now(); await inOrder(id, () => closePause(query, id, at));
   await query(`update visit_capture set consents = $2 where id = $1`, [id, JSON.stringify(consents)]);
   await trail(visit, who, 'recording_resume', `Recording resumed. Agreed: ${people(consents)}`);
 }
 export async function stopCapture(visit: VisitRow, id: string, who: Actor, why: string, withdrawn: CaptureRow['withdrawn'] = null): Promise<void> {
-  const at = now(); await closePause(query, id, at);
+  const at = now(); await inOrder(id, () => closePause(query, id, at));
   const done = await query(`update visit_capture set ended_at = $2, ended_reason = $3, withdrawn = coalesce($4, withdrawn) where id = $1 and ended_at is null returning id`, [id, at, why, withdrawn ? JSON.stringify(withdrawn) : null]);
   if (done.length) await trail(visit, who, 'recording_stop', `Recording stopped: ${why}`);
 }

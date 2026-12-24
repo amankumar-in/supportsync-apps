@@ -69,6 +69,7 @@ const ES: Record<string, string> = {
   'We could not accept this file, because it did not pass the virus check. Do not open it. Your administrator can see what was found.': 'No pudimos aceptar este archivo porque no pasó la revisión de virus. No lo abra.',
   // Signing
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
+  'This request does not use an outside check.': 'Esta solicitud no usa una verificación externa.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
   'We may not send you a code. Call the person who sent you this link.': 'No podemos enviarle un código. Llame a la persona que le envió este enlace.',
   'Enter your password to switch to paper.': 'Escriba su contraseña para cambiar a papel.',
