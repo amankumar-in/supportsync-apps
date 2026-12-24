@@ -60,6 +60,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
       fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
+    training_assignment: [fact('first_member_contact', 'First member contact', 'date', (a) => `(select min(fn.service_date) from o_note fn where fn.agency_id = ${a}.agency_id and fn.author_id = ${a}.user_id and ${memberContactSql('fn')})`)],
     note: [fact('member_contact', 'Signed contact with the member', 'boolean', memberContactSql)],
     authorization: [fact('renewed', 'Renewed', 'boolean', (a) => takesOverSql(a)), fact('case_open', 'Case is open', 'boolean', (a) => `exists (select 1 from o_episode oc where ${caseOfAuthSql(a, 'oc')})`),
       fact('in_effect', 'In effect today', 'boolean', (a) => authInEffectSql(a, today(a))), fact('units_left', 'Units left', 'number', unitsLeftSql),

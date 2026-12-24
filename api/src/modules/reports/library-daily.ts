@@ -1,6 +1,6 @@
 // Ready-made reports of the front desk, the biller and the plan liaison: what is due to a plan, the money of the day, open balances one claim at a time, and lists of members to work from.
 // Money is counted on charges, never on claims (figure-rules.ts). Precedents: day sheet, deposit slip and A/R detail of the leading practice systems; Epic's reporting workbench for the member list.
-import { chart, cols, count, dueCalc, f, g, OPEN_WITH_PAYER, rate, report, SENT, aging, type LibraryReport } from './library-parts.js';
+import { ATTEMPT_COUNTS, REACHED_OUTCOMES, chart, cols, count, dueCalc, f, g, OPEN_WITH_PAYER, rate, report, SENT, aging, type LibraryReport } from './library-parts.js';
 import type { CalcSpec, GroupSpec, MeasureSpec, PromptSpec, ReportDefinition, ReportFilter } from './types.js';
 
 const NO_DATE = { date: 'none' as const };
@@ -81,6 +81,21 @@ export const DAILY_REPORTS: LibraryReport[] = [
   }),
   report('plan_forms_rejected_why', 'Plan form rejections by reason', 'Care management', 'Forms that a health plan rejected, by kind of reason and form.', {
     object: 'plan_form', filters: [f('answer', 'eq', 'rejected')], rows: [g('rejection_reason')], cols: [g('form_kind')], measures: [count('Rejected')], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar', 'count'), columns: cols('number', 'form_title', 'member_id', 'payer_id', 'answered_on', 'rejection_reason', 'answer_note'), detailSort: [{ field: 'answered_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'answered_on' },
+  }),
+  report('care_plan_reviews_on_time', 'Care plans reviewed on time', 'Care management', 'New versions of care plans by whether they were approved by the review date of the version before.', {
+    object: 'care_plan', filters: [f('approved_at', 'is_not_empty'), f('prior_version_id.review_due', 'is_not_empty'), f('approved_at', 'relative', 'last_12_months')], calcs: [{ id: 'on_time', label: 'Reviewed', format: 'text', formula: 'IF(DATEDIFF([approved_at], [prior_version_id.review_due]) <= 0, "On time", "Late")' }],
+    rows: [g('episode_id.program_id')], measures: [count('Reviews', undefined, 'all'), count('On time', [f('calc:on_time', 'eq', 'On time')], 'ok'), rate('rate', 'On time, share', 'ok', 'all')], chart: chart('bar', 'rate'),
+    columns: cols('number', 'member_id', 'author_id', 'prior_version_id.review_due', 'approved_at', 'calc:on_time'), detailSort: [{ field: 'approved_at', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'approved_at', careManager: 'author_id', program: 'episode_id.program_id' },
+  }),
+  report('outreach_by_care_manager', 'Outreach by care manager', 'Referrals and outreach', 'Members assigned for outreach, how many were tried, reached and enrolled, by care manager.', {
+    object: 'episode', filters: [f('outreach_started_on', 'relative', 'last_90_days')],
+    related: [{ id: 'tries', label: 'Attempts', object: 'outreach_attempt', via: 'episode_id', fn: 'count', filters: ATTEMPT_COUNTS }, { id: 'hits', label: 'Times reached', object: 'outreach_attempt', via: 'episode_id', fn: 'count', filters: [...ATTEMPT_COUNTS, f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'minutes', label: 'Minutes', object: 'outreach_attempt', via: 'episode_id', fn: 'sum', field: 'duration_minutes', filters: ATTEMPT_COUNTS }],
+    rows: [g('care_manager_id')], measures: [measure('members', 'count_distinct', 'member_id', 'Members'), measure('tried', 'count_distinct', 'member_id', 'Tried', { filters: [f('rel:tries', 'gt', 0)] }), measure('reached', 'count_distinct', 'member_id', 'Reached', { filters: [f('rel:hits', 'gt', 0)] }), measure('enrolled', 'count_distinct', 'member_id', 'Enrolled', { filters: [f('enrolled_on', 'is_not_empty')] }), measure('tries', 'sum', 'rel:tries', 'Attempts'), measure('minutes', 'sum', 'rel:minutes', 'Minutes')],
+    chart: chart('bar', 'members'), columns: cols('number', 'member_id', 'care_manager_id', 'outreach_started_on', 'rel:tries', 'rel:hits', 'rel:minutes', 'enrolled_on'), detailSort: [{ field: 'outreach_started_on', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'outreach_started_on' },
+  }),
+  report('training_before_contact', 'Trainings before the first member contact', 'Staff', 'Required trainings by whether they were completed before the person’s first signed contact with a member.', {
+    object: 'training_assignment', filters: [f('status', 'ne', 'no_longer_required')], calcs: [{ id: 'when', label: 'Completed', format: 'text', formula: 'IF(ISBLANK([first_member_contact]), IF(ISBLANK([completion_id.completed_on]), "Not completed, no contact yet", "Before the first contact"), IF(ISBLANK([completion_id.completed_on]), "Not completed", IF([completion_id.completed_on] <= [first_member_contact], "Before the first contact", "After the first contact")))' }],
+    rows: [g('course_title')], cols: [g('calc:when')], measures: [count('Trainings')], chart: chart('stacked_bar'), columns: cols('user_id', 'course_title', 'completion_id.completed_on', 'first_member_contact', 'calc:when'), detailSort: [{ field: 'user_id', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'assigned_on', careManager: 'user_id' },
   }),
   report('plan_forms_on_time', 'Plan forms sent on time', 'Care management', 'Assessments, care plans and discontinuations sent to a health plan, and the share sent by their due date.', {
     object: 'plan_form_due', filters: [f('sent_on', 'is_not_empty')], calcs: [{ id: 'on_time', label: 'On time', formula: 'IF([sent_on] <= [due_on], 1, 0)' }], rows: [g('form')], measures: [count('Sent', undefined, 'sent'), measure('on_time', 'sum', 'calc:on_time', 'On time'), rate('share', 'On time, share', 'on_time', 'sent')], chart: chart('bar', 'share'),

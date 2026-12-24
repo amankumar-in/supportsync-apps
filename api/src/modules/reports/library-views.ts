@@ -6,7 +6,7 @@ import type { LibraryReport } from './library-parts.js';
 interface Family { /** The report that is listed. */ of: string; /** What its own cut is called in the list of views. */ first: string; views: Array<[key: string, label: string]>; name?: string; description?: string }
 
 export const FAMILIES: Family[] = [
-  { of: 'outreach_summary', first: 'By staff member', name: 'Outreach summary', views: [['outreach_attempts_success', 'By method'], ['outreach_by_outcome', 'By outcome']] },
+  { of: 'outreach_summary', first: 'By staff member', name: 'Outreach summary', views: [['outreach_by_care_manager', 'By care manager'], ['outreach_attempts_success', 'By method'], ['outreach_by_outcome', 'By outcome']] },
   { of: 'referrals_by_organization', first: 'All figures', views: [['partner_leaderboard', 'Leaderboard']] },
   { of: 'referrals_by_source', first: 'By source', name: 'Referrals received', views: [['referrals_by_program', 'By program']] },
   { of: 'leads_and_referrals_sent', first: 'By service', name: 'Referrals sent', description: 'Outgoing referrals: accepted, days to acceptance, service received and still open.', views: [['referrals_sent_by_need', 'By need'], ['referrals_sent_by_organization', 'By organization']] },
@@ -28,6 +28,7 @@ export const FAMILIES: Family[] = [
   { of: 'balances_by_member', first: 'All open', views: [['balances_denied', 'Denied only'], ['balances_unpaid', 'No payer payment']] },
   { of: 'follow_up_aging', first: 'By payer', views: [['follow_up_by_provider', 'By provider'], ['follow_up_denials', 'Denials only']] },
   { of: 'diagnosis_utilization', first: 'Primary diagnosis', views: [['diagnosis_by_position', 'By position']] },
+  { of: 'care_plan_reviews', first: 'Due and overdue', name: 'Care plan reviews', views: [['care_plan_reviews_on_time', 'Reviewed on time']] },
   { of: 'plan_forms_rejected', first: 'By form', views: [['plan_forms_rejected_why', 'By reason']] },
   { of: 'plan_forms_due', first: 'Due and overdue', views: [['plan_forms_on_time', 'Sent on time']] },
   { of: 'top_denial_reasons', first: 'Denials and rejections', views: [['denials_by_code', 'Denials, by payer code'], ['denials_by_payer', 'Denials, by payer'], ['rejection_analysis', 'Rejections, by cause'], ['rejections_by_attempt', 'Rejections, by attempt']] },
@@ -37,7 +38,7 @@ export const FAMILIES: Family[] = [
   { of: 'missed_by_type', first: 'Missed, by type', name: 'Missed and canceled appointments', description: 'Which appointments did not take place, and why.', views: [['missed_reasons', 'Missed, by reason'], ['cancellation_reasons', 'Canceled, by reason']] },
   { of: 'notes_signed_on_time', first: 'Signatures', views: [['cosign_turnaround', 'Co-signatures']] },
   { of: 'unsigned_notes_aging', first: 'All unsigned notes', views: [['cosign_waiting', 'Waiting for a co-signature']] },
-  { of: 'training_status', first: 'Completed and overdue', views: [['training_on_time', 'Completed on time']] },
+  { of: 'training_status', first: 'Completed and overdue', views: [['training_on_time', 'Completed on time'], ['training_before_contact', 'Before the first member contact']] },
   { of: 'source_roi_by_campaign', first: 'By campaign', name: 'Lead sources and campaigns', views: [['leads_by_source', 'By source']] },
 ];
 

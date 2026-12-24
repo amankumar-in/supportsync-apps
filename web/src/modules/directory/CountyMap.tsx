@@ -11,7 +11,7 @@ interface View { x: number; y: number; w: number }
 const WHOLE: View = { x: X(-124.6), y: Y(42.1), w: 940 };
 
 export function CountyMap({ marks, near, active, chosen, onPick, small }: { marks: Mark[]; near: { zip: string | null; place: { lat: number; lon: number } | null } | null; /** The listing under the pointer in the list. */ active?: string | null; chosen?: string | null; onPick?: (zip: string | null) => void; small?: boolean }) {
-  const HIGH = small ? 0.625 : 1.15; const { counties, around } = useMemo(california, []);
+  const HIGH = small ? 0.625 : 1.15; const { counties, around } = useMemo(() => california(), []);
   // The map starts on what was found, with some room around it, and goes back there when something else was found.
   const fit = useMemo((): View => {
     const at = [...marks, ...(near?.place ? [near.place] : [])]; if (!at.length) return WHOLE; const xs = at.map((m) => X(m.lon)); const ys = at.map((m) => Y(m.lat)); const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];

@@ -10,7 +10,7 @@ const STEPS = 5;
 const plain = (name: string) => name.toLowerCase().replace(/ county$/, '').trim();
 
 export function MapView({ result, measure, height, onDrill }: { result: ReportResult; measure?: string; height: number; onDrill?: (target: DrillTarget) => void }) {
-  const { counties, around } = useMemo(california, []); const [over, setOver] = useState<string | null>(null);
+  const { counties, around } = useMemo(() => california(), []); const [over, setOver] = useState<string | null>(null);
   const index = Math.max(0, result.measures.findIndex((m) => m.id === measure)); const meta = result.measures[index];
   const rows = result.rows.filter((r) => !r.total && r.level === 1); const byCounty = new Map(rows.map((r) => [plain(r.labels[0] ?? ''), r])); const known = new Set(counties.map((c) => plain(c.n)));
   const value = (r: GridRow | undefined) => { const cell = r?.cells.total; const v = cell && !isHidden(cell, index) ? cell.v[index] : null; return typeof v === 'number' ? v : null; };
