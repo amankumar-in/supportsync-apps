@@ -11,7 +11,7 @@ import { api } from './api';
 export interface IdleWords { title: string; stay: string; text: (time: string) => ReactNode; soon: string; last: string }
 const STAFF: IdleWords = {
   title: 'Are you still there?', stay: 'Stay signed in',
-  text: (time) => <>For privacy, you will be signed out in <strong className="ss-num">{time}</strong> because the app has not been used for a while. Anything not saved yet may be lost.</>,
+  text: (time) => <>For privacy, you’ll be signed out in <strong className="ss-num">{time}</strong> due to inactivity. Unsaved changes may be lost.</>,
   soon: 'You will be signed out in two minutes unless you choose Stay signed in.', last: 'Thirty seconds left before you are signed out.',
 };
 
