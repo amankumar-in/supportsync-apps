@@ -76,7 +76,11 @@ export function saveBytes(data: ArrayBuffer, type: string, name: string): void {
 /** Opens the browser's print dialog for a PDF on file. The server records it as a print. */
 export async function printDocument(id: string, reason = 'Printing a document for signature'): Promise<void> {
   const file = await fetchBytes(contentPath(id, { print: true, reason }));
-  const url = URL.createObjectURL(new Blob([file.data], { type: file.type }));
+  printBytes(file.data, file.type);
+}
+/** Opens the print dialog of the browser for a file that is already here. */
+export function printBytes(data: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const frame = document.createElement('iframe');
   frame.className = 'dx-print-frame'; frame.src = url;
   frame.onload = () => { frame.contentWindow?.focus(); frame.contentWindow?.print(); setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60_000); };

@@ -9,6 +9,7 @@ import { providerReady, processor } from '../assistant/provider.js';
 import { assistantSettings } from '../assistant/settings.js';
 import { transportStatus } from '../billing/transports.js';
 import { providerFor } from '../documents/sign-identity.js';
+import { sealFile, sealService } from '../documents/sealer.js';
 import { faxAdapter } from '../documents/fax.js';
 import { partnerOf, readiness, type EdiTransaction } from '../edi/adapter.js';
 import { FOLDER_ROUTES } from '../exchange/connections.js';
@@ -67,6 +68,8 @@ const FIXED: Connector[] = [
     now: () => { const p = providerFor('sso'); return p ? { state: 'connected', provider: p.name, note: 'Offered as an identity check on signature requests.' } : { state: 'missing', note: 'Signature requests offer the other identity checks.', needs: ['An account with a sign-in service'] }; } },
   { key: 'signer_id', name: 'Government ID check for signers', group: 'communication', module: 'documents', by: 'supportsync', setup: null, does: 'Checks a signer’s government ID and compares the name and date of birth.', shares: 'A request number. The service returns the name and date of birth on the ID.',
     now: () => { const p = providerFor('id_check'); return p ? { state: 'connected', provider: p.name, note: 'Offered as an identity check on signature requests.' } : { state: 'missing', note: 'Signature requests offer the other identity checks.', needs: ['An account with an ID check service'] }; } },
+  { key: 'seal', name: 'Digital seal on signed copies', group: 'communication', module: 'documents', by: 'supportsync', setup: null, does: 'Seals each finished copy with a certificate, so any PDF reader shows whether it was changed.', shares: 'A hash of the copy. The document is never sent.',
+    now: () => { const s = sealService(); if (s) return { state: 'connected', provider: s.name, note: 'Every finished copy is sealed.' }; return sealFile() ? { state: 'connected', provider: 'Certificate on the server', note: 'Every finished copy is sealed.' } : { state: 'missing', note: 'Signed copies carry a certificate of completion and no digital seal.', needs: ['An account with a trust service'] }; } },
   { key: 'eligibility', name: 'Eligibility checks', group: 'payers', module: 'eligibility', by: 'agency', link: 'eligibility', switch: 'eligibility', goAhead: true, setup: { label: 'Eligibility', to: '/eligibility', permission: 'eligibility_check.view' }, does: 'Asks payers whether a member is covered (270/271).', shares: 'Name, date of birth, member ID and date of service.',
     now: async (ctx) => {
       const s = await eligibilitySettings(ctx); const payers = await query<Record<string, unknown>>(`select * from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active'`, [ctx.agency.id]);

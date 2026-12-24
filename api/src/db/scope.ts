@@ -23,7 +23,7 @@ export interface Scope { agency: string | null; way: Way | null; /** Changing ta
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
   /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** What the clock of the device said when a change was sent. */ clock?: Date | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
-  /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean } }
+  /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean; /** What the person said their signature means, when they sign in this request (modules/security/signing.ts). */ meaning?: string } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */

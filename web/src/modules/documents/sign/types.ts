@@ -42,7 +42,10 @@ export interface InboxRow {
   /** The member it is about, or null. */ member_name?: string | null; signer_id?: string; my_role?: Role; my_turn?: boolean; waiting_on?: string[]; signers?: Array<{ name: string; status: string; kind: string; position: number; staff_explain_needed: boolean }> | null;
 }
 export interface Inbox { mine: InboxRow[]; waiting: InboxRow[]; drafts: InboxRow[]; completed: InboxRow[]; closed: InboxRow[] }
-export interface SigningSettings { signing_expiry_days: number; reminder_days: number; first_reminder_days: number; expiry_warning_days: number; require_meaning: boolean; disclosure_approval: string }
+export interface SigningSettings { signing_expiry_days: number; reminder_days: number; first_reminder_days: number; expiry_warning_days: number; require_meaning: boolean; disclosure_approval: string; law_confirmed: string; wording: SignWording; standard_wording: Record<'en' | 'es', Record<WordingKey, string>> }
+export type WordingKey = 'ask_subject' | 'ask' | 'copy_subject' | 'copy' | 'welcome' | 'thanks';
+/** The agency's own words. Its Spanish is used once somebody who read it is named. */
+export interface SignWording { en: Partial<Record<WordingKey, string>>; es: Partial<Record<WordingKey, string>>; es_reviewed_by: string }
 
 export const KIND_LABEL: Record<SignerKind, string> = { member: 'Member', helper: 'Helper', staff: 'Staff', outside: 'Outside party' };
 export const SIGNER_STATUS: Record<string, { label: string; color: string }> = {

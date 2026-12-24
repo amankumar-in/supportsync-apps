@@ -26,7 +26,7 @@ export interface NoteRow extends RecordRow {
   start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; mobile_team?: boolean | null; participants: string | null; member_present?: boolean | null;
   core_services: string[] | null; narrative: string | null; member_response: string | null; plan: string | null; billable: boolean | null; service_code: string | null;
   modifiers: string | null; units: number | null; diagnosis_code: string | null; authorization_id: string | null; sensitive: boolean | null; restriction_reason: string | null;
-  author_id: string; signed_at: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;
+  author_id: string; signed_at: string | null; signed_as?: string | null; cosigned_as?: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;
   cosigner_name: string | null; cosigner_credentials: string | null; cosign_comment: string | null; cosign_requested: boolean | null; cosign_required: boolean | null; cosign_reason: string | null;
   returned_at: string | null; return_comment: string | null; amendments: Amendment[] | null; encounter_status: string | null; template_form_id: string | null; template_version: number | null;
   content: Answers | null; shared_section: string | null; group_session_id: string | null; copied_from_note_id: string | null; copied_fields: CopiedFields | null; goal_links: GoalLink[] | null;

@@ -25,6 +25,17 @@ describe.skipIf(!url)('signing notes', () => {
   }, 120_000);
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await db?.pool.end().catch(() => undefined); });
 
+  it('asks what the signature means when the agency wants it, and keeps the answer with the signature', async () => {
+    const want = (on: boolean) => db.query(`update agency set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('documents', jsonb_build_object('require_meaning', $2::boolean)) where id = $1`, [agencyId, on]);
+    const say = (meaning?: string) => request('ana', 'POST', '/api/security/signing/check', { secret: PASS, ...(meaning ? { meaning } : {}) }); await want(true); const one = await draft();
+    expect(await sign('ana', one.id)).toMatchObject({ s: 403, b: { code: 'identity_needed', fields: [{ path: 'meaning' }] } });
+    // The password alone is not enough, and an answer nobody offered is refused.
+    expect((await say()).s).toBe(200); expect((await sign('ana', one.id)).s).toBe(403); expect((await say('witness')).s).toBe(400);
+    expect((await say('reviewer')).s).toBe(200); expect((await sign('ana', one.id)).s).toBe(200); expect(await read('note', one.id)).toMatchObject({ status: 'signed', signed_as: 'reviewer' });
+    // Each signature is asked about anew.
+    expect((await sign('ana', (await draft()).id)).s).toBe(403); await want(false); const two = await draft(); await say(); expect((await sign('ana', two.id)).s).toBe(200); expect((await read('note', two.id)).signed_as).toBeNull();
+  });
+
   it('asks who is signing each time, and accepts the password or the PIN', async () => {
     const one = await draft(); expect(await sign('ana', one.id)).toMatchObject({ s: 403, b: { code: 'identity_needed' } }); expect((await read('note', one.id)).status).toBe('draft');
     expect((await check('ana', 'wrong')).s).toBe(400); expect((await check('ana', PASS)).s).toBe(200); expect((await sign('ana', one.id)).s).toBe(200);

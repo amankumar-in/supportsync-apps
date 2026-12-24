@@ -20,7 +20,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
-import { addMonths, ageOn, ascmiAnswers, consentExpiry, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
+import { ASCMI_DEFAULT_FROM, addMonths, ageOn, ascmiAnswers, consentExpiry, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
 import { createRequest, needsBoth, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData, fieldNames } from '../documents/merge.js';
 import { renderTemplate } from '../documents/template.js';
@@ -83,7 +83,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
     const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];
     const held = await Promise.all(types.map((t) => consentInForce(ctx.agency.id, memberId, t, today)));
     out.push({
-      key: form.key, name: form.name, number: form.number, consent_type: form.consent_type, types, state: form.state, on_file: held.every(Boolean), expected: types.some((t) => list.includes(t)), waiting: waiting.find((w) => !w.own_part2 && w.form_key === form.key) ?? null,
+      key: form.key, name: form.name, number: form.number, consent_type: form.consent_type, types, state: form.state, on_file: held.every(Boolean), expected: types.some((t) => list.includes(t)) || (form.state && today >= ASCMI_DEFAULT_FROM), /** What is offered when somebody asks for a release. */ default_release: form.state && today >= ASCMI_DEFAULT_FROM, waiting: waiting.find((w) => !w.own_part2 && w.form_key === form.key) ?? null,
       languages: Object.fromEntries((['english', 'spanish'] as const).map((l) => [l, { problem: wordingProblem(form, l, draftOk), approved: form.wording[l].status === 'approved', /** The blanks of the wording nobody has filled in, as words. */ blanks: blanksIn(form.wording[l].texts).map((b) => b.slice(1, -1).toLowerCase()) }])),
     });
   }

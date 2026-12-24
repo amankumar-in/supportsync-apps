@@ -343,6 +343,8 @@ export const ascmiForms = {
   ascmi_non_ab133: { number: 'DHCS 0309', edition: 'New 08/2025, Version 2.0', permissions: ['SUD_PART2', 'HOUSING', 'MENTAL_HEALTH', 'IDD', 'HIV', 'GENETIC'] },
 } as const;
 export const ascmiRevocationForm = { number: 'DHCS 0310', edition: 'New 08/2025' } as const;
+/** From this day the state's form is the release that is offered first (DHCS). */
+export const ASCMI_DEFAULT_FROM = '2027-01-01';
 export type AscmiType = keyof typeof ascmiForms;
 export const isAscmi = (type: unknown): type is AscmiType => type === 'ascmi_ab133' || type === 'ascmi_non_ab133';
 

@@ -148,6 +148,74 @@ describe.skipIf(!url)('the way of a signature request', () => {
     });
   });
 
+  it('says things in the agency’s own words, and its Spanish only once somebody checked it', async () => {
+    const { saveSigningSettings } = await import('../../src/modules/documents/sign-after.js'); const words = async (wording: any) => { await saveSigningSettings({ ...ctx, agency: ana.agency }, { wording } as any); await refresh(); };
+    await expect(words({ en: { ask: 'Go to https://x.example.test' }, es: {}, es_reviewed_by: '' })).rejects.toThrow('Leave out links');
+    const es = { ask: '{agency} necesita su firma, por favor.' }; await words({ en: { ask_subject: 'Please sign for {agency}', ask: 'Hello from {agency}.', welcome: 'Welcome.', thanks: 'Thanks from all of us.' }, es, es_reviewed_by: '' });
+    const last = async (id: string) => (await db.query<any>(`select subject, body from outbox_message where related_id = $1 order by created_at desc limit 1`, [id]))[0];
+    const ask = async (language: string) => { const r = await made([outsider('Pat First', 1, { language })], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); return r.id; };
+    const first = await ask('en'); const mail = await last(first); expect(mail.subject).toBe(`Please sign for ${ana.agency.name}`); expect(mail.body).toContain(`Hello from ${ana.agency.name}. Open: http`); expect(mail.body).toContain('only for you');
+    expect((await esign.publicState(await open(first, 'Pat First')) as any).own_words.en).toEqual({ welcome: 'Welcome.', thanks: 'Thanks from all of us.' });
+    expect((await last(await ask('es'))).body).toContain('le pide su firma'); await words({ en: {}, es, es_reviewed_by: 'ZZTEST Translator, Dec 1' }); expect((await last(await ask('es'))).body).toContain('necesita su firma, por favor');
+    // Changed Spanish has to be read again.
+    await words({ en: {}, es: { ask: 'Firme ahora.' }, es_reviewed_by: 'ZZTEST Translator, Dec 1' }); expect((await last(await ask('es'))).body).toContain('le pide su firma'); await words({ en: {}, es: {}, es_reviewed_by: '' });
+  });
+
+  it('keeps the daily copies of the trail outside the database, and notices when one was changed', async () => {
+    const { chmod, mkdtemp, readdir, rm, writeFile } = await import('node:fs/promises'); const dir = await mkdtemp('/tmp/zz-anchors-'); process.env.ANCHOR_DIR = dir;
+    try {
+      const r = await made([outsider('Pat First', 1)], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); await sign(r.id, 'Pat First'); await db.query(`delete from sig_anchor where agency_id = $1`, [agencyId]);
+      await esign.anchorChains(); const [name] = await readdir(`${dir}/${agencyId}`); const at = `${dir}/${agencyId}/${name}`; const kept = async () => (await esign.verifyRequest(ana, r.id)).checks.find((c) => c.label.includes('outside the database'));
+      expect(await kept()).toMatchObject({ ok: true }); const { keepAnchor } = await import('../../src/modules/documents/sign-anchors.js'); await keepAnchor({ agencyId, day: name!.slice(0, 10), hash: 'other', events: 1, at: '' }); expect(await kept()).toMatchObject({ ok: true });
+      await chmod(at, 0o600); await writeFile(at, JSON.stringify({ day: name!.slice(0, 10), hash: 'other' })); expect(await kept()).toMatchObject({ ok: false }); await rm(at, { force: true }); expect(await kept()).toMatchObject({ ok: false });
+    } finally { await db.query(`update sig_anchor set kept = false where agency_id = $1`, [agencyId]); delete process.env.ANCHOR_DIR; await rm(dir, { recursive: true, force: true }); }
+  });
+
+  describe('sealed by an outside trust service', () => {
+    const base = 'https://seal.example.test/csc/v2'; let sent: string[] = []; let down = false; let file: Awaited<ReturnType<typeof import('../seal-certificate.js')['sealFileFor']>>; let wrong = false;
+    let sealer: typeof import('../../src/modules/documents/sealer.js');
+    beforeAll(async () => {
+      const { sealFileFor } = await import('../seal-certificate.js'); file = await sealFileFor('zz'); const other = await sealFileFor('zz'); sealer = await import('../../src/modules/documents/sealer.js'); const { constants, privateEncrypt } = await import('node:crypto');
+      Object.assign(process.env, { SEAL_SERVICE_URL: base, SEAL_SERVICE_CLIENT_ID: 'c', SEAL_SERVICE_CLIENT_SECRET: 's', SEAL_SERVICE_CREDENTIAL: 'k1', SEAL_SERVICE_PIN: '1234' });
+      sealer.setSealFetch((async (to: any, init: any) => {
+        if (down) throw new Error('down'); const at = String(to); sent.push(`${at} ${init.body}`); const answer = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } });
+        if (at.endsWith('/token')) return answer({ access_token: 't' }); if (at.endsWith('/info')) return answer({ cert: { certificates: [file.certificate.toString('base64')] } }); if (at.endsWith('/authorize')) return answer({ SAD: 'sad' });
+        const hash = Buffer.from(JSON.parse(init.body).hashes[0], 'base64'); expect(hash).toHaveLength(32);
+        return answer({ signatures: [privateEncrypt({ key: wrong ? other.key : file.key, padding: constants.RSA_PKCS1_PADDING }, Buffer.concat([Buffer.from('3031300d060960864801650304020105000420', 'hex'), hash])).toString('base64')] });
+      }) as never);
+      await (await import('../sending.js')).allowSending(agencyId); await refresh();
+    });
+    afterAll(() => { sealer.setSealFetch(null); for (const k of Object.keys(process.env)) if (k.startsWith('SEAL_SERVICE_')) delete process.env[k]; });
+    const status = async (id: string) => (await db.query<any>(`select status, signed_sha256 from o_signature_request where id = $1`, [id]))[0];
+    const ready = async () => { const r = await made([outsider('Pat First', 1)], [box(0, 'signature', 0.3)]); await esign.sendRequest(ana, r.id); await sign(r.id, 'Pat First'); return r.id; };
+    it('waits when the service may not be used or does not answer, and finishes by itself later', async () => {
+      const id = await ready(); expect(sent).toEqual([]); expect(await status(id)).toMatchObject({ status: 'partly_signed', signed_sha256: null }); expect(await kinds(id)).toContain('seal_waiting');
+      await (await import('../approve-service.js')).approveService('seal', 'seal.example.test'); down = true; await esign.signatureSweep(); expect((await status(id)).status).toBe('partly_signed'); down = false;
+      wrong = true; await esign.signatureSweep(); expect((await status(id)).status).toBe('partly_signed'); wrong = false; await esign.signatureSweep(); expect((await status(id)).status).toBe('completed');
+      expect((await kinds(id)).filter((k) => k === 'seal_waiting')).toHaveLength(1); expect((await kinds(id)).filter((k) => k === 'completed')).toHaveLength(1);
+    });
+    it('gives the service a hash only, and makes a seal that others can check', async () => {
+      sent = []; const id = await ready(); const done = await status(id); expect(done.status).toBe('completed'); const { readBlob } = await import('../../src/modules/documents/storage.js'); const { sealHolds } = await import('../seal-certificate.js');
+      const pdf = await readBlob(agencyId, done.signed_sha256); expect(await sealHolds(pdf, file.certificate)).toBe(true); const changed = Buffer.from(pdf); changed[200] = changed[200]! ^ 1; expect(await sealHolds(changed, file.certificate)).toBe(false);
+      for (const word of ['Pat', 'ZZTEST', ana.agency.name, id]) expect(sent.join(' ')).not.toContain(word); expect(Math.max(...sent.map((x) => x.length))).toBeLessThan(400);
+    });
+  });
+
+  describe('nothing signs for a person', () => {
+    it('takes a signature only from the person’s own link, once, and never from their colleague', async () => {
+      const r = await made([outsider('Pat First', 1), { kind: 'staff', name: 'Ed Itor', user_id: ed.user.id, position: 1 }], [box(0, 'signature', 0.3), box(1, 'signature', 0.5)], { order_mode: 'parallel' }); await esign.sendRequest(ana, r.id);
+      await expect(esign.myLink(ana, r.id)).rejects.toThrow(); await expect(open(r.id, 'Ed Itor')).rejects.toThrow(); await expect(esign.publicSign('x'.repeat(43), { method: 'tap' }, '', 'test')).rejects.toThrow();
+      const { mySignature } = await import('../../src/modules/documents/sign-after.js'); expect(mySignature.length).toBe(1);
+      const token = await open(r.id, 'Pat First'); await expect(esign.publicSign(token, { method: 'tap' }, '', 'test')).rejects.toThrow(); await read(token);
+      await expect(esign.publicSign(token, { method: 'type', typed: '' } as any, '', 'test')).rejects.toThrow(); await expect(esign.publicSign(token, { method: 'draw' } as any, '', 'test')).rejects.toThrow(); expect((await row(r.id, 'Pat First')).signature_image).toBeNull();
+    });
+    it('has one place that writes a signature, and it reads only what the signer sent', async () => {
+      const { readdir, readFile } = await import('node:fs/promises'); const files = (await readdir('src', { recursive: true })).filter((f) => f.endsWith('.ts')); const writers: string[] = [];
+      for (const f of files) { const text = await readFile(`src/${f}`, 'utf8'); for (const m of text.matchAll(/(update|insert into) sig_signer[^`]*signature_(image|text) *=/g)) writers.push(`${f}: ${m[2]}`); if (/insert into sig_signer[^`)]*signature_/.test(text)) writers.push(`${f}: insert`); }
+      expect(writers).toEqual(['modules/documents/esign.ts: text']);
+    });
+  });
+
   it('keeps a drawing in its box, and only one that was drawn', async () => {
     const sharp = (await import('sharp')).default; const noise = Buffer.from(Array.from({ length: 60 * 40 * 3 }, (_, i) => (i * 131) % 251)); const drawing = `data:image/png;base64,${(await sharp(noise, { raw: { width: 60, height: 40, channels: 3 } }).png().toBuffer()).toString('base64')}`;
     const r = await made([outsider('Pat First', 1)], [box(0, 'signature', 0.3), box(0, 'drawing', 0.4, { label: 'Where it hurts', h: 0.2 })]); await esign.sendRequest(ana, r.id); const token = await open(r.id, 'Pat First'); await read(token);
