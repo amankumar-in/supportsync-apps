@@ -81,7 +81,7 @@ function Body({ data }: { data: Data }) {
         {row('Exclusion lists', <Select mode="multiple" aria-label="Exclusion lists" disabled={!canEdit} value={s.screeningLists} options={options('wf_screening_list')} onChange={(v) => void patch({ screeningLists: v })} />)}
       </Card>
       <Card size="small" title="Expired credential rule" extra={status('credentialRules')}>
-        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} cards={[]} scroll={{ x: 'max-content' }} columns={[
+        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} cards={[]} columns={[
           { title: 'Credential type', dataIndex: 'label' },
           { title: 'When expired', key: 'r', render: (_, t) => <Select aria-label={`${t.label} rule`} className="wf-rule-select" disabled={!canEdit} value={s.credentialRules[t.value] ?? 'warn'} options={RULES} onChange={(v: Rule) => { const next = { ...s.credentialRules }; if (v === 'warn') delete next[t.value]; else next[t.value] = v; void patch({ credentialRules: next }); }} /> },
         ]} />
