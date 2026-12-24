@@ -1,58 +1,36 @@
-// Admin › Teams. Follows Google Admin groups and Salesforce public groups: each team with its lead and its people.
-// Who is on a team is set on the person's staff record, under Access.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Form, Input, Modal, Select, Space, Typography } from 'antd';
+// Admin, Teams: each team with its lead and its people. Precedent: the group page of the leading office suite's admin console.
+import { App, Button, Dropdown, Form, Input } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
+import { count } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { UserInput } from '../../platform/FieldInput';
+import { Icon } from '../../ui/Icon';
+import { Head, Nothing, Page } from '../../ui/Page';
+import { FormPanel } from '../programs/FormPanel';
 
-interface Team { id: string; name: string; lead_user_id: string | null }
+interface Team { id: string; name: string; description?: string | null; lead_user_id: string | null }
 
 export function TeamsSetup() {
-  const { meta, refresh } = useMeta();
-  const { message, modal } = App.useApp();
-  const [editing, setEditing] = useState<Team | 'new' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [form] = Form.useForm<{ name: string; leadUserId?: string }>();
-  const problem = (e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Something went wrong.');
-  const people = meta.people.filter((p) => p.status !== 'deactivated');
-  const save = async (values: { name: string; leadUserId?: string }) => {
-    setBusy(true);
-    try {
-      const json = { name: values.name.trim(), leadUserId: values.leadUserId ?? null };
-      if (editing === 'new') await api('/api/setup/teams', { json }); else if (editing) await api(`/api/setup/teams/${editing.id}`, { method: 'PATCH', json });
-      setEditing(null);
-      await refresh();
-      void message.success('Team saved');
-    } catch (e) { problem(e); } finally { setBusy(false); }
-  };
-  const remove = (team: Team) => modal.confirm({
-    title: `Delete team “${team.name}”?`, content: 'People on the team stay, with no team.', okText: 'Delete', okButtonProps: { danger: true },
-    onOk: async () => { try { await api(`/api/setup/teams/${team.id}`, { method: 'DELETE' }); await refresh(); void message.success('Team deleted'); } catch (e) { problem(e); } },
-  });
+  const { meta, refresh, personName } = useMeta(); const { message, modal } = App.useApp(); const [open, setOpen] = useState<Team | 'new' | null>(null); const [search, setSearch] = useState(''); const team = open === 'new' ? null : open;
+  const people = (id: string) => meta.people.filter((p) => p.team_id === id && p.status !== 'deactivated'); const term = search.trim().toLowerCase(); const teams = [...meta.teams as Team[]].sort((a, b) => a.name.localeCompare(b.name)); const rows = teams.filter((t) => !term || `${t.name} ${t.lead_user_id ? personName(t.lead_user_id) : ''} ${people(t.id).map((p) => p.name).join(' ')}`.toLowerCase().includes(term));
+  const remove = (t: Team) => modal.confirm({ title: `Delete “${t.name}”?`, content: people(t.id).length ? `${count(people(t.id).length, 'person', 'people')} will have no team. Work that goes to this team goes to nobody.` : 'Work that goes to this team goes to nobody.', okText: 'Delete team', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/setup/teams/${t.id}`, { method: 'DELETE' }); await refresh(); message.success('Team deleted'); } catch (e) { message.error(e instanceof Error ? e.message : 'The team could not be deleted. Try again.'); } } });
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <Typography.Title level={3} className="ss-page-title">Teams</Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>Add team</Button>
-      </header>
-      <Card>
-        <DataTable<Team> opens={{ run: (t) => setEditing(t) }} rowKey="id" dataSource={meta.teams as Team[]} pagination={false} locale={{ emptyText: 'No teams' }} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Team', dataIndex: 'name', sorter: (a, b) => a.name.localeCompare(b.name) },
-            { title: 'Team lead', key: 'lead', render: (_, t) => (t.lead_user_id ? <Link to={`/workforce/staff/${t.lead_user_id}`}>{meta.people.find((p) => p.id === t.lead_user_id)?.name}</Link> : '') },
-            { title: 'People', key: 'people', render: (_, t) => <Space wrap size={[8, 0]}>{people.filter((p) => p.team_id === t.id).map((p) => <Link key={p.id} to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link>)}</Space> },
-            { title: 'Actions', key: 'actions', render: (_, t) => <Space><Button size="small" onClick={() => setEditing(t)}>Edit</Button><Button size="small" danger icon={<DeleteOutlined />} aria-label={`Delete team ${t.name}`} onClick={() => remove(t)} /></Space> },
-          ]} />
-      </Card>
-      <Modal open={Boolean(editing)} title={editing === 'new' ? 'Add team' : 'Edit team'} okText="Save" confirmLoading={busy} onCancel={() => setEditing(null)} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} key={editing === 'new' ? 'new' : editing?.id} layout="vertical" preserve={false} initialValues={editing && editing !== 'new' ? { name: editing.name, leadUserId: editing.lead_user_id ?? undefined } : {}} onFinish={(v) => void save(v)}>
-          <Form.Item name="name" label="Team name" rules={[{ required: true, whitespace: true, message: 'Team name is required.' }]}><Input maxLength={80} autoFocus /></Form.Item>
-          <Form.Item name="leadUserId" label="Team lead"><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-        </Form>
-      </Modal>
-    </div>
+    <Page>
+      <Head title="Teams" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New team</Button>} />
+      {teams.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search teams or people" aria-label="Search teams or people" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
+      <DataTable<Team> opens={{ run: setOpen }} rowKey="id" dataSource={rows} pagination={false} cards={['lead', 'people']} locale={{ emptyText: <Nothing title={teams.length ? 'No teams found' : 'No teams'} /> }} columns={[
+        { title: 'Team', key: 'name', width: '26%', render: (_, t) => <b>{t.name}</b> },
+        { title: 'Team lead', key: 'lead', width: '22%', render: (_, t) => (t.lead_user_id ? personName(t.lead_user_id) : 'None') },
+        { title: 'People', key: 'people', render: (_, t) => people(t.id).map((p) => p.name).join(', ') || 'Nobody' },
+        { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, t) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'delete', label: 'Delete', danger: true, onClick: () => remove(t) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${t.name}`} /></Dropdown> },
+      ]} />
+      {open && <FormPanel title={team ? 'Edit team' : 'New team'} ok={team ? 'Save' : 'Create team'} done={team ? 'Team saved' : 'Team created'} onClose={() => setOpen(null)} initial={{ name: team?.name, leadUserId: team?.lead_user_id ?? undefined, people: team ? people(team.id).map((p) => p.id) : [] }} run={async (v) => { await api(team ? `/api/setup/teams/${team.id}` : '/api/setup/teams', { method: team ? 'PATCH' : 'POST', json: { name: v.name.trim(), leadUserId: v.leadUserId ?? null, people: v.people ?? [] } }); await refresh(); }}>
+        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
+        <Form.Item name="leadUserId" label="Team lead"><UserInput /></Form.Item>
+        <Form.Item name="people" label="People" extra="A person is on one team. Somebody who is on another team moves to this one."><UserInput multiple /></Form.Item>
+      </FormPanel>}
+    </Page>
   );
 }

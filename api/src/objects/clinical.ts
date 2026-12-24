@@ -484,7 +484,8 @@ defineObject({
       if (kind === 'internal' && next.sharing_basis === undefined && !existing) next.sharing_basis = 'treatment';
       // The care team opens the chart, so nobody adds themselves, and nobody opens a case they do not have themselves (PROG-038).
       if (!ctx.system && kind === 'internal' && (next.user_id ?? existing?.user_id) && ['user_id', 'episode_id', 'member_id', 'active', 'end_date'].some((k) => next[k] !== undefined && next[k] !== existing?.[k])) {
-        const [me] = await ctx.query<{ access: string; team: string | null }>(`select r.record_access as access, m.team_id as team from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]);
+        const [me] = await ctx.query<{ access: string; team: string | null }>(`select r.record_access as access, m.team_id as team from membership m join role r on (r.id = m.role_id or r.id in (select s.role_id from staff_role s where s.agency_id = m.agency_id and s.user_id = m.user_id and (s.starts_on is null or s.starts_on <= agency_day(m.agency_id, $3)) and (s.ends_on is null or s.ends_on >= agency_day(m.agency_id, $3)))) and 'care_team_member.view' = any(r.permissions)
+          where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' order by array_position(array['all', 'team', 'own'], r.record_access) limit 1`, [ctx.agencyId, ctx.userId, now()]);
         const ends = next.active === false && existing;
         if (me?.access !== 'all' && !ends) {
           if ((next.user_id ?? existing?.user_id) === ctx.userId) throw fieldError('user_id', 'Another person must add you to a care team.');

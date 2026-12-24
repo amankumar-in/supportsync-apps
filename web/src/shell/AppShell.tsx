@@ -1,5 +1,6 @@
 import { choosePlace, usePlaces } from '../lib/sign-in';
 import { useUnsavedNotice } from '../lib/unsaved';
+import { lockScreen } from '../lib/lock';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';

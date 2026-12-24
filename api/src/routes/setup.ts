@@ -43,7 +43,7 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
@@ -265,17 +265,19 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/setup/teams', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ name: z.string().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional(), people: z.array(z.string()).max(500).optional() }).parse(request.body);
     const [row] = await query(`insert into team (agency_id, name, description, lead_user_id, created_at) values ($1,$2,$3,$4,$5) returning id`, [ctx.agency.id, body.name, body.description ?? null, body.leadUserId ?? null, now()]);
+    if (body.people) await setTeamPeople(ctx, String(row!.id), body.people);
     await teamChanged(ctx, String(row!.id), null); reply.code(201);
     return row;
   });
   app.patch<{ Params: { id: string } }>('/api/setup/teams/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ name: z.string().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional(), people: z.array(z.string()).max(500).optional() }).parse(request.body);
     const before = await teamNow(ctx, request.params.id); if (!before) throw notFound('Team');
-    await query(`update team set name = coalesce($3, name), description = coalesce($4, description), lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null]);
+    await query(`update team set name = coalesce($3, name), description = case when $7 then $4 else description end, lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null, body.description !== undefined]);
+    if (body.people) await setTeamPeople(ctx, request.params.id, body.people);
     await teamChanged(ctx, request.params.id, before); return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/setup/teams/:id', async (request, reply) => {

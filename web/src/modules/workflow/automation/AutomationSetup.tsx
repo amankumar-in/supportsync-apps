@@ -1,285 +1,87 @@
-// Setup → Automation: the agency's own rules ("when this happens, do that"), what they did, the
-// messages they sent or could not send, and ready-made rules to start from.
-import { CopyOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Dropdown, Empty, Grid, Input, Result, Segmented, Select, Skeleton, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
-import { useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+// Admin, Automation rules: the agency's rules, what they did, the messages they sent or held back, ready-made rules, and what rules may reach.
+// Precedent: the flow list and run history of the leading CRM.
+import { App, Button, Dropdown, Select, Switch, Tabs } from 'antd';
+import { useState } from 'react';
+import { Link, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime, fromNow } from '../../../lib/format';
+import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useBuilderOptions } from '../shared/options';
-import { useWords } from '../shared/words';
-import type { Rule, RuleRun } from '../types';
-import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, type Recipe } from './data';
-import { RuleEditor, type RuleDraft } from './RuleEditor';
 import { DataTable } from '../../../platform/DataTable';
+import { Choose, searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Count, Head, Nothing, Page, Status, type Tone } from '../../../ui/Page';
+import { act } from '../../cards/data';
+import type { Rule } from '../types';
+import { CATEGORIES, RUN_STATUS, said, useMessages, useReady, useRefreshAutomation, useRules, type Ready, type RuleMessage } from './data';
+import { Reach } from './Reach';
+import { RulePage } from './RulePage';
+import { Runs, Search } from './Runs';
+import { useSwitchRule } from './switch';
 
-const TABS = [{ key: 'rules', label: 'Rules' }, { key: 'runs', label: 'Run history' }, { key: 'messages', label: 'Messages' }, { key: 'starters', label: 'Starter rules' }];
+const failedToLoad = (what: string, error: unknown, again: () => unknown) => <Nothing title={`The ${what} could not be loaded`} action={<Button onClick={() => void again()}>Try again</Button>}>{said(error, '')}</Nothing>;
 
-function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
-  return <Result status="warning" title="Could not load data" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={retry}>Retry</Button>} />;
-}
-
-function StatusTag({ status }: { status: string | null }) {
-  if (!status) return null;
-  const info = RUN_STATUS[status];
-  const tag = <Tag color={info?.color} variant="filled">{info?.label ?? status}</Tag>;
-  return info?.help ? <Tooltip title={info.help}>{tag}</Tooltip> : tag;
-}
-
-// ---------- Rules ----------
-
-function RulesTab({ onOpen, onNew, onCopy }: { onOpen: (id: string) => void; onNew: () => void; onCopy: (draft: RuleDraft) => void }) {
-  const { message, modal } = App.useApp();
-  const { object: getObject, option } = useMeta(); const words = useWords();
-  const navigate = useNavigate();
-  const refresh = useRefreshAutomation();
-  const wide = Boolean(Grid.useBreakpoint().md);
-  const { data, isLoading, error, refetch, isFetching } = useRules();
-  const [search, setSearch] = useState('');
-  const [object, setObject] = useState<string>();
-  const [category, setCategory] = useState<string>();
-  const [switching, setSwitching] = useState<string | null>(null);
-  const optionLabel = (list: string | undefined, value: unknown) => option(list, value)?.label ?? String(value);
-
-  const rules = useMemo(() => (data?.rules ?? []).filter((r) => (!object || r.object === object) && (!category || r.category === category) && (!search || `${r.name} ${r.description ?? ''} ${r.triggerSummary}`.toLowerCase().includes(search.toLowerCase()))), [data, object, category, search]);
-  const objects = [...new Map((data?.rules ?? []).map((r) => [r.object, r.objectLabel])).entries()].map(([value, label]) => ({ value, label }));
-
-  const toggle = async (rule: Rule, enabled: boolean) => {
-    setSwitching(rule.id);
-    try { await api(`/api/automation/rules/${rule.id}/enable`, { json: { enabled } }); message.success(enabled ? `“${rule.name}” turned on` : `“${rule.name}” turned off`); refresh(); }
-    catch (e) { message.error(e instanceof Error ? e.message : 'Could not update rule.'); }
-    finally { setSwitching(null); }
-  };
-  const remove = (rule: Rule) => modal.confirm({
-    title: `Delete “${rule.name}”?`, content: 'The rule stops running. Run history is kept.', okText: 'Delete', okButtonProps: { danger: true },
-    onOk: async () => { try { await api(`/api/automation/rules/${rule.id}`, { method: 'DELETE' }); message.success('Rule deleted'); refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete rule.'); } },
-  });
-  const copy = (rule: Rule) => onCopy({ name: `Clone of ${rule.name}`.slice(0, 160), description: rule.description ?? '', object: rule.object, category: rule.category, enabled: false, body: JSON.parse(JSON.stringify(rule.body)) as Rule['body'] });
-  const menu = (rule: Rule) => ({ items: [
-    { key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => onOpen(rule.id) },
-    { key: 'copy', icon: <CopyOutlined />, label: 'Clone', onClick: () => copy(rule) },
-    { key: 'runs', icon: <HistoryOutlined />, label: 'Run history', onClick: () => navigate(`/setup/automation/runs?rule=${rule.id}`) },
-    { type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => remove(rule) },
-  ] });
-
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+function Mine() {
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshAutomation(); const { data, isLoading, error, refetch } = useRules(); const switcher = useSwitchRule(); const [search, setSearch] = useState(''); const [object, setObject] = useState<string>(); const [kind, setKind] = useState<string>();
+  if (error) return failedToLoad('rules', error, refetch); const all = data?.rules ?? []; const types = [...new Map(all.map((r) => [r.object, r.objectLabel])).entries()].map(([value, label]) => ({ value, label })); const term = search.trim().toLowerCase();
+  const rows = all.filter((r) => (!object || r.object === object) && (!kind || r.category === kind) && (!term || `${r.name} ${r.description ?? ''} ${r.triggerSummary}`.toLowerCase().includes(term)));
+  const remove = (r: Rule) => modal.confirm({ title: `Delete “${r.name}”?`, content: 'The rule stops. Its run history is kept.', okText: 'Delete rule', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/automation/rules/${r.id}`, { method: 'DELETE' }); message.success('Rule deleted'); await refresh(); } catch (e) { message.error(said(e), 8); } } });
+  const copy = async (r: Rule) => { try { const made = await act<{ id: string }>('copy_automation_rule', { rule_id: r.id }); await refresh(); message.success('Rule copied. The copy is off.'); navigate(`/setup/automation/${made.id}`); } catch (e) { message.error(said(e)); } };
   return (
     <>
-      <div className="ss-list-toolbar">
-        <Input className="ss-list-search" allowClear prefix={<SearchOutlined />} placeholder="Search rules" aria-label="Search rules" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Select className="au-filter" allowClear placeholder="Record type" aria-label="Record type" value={object} onChange={setObject} options={objects} />
-        <Select className="au-filter" allowClear placeholder="Category" aria-label="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
-        <span className="ss-toolbar-spacer" />
-        <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>New rule</Button>
-      </div>
-      <DataTable<Rule> opens={{ run: (rule) => onOpen(rule.id) }}
-        rowKey="id" loading={isLoading} dataSource={rules} pagination={{ pageSize: 25, hideOnSinglePage: true }} className="au-rules-table"
-        locale={{ emptyText: (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No rules'}>
-            {data?.rules.length ? <Button onClick={() => { setSearch(''); setObject(undefined); setCategory(undefined); }}>Clear filters</Button> : <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>New rule</Button>}
-          </Empty>
-        ) }}
-        columns={[
-          { title: 'Active', width: 64, render: (_, rule) => <Switch size="small" checked={rule.enabled} loading={switching === rule.id} onChange={(on) => void toggle(rule, on)} aria-label={`${rule.name}: ${rule.enabled ? 'active' : 'inactive'}`} /> },
-          { title: 'Rule', render: (_, rule) => (
-            <div className="au-rule-cell">
-              <button type="button" className="au-link-button" onClick={() => onOpen(rule.id)}>{rule.name}</button>
-              <Typography.Text type="secondary" className="au-rule-when">{triggerSentence(rule.body.trigger, getObject(rule.object), optionLabel)}{rule.body.conditions?.conditions.length ? `, if ${words.conditions(rule.object, rule.body.conditions)}` : ''}</Typography.Text>
-              {!wide && <span className="au-rule-meta"><Tag variant="filled">{rule.objectLabel}</Tag>{rule.last_run_at ? <><StatusTag status={rule.last_status} /><Typography.Text type="secondary">{fromNow(rule.last_run_at)}</Typography.Text></> : <Typography.Text type="secondary">Never</Typography.Text>}</span>}
-            </div>
-          ) },
-          { title: 'Record type', dataIndex: 'objectLabel', responsive: ['md'], width: 140 },
-          { title: 'Category', responsive: ['lg'], width: 120, render: (_, rule) => { const c = CATEGORIES.find((x) => x.value === rule.category); return <Tag color={c?.color} variant="filled">{c?.label ?? rule.category}</Tag>; } },
-          { title: 'Actions', responsive: ['xl'], render: (_, rule) => <Typography.Text type="secondary">{rule.body.actions.length} {rule.body.actions.length === 1 ? 'action' : 'actions'}</Typography.Text>, width: 100 },
-          { title: 'Last run', responsive: ['md'], width: 170, render: (_, rule) => (rule.last_run_at ? <span className="au-rule-meta"><Tooltip title={formatDateTime(rule.last_run_at)}><span>{fromNow(rule.last_run_at)}</span></Tooltip><StatusTag status={rule.last_status} /></span> : <Typography.Text type="secondary">Never</Typography.Text>) },
-          { title: 'Runs', dataIndex: 'run_count', align: 'right', responsive: ['md'], width: 80, render: (value: number) => <span className="ss-num">{value}</span> },
-          { title: <span className="ss-sr-only">Actions</span>, width: 48, render: (_, rule) => <Dropdown trigger={['click']} menu={menu(rule)}><Button type="text" size="small" aria-label={`Actions for ${rule.name}`}>⋯</Button></Dropdown> },
-        ]}
-      />
+      <div className="ss-list-toolbar"><Search value={search} onChange={setSearch} />
+        <Select className="au-filter" allowClear placeholder="Record type" aria-label="Record type" value={object} options={types} showSearch={searchBox(types.length)} popupMatchSelectWidth={false} onChange={setObject} />
+        <Select className="au-filter" allowClear placeholder="Kind" aria-label="Kind" value={kind} options={CATEGORIES} showSearch={false} popupMatchSelectWidth={false} onChange={setKind} /></div>
+      <DataTable<Rule> opens={{ to: (r) => `/setup/automation/${r.id}` }} rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['on', 'when', 'last']} locale={{ emptyText: <Nothing title={all.length ? 'No rules found' : 'No rules'} /> }} columns={[
+        { title: 'Rule', key: 'name', width: '30%', render: (_, r) => <b>{r.name}</b> },
+        { title: 'Starts', key: 'when', width: '28%', render: (_, r) => r.triggerSummary },
+        { title: 'Record type', key: 'type', render: (_, r) => r.objectLabel },
+        { title: 'Last run', key: 'last', render: (_, r) => (r.last_run_at ? <>{formatDateTime(r.last_run_at)}{['failed', 'partial', 'stopped_loop', 'stopped_limit'].includes(r.last_status ?? '') && <> <Status tone="bad">{RUN_STATUS[r.last_status!]!.label}</Status></>}</> : null) },
+        { title: 'Runs', key: 'runs', align: 'right', render: (_, r) => r.run_count },
+        { title: 'On', key: 'on', render: (_, r) => <><Switch size="small" checked={r.enabled} disabled={!can('automation.activate')} loading={switcher.busy === r.id} aria-label={`${r.name} is on`} onChange={(on) => void switcher.turn(r, on)} />{r.next_version || r.activate_at ? <> <Status tone="info">{r.activate_at ? 'Planned' : 'New version waits'}</Status></> : null}</> },
+        { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'copy', label: 'Copy', onClick: () => void copy(r) }, { key: 'runs', label: 'Run history', onClick: () => navigate(`/setup/automation/${r.id}?tab=runs`) }, { type: 'divider' }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(r) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown> },
+      ]} />
+      {switcher.dialog}
     </>
   );
 }
 
-// ---------- Run history ----------
-
-function RunsTab() {
-  const [params, setParams] = useSearchParams();
-  const { data: rulesData } = useRules();
-  const ruleId = params.get('rule') ?? undefined;
-  const [status, setStatus] = useState<string>();
-  const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch, isFetching } = useRuns({ ruleId, status, page, pageSize: 25 });
-  const { data: options } = useBuilderOptions();
-  const { object: getObject } = useMeta();
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const triggerWords: Record<string, string> = { record_created: 'Record created', record_updated: 'Record changed', field_changed: 'Field changed', stage_changed: 'Stage changed', date_reached: 'Date reached', schedule: 'Schedule', inactivity: 'Inactivity', manual: 'Manual', resume: 'Resumed' };
+const SENT: Record<string, { label: string; tone: Tone }> = { queued: { label: 'Waiting', tone: 'info' }, sent: { label: 'Sent', tone: 'good' }, delivered: { label: 'Delivered', tone: 'good' }, failed: { label: 'Failed', tone: 'bad' }, blocked: { label: 'Not sent', tone: 'warn' }, refused: { label: 'Not sent', tone: 'warn' }, cancelled: { label: 'Canceled', tone: 'none' }, bounced: { label: 'Failed', tone: 'bad' } };
+function Messages() {
+  const { object: typeOf, can } = useMeta(); const [status, setStatus] = useState('all'); const { data, isLoading, error, refetch } = useMessages(status === 'all' ? undefined : status); if (error) return failedToLoad('messages', error, refetch);
   return (
     <>
-      <div className="ss-list-toolbar">
-        <Select className="au-filter-wide" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Rule" aria-label="Rule" value={ruleId} onChange={(id) => { setParams(id ? { rule: id } : {}, { replace: true }); setPage(1); }} options={(rulesData?.rules ?? []).map((r) => ({ value: r.id, label: r.name }))} />
-        <Select className="au-filter" allowClear placeholder="Outcome" aria-label="Outcome" value={status} onChange={(s) => { setStatus(s); setPage(1); }} options={['success', 'partial', 'no_action', 'failed', 'waiting', 'stopped_loop', 'cancelled'].map((s) => ({ value: s, label: RUN_STATUS[s]!.label }))} />
-        <span className="ss-toolbar-spacer" />
-        <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
-      </div>
-      <DataTable<RuleRun> opens={null} cards={['Rule', 'Outcome', 'Actions', 'Record']}
-        rowKey="id" loading={isLoading} dataSource={data?.runs ?? []} scroll={{ x: 'max-content' }}
-        pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? 'run' : 'runs'}` }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No runs'} /> }}
-        expandable={{
-          rowExpandable: (run) => run.steps.length > 0 || Boolean(run.error),
-          expandedRowRender: (run) => (
-            <div className="au-run-detail">
-              {run.error && <Alert type="error" showIcon title="Error" description={run.error} className="ss-gap-bottom" />}
-              {run.status === 'waiting' && run.resume_at && <Alert type="info" showIcon title={`Resumes ${formatDateTime(run.resume_at)}`} className="ss-gap-bottom" />}
-              <ol className="au-run-steps">
-                {run.steps.map((step) => (
-                  <li key={step.index}>
-                    <Tag color={ACTION_STATUS[step.status]?.color} variant="filled">{ACTION_STATUS[step.status]?.label ?? step.status}</Tag>{' '}
-                    <span><Typography.Text strong>{options?.actionTypes.find((t) => t.key === step.type)?.label.replace(/ \(.*\)$/, '') ?? step.type}</Typography.Text> <Typography.Text type="secondary">{step.detail}</Typography.Text></span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ),
-        }}
-        columns={[
-          { title: 'Date and time', width: 190, render: (_, run) => <Tooltip title={fromNow(run.started_at)}><span>{formatDateTime(run.started_at)}</span></Tooltip> },
-          { title: 'Rule', render: (_, run) => <span><Link to={`/setup/automation?rule=${run.rule_id}`}>{run.rule_name}</Link> <Typography.Text type="secondary">v{run.rule_version}</Typography.Text></span> },
-          { title: 'Trigger', width: 150, render: (_, run) => triggerWords[run.trigger_type] ?? run.trigger_type },
-          { title: 'Record', width: 170, render: (_, run) => (run.record_id ? <Link to={`/o/${run.object}/${run.record_id}`}>Open {getObject(run.object)?.label.toLowerCase() ?? 'record'}</Link> : <span className="ss-empty">—</span>) },
-          { title: 'Outcome', width: 150, render: (_, run) => <span><StatusTag status={run.status} />{run.dry_run && run.status !== 'dry_run' ? <Tag>Test</Tag> : null}</span> },
-          { title: 'Actions', width: 90, align: 'right', render: (_, run) => <span className="ss-num">{run.steps.filter((s) => s.status === 'done').length}/{run.steps.length}</span> },
-        ]}
-      />
+      <div className="ss-list-toolbar"><Choose label="State" value={status} onChange={setStatus} options={[{ value: 'all', label: 'All' }, { value: 'queued', label: 'Waiting' }, { value: 'sent', label: 'Sent' }, { value: 'not_sent', label: 'Not sent' }]} /><span className="ss-toolbar-spacer" />{can('message_template.view') && <Link to="/messages/templates">Message templates</Link>}</div>
+      <DataTable<RuleMessage> opens={{ to: (m) => (m.object && m.record_id && typeOf(m.object) ? `/o/${m.object}/${m.record_id}` : '/setup/automation?tab=messages') }} cards={['status', 'reason', 'about']} rowKey="id" loading={isLoading} dataSource={data?.messages} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No messages" /> }} columns={[
+        { title: 'Template', key: 'template', width: '24%', render: (_, m) => <b>{m.template ?? 'A template that no longer exists'}</b> },
+        { title: 'Sent as', key: 'channel', render: (_, m) => (m.channel === 'sms' ? 'Text' : 'Email') },
+        { title: 'About', key: 'about', render: (_, m) => (m.object ? typeOf(m.object)?.label ?? 'A removed record type' : null) },
+        { title: 'State', key: 'status', render: (_, m) => <Status tone={SENT[m.status]?.tone ?? 'none'}>{SENT[m.status]?.label ?? 'Not known'}</Status> },
+        { title: 'Reason', key: 'reason', width: '26%', render: (_, m) => m.reason ?? (m.status === 'queued' && m.scheduled_at ? `Leaves ${formatDateTime(m.scheduled_at)}` : null) },
+        { title: 'Created', key: 'at', render: (_, m) => formatDateTime(m.created_at) },
+      ]} />
     </>
   );
 }
 
-// ---------- Messages ----------
+function ReadyMade() {
+  const { data, isLoading, error, refetch } = useReady(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshAutomation(); if (error) return failedToLoad('ready-made rules', error, refetch);
+  const add = (r: Ready) => (r.rule_id ? navigate(`/setup/automation/${r.rule_id}`) : modal.confirm({ title: r.name, content: `${r.description} It stays off until you turn it on.`, okText: 'Add rule', onOk: async () => { try { const made = await act<{ id: string }>('add_ready_rule', { key: r.key }); message.success('Rule added'); await refresh(); navigate(`/setup/automation/${made.id}`); } catch (e) { message.error(said(e), 8); } } }));
+  return <DataTable<Ready> opens={{ run: add }} rowKey="key" loading={isLoading} pagination={false} dataSource={data} cards={['about', 'state']} locale={{ emptyText: <Nothing title="No ready-made rules" /> }} columns={[
+    { title: 'Rule', key: 'name', width: '32%', render: (_, r) => <b>{r.name}</b> }, { title: 'What it does', key: 'about', width: '40%', render: (_, r) => r.description }, { title: 'Record type', key: 'type', render: (_, r) => r.object_label },
+    { title: 'State', key: 'state', render: (_, r) => (r.rule_id ? <Status tone={r.enabled ? 'good' : 'none'}>{r.enabled ? 'On' : 'Added, off'}</Status> : 'Not added') },
+  ]} />;
+}
 
-const MESSAGE_STATUS: Record<string, { label: string; color: string }> = { queued: { label: 'Queued', color: 'blue' }, sent: { label: 'Sent', color: 'green' }, delivered: { label: 'Delivered', color: 'green' }, failed: { label: 'Failed', color: 'red' }, blocked: { label: 'Not sent', color: 'orange' }, refused: { label: 'Not sent', color: 'orange' } };
-function MessagesTab() {
-  const [status, setStatus] = useState<string>('all');
-  const { data, isLoading, error, refetch } = useMessages(status === 'all' ? undefined : status);
-  const { object: getObject, can } = useMeta();
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const none = <span className="ss-empty" />;
+function Home() {
+  const navigate = useNavigate(); const rules = useRules().data?.rules; const [params, setParams] = useSearchParams(); const asked = params.get('tab') ?? ''; const tab = ['runs', 'messages', 'ready', 'reach'].includes(asked) ? asked : 'rules';
   return (
-    <>
-      <div className="ss-list-toolbar">
-        <Segmented value={status} onChange={(value) => setStatus(String(value))} options={[{ value: 'all', label: 'All' }, { value: 'queued', label: 'Queued' }, { value: 'sent', label: 'Sent' }, { value: 'not_sent', label: 'Not sent' }]} />
-        <span className="ss-toolbar-spacer" />
-        {can('message_template.view') && <Link to="/messages/templates"><Button>Message templates</Button></Link>}
-      </div>
-      <DataTable opens={null} cards={['Status', 'Reason', 'To', 'Template', 'Related record']}
-        rowKey="id" loading={isLoading} dataSource={data?.messages ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages" /> }}
-        columns={[
-          { title: 'Created', width: 190, render: (_, m) => formatDateTime(m.created_at) },
-          { title: 'To', width: 150, render: (_, m) => <>{m.member_id ? <Link to={`/o/member/${m.member_id}`}>Member</Link> : 'Other'} by {m.channel === 'sms' ? 'text' : 'email'}</> },
-          { title: 'Template', width: 200, render: (_, m) => m.template ?? none },
-          { title: 'Related record', width: 180, render: (_, m) => (m.object && m.record_id ? <Link to={`/o/${m.object}/${m.record_id}`}>{getObject(m.object)?.label ?? 'Record'}</Link> : none) },
-          { title: 'Status', width: 120, render: (_, m) => <Tag color={MESSAGE_STATUS[m.status]?.color} variant="filled">{MESSAGE_STATUS[m.status]?.label ?? m.status}</Tag> },
-          { title: 'Reason', width: 340, render: (_, m) => m.reason ?? (m.status === 'queued' && m.scheduled_at ? `Leaves ${formatDateTime(m.scheduled_at)}` : none) },
-        ]}
-      />
-    </>
+    <Page>
+      <Head title="Automation rules" actions={(tab === 'rules' || tab === 'ready') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate('/setup/automation/new')}>New rule</Button>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} destroyOnHidden items={[
+        { key: 'rules', label: <>Rules{rules && <Count n={rules.length} />}</>, children: <Mine /> }, { key: 'runs', label: 'Run history', children: <Runs /> }, { key: 'messages', label: 'Messages', children: <Messages /> }, { key: 'ready', label: 'Ready-made', children: <ReadyMade /> }, { key: 'reach', label: 'Destinations and access', children: <Reach /> },
+      ]} />
+    </Page>
   );
 }
 
-// ---------- Ready-made rules ----------
-
-function StartersTab({ onUse }: { onUse: (recipe: Recipe) => void }) {
-  const { message } = App.useApp();
-  const { object: getObject, option } = useMeta(); const words = useWords();
-  const { data, isLoading, error, refetch } = useRules();
-  const refresh = useRefreshAutomation();
-  const [busy, setBusy] = useState(false);
-  if (isLoading) return <Skeleton active />;
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const installed = new Set((data?.rules ?? []).map((r) => r.seed_key).filter(Boolean));
-  const missing = SERVER_STARTERS.filter((s) => !installed.has(s.seedKey));
-  const install = async () => {
-    setBusy(true);
-    try {
-      const { created } = await api<{ created: string[] }>('/api/automation/starter', { json: {} });
-      if (created.length) message.success(`${created.length} starter ${created.length === 1 ? 'rule' : 'rules'} added`); else message.info('Starter rules were already added. Deleted starter rules are not added again.');
-      refresh();
-    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not add starter rules.'); }
-    finally { setBusy(false); }
-  };
-  const optionLabel = (list: string | undefined, value: unknown) => option(list, value)?.label ?? String(value);
-  const usable = RECIPES.filter((r) => { const def = getObject(r.object); return def && r.needs.every((key) => def.fields.some((f) => f.key === key)); });
-  return (
-    <div className="au-gallery">
-      <section aria-label="Starter pack">
-        <div className="au-gallery-head">
-          <div><Typography.Title level={5} className="ss-page-title">Starter pack</Typography.Title></div>
-          <Button type="primary" loading={busy} disabled={!missing.length} onClick={() => void install()}>{missing.length ? `Add ${missing.length === SERVER_STARTERS.length ? 'starter pack' : `${missing.length} missing`}` : 'All added'}</Button>
-        </div>
-        <div className="au-cards">
-          {SERVER_STARTERS.map((starter) => {
-            const rule = data?.rules.find((r) => r.seed_key === starter.seedKey);
-            return (
-              <Card key={starter.seedKey} size="small" className="au-card" title={starter.title} extra={rule ? <Tag color={rule.enabled ? 'green' : 'default'} variant="filled">{rule.enabled ? 'Active' : 'Inactive'}</Tag> : <Tag>Not added</Tag>}>
-                {rule ? <Link to={`/setup/automation?rule=${rule.id}`}>Open rule</Link> : <Typography.Text type="secondary">Default: {starter.startsOn ? 'Active' : 'Inactive'}</Typography.Text>}
-              </Card>
-            );
-          })}
-        </div>
-      </section>
-      <section aria-label="Examples">
-        <div className="au-gallery-head"><div><Typography.Title level={5} className="ss-page-title">Examples</Typography.Title></div></div>
-        <div className="au-cards">
-          {usable.map((recipe) => (
-            <Card key={recipe.key} size="small" className="au-card" title={recipe.title} extra={<Tag variant="filled">{getObject(recipe.object)?.label}</Tag>} actions={[<Button key="use" type="link" icon={<ThunderboltOutlined />} onClick={() => onUse(recipe)}>Use example</Button>]}>
-              <Typography.Text type="secondary">{triggerSentence(recipe.body.trigger, getObject(recipe.object), optionLabel)}: {recipe.body.actions.map((a) => { const t = words.action(recipe.object, a); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; ')}.</Typography.Text>
-            </Card>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ---------- Page ----------
-
-export function AutomationSetup() {
-  const { can } = useMeta();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const [draft, setDraft] = useState<RuleDraft | undefined>();
-  const [creating, setCreating] = useState(false);
-  if (!can('setup.customize')) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
-
-  const segment = location.pathname.replace(/^\/setup\/automation\/?/, '').split('/')[0] || 'rules';
-  const tab = TABS.some((t) => t.key === segment) ? segment : 'rules';
-  const editingId = tab === 'rules' ? params.get('rule') ?? undefined : undefined;
-  const openRule = (id: string) => setParams({ rule: id });
-  const startNew = (initial?: RuleDraft) => { setDraft(initial); setCreating(true); if (tab !== 'rules') navigate('/setup/automation'); };
-  const closeEditor = () => { setCreating(false); setDraft(undefined); if (params.get('rule')) setParams({}, { replace: true }); };
-
-  return (
-    <div className="ss-page au-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Automation rules</Typography.Title>
-        </div>
-      </header>
-      <Tabs
-        activeKey={tab} className="ss-view-tabs" destroyOnHidden
-        onChange={(key) => navigate(key === 'rules' ? '/setup/automation' : `/setup/automation/${key}`)}
-        items={[
-          { key: 'rules', label: 'Rules', children: <RulesTab onOpen={openRule} onNew={() => startNew()} onCopy={(copy) => startNew(copy)} /> },
-          { key: 'runs', label: 'Run history', children: <RunsTab /> },
-          { key: 'messages', label: 'Messages', children: <MessagesTab /> },
-          { key: 'starters', label: 'Starter rules', children: <StartersTab onUse={(recipe) => startNew({ name: recipe.title, description: recipe.description, object: recipe.object, category: recipe.category, enabled: false, body: JSON.parse(JSON.stringify(recipe.body)) as Recipe['body'] })} /> },
-        ]}
-      />
-      <RuleEditor open={creating || Boolean(editingId)} ruleId={creating ? undefined : editingId} initial={draft} onClose={closeEditor} />
-    </div>
-  );
-}
+export function AutomationSetup() { return <Routes><Route index element={<Home />} /><Route path="new" element={<RulePage key="new" />} /><Route path=":id" element={<RulePage />} /></Routes>; }
