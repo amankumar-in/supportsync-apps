@@ -12,7 +12,7 @@ export function MemberTimeline({ memberId, without, onOpen, limit }: { memberId:
   return (
     <ul className="elig-checks">
       {checks.map((c) => {
-        const inside = <><span><Status tone={c.replaced_by_id ? 'none' : statusTone(c.status)}>{c.replaced_by_id ? `${statusShort(c.status)}, corrected` : statusShort(c.status)}</Status><b>{formatDate(c.service_date)}</b></span><span>{c.payer_name ?? 'No payer'}</span>{(c.previous_check_id ? c.changes ?? [] : []).map((x, i) => <span key={i} className="elig-was">{x.message}</span>)}<small>{[formatDateTime(c.run_at ?? c.created_at), c.run_by_name ?? (c.run_by ? 'Former user' : 'SupportSync (automatic)'), methodLabel(c.method)].join(' · ')}</small></>;
+        const inside = <><span><Status tone={c.replaced_by_id ? 'none' : statusTone(c.status)}>{c.replaced_by_id ? `${statusShort(c.status)}, corrected` : statusShort(c.status)}</Status><b>{formatDate(c.service_date)}</b></span><span>{c.payer_name ?? 'No payer'}</span>{(c.previous_check_id ? c.changes ?? [] : []).map((x, i) => <span key={i} className="elig-was">{x.message}</span>)}<small>{[formatDateTime(c.run_at ?? c.created_at), c.run_by_name ?? (c.run_by ? 'Former user' : c.scheduled_by !== null && c.scheduled_by !== undefined ? 'Scheduled check' : 'SupportSync (automatic)'), methodLabel(c.method)].join(' · ')}</small></>;
         return <li key={c.id}>{onOpen ? <button type="button" onClick={() => onOpen(c.id)} aria-label={`Check ${c.number}`}>{inside}</button> : <div>{inside}</div>}</li>;
       })}
     </ul>
