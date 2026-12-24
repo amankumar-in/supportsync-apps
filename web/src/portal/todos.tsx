@@ -33,6 +33,8 @@ export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string
   return <li>{to ? <Link to={to} className="pt-row-link">{inside}</Link> : <button type="button" className="pt-row-link" onClick={onClick} aria-busy={busy}>{inside}</button>}</li>;
 }
 
+/** "Not now" hides the offer on this device; the choice stays under Settings. */
+const LATER_TEXTS = 'ss-portal-texts-later';
 export function HomePage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -40,15 +42,18 @@ export function HomePage({ me }: { me: Me }) {
   const refresh = useRefresh();
   const home = useHome(me);
   const [busy, setBusy] = useState(false);
+  const [laterTexts, setLaterTexts] = useState(() => localStorage.getItem(LATER_TEXTS) === '1');
   if (home.isLoading) return <Loading />;
   if (home.error || !home.data) return <Trouble error={home.error} retry={() => void home.refetch()} />;
   const d = home.data;
   const visit = d.nextAppointment;
   const signVisit = visit?.sign_first ? visit : null;
-  const count = d.todos.length + d.waiting.length + d.toSign.length + d.forms.length + (signVisit ? 1 : 0);
+  // Visits that wait for an answer are things to do too: the page never says all is done while one waits.
+  const count = d.todos.length + d.waiting.length + d.toSign.length + d.forms.length + (signVisit ? 1 : 0) + (d.visitsToAnswer > 0 ? 1 : 0);
   const dueLine = (day: string | null) => (day ? t.due(longDate(day, lang)) : undefined);
   const openVisitConsent = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(signVisit!.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const confirm = (a: Appointment) => { setBusy(true); papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }).then(() => { void message.success(t.confirmed); refresh(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
+  const chooseTexts = () => { setBusy(true); papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   return (
     <>
       <h1 className="pt-hello">{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
@@ -61,6 +66,7 @@ export function HomePage({ me }: { me: Me }) {
           {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
           {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={todo.title} line={dueLine(todo.due_on)} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
           {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.visitsToAnswer > 0 && <Row to="/my/appointments" icon="calendar" title={t.visitsWaiting(d.visitsToAnswer)} />}
           {d.waiting.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon="phone" title={todo.title} line={t.weCall} />)}
         </ul>
       )}
@@ -71,7 +77,6 @@ export function HomePage({ me }: { me: Me }) {
             {visit ? <VisitLines a={visit} /> : <p className="pt-quiet">{t.noVisit}</p>}
             {visit?.response === 'confirmed' && <p className="pt-ok"><Icon name="ok" /> {t.confirmed}</p>}
             {visit && visit.can_confirm && visit.response !== 'confirmed' && !visit.sign_first && <Button size="large" type="primary" loading={busy} onClick={() => confirm(visit)}>{t.confirm}</Button>}
-            {d.visitsToAnswer > 1 && <p className="pt-quiet">{t.visitsWaiting(d.visitsToAnswer)}</p>}
             <Link to="/my/appointments" className="pt-link">{t.allVisits}</Link>
           </Card>
         </>
@@ -82,6 +87,14 @@ export function HomePage({ me }: { me: Me }) {
           {d.newResults > 0 && <Row to="/my/health" icon="vitals" title={t.results} line={<strong>{t.newResults(d.newResults)}</strong>} />}
           {d.balance > 0 && <Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} />}
         </ul>
+      )}
+      {d.offerTexts && !laterTexts && (
+        <Card>
+          <h2 className="pt-section">{t.textsTitle}</h2>
+          <p>{t.textsWhy}</p>
+          <Button size="large" type="primary" loading={busy} onClick={chooseTexts}>{t.chooseTexts}</Button>
+          <Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button>
+        </Card>
       )}
       {d.sent.length > 0 && (
         <>

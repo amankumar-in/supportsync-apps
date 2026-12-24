@@ -56,7 +56,7 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
-  const [todos, toSign, forms, appointments, unread, fresh, balance] = await Promise.all([
+  const [todos, toSign, forms, appointments, unread, fresh, balance, offerTexts] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [], reading: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
@@ -65,9 +65,10 @@ async function home(view: portal.View) {
     quiet(() => newResults(view), 0),
     // What the member owes, for someone who may see bills (PORT-076). The sum itself comes from memberAccount.
     view.scopes.includes('billing') ? quiet(async () => { const b = await portalBilling(view); return b.available ? b.balance : 0; }, 0) : 0,
+    quiet(() => wired.offerTextAgreement(view), false),
   ]);
   const visitsToAnswer = appointments.upcoming.filter((a) => a.can_confirm && a.response === 'no_reply').length;
-  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, unread, newResults: fresh, balance };
+  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, unread, newResults: fresh, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */

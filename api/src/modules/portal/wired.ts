@@ -273,6 +273,15 @@ export async function signVisitConsent(view: View, id: string) {
   return openRequest(view, await startVisitConsent(view, type, view.lang === 'es' ? 'spanish' : 'english'));
 }
 
+/** Whether to offer the texting agreement to a member who has a phone, has not refused texts and has signed none yet (COMM-160). An offer only: care never waits on it. */
+export async function offerTextAgreement(view: View): Promise<boolean> {
+  const m = view.member;
+  if (!view.self || view.preview || !m.phone || m.ok_text === false || m.unsafe_to_text === true) return false;
+  const { agreementFacts } = await import('../messaging/agreements.js');
+  if ((await agreementFacts(view.agency.id, { object: 'member', id: m.id, memberId: m.id }, 'sms', m.phone)).basis === 'written') return false;
+  return Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english'));
+}
+
 /** "Choose what we may text you about": the agency's own texting agreement, signed on the member website. */
 export async function signTextAgreement(view: View) {
   noPreview(view); if (!view.self) throw neutral();
