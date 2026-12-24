@@ -62,10 +62,11 @@ export function HomePage() {
         </div>
       )}
       <DraftsCard />
-      {ownScreen && !chosen ? (canReports && home.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : workHome ? <MyWork /> : <SupervisorHome />) : !canReports ? <Waiting /> : (
+      {ownScreen && !chosen ? (canReports && home.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : workHome ? <><Waiting only /><MyWork /></> : <><Waiting only not={['stays', 'cosign', 'approvals']} /><SupervisorHome /></>) : !canReports ? <Waiting /> : (
         <div className="hm-figures">
           {home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
           {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
+          {dashboard && <Waiting only />}
           {dashboard && <DashboardView dashboard={dashboard} embedded extraActions={all} onChanged={() => void home.refetch()} />}
           {!home.isLoading && !home.error && !dashboard && <Waiting />}
         </div>

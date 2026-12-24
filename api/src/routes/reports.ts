@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { requiredReportFile } from '../modules/reports/required.js';
 import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
@@ -704,6 +705,7 @@ export async function reportRoutes(app: FastifyInstance) {
   // ----- ECM provider summary -----
 
   const ecmInput = z.object({ from: isoDate, to: isoDate, programId: z.string().uuid().nullable().optional(), payerId: z.string().uuid().nullable().optional() }).refine((v) => v.from <= v.to, 'The period’s first day has to be on or before its last day.');
+  app.post<{ Params: { id: string } }>('/api/reports/required/:id/file', async (request, reply) => { const f = await requiredReportFile(await requireMember(request), z.uuid().parse(request.params.id)); return reply.header('Content-Type', f.mime).header('Content-Disposition', `attachment; filename="${encodeURIComponent(f.name)}"`).send(f.bytes); });
   app.post('/api/reports/ecm-summary', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');

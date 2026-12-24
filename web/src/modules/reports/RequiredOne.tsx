@@ -4,6 +4,7 @@ import { App, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
@@ -22,7 +23,7 @@ import '../../styles/required.css';
 interface Text { text: string; by_ai?: boolean; by?: string; at?: string }
 interface One {
   id: string; report: Rule; period: string; due: string; status: 'open' | 'in_review' | 'approved' | 'sent'; state: State; texts: Record<string, Text>; figures: { rows: Array<{ key: string; label: string; now: number; before: number | null }>; now_label: string; before_label: string | null; at: string } | null;
-  todo: Array<{ key: string; text: string; who: string | null; path: string | null; step: 'open' | 'write' | 'format' }>; asked_by: string | null; asked_at: string | null; decided_by: string | null; decided_at: string | null; return_note: string | null; sent: { on: string; how: string; proof: string | null; proof_id: string | null; by: string } | null; /** The fixed PDF of the approved version. */ copy_id: string | null; can_edit: boolean; can_approve: boolean; can_send: boolean;
+  todo: Array<{ key: string; text: string; who: string | null; path: string | null; step: 'open' | 'write' | 'format' }>; asked_by: string | null; asked_at: string | null; decided_by: string | null; decided_at: string | null; return_note: string | null; sent: { on: string; how: string; proof: string | null; proof_id: string | null; by: string } | null; /** The fixed PDF of the approved version. */ copy_id: string | null; /** Format of the file it is submitted in, if the receiver asks for one. */ file: 'csv' | 'xlsx' | null; can_edit: boolean; can_approve: boolean; can_send: boolean;
 }
 const HOW = [{ value: 'portal', label: 'Portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'mail', label: 'Mail' }, { value: 'fax', label: 'Fax' }, { value: 'other', label: 'Other' }];
 type Step = 'approve' | 'return' | 'sent' | 'format' | 'preview' | { figure: string; label: string };
@@ -44,11 +45,11 @@ export function RequiredReportPage() {
   const pdf = async () => { const f = await fetchBytes(`/api/documents/${d.copy_id}/content`); saveBytes(f.data, f.type, f.name); };
   const send = (v: { note?: string; sent_on?: string; how?: string; reference?: string; proof?: ProofFile }) => void (step === 'return' ? run('decide_required_report', { approve: false, note: v.note }, 'Report returned') : step === 'format' ? run('confirm_required_report_format', { note: v.note }, 'Format recorded') : run('record_required_report_sent', { sent_on: v.sent_on, how: v.how, reference: v.reference ?? null, proof_document_id: v.proof?.id ?? null }, 'Recorded as sent'));
   const asks = typeof step === 'string' && step in TITLE ? (step as keyof typeof TITLE) : null; const over = d.due < agencyToday() && d.status !== 'sent';
-  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path}><Button size="small">Open</Button></Link> : d.can_edit && (t.step === 'write' ? <Button size="small" onClick={() => write(t.key.split(':')[1]!)}>Write report</Button> : <Button size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
+  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path}><Button size="small">Open</Button></Link> : d.can_edit && (t.key.startsWith('check:') ? null : t.step === 'write' ? <Button size="small" onClick={() => write(t.key.split(':')[1]!)}>Write report</Button> : <Button size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
   return (
     <Page>
       <Head title={nameOf(d)} status={<StateTag s={d.state} />} tab="Required report" back={back} about={`For ${d.report.goes_to}. Due ${formatDate(d.due)}${over ? ', overdue' : ''}${d.report.confirmed ? '' : '. The date is not confirmed'}.`} actions={<>
-        <MoreActions items={[]}><Button onClick={() => void settled().then(() => q.refetch()).then(() => setStep('preview'))}>Preview</Button>{d.copy_id && <Button icon={<Icon name="download" />} onClick={() => void pdf().catch((x) => message.error(errorText(x)))}>Download PDF</Button>}{d.can_approve && <Button onClick={() => setStep('return')}>Return</Button>}</MoreActions>
+        <MoreActions items={[]}><Button onClick={() => void settled().then(() => q.refetch()).then(() => setStep('preview'))}>Preview</Button>{d.copy_id && <Button icon={<Icon name="download" />} onClick={() => void pdf().catch((x) => message.error(errorText(x)))}>Download PDF</Button>}{d.file && ['approved', 'sent'].includes(d.status) && <Button icon={<Icon name="download" />} onClick={() => void download(`/api/reports/required/${id}/file`, {}).catch((x) => message.error(errorText(x)))}>{d.file === 'csv' ? 'Download CSV file' : 'Download Excel file'}</Button>}{d.can_approve && <Button onClick={() => setStep('return')}>Return</Button>}</MoreActions>
         {d.can_edit && <Button type="primary" loading={busy} onClick={() => void run('send_required_report_for_approval', {}, 'Sent for approval')}>Send for approval</Button>}{d.can_approve && <Button type="primary" onClick={() => setStep('approve')}>Approve</Button>}{d.can_send && <Button type="primary" onClick={() => setStep('sent')}>Record as sent</Button>}</>} />
       <Notice of={[d.return_note && d.status === 'open' && { tone: 'warn', title: `Returned by ${d.decided_by ?? 'the approver'}`, why: d.return_note }]} />
       <Stages label="Steps of the report" at={AT[d.status]} items={[{ key: 'write', label: 'Prepare' }, { key: 'approve', label: 'Approve' }, { key: 'send', label: 'Send' }]} />

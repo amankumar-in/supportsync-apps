@@ -1,5 +1,5 @@
-// What waits for a person, by what their role may do: one line per kind of work with its count, each leading to the list behind it. Home shows it to roles
-// that work from several lists and have no page of their own (nurse, prescriber, privacy officer, roles an agency made). A line stands only when the person
+// What waits for a person, by what their role may do: one line per kind of work with its count, each leading to the list behind it. Home shows it to every
+// role; a page that holds a list of its own leaves that line out. A line stands only when the person
 // may open its list. Precedents: the In Basket folders of Epic, the compliance queue of a privacy officer.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -8,9 +8,14 @@ import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { listRecords } from '../../platform/engine.js';
 import { openItems } from '../compliance/work.js';
+import { mayFile, unfiledQueue } from '../documents/intake.js';
+import { inbox as signingInbox } from '../documents/esign.js';
 import { waitingForMe } from '../meds/doses.js';
+import { viewCounts } from '../messaging/service.js';
+import { missingNotes } from '../scheduling/queries.js';
+import { listRequests } from '../scheduling/requests.js';
 
-type Filter = { field: string; op: 'eq' | 'in' | 'lt' | 'is_empty'; value?: unknown };
+type Filter = { field: string; op: 'eq' | 'ne' | 'in' | 'lt' | 'is_empty'; value?: unknown };
 export interface WaitingLine { key: string; label: string; count: number; late: number; to: string }
 interface Kind { key: string; label: string; to: string; when: (ctx: Ctx) => boolean; count: (ctx: Ctx) => Promise<{ count: number; late?: number }> }
 /** Counted through the engine, so that a person's own access decides here as it does in the list. */
@@ -26,7 +31,15 @@ const KINDS: Kind[] = [
   { key: 'med_witness', label: 'Doses and counts to confirm', to: '/medications?tab=confirm', when: (ctx) => ctx.can('feature.medications') && ctx.can('meds.give'), count: async (ctx) => ({ count: (await waitingForMe(ctx)).length }) },
   { key: 'stays', label: 'Hospital follow-ups', to: '/clinical/hospital-follow-ups', when: (ctx) => ctx.can('transition_event.edit'), count: async (ctx) => { const open: Filter[] = [{ field: 'discharge_date', op: 'lt', value: '9999-01-01' }, { field: 'follow_up_done_on', op: 'is_empty' }, { field: 'closed_on', op: 'is_empty' }]; const [count, late] = await Promise.all([total(ctx, 'transition_event', open), total(ctx, 'transition_event', [...open, { field: 'follow_up_due', op: 'lt', value: agencyToday(ctx) }])]); return { count, late }; } },
   { key: 'notes', label: 'Notes to finish and sign', to: '/notes', when: (ctx) => ctx.can('note.create'), count: async (ctx) => { const mine: Filter[] = [{ field: 'status', op: 'eq', value: 'draft' }, { field: 'author_id', op: 'eq', value: ctx.user.id }]; return { count: await total(ctx, 'note', mine) }; } },
-  { key: 'cosign', label: 'Notes to co-sign', to: '/notes?tab=cosign', when: (ctx) => ctx.can('notes.cosign') && ctx.can('note.view'), count: async (ctx) => ({ count: await total(ctx, 'note', [{ field: 'status', op: 'eq', value: 'pending_cosign' }]) }) },
+  { key: 'visits', label: 'Visits without a note', to: '/supervision?tab=documentation&show=visits', when: (ctx) => ctx.can('note.create') && ctx.can('note.view') && ctx.can('calendar_event.view'), count: async (ctx) => { const { events } = await missingNotes(ctx, ctx.user.id); return { count: events.length, late: events.length }; } },
+  { key: 'cosign', label: 'Notes to co-sign', to: '/notes?tab=cosign', when: (ctx) => ctx.can('notes.cosign') && ctx.can('note.view'), count: async (ctx) => { // As on the page: what this person did not write, and nobody else was named for.
+    const waits: Filter = { field: 'status', op: 'eq', value: 'pending_cosign' }; const others: Filter = { field: 'author_id', op: 'ne', value: ctx.user.id };
+    const [open, mine] = await Promise.all([total(ctx, 'note', [waits, others, { field: 'cosigner_id', op: 'is_empty' }]), total(ctx, 'note', [waits, others, { field: 'cosigner_id', op: 'eq', value: ctx.user.id }])]); return { count: open + mine }; } },
+  { key: 'approvals', label: 'Approvals', to: '/approvals', when: () => true, count: async (ctx) => { const [r] = await query<{ n: number }>(`select count(*)::int as n from approval_request where agency_id = $1 and status = 'pending' and jsonb_exists(steps -> current_step -> 'approverIds', $2) and not (steps -> current_step -> 'decisions') @> jsonb_build_array(jsonb_build_object('by', $2::text))`, [ctx.agency.id, ctx.user.id]); return { count: r!.n }; } },
+  { key: 'sign', label: 'Documents to sign', to: '/documents/signing', when: (ctx) => ctx.can('signature_request.view'), count: async (ctx) => ({ count: (await signingInbox(ctx)).mine.length }) },
+  { key: 'messages', label: 'Unread messages', to: '/inbox', when: (ctx) => ctx.can('conversation.view'), count: async (ctx) => ({ count: (await viewCounts(ctx)).unread }) },
+  { key: 'booking', label: 'Appointment requests', to: '/approvals?tab=scheduling', when: (ctx) => ctx.can('calendar_event.edit') && ctx.can('appointment_request.view'), count: async (ctx) => ({ count: (await listRequests(ctx)).requests.filter((r) => !r.proposed).length }) },
+  { key: 'filing', label: 'Documents to file', to: '/documents?view=unfiled', when: mayFile, count: async (ctx) => ({ count: (await unfiledQueue(ctx)).items.length }) },
 ];
 
 export async function waitingWork(ctx: Ctx): Promise<WaitingLine[]> {

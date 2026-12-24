@@ -81,6 +81,27 @@ describe.skipIf(!url)('required reports', () => {
     const one = await act('get_required_report', { id: p!.id }); expect(one.sent).toMatchObject({ on: '2026-04-20', proof: 'ZZ-100' }); expect(one.copy_id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('holds back a report whose figures do not pass its checks, and makes the file the receiver asked for from the approved version', async () => {
+    const outreach = { name: 'ZZTEST Outreach file', goes_to: 'ZZTEST Plan', payer_id: plan.id, figures: 'outreach', every: 'quarter', due: { kind: 'days_after', days: 30 }, confirmed: false, sections: [{ key: 'summary', label: 'Summary' }], starts_on: '2026-01-01' };
+    const columns = [{ header: 'NPI', from: 'npi', required: true }, { header: 'Start', from: 'period_start' }, { header: 'Assigned', from: 'figure', key: 'assigned' }, { header: 'Summary', from: 'section', key: 'summary' }, { header: 'Version', from: 'text', key: '=1' }];
+    const layout = { format: 'csv', rows: 'report', dates: 'YYYYMMDD', name: 'ECM_{period}', columns };
+    await expect(act('save_required_report', { ...outreach, checks: [{ figure: 'served', compare: 'at_most', other: 'assigned' }] })).rejects.toMatchObject({ fields: [{ path: 'checks' }] });
+    await expect(act('save_required_report', { ...outreach, layout: { ...layout, columns: [{ header: 'X', from: 'section', key: 'gone' }] } })).rejects.toMatchObject({ fields: [{ path: 'layout' }] });
+    const { id } = await act('save_required_report', { ...outreach, checks: [{ figure: 'tried', compare: 'at_most', other: 'assigned' }, { figure: 'reached', compare: 'at_least', number: 500 }], layout });
+    const [p] = await db.query<{ id: string }>(`select id from required_report_period where report_id = $1 and period_start = '2026-01-01'`, [id]); await act('save_required_report_text', { id: p!.id, section: 'summary', text: 'Tried {{tried}}, "all" told.' });
+    const failed = (await act('get_required_report', { id: p!.id })).todo.filter((t: any) => t.key.startsWith('check:')); expect(failed.map((t: any) => t.text)).toEqual(['Members reached (1) can’t be less than 500']);
+    await expect(act('send_required_report_for_approval', { id: p!.id })).rejects.toThrow(/can’t be less than 500/); await expect(required.requiredReportFile(admin, p!.id)).rejects.toThrow(/after the report is approved/);
+    // A change of the rule is on the history of the setup, in words.
+    await act('save_required_report', { ...outreach, id, checks: [{ figure: 'tried', compare: 'at_most', other: 'assigned' }], layout }); const [change] = await db.query<any>(`select before, after from setup_change where kind = 'required_report' and item = $1 order by number desc limit 1`, [id]);
+    expect([change.before.checks, change.after.checks]).toEqual(['Members with at least one attempt can’t be more than Members assigned for outreach; Members reached can’t be less than 500', 'Members with at least one attempt can’t be more than Members assigned for outreach']);
+    await act('send_required_report_for_approval', { id: p!.id }); await act('decide_required_report', { id: p!.id, approve: true }, second);
+    await expect(required.requiredReportFile(admin, p!.id)).rejects.toThrow('The file needs NPI. It is empty.'); await db.query(`update agency set npi = '1234567893' where id = $1`, [admin.agency.id]);
+    // A later change of the layout does not touch what was approved.
+    await act('save_required_report', { ...outreach, id, layout: { ...layout, columns: columns.slice(0, 1) } }); const f = await required.requiredReportFile(admin, p!.id); expect(f.name).toBe('ECM_Jan-to-Mar-2026.csv');
+    const [head, line] = f.bytes.toString().replace(/^\uFEFF/, '').trim().split(/\r?\n/); expect(head).toBe('NPI,Start,Assigned,Summary,Version'); expect(line).toContain('1234567893,20260101,5,"Tried 2, ""all"" told."'); expect(line).not.toMatch(/,=1$/);
+    expect((await act('get_required_report', { id: p!.id })).file).toBe('csv');
+  });
+
   it('counts justice-involved ECM after release as ECM, care before release not, and a member with two cases once', async () => {
     const after = await make('program', { name: 'ZZTEST After release', type: 'reentry', status: 'active' }); const before = await make('program', { name: 'ZZTEST Before release', type: 'prerelease', status: 'active' }); const plan3 = await make('payer', { name: 'ZZTEST Third Plan' });
     // J: an ECM case and an after-release case, one service in each. K: after release only, no service. L: before release only.

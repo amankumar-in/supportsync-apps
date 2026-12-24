@@ -103,6 +103,15 @@ describe.skipIf(!url)('calendar tools', () => {
     await set({ search_scope: 'agency' }); expect(await found(ana)).toEqual([id]); await set({ search_scope: 'own' });
   });
 
+  it('compares booked with available hours: time off and holidays off, two at once count once, repeats by date', async () => {
+    const kai = await member('Booked', { owner_id: ben.user.id, care_manager_id: ben.user.id }); const { bookedTime } = await import('../../src/modules/scheduling/booked-time.js'); const week = { from: '2027-05-17', to: '2027-05-21' }; const of = async (ctx: Ctx, who = ben) => (await bookedTime(ctx, week)).rows.find((r) => r.user_id === who.user.id)!;
+    const before = await of(admin); const works = before.working; expect(works === null || works > 0).toBe(true); expect(before).toMatchObject({ booked: 0, appointments: 0 });
+    await visit(17, 9, kai, {}, ben); await visit(17, 9, kai, { end_at: at(17, 11) }, ben); await visit(18, 9, kai, { rrule: 'FREQ=DAILY;COUNT=3' }, ben); const gone = await visit(20, 14, kai, {}, ben); await db.query(`update o_calendar_event set status = 'cancelled_by_member' where id = $1`, [gone]);
+    const row = await of(admin); expect(row).toMatchObject({ booked: 5, appointments: 5, canceled: 1 });
+    if (row.available) { expect(row.share).toBe(Math.round((5 / row.available) * 1000) / 10); await actions.createEvent(ben, { kind: 'out_of_office', title: 'Sick', time_off_type: 'sick', start_at: at(21, 0), end_at: at(22, 0), staff_id: ben.user.id }, { override_reason: 'Test' }); const off = await of(admin); expect(off.away).toBeGreaterThan(0); expect(off.available).toBe(Math.round((off.working! - off.away!) * 100) / 100); }
+    // Somebody who neither schedules nor manages staff sees their own time only.
+    const plain = { ...ana, can: (p: string) => !['scheduling.manage_others', 'workforce.manage', 'workforce.hr'].includes(p) && ana.can(p) } as Ctx; expect((await bookedTime(plain, week)).rows.map((r) => r.user_id)).toEqual([ana.user.id]);
+  });
   it('asks for its own right to move and to cancel an appointment', async () => {
     const id = await visit(13, 9, await member('Dogwood2')); const without = (key: string) => ({ ...ana, can: (p: string) => p !== key && ana.can(p) }) as Ctx;
     await expect(actions.cancelEvent(without('scheduling.cancel'), id, { reason: 'member_request' })).rejects.toThrow('cancel appointments');
