@@ -12,6 +12,7 @@ import { Facts, Head, Page, Status, type Tone } from '../../ui/Page';
 import { LoadError } from '../clinical/shared';
 import { fetchBytes, formatBytes, saveBytes } from '../documents/api';
 import { Ask } from '../programs/Ask';
+import { AgreementEnd } from './AgreementEnd';
 import type { ExportList, ExportRow, State } from './data';
 import { SentToFields, sentTo } from './SentToFields';
 import '../../styles/export.css';
@@ -27,6 +28,7 @@ export function DataExportPage() {
   return (
     <Page>
       <Head title="Data export" tab="Data export" actions={<><Button href="/export-format" target="_blank" rel="noopener">File format</Button>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</>} />
+      <AgreementEnd />
       <DataTable<ExportRow> rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No data exports' }} cards={['members', 'state']} columns={[
         { title: 'Contents', key: 'contents', render: (_, r) => <strong>{contents(r)}</strong> }, { title: 'Members', key: 'members', render: (_, r) => r.audience ?? 'All' }, { title: 'Requested by', key: 'by', render: (_, r) => r.requested_name ?? r.app_name }, { title: 'Requested', key: 'at', render: (_, r) => formatDateTime(r.requested_at) },
         { title: 'Status', key: 'state', render: (_, r) => <><Status tone={STATE[r.state][1]}>{STATE[r.state][0]}</Status>{r.state === 'running' && r.progress}</> },

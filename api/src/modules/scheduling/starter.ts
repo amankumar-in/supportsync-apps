@@ -22,7 +22,7 @@ const STARTER: Array<Record<string, unknown>> = [
 
 /** Gives every agency that has no appointment type the starter set. Returns how many agencies were set up. */
 export async function ensureStarterAppointmentTypes(): Promise<number> {
-  const agencies = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
+  const agencies = await query<{ id: string }>(`select a.id from agency a where a.status <> 'closed' and not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const ctx = await systemCtx(agency.id);
     for (const [position, type] of STARTER.entries()) await createRecord(ctx, 'appointment_type', { ...type, status: 'active', position, [SYSTEM]: true }, { system: true });

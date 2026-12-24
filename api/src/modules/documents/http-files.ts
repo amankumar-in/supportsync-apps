@@ -3,6 +3,7 @@
 import { placeOf } from '../../platform/sensitive.js';
 import { publicFormat } from '../export/export-format.js';
 import { lockedFile, startExportJobs } from '../export/agency-export.js';
+import '../export/closing-agency.js';
 import { env } from '../../env.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
