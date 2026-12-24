@@ -820,10 +820,10 @@ export function sameContact(attemptTime: string | null, attemptMinutes: number |
 const clockIn = (zone: string, at: Date) => at.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false });
 
 async function sameEncounterAttempts(ctx: Ctx, memberId: string, date: string, staffId: string | null, note: { start_time?: unknown; end_time?: unknown }): Promise<Array<{ id: string }>> {
-  const found = await query<{ id: string; attempted_at: Date; duration_minutes: number | null }>(
+  const found = await openTags('billing', () => query<{ id: string; attempted_at: Date; duration_minutes: number | null }>(
     `select l.id, a.attempted_at, a.duration_minutes::int as duration_minutes from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id
       where l.agency_id = $1 and l.deleted_at is null and l.member_id = $2 and l.service_date = $3::date and l.claim_id is null and l.status in ('ready','held','encounter_only')
-        and a.outcome = any($4::text[]) and ($5::text is null or a.staff_id = $5)`, [ctx.agency.id, memberId, date, REACHED, staffId]);
+        and a.outcome = any($4::text[]) and ($5::text is null or a.staff_id = $5)`, [ctx.agency.id, memberId, date, REACHED, staffId]));
   return found.filter((l) => sameContact(clockIn(ctx.agency.timezone, new Date(l.attempted_at)), l.duration_minutes, note.start_time, note.end_time));
 }
 

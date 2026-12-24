@@ -22,7 +22,8 @@ export function emergencyClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: s
 export function careTeamMembersSql(agencyParam: string, usersSql: string): string {
   return `(select m.id from o_member m where m.agency_id = ${agencyParam} and m.deleted_at is null and (m.care_manager_id in (${usersSql}) or m.backup_care_manager_id in (${usersSql}))
     union select e.member_id from o_episode e where e.agency_id = ${agencyParam} and e.deleted_at is null and (e.care_manager_id in (${usersSql}) or e.backup_care_manager_id in (${usersSql}) or e.supervisor_id in (${usersSql}))
-    union select c.member_id from o_care_team_member c where c.agency_id = ${agencyParam} and c.deleted_at is null and c.user_id in (${usersSql}) and coalesce(c.active, true) and (c.end_date is null or c.end_date >= agency_day(c.agency_id, '${now().toISOString()}'::timestamptz)))`;
+    union select c.member_id from o_care_team_member c where c.agency_id = ${agencyParam} and c.deleted_at is null and c.user_id in (${usersSql}) and coalesce(c.active, true) and (c.end_date is null or c.end_date >= agency_day(c.agency_id, '${now().toISOString()}'::timestamptz))
+    union select x.member_id from restricted_care x where x.agency_id = ${agencyParam} and x.user_id in (${usersSql}) and (x.end_date is null or x.end_date >= agency_day(x.agency_id, '${now().toISOString()}'::timestamptz)))`;
 }
 
 /**

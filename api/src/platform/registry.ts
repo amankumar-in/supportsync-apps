@@ -16,7 +16,7 @@ export function defineObject(def: ObjectDef): ObjectDef {
     def.fields.unshift({ key: 'number', label: `${def.label} number`, type: 'autonumber', readOnly: true, searchable: true });
   }
   // What can be restricted can also carry sensitive tags (platform/sensitive.ts): the table then gets the rule and the sealing of db/tags.ts.
-  if ((def.restrictedField || def.taggable) && keys.has('member_id')) def.fields.push({ key: 'sensitive_tags', label: 'Sensitive tags', type: 'multipicklist', picklist: 'sensitive_tag', readOnly: true });
+  if ((def.restrictedField || def.taggable) && (keys.has('member_id') || def.memberFrom !== undefined)) def.fields.push({ key: 'sensitive_tags', label: 'Sensitive tags', type: 'multipicklist', picklist: 'sensitive_tag', readOnly: true });
   objects.set(def.key, def);
   return def;
 }

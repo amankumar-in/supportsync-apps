@@ -7,8 +7,16 @@ import { notFound } from '../../lib/errors.js';
 export type TenantKind = 'production' | 'demo' | 'trial' | 'practice' | 'template';
 export const TENANT_KINDS: Record<TenantKind, string> = { production: 'Production', demo: 'Demo', trial: 'Trial', practice: 'Practice', template: 'Template' };
 
-export interface Agreements { baaSignedOn: string | null; /** Where its exhibits stand, in the Operator's words. */ baaExhibits: string | null; servicesReference: string | null; servicesSignedOn: string | null; /** The qualified service organization clause of 42 CFR 2.11. */ part2Reference: string | null; part2SignedOn: string | null }
-export const NO_AGREEMENTS: Agreements = { baaSignedOn: null, baaExhibits: null, servicesReference: null, servicesSignedOn: null, part2Reference: null, part2SignedOn: null };
+export interface Agreements { baaSignedOn: string | null; /** Where its exhibits stand, in the Operator's words. */ baaExhibits: string | null; servicesReference: string | null; servicesSignedOn: string | null; /** The qualified service organization clause of 42 CFR 2.11. */ part2Reference: string | null; part2SignedOn: string | null; /** Messaging vendors: nothing real goes to a person before these are on record (COMM-212, 244). */ textVendorSignedOn: string | null; textRegisteredOn: string | null; textReviewedOn: string | null; emailVendorSignedOn: string | null }
+export const NO_AGREEMENTS: Agreements = { baaSignedOn: null, baaExhibits: null, servicesReference: null, servicesSignedOn: null, part2Reference: null, part2SignedOn: null, textVendorSignedOn: null, textRegisteredOn: null, textReviewedOn: null, emailVendorSignedOn: null };
+
+/** What is still missing before texts or emails may reach a real person through a vendor. */
+export function vendorMissing(settings: Record<string, unknown>, channel: 'sms' | 'email'): string | null {
+  const a = platformInfo({ settings }).agreements;
+  const missing = channel === 'sms' ? [!a.textVendorSignedOn && 'the texting vendor agreement', !a.textRegisteredOn && 'the registration of the number', !a.textReviewedOn && 'the legal review of the texting rules'] : [!a.emailVendorSignedOn && 'the email vendor agreement'];
+  const list = missing.filter(Boolean).join(', ');
+  return list ? `${channel === 'sms' ? 'Texting' : 'Email'} is not turned on for your agency. SupportSync has not recorded ${list}.` : null;
+}
 
 export interface PlatformInfo {
   kind: TenantKind;

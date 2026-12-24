@@ -7,12 +7,12 @@
 import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
-import { inAgency } from '../../../db/scope.js';
+import { inAgency, openTags } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
-import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar } from '../access.js';
+import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, titleOutside } from '../access.js';
 import { isDvService } from '../../programs/services-list.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../crypto.js';
 import { findOccurrence, TABLE, type EventRow } from '../events.js';
@@ -267,7 +267,7 @@ export function localToExternal(row: EventRow, agencyTz: string, details: boolea
   const tz = row.time_zone || agencyTz;
   const appointment = row.kind === 'appointment';
   const isPrivate = row.visibility === 'private';
-  if (isPrivate || isDvService(row.group_service)) details = false;
+  if (isPrivate || isDvService(row.group_service) || (row.sensitive_tags as string[] | null)?.length) details = false;
   const title = details ? row.title : isPrivate && !appointment ? 'Busy' : neutralTitle(row);
   const out: ExternalEventInput = {
     status: row.status === 'requested' ? 'tentative' : 'confirmed', title, description: details ? String(row.description ?? '').replace(/<[^>]+>/g, '') || null : link ? `Open in SupportSync (sign-in needed): ${link}` : null,
@@ -381,7 +381,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
             result.skipped++; continue;
           }
           // Our own entry went out as "Busy" with no details, so only its time and dates come back, never that title.
-          const taken = ours && !(connection.push_details && outsideDetailAllowed(agency)) ? Object.fromEntries(Object.entries(fields).filter(([k]) => ['all_day', 'start_at', 'end_at', 'start_date', 'end_date', 'rrule', 'exdates'].includes(k))) : ours ? Object.fromEntries(Object.entries(fields).filter(([k]) => !['attendees', 'telehealth_url', 'time_zone'].includes(k))) : fields;
+          const taken = ours && !(connection.push_details && outsideDetailAllowed(agency) && !(existing.sensitive_tags as string[] | null)?.length) ? Object.fromEntries(Object.entries(fields).filter(([k]) => ['all_day', 'start_at', 'end_at', 'start_date', 'end_date', 'rrule', 'exdates'].includes(k))) : ours ? Object.fromEntries(Object.entries(fields).filter(([k]) => !['attendees', 'telehealth_url', 'time_zone'].includes(k))) : fields;
           await updateRecord(ctx, 'calendar_event', existing.id, taken, { system: true, reason: changedOutside });
           await link((await localRow(existing.id))!, e.id, e.etag, source.id, true);
         } else {
@@ -393,7 +393,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
             const master = await localRow(series.event_id);
             if (master?.kind === 'appointment') { if (!fields.all_day) await proposeVisit(master, original, { start: new Date(String(fields.start_at)), end: new Date(String(fields.end_at)) }); result.skipped++; continue; }
             Object.assign(extra, { series_id: series.event_id, original_start: original.toISOString(), rrule: null });
-            if (master && master.external_source !== adapter.provider) { fields.title = master.title; delete fields.description; }
+            if (master && master.external_source !== adapter.provider) { fields.title = titleOutside(master); delete fields.description; }
             delete fields.exdates;
           }
           const created = await createRecord(ctx, 'calendar_event', {
@@ -502,7 +502,7 @@ export async function syncNow(ctx: Ctx, id: string): Promise<SyncResult> {
   assertAllowed(ctx, connection.provider);
   adapterFor(connection.provider);
   if (!connection.external_calendar_id) throw badRequest('Choose a calendar first.');
-  try { return await syncConnection(connection); }
+  try { return await openTags('calendar', () => syncConnection(connection)); }
   catch (error) { throw badRequest(await recordFailure(connection, error)); }
 }
 

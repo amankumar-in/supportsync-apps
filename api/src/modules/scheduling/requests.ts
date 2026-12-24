@@ -10,7 +10,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { bookingLanguage } from '../../lib/booking-language.js';
 import { cancelEvent, changeStatus, createEvent, updateEvent } from './actions.js';
-import { asInstance, loadEventRow, loadRows, presentAll, type EventRow } from './events.js';
+import { asInstance, loadEventRow, loadRows, presentAll, type EventRow, freshRow } from './events.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, messageMember, notifyUsers, toIcsEvent, eventLink, type MemberMessageResult } from './notify.js';
 import { requestWords, type RequestOutcome } from './message-language.js';
@@ -94,7 +94,7 @@ const close = (ctx: Ctx, request: RequestRow | null, patch: Record<string, unkno
   request ? updateRecord(ctx, 'appointment_request', request.id, { answered_by: ctx.user.id, answered_at: now().toISOString(), ...patch }, { system: true }) : Promise.resolve(null);
 
 export interface TimeInput { start_at?: string; end_at?: string; staff_id?: string; appointment_type_id?: string; location_type?: string; site_id?: string; override_reason?: string }
-const eventOf = async (ctx: Ctx, id: string) => (await presentAll(ctx, [asInstance((await loadEventRow(ctx.agency.id, id))!)]))[0] ?? null;
+const eventOf = async (ctx: Ctx, id: string) => (await presentAll(ctx, [asInstance((await freshRow(ctx.agency.id, id))!)]))[0] ?? null;
 
 /** Puts a time on the calendar for the request: moves the held one, or books a new one for a member-app request. */
 async function hold(ctx: Ctx, found: Awaited<ReturnType<typeof find>>, i: TimeInput, status: 'requested' | 'scheduled'): Promise<string> {
@@ -121,7 +121,7 @@ export async function acceptRequest(ctx: Ctx, id: string, i: TimeInput) {
   const eventId = await hold(ctx, found, i, 'scheduled');
   await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: null, proposed_by: null }, { system: true });
   await close(ctx, found.request, { status: 'booked', event_id: eventId });
-  const told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, eventId))!, 'request_accepted');
+  const told = await tell(ctx.agency, (await freshRow(ctx.agency.id, eventId))!, 'request_accepted');
   return { event: await eventOf(ctx, eventId), told };
 }
 
@@ -132,7 +132,7 @@ export async function proposeTime(ctx: Ctx, id: string, i: TimeInput & { start_a
   const eventId = await hold(ctx, found, i, 'requested');
   await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: now().toISOString(), proposed_by: ctx.user.id }, { system: true, reason: 'Proposed another time to the requester' });
   await close(ctx, found.request, { status: 'proposed', event_id: eventId, answer_note: null });
-  const told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, eventId))!, 'request_proposed');
+  const told = await tell(ctx.agency, (await freshRow(ctx.agency.id, eventId))!, 'request_proposed');
   return { event: await eventOf(ctx, eventId), told };
 }
 
@@ -143,7 +143,7 @@ export async function declineRequest(ctx: Ctx, id: string, i: { reason: string; 
   if (found.event) {
     await cancelEvent(ctx, found.event.id, { reason: 'booking_request_declined', note: i.note ?? null, cancelled_by: 'agency', notify: false });
     await updateRecord(ctx, 'calendar_event', found.event.id, { decline_reason: i.reason, proposed_at: null, proposed_by: null }, { system: true });
-    told = await tell(ctx.agency, (await loadEventRow(ctx.agency.id, found.event.id))!, 'request_declined');
+    told = await tell(ctx.agency, (await freshRow(ctx.agency.id, found.event.id))!, 'request_declined');
   } else {
     // Nothing is on the calendar for this request, so the message carries no time.
     const blank = { id: null, member_id: found.request!.member_id, start_at: now(), end_at: now(), all_day: false, confirm_token: null, location_type: null, address: null } as unknown as EventRow;

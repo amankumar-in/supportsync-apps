@@ -1,5 +1,8 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
+import { useAiButtons } from '../ai/WriteWithAi';
+import { AiWords, type Ask } from './AiWords';
+import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
@@ -14,13 +17,13 @@ import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, er
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor, type EmailEditorHandle } from './EmailEditor';
 import { docOf, wordsOf } from './rich';
-import { AttachButton, CopyField, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
+import { AttachButton, CopyField, SecureFields, type SecureChoice, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
 import { zoned } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 
 export interface ComposerHandle { focus: (channel?: Channel, cc?: Copy[]) => void }
-interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[] }
+interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; documentIds: string[]; body: string; subject: string | null; missing: string[] }
 
 export function ChecksList({ checks }: { checks: Check[] }) {
   return (
@@ -53,7 +56,15 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [urgentReason, setUrgentReason] = useState('');
   const [promptBy, setPromptBy] = useState<'auto' | 'sms' | 'email' | null>('auto');
   const [doc, setDoc] = useState<JSONContent | null>(null);
+  const aiOn = useAiButtons(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
+  // A member who reads Spanish gets the reply in Spanish; anyone else in English.
+  const otherLanguage = detail.person?.language === 'spanish' ? 'spanish' : 'english';
+  const [signatureName, setSignatureName] = useState<string | null>(null);
+  const mySignatures = useQuery({ queryKey: ['messaging', 'me'], staleTime: 60_000, queryFn: () => api<{ signatures: Array<{ name: string }> }>('/api/messaging/me') }).data?.signatures ?? [];
   const [cc, setCc] = useState<Copy[]>([]); const [bcc, setBcc] = useState<Copy[]>([]); const [copies, setCopies] = useState(false);
+  const [fromQueue, setFromQueue] = useState<string | null>(null);
+  const froms = boot.queues.filter((x) => x.active !== false && x.email_address);
+  const [secure, setSecure] = useState<SecureChoice>(null);
   const files = useFiles(threadId);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SendResult | null>(null);
@@ -91,15 +102,16 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     if (!id) { setTemplate(null); if (lockedToTemplate) write(''); return; }
     try {
       const r = await api<Rendered>('/api/messaging/templates/render', { json: { templateId: id, person: detail.person ? { object: detail.person.object, id: detail.person.id } : null, channel: channel === 'note' ? 'secure' : channel } });
+      if (channel === 'email' || channel === 'secure') for (const d of r.documentIds) void files.addDocument(d);
       setTemplate(r); write(r.body); if (r.subject) setSubject(r.subject); if (outside) setPurpose(r.purpose);
     } catch (e) { message.error(errorText(e)); }
   };
   const payload = (extra: Record<string, unknown> = {}) => ({
     channel, body: channel === 'note' ? encodeMentions(body, meta.people) : body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose } : {}),
     urgentReason: urgent ? urgentReason : undefined, attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, promptBy: channel === 'secure' ? promptBy : null,
-    ...(channel === 'email' && !neutral ? { doc, cc, bcc } : {}), ...extra,
+    ...(channel === 'email' && !neutral ? { doc, cc: secure ? [] : cc, bcc: secure ? [] : bcc, ...(fromQueue ? { fromQueueId: fromQueue } : {}), ...(signatureName ? { signatureName } : {}), ...(secure ? { secure } : {}) } : {}), ...extra,
   });
-  const clear = () => { setBody(''); setDoc(null); setSubject(''); setTemplate(null); files.setFiles([]); files.setChecked(false); setCc([]); setBcc([]); setCopies(false); setUrgent(false); setUrgentReason(''); setPreview(null); setBegan(null); setOpen(false); };
+  const clear = () => { setBody(''); setDoc(null); setSubject(''); setTemplate(null); files.setFiles([]); files.setChecked(false); setCc([]); setBcc([]); setCopies(false); setSecure(null); setUrgent(false); setUrgentReason(''); setPreview(null); setBegan(null); setOpen(false); };
   const after = useAfterSend();
   const send = async ({ thenStatus, at, snooze, sure }: { thenStatus?: 'open' | 'pending' | 'closed'; at?: string; snooze?: string; sure?: boolean } = {}) => {
     if (busy) return;
@@ -164,7 +176,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       <div className="msg-composer-tools">
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
           onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
-        {outside && (
+        {outside && !secure && (
           <Select<Purpose> size="small" value={purpose} onChange={(p) => { setPurpose(p); setPreview(null); }} className="msg-purpose-select" aria-label="Purpose" disabled={Boolean(detail.thread.sensitive)}
             options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />
         )}
@@ -180,16 +192,22 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
         </div>
       )}
-      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={detail.replySubject ?? 'Subject'} maxLength={200} className="msg-subject" aria-label="Subject" suffix={<span>{!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}</span>} />}
-      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
+      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={detail.replySubject ?? 'Subject'} maxLength={200} className="msg-subject" aria-label="Subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
+      {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
+      {channel === 'email' && !neutral && froms.length > 0 && <Select className="msg-from" aria-label="From" value={fromQueue ?? ''} onChange={(v) => setFromQueue(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'From: this conversation’s inbox' }, ...froms.map((x) => ({ value: x.id, label: `From: ${x.from_name?.trim() || boot.settings.displayName} <${x.email_address}>` }))]} />}
+      {channel === 'email' && !neutral && !secure && mySignatures.length > 0 && <Select className="msg-from" aria-label="Signature" value={signatureName ?? ''} onChange={(v) => setSignatureName(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'Signature: usual' }, ...mySignatures.map((x) => ({ value: x.name, label: `Signature: ${x.name}` }))]} />}
+      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
           ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
-          : <>{!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
+          : <>{aiOn && !lockedToTemplate && !detail.thread.sensitive && (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim() !== '' && (
+            <Button type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</Button>)}
+          <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} onUse={(t) => write(t)} />
+          {!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
             <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
             {channel === 'email'
-              ? <EmailEditor ref={editor} label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder="Write an email. No health details." onSend={() => void send()} onFiles={files.add} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />
+              ? <EmailEditor ref={editor} label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />
               : <Input.TextArea {...textProps} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
                   placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}</WriteWithAi></>}
       {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
@@ -205,14 +223,14 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <Space.Compact>
           <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>
           <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'closed', label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'open', label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }, { key: 'snooze', label: channel === 'note' ? 'Add note and snooze' : 'Send and snooze' },
+            { key: 'closed', label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'open', label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }, { key: 'snooze', label: channel === 'note' ? 'Add note and snooze' : 'Send and remind me if no reply' },
             ...(outside ? [{ key: 'later', label: 'Send later' }] : []), { type: 'divider' }, { key: 'share', label: draft.draft?.shared ? 'Stop sharing draft' : 'Share draft with team', disabled: empty || (draft.draft !== null && shared.some((d) => d.id === draft.draft!.id)) },
           ], onClick: ({ key }) => { if (key === 'later' || key === 'snooze') setAsk(key); else if (key === 'share') void draft.share(!draft.draft?.shared); else void send({ thenStatus: key as 'open' | 'closed' }); } }}>
             <Button type="primary" icon={<DownOutlined />} aria-label="More ways to send" disabled={channel !== 'note' && option?.available === false} />
           </Dropdown>
         </Space.Compact>
       </div>
-      <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : 'Send and snooze until'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
+      <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : channel === 'note' ? 'Add note and snooze until' : 'Remind me if no reply by'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
       <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="Preview" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
         {preview && (
           <Space orientation="vertical" size="middle" className="ss-full">

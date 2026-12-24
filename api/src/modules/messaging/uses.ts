@@ -17,6 +17,8 @@ export const SEND_USES = {
   portal_invite: { label: 'Website invitation', purpose: 'operational', topic: 'todos', discreet: 'link', event: null, tell: 'an invitation to the member website', afterClose: false, secret: true },
   member_notice: { label: 'Something to review', purpose: 'action_prompt', topic: 'todos', discreet: 'site', event: 'todo', tell: 'something to review', afterClose: false, neutral: true },
   workflow_notice: { label: 'Notice from a workflow', purpose: 'operational', topic: 'notices', discreet: 'call', event: null, tell: 'a notice from the agency', afterClose: false },
+  rule_reply: { label: 'Automatic reply by a rule', purpose: 'operational', topic: 'conversation', discreet: 'none', event: null, tell: 'a reply', afterClose: false, answers: true },
+  away_reply: { label: 'Automatic reply while away', purpose: 'operational', topic: 'conversation', discreet: 'none', event: null, tell: 'a reply', afterClose: true, answers: true },
   after_hours: { label: 'After-hours reply', purpose: 'operational', topic: 'conversation', discreet: 'none', event: null, tell: 'a reply', afterClose: true, answers: true },
   outreach: { label: 'Outreach', purpose: 'operational', topic: 'conversation', discreet: 'call', event: null, tell: 'an outreach message', afterClose: false },
   pay_link: { label: 'Payment link', purpose: 'operational', topic: 'billing', discreet: 'link', event: 'bill', tell: 'a payment link', afterClose: true, answers: true },

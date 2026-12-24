@@ -1,7 +1,7 @@
 // The inbox's filters and the views saved of them (MEMB-079; precedent: Front's inbox filters and saved views). The
 // filters stand in the address, so a filtered inbox can be linked and comes back after opening a referral.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Select } from 'antd';
+import { App, Button, Grid, Select } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -28,6 +28,7 @@ export const filterRows = (rows: InboxRow[], f: Filters) => rows.filter((r) => (
 
 export function InboxFilters({ rows, programs, filters, set }: { rows: InboxRow[]; programs: Array<{ id: string; name: string }>; filters: Filters; set: (next: Filters) => void }) {
   const { option, picklist, personName } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient();
+  const phone = !Grid.useBreakpoint().md; const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false); const [chosen, setChosen] = useState<string>();
   const views = useQuery({ queryKey: ['views', 'referral'], queryFn: () => api<{ views: SavedView[] }>('/api/o/referral/views') });
   const view = views.data?.views.find((v) => v.id === chosen);
@@ -47,8 +48,11 @@ export function InboxFilters({ rows, programs, filters, set }: { rows: InboxRow[
     try { await api(`/api/views/${v.id}`, { method: 'DELETE' }); setChosen(undefined); await client.invalidateQueries({ queryKey: ['views', 'referral'] }); } catch (e) { void message.error((e as Error).message); }
   } });
   const some = Object.keys(filters).length > 0;
+  const count = Object.keys(filters).length;
+  if (phone && !open) return <div className="ri-filters"><Button aria-expanded={false} onClick={() => setOpen(true)}>Filter{count ? ` (${count})` : ''}</Button></div>;
   return (
     <div className="ri-filters">
+      {phone && <Button aria-expanded onClick={() => setOpen(false)}>Hide filters</Button>}
       {pick('program_id', 'Program', programs.map((p) => ({ value: p.id, label: p.name })))}
       {pick('status', 'Status', listed('referral_status'))}
       {pick('urgency', 'Urgency', listed('referral_urgency'))}

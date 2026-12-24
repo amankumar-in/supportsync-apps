@@ -10,7 +10,7 @@ import { cameToSession } from './visit-rules.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -251,6 +251,7 @@ export async function setInviteAnswer(ctx: Ctx, id: string, occurrence: string |
 
 async function byToken(token: string): Promise<{ row: EventRow; entry: RosterEntry; agency: { id: string; name: string; timezone: string } } | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  enterTagsBy('own link');
   const [row] = await query<EventRow>(`select * from ${TABLE} where deleted_at is null and is_group = true and roster @> $1::jsonb limit 1`, [JSON.stringify([{ invite_token: token }])]);
   const entry = row?.roster?.find((e) => e.invite_token === token && e.status !== 'removed');
   if (!row || !entry) return null;

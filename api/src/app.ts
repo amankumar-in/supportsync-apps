@@ -2,6 +2,7 @@ import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
+import { hideProgramIds, seesCodes } from './platform/program-name.js';
 import { CARRIES_AMOUNTS, hideRates, mayHoldRates } from './modules/billing/rates-hidden.js';
 import { registerPens } from './modules/clinical/pen.js';
 import { errorIn as sentenceIn, spanishFor, wantsSpanish } from './lib/spanish.js';
@@ -18,6 +19,7 @@ import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
 import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
+import { dropForeignCookie } from './lib/same-site.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
@@ -34,6 +36,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
   const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
+  app.addHook('onRequest', async (request) => { dropForeignCookie(request); });
   // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
   const scopes = new WeakMap<object, Scope>();
   app.addHook('onRequest', (request, _reply, done) => { const scope = requestScope(openWay(request.url)); scopes.set(request, scope); runScope(scope, done); });
@@ -75,6 +78,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
         fields: error.issues.map((i) => ({ path: i.path.join('.'), message: errorIn(request.headers, i.message) })),
       });
     }
+    // An address with something that is not an id in the place of one points at nothing (Postgres 22P02 for a uuid).
+    if ((error as { code?: string }).code === '22P02' && /type uuid/.test((error as Error).message)) return reply.code(404).send({ code: 'not_found', message: errorIn(request.headers, 'This record was not found.') });
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
     request.log.error(error); void noteServerError(request, error);
@@ -93,6 +98,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldCodes(request.url)) return payload;
     return hideRestricted(() => requireMember(request), request.url, payload);
   });
+  // Where a program reads "Restricted" beside a member, its ID does not leave either. Members read their own records on the member website, and Operators see no members.
+  app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b)/.test(request.url) ? payload : hideProgramIds(payload, async () => seesCodes(await requireMember(request)))));
   // Rates, expected and paid amounts leave billing's answers for people without "Rates: view".
   app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldRates(request.url) ? payload : hideRates(() => requireMember(request), payload)));
   app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('This shows billed amounts, and your role does not show rates and amounts.'); });

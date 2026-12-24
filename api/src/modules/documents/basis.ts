@@ -38,7 +38,7 @@ export async function basisFor(agency: Pick<AgencyRow, 'id'>, memberId: string |
   const helper = facts ? await helperFacts(agency.id, memberId, facts.contact_id) : null;
   if (signer.kind === 'helper' && !helper) return { key: 'none', words: 'Nobody may sign yet: this helper is no longer on the member’s record.', words_es: 'Esta persona todavía no puede firmar.', helper_basis: null, covers: null, checked_on: null };
   // Their own paper about substance use information rests on the right to consent to that treatment alone.
-  const alone = signer.kind === 'member' && signer.id ? (await query(`select 1 from sig_signer s join o_signature_request r on r.id = s.request_id where s.id = $1 and r.agency_id = $2 and (r.payload->>'own_part2')::boolean`, [signer.id, agency.id])).length > 0 : false;
+  const alone = signer.kind === 'member' && signer.id ? (await query(`select 1 from sig_signer s join o_signature_request r on r.id = s.request_id where s.id = $1 and r.agency_id = $2 and (r.keys->>'own_part2')::boolean`, [signer.id, agency.id])).length > 0 : false;
   const found = basisOf(alone ? { ...member, is_minor_consent: true } : member, signer.kind === 'helper' ? helper : null, today, emancipated);
   const kept = (b: Basis, from: typeof helper): KeptBasis => ({ ...b, helper_basis: from?.authority_basis ?? null, covers: from?.authority_covers ?? null, checked_on: from?.authority_verified_on ?? null });
   // A child under 12 who signs beside a parent (PORT-116): the request rests on the parent's basis.

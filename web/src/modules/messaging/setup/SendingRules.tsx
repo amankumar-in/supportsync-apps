@@ -33,6 +33,13 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <div className="msg-pair"><Form.Item name="helpPhone" label="Phone number for help"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="secureLink" label="Link to secure messages" extra="Empty: your member website." rules={[{ type: 'url', message: 'Enter a link that starts with https://.' }]}><Input maxLength={300} placeholder="https://" /></Form.Item></div>
         <Form.Item name="discreetName" label="Name in discreet notifications" extra="A name that does not say what your agency does, such as its initials."><Input maxLength={30} /></Form.Item>
       </Section>
+      <Section title="Always on">
+        <p className="msg-quiet">No setting, template, rule or role can switch these off.</p>
+        <ul className="msg-quiet">
+          <li>Wording levels and approved templates</li><li>The checks before every message</li><li>Stop and other opt-out replies</li><li>Quiet hours</li>
+          <li>Limits on texts sent without a written agreement</li><li>No health details in notifications</li><li>The most careful wording for sensitive matters</li>
+        </ul>
+      </Section>
       <Section title="Quiet hours and limits" extra={unsure}>
         <Form.Item label="No texts between" extra="In the person’s own time. Quiet hours on their record come first."><div className="msg-inline"><Form.Item name="quietStart" noStyle><Time label="Quiet hours start" /></Form.Item><span>and</span><Form.Item name="quietEnd" noStyle dependencies={['quietStart']} rules={[({ getFieldValue }) => ({ validator: (_, end) => (Boolean(end) === Boolean(getFieldValue('quietStart')) ? Promise.resolve() : Promise.reject(new Error('Enter both times, or neither.'))) })]}><Time label="Quiet hours end" /></Form.Item></div></Form.Item>
         <div className="msg-pair"><Form.Item name="capPerDay" label="Texts to one number in a day"><InputNumber min={0} max={50} precision={0} placeholder="No limit" /></Form.Item><Form.Item name="capPerWeek" label="Texts to one number in a week"><InputNumber min={0} max={200} precision={0} placeholder="No limit" /></Form.Item></div>

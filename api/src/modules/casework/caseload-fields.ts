@@ -35,7 +35,8 @@ export const caseloadFields: FieldDef[] = [
   worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 't.due_date')),
   worked(date('authorization_ends', 'Approval ends'), (e) => `(select max(a.end_date) from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and a.status in ('approved', 'partial'))`),
   worked(pick('member_language', 'Language', 'language'), (e) => memberOf(e, 'cm.spoken_language')),
-  worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select replace(o.method, '_', ' ') as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),
+  worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select case o.method when 'phone' then 'Phone call' when 'text' then 'Text message' when 'street' then 'Street' when 'collateral' then 'Provider or family' when 'in_person' then 'In person' else initcap(o.method) end as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),
+  worked(num('waitlist_place', 'Place in line'), (e) => `(case when ${e}.waitlisted_on is not null then 1 + (select count(*) from o_episode w where w.agency_id = ${e}.agency_id and w.program_id = ${e}.program_id and w.deleted_at is null and w.waitlisted_on is not null and (coalesce(w.waitlist_priority, 0) > coalesce(${e}.waitlist_priority, 0) or (coalesce(w.waitlist_priority, 0) = coalesce(${e}.waitlist_priority, 0) and (w.waitlisted_on, w.id) < (${e}.waitlisted_on, ${e}.id)))) end)`),
   worked(text('member_flags', 'Flags'), (e) => `nullif(concat_ws(', ',
     case when ${memberOf(e, 'cm.safety_hold')} then 'Safety hold' end,
     case when ${OPEN_CASE(e)} and ${e}.stage = 'enrolled' and not exists (select 1 from o_coverage cv where cv.agency_id = ${e}.agency_id and cv.member_id = ${e}.member_id and cv.deleted_at is null and (cv.end_date is null or cv.end_date >= ${todaySql(e)})) then 'No current coverage' end), '')`),
@@ -50,6 +51,9 @@ export const memberListFields: FieldDef[] = [
   worked(text('primary_payer', 'Primary payer'), (m) => `(select py.name from o_coverage cv join o_payer py on py.agency_id = cv.agency_id and py.id = cv.payer_id where cv.agency_id = ${m}.agency_id and cv.member_id = ${m}.id and cv.deleted_at is null
     and (cv.end_date is null or cv.end_date >= ${todaySql(m)}) order by cv.effective_date desc nulls last, cv.created_at desc limit 1)`),
   worked(text('programs', 'Programs'), (m) => openCases(m, `string_agg(distinct ${programNameSql('mp', 'me.member_id', 'me')}, ', ')`, 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
+  // The extra fields of an advanced search (MEMB-003): a plan's member number, and the people around the member.
+  worked(text('policy_numbers', 'Policy or plan number'), (m) => `(select string_agg(distinct pn.member_number_text, ', ') from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null)`),
+  worked(text('family_names', 'Family or helper'), (m) => `(select string_agg(fc.first_name || ' ' || fc.last_name, ', ' order by fc.last_name) from o_member_contact fc where fc.agency_id = ${m}.agency_id and fc.member_id = ${m}.id and fc.deleted_at is null)`),
   worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),
 ];
 

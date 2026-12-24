@@ -10,6 +10,7 @@ import { LeadEligibility } from './LeadSide';
 import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
 import { PartnerAgreements } from '../partners/AgreementsTab';
 import { Relationships } from './Relationships';
+import { RestrictedLeads } from './RestrictedLeads';
 
 registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({
@@ -36,7 +37,8 @@ for (const object of ['contact', 'lead'] as const) registerBulkAction(object, ({
 // A member's duplicates stand in the member's one notice (members/MemberNotice.tsx).
 for (const object of ['lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
 
-registerListFoot('lead', () => <HiddenLeads />);
+registerListFoot('lead', () => <><HiddenLeads /><RestrictedLeads object="lead" /></>);
+registerListFoot('crm_request', () => <RestrictedLeads object="crm_request" />);
 registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });
 registerListColumn('opportunity', { title: 'Next activity', useValues: useDealNext });
 const open = { field: 'result', op: 'in' as const, value: ['open'] }; const late = { field: 'next_follow_up', op: 'relative' as const, value: 'past' };

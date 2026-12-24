@@ -1,8 +1,8 @@
 // The notification centre: everything that needs the person's attention, with read, unread, snooze
 // and archive, and their choices of how to hear about each kind of event.
-import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined } from '@ant-design/icons';
+import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -14,34 +14,53 @@ import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
-interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; created_at: string }
+interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean }
 interface Prefs {
   events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
-type Filter = 'all' | 'unread' | 'mentions' | 'assigned' | 'approvals' | 'system' | 'snoozed' | 'archived';
+type Filter = 'all' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
 const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
 function Centre() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
   const [snoozing, setSnoozing] = useState<string[] | null>(null);
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, page], queryFn: () => api<{ items: Notice[]; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}`), refetchInterval: 30_000 });
+  const [from, setFrom] = useState<string | null>(null);
+  const [replying, setReplying] = useState<string | null>(null);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, from, page], queryFn: () => api<{ items: Notice[]; people: Array<{ id: string; name: string }>; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}${from ? `&from=${encodeURIComponent(from)}` : ''}`), refetchInterval: 30_000 });
   const update = async (body: Record<string, unknown>, done?: string) => {
     try { await api('/api/messaging/notifications/update', { json: body }); if (done) message.success(done); setSelected([]); await refetch(); void client.invalidateQueries({ queryKey: ['notifications'] }); }
     catch (e) { message.error(errorText(e)); }
   };
   const items = data?.items ?? [];
   const open = async (n: Notice) => { if (!n.read_at) await update({ ids: [n.id], read: true }); if (n.link) navigate(n.link); };
+  const follow = async (n: Notice) => {
+    if (!n.task_id) return;
+    try { await api(`/api/tasks/${n.task_id}/follow`, { json: { follow: !n.following } }); message.success(n.following ? 'You no longer follow the task' : 'Following the task'); await refetch(); }
+    catch (e) { message.error(errorText(e)); }
+  };
+  const send = async (n: Notice) => {
+    if (!n.task_id || !reply.trim()) return;
+    setSending(true);
+    try {
+      await api(`/api/tasks/${n.task_id}/comments`, { json: { body: reply.trim() } });
+      setReply(''); setReplying(null); message.success('Comment posted');
+      if (!n.read_at) await update({ ids: [n.id], read: true });
+    } catch (e) { message.error(errorText(e)); } finally { setSending(false); }
+  };
   if (error) return <Result status="warning" title="Could not load notifications" subTitle={errorText(error)} extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
   return (
     <Card>
       <div className="ss-list-toolbar">
-        <Segmented value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
+        <Segmented className="notice-filters" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'assigned', label: 'Assigned to me' }, { value: 'mentions', label: 'Mentions' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'bookmarked', label: 'Bookmarked' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
+        {((data?.people.length ?? 0) > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch optionFilterProp="label" value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={(data?.people ?? []).map((p) => ({ value: p.id, label: p.name }))} />}
         <span className="ss-toolbar-spacer" />
         {selected.length > 0 ? (
           <Space wrap>
@@ -51,11 +70,21 @@ function Centre() {
             <Button size="small" icon={<ClockCircleOutlined />} onClick={() => setSnoozing(selected)}>Snooze</Button>
             <Button size="small" icon={<InboxOutlined />} onClick={() => void update({ ids: selected, archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
           </Space>
-        ) : filter !== 'archived' && (data?.unread ?? 0) > 0 ? <Button size="small" icon={<CheckOutlined />} onClick={() => void update({ all: true, read: true }, 'All marked as read')}>Mark all as read</Button> : null}
+        ) : filter === 'all' && !from && (data?.total ?? 0) > 0 ? (
+          <Space wrap>
+            {(data?.unread ?? 0) > 0 && <Button size="small" icon={<CheckOutlined />} onClick={() => void update({ all: true, read: true }, 'All marked as read')}>Mark all as read</Button>}
+            <Button size="small" icon={<InboxOutlined />} onClick={() => modal.confirm({ title: 'Archive all notifications?', content: 'They move to Archived, where you can bring any of them back.', okText: 'Archive all', onOk: () => update({ all: true, archived: true }, 'Archived') })}>Archive all</Button>
+          </Space>
+        ) : null}
       </div>
       <List loading={isLoading} dataSource={items} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No notifications'} /> }} renderItem={(n) => (
         <List.Item className={`notice-row ${n.read_at ? '' : 'ss-notice-unread'}`}
           actions={[
+            ...(n.task_id ? [
+              <Button key="reply" size="small" type="text" aria-expanded={replying === n.id} onClick={() => { setReplying(replying === n.id ? null : n.id); setReply(''); }}>Reply</Button>,
+              <Button key="follow" size="small" type="text" onClick={() => void follow(n)}>{n.following ? 'Unfollow' : 'Follow'}</Button>,
+            ] : []),
+            <Tooltip key="b" title={n.bookmarked_at ? 'Remove bookmark' : 'Bookmark'}><Button size="small" type="text" icon={n.bookmarked_at ? <StarFilled /> : <StarOutlined />} onClick={() => void update({ ids: [n.id], bookmarked: !n.bookmarked_at })} aria-label={n.bookmarked_at ? 'Remove bookmark' : 'Bookmark'} /></Tooltip>,
             <Tooltip key="r" title={n.read_at ? 'Mark as unread' : 'Mark as read'}><Button size="small" type="text" icon={<CheckOutlined />} onClick={() => void update({ ids: [n.id], read: !n.read_at })} aria-label={n.read_at ? 'Mark as unread' : 'Mark as read'} /></Tooltip>,
             <Tooltip key="s" title={n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? 'End snooze' : 'Snooze'}><Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => (n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? void update({ ids: [n.id], snoozedUntil: null }) : setSnoozing([n.id]))} aria-label="Snooze" /></Tooltip>,
             <Tooltip key="a" title={n.archived_at ? 'Unarchive' : 'Archive'}><Button size="small" type="text" icon={<InboxOutlined />} onClick={() => void update({ ids: [n.id], archived: !n.archived_at })} aria-label={n.archived_at ? 'Unarchive' : 'Archive'} /></Tooltip>,
@@ -64,6 +93,12 @@ function Centre() {
           <List.Item.Meta
             title={<button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{n.title}</button>}
             description={<Space size={6} wrap>{n.body ? <span>{n.body}</span> : null}<span className="msg-quiet" title={fullWhen(n.created_at)}>{fromNow(n.created_at)}</span>{n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? <Tag icon={<ClockCircleOutlined />}>Until {zoned(n.snoozed_until).format('ddd h:mm A')}</Tag> : null}</Space>} />
+          {replying === n.id && (
+            <form className="notice-reply" onSubmit={(e) => { e.preventDefault(); void send(n); }}>
+              <Input autoFocus value={reply} maxLength={5000} aria-label={`Reply: ${n.title}`} placeholder="Comment on the task" onChange={(e) => setReply(e.target.value)} />
+              <Button htmlType="submit" type="primary" loading={sending} disabled={!reply.trim()}>Post</Button>
+            </form>
+          )}
         </List.Item>
       )} />
       {(data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
@@ -123,7 +158,7 @@ export function NotificationPreferences() {
               : <Select placeholder="Not paused" className="notice-email-select" value={undefined} onChange={(hours: number) => void save({ pausedUntil: dayjs().add(hours, 'hour').toISOString() })} options={[{ value: 1, label: 'For 1 hour' }, { value: 4, label: 'For 4 hours' }, { value: 24, label: 'Until this time tomorrow' }, { value: 168, label: 'For a week' }]} />}
           </label>
         </Space>
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Urgent alerts, such as an overdue reply, still come through during quiet hours.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Urgent alerts, such as an overdue reply, still come through during quiet hours. While you are <Link to="/calendar">out of office</Link>, email and browser notifications are held too.</Typography.Paragraph>
       </Card>
       <Card title="Browser notifications" loading={isLoading}>
         {!data?.push.configured ? <Alert type="info" showIcon title="Browser notifications are not set up" description="An administrator must add the site’s notification keys." />

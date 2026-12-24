@@ -1,5 +1,6 @@
 // What an appointment needs and what follows from it: papers still outstanding, who pays, missed-visit follow-up, and the
 // link from a visit to its charge. The agency's own amounts and limits come from Scheduling rules; none is assumed.
+import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -42,7 +43,7 @@ export async function payersOn(ctx: Ctx, memberId: string, on: string): Promise<
 
 /** The appointment a note was written from, with the person's own roster line in a group. */
 export async function visitOfNote(agencyId: string, noteId: string): Promise<{ event: EventRow; entry: RosterEntry | null } | null> {
-  const [event] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and (note_id = $2 or roster @> $3::jsonb or id::text = (select appointment_id from o_note where id = $2 and agency_id = $1)) order by (note_id = $2) desc nulls last limit 1`, [agencyId, noteId, JSON.stringify([{ note_id: noteId }])]);
+  const [event] = await openTags('billing', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and (note_id = $2 or roster @> $3::jsonb or id::text = (select appointment_id from o_note where id = $2 and agency_id = $1)) order by (note_id = $2) desc nulls last limit 1`, [agencyId, noteId, JSON.stringify([{ note_id: noteId }])]));
   return event ? { event, entry: (event.roster ?? []).find((e) => e.note_id === noteId) ?? null } : null;
 }
 

@@ -133,6 +133,7 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
             <Form.Item label="Queue"><Select aria-label="Queue" allowClear placeholder="None" value={config.queueId ?? undefined} onChange={(queueId) => set({ queueId: queueId ?? null, ...(queueId ? { ownerId: null } : {}) })} showSearch={searchBox(queues.data?.records.length ?? 0)} options={(queues.data?.records ?? []).map((q) => ({ value: q.id, label: q.name }))} notFoundContent="No queues" /></Form.Item>
             {!config.queueId && <Form.Item label="Owner"><UserInput value={config.ownerId ?? undefined} onChange={(v) => set({ ownerId: (v as string | null) ?? null })} /></Form.Item>}
             <Form.Item label="Campaign"><LookupInput object="campaign" value={config.campaignId ?? undefined} onChange={(v) => set({ campaignId: (v as string | null) ?? null })} /></Form.Item>
+            {config.kind !== 'partner' && <Form.Item label="Program"><LookupInput object="program" filters={[{ field: 'status', op: 'in', value: ['active'] }]} value={config.programId ?? undefined} onChange={(v) => set({ programId: (v as string | null) ?? null })} /></Form.Item>}
           </Form>
         </Side>
         {saved && <Side title="About"><Facts items={[['Leads', saved.submissions], ['Created', formatDate(saved.created_at)], saved.approval === 'approved' && ['Approved', `${saved.approver ?? ''}, ${formatDate(saved.approved_at)}`]]} /></Side>}

@@ -18,7 +18,7 @@ export async function renewSharingForms(onlyAgency?: string): Promise<number> {
     `select c.id, c.agency_id, c.member_id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as ends, c.criteria, c.determined_by, c.collected_by, c.language, c.child_treatment from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null and coalesce(m.status, '') <> 'deceased'
       where c.deleted_at is null and c.type in ('ascmi_ab133', 'ascmi_non_ab133') and c.signed_on is not null and coalesce(c.declined, false) = false and c.revocation_signed_on is null and c.superseded_on is null and c.ended_on is null
         and c.expires_on is not null and c.expires_on between $1::date - 1 and $1::date + 31 and ($2::uuid is null or c.agency_id = $2)
-        and not exists (select 1 from o_signature_request r where r.agency_id = c.agency_id and r.payload->>'renews' = c.id::text)
+        and not exists (select 1 from o_signature_request r where r.agency_id = c.agency_id and r.keys->>'renews' = c.id::text)
         and not exists (select 1 from o_task t where t.agency_id = c.agency_id and t.source_key = 'consent_renew:' || c.id::text)`, [now(), onlyAgency ?? null]);
   let made = 0;
   for (const row of rows) {
@@ -40,7 +40,7 @@ export async function renewSharingForms(onlyAgency?: string): Promise<number> {
       const treatment = options.child_treatment.on_file ? true : row.child_treatment ?? null; const child = options.signers.find((x) => x.kind === 'member' && x.signs_too); const adult = open.find((x) => x.kind === 'helper');
       const both = treatment && child && adult ? [{ kind: 'member' as const }, { kind: 'helper' as const, contact_id: adult.contact_id as string }] : undefined;
       const sent = await sendConsents(ctx, { member_id: row.member_id, forms: [row.type], criteria, delivery, signers: both ?? [{ kind: signer.kind as 'member' | 'helper', contact_id: (signer.contact_id as string | undefined) ?? undefined }], child_treatment: treatment, language: row.language === 'spanish' ? 'spanish' : null, english_if_missing: true });
-      await query(`update o_signature_request set payload = payload || jsonb_build_object('renews', $3::text) where agency_id = $1 and id = any($2::uuid[])`, [row.agency_id, sent.requests.map((r) => r.id), row.id]);
+      await query(`update o_signature_request set keys = coalesce(keys, '{}'::jsonb) || jsonb_build_object('renews', $3::text) where agency_id = $1 and id = any($2::uuid[])`, [row.agency_id, sent.requests.map((r) => r.id), row.id]);
       made++;
     } catch (error) {
       if (!ctx) { console.error('A sharing form could not be renewed', row.id, error); continue; }

@@ -1,10 +1,13 @@
 // Parts of one message: its files with a look inside and "Save to Documents", and passing it on by email.
 // Precedents: Gmail (preview, Save to Drive), Front (Forward keeps the answer in the same conversation).
+import { useQuery } from '@tanstack/react-query';
+import '../../styles/documents-files.css';
 import type { JSONContent } from '@tiptap/core';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Spin } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
+import { zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
@@ -16,7 +19,13 @@ import { EmailEditor } from './EmailEditor';
 import { wordsOf } from './rich';
 import { CopyField, useAfterSend } from './writing';
 
-const viewable = (f: Attachment) => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime ?? '') || f.mime === 'application/pdf';
+const office = (f: Attachment) => /wordprocessingml|spreadsheetml|^text\/csv$/.test(f.mime ?? '');
+const viewable = (f: Attachment) => office(f) || /^image\/(png|jpe?g|gif|webp)$/.test(f.mime ?? '') || f.mime === 'application/pdf';
+function OfficeView({ file }: { file: Attachment }) {
+  const view = useQuery({ queryKey: ['messaging', 'file-view', file.id], queryFn: () => api<{ html: string }>(`/api/messaging/files/${file.id}/view`) });
+  if (view.error) return <p className="msg-quiet">This file cannot be previewed. Download it instead.</p>;
+  return view.data ? <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: view.data.html }} /> : <Spin />;
+}
 
 export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: boolean; onChanged: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const [shown, setShown] = useState<Attachment | null>(null); const [busy, setBusy] = useState(false);
@@ -44,7 +53,7 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
         </span>
       ))}
       <Modal title={shown?.name} open={Boolean(shown)} width={960} onCancel={() => setShown(null)} destroyOnHidden footer={shown && <><Button href={fileUrl(shown.id)} target="_blank" rel="noreferrer">Download</Button>{canSave && <Button type="primary" loading={busy} onClick={() => void file(shown)}>Save to Documents</Button>}</>}>
-        {shown && (shown.mime === 'application/pdf' ? <iframe className="msg-view-file" src={fileUrl(shown.id)} title={shown.name} /> : <img className="msg-view-image" src={fileUrl(shown.id)} alt={shown.name} />)}
+        {shown && (office(shown) ? <OfficeView file={shown} /> : shown.mime === 'application/pdf' ? <iframe className="msg-view-file" src={fileUrl(shown.id)} title={shown.name} /> : <img className="msg-view-image" src={fileUrl(shown.id)} alt={shown.name} />)}
       </Modal>
     </div>
   );
@@ -58,13 +67,14 @@ export function ForwardPanel({ detail, m, onClose, onDone }: { detail: ThreadDet
 function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { detail: ThreadDetail; m: Message; onClose: () => void; onDone: () => void; setBusy: (on: boolean) => void; may: boolean; about: boolean }) {
   const { meta } = useMeta(); const after = useAfterSend();
   const [to, setTo] = useState<Copy[]>([]); const [subject, setSubject] = useState(`Fwd: ${m.subject ?? detail.thread.subject}`); const [doc, setDoc] = useState<JSONContent | null>(null); const [files, setFiles] = useState(m.attachments.map((f) => f.id));
+  const [asFile, setAsFile] = useState(false);
   const [purpose, setPurpose] = useState<string | null>(null); const [kinds, setKinds] = useState<string[]>([]); const [why, setWhy] = useState<string[]>([]); const [bad, setBad] = useState<Record<string, string>>({});
   const options = meta.picklists.find((p) => p.key === 'disclosure_category')?.options ?? [];
   const send = async () => {
     const missing = { ...(to.length ? {} : { to: 'To is required.' }), ...(about && !purpose ? { purpose: 'Purpose is required.' } : {}), ...(about && !kinds.length ? { categories: 'Information shared is required.' } : {}) }; setBad(missing); setWhy([]); if (Object.keys(missing).length) return;
     const p = to[0]!; setBusy(true);
     try {
-      const r = await act<SendResult>('forward_message', { message_id: m.id, to: Object.fromEntries(Object.entries({ object: p.object, id: p.id, userId: p.userId, address: p.address }).filter(([, v]) => v)), subject, body: doc ? wordsOf(doc) : null, doc, file_ids: files, ...(about ? { purpose, categories: kinds } : {}) });
+      const r = await act<SendResult>('forward_message', { message_id: m.id, to: Object.fromEntries(Object.entries({ object: p.object, id: p.id, userId: p.userId, address: p.address }).filter(([, v]) => v)), subject, body: doc ? wordsOf(doc) : null, doc, file_ids: files, ...(asFile ? { as_attachment: true } : {}), ...(about ? { purpose, categories: kinds } : {}) });
       if (r.outcome === 'blocked') { setWhy(r.reasons); return; } after(r, 'email'); onDone(); onClose();
     } catch (e) { const f = e instanceof ApiError ? e.fields : []; if (f.length) setBad(Object.fromEntries(f.map((x) => [x.path, x.message]))); else setWhy([errorText(e)]); } finally { setBusy(false); }
   };
@@ -75,9 +85,28 @@ function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { deta
       <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="msg-copies"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
       <Form.Item label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Form.Item>
       <Form.Item label="Message (optional)"><EmailEditor label="Message" doc={doc} onChange={setDoc} /></Form.Item>
+      {m.channel === 'email' && <Form.Item><Checkbox checked={asFile} onChange={(e) => setAsFile(e.target.checked)}>Attach the original email as a file instead of quoting it</Checkbox></Form.Item>}
       {m.attachments.length > 0 && <Form.Item label="Files (optional)"><Checkbox.Group className="msg-stack" value={files} onChange={setFiles} options={m.attachments.map((f) => ({ value: f.id, label: `${f.name} ${fileSize(f.size)}` }))} /></Form.Item>}
       {about && <Form.Item label="Purpose" validateStatus={bad.purpose ? 'error' : undefined} help={bad.purpose}><PicklistInput picklist="disclosure_purpose" value={purpose ?? undefined} onChange={(v) => setPurpose((v as string | null) ?? null)} /></Form.Item>}
       {about && <Form.Item label="Information shared" validateStatus={bad.categories ? 'error' : undefined} help={bad.categories}><Select mode="multiple" value={kinds} onChange={setKinds} options={options.map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></Form.Item>}
     </Form>
   );
 }
+
+/** What became of a secure email, and the way to end it. */
+export function SecureLine({ m, canEdit, onChanged }: { m: Message; canEdit: boolean; onChanged: () => void }) {
+  const { modal, message } = App.useApp();
+  const [opened] = useState(() => Date.now());
+  const secure = m.meta.secure as { ends: string; withdrawn: boolean } | undefined;
+  if (!secure) return null;
+  const ended = new Date(secure.ends).getTime() < opened;
+  const end = () => modal.confirm({ title: 'Withdraw this secure email?', content: 'The link stops working at once. This cannot be undone.', okText: 'Withdraw', okButtonProps: { danger: true },
+    onOk: () => act('withdraw_secure_email', { message_id: m.id }).then(() => { void message.success('Withdrawn'); onChanged(); }).catch((e) => void message.error(errorText(e))) });
+  return (
+    <p className="msg-secure-line">
+      Sent as secure email, {secure.withdrawn ? 'withdrawn' : ended ? 'ended' : `ends ${zoned(secure.ends).format('MMM D, YYYY')}`}
+      {canEdit && !secure.withdrawn && !ended && <Button type="link" size="small" onClick={end}>Withdraw</Button>}
+    </p>
+  );
+}
+

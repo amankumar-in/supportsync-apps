@@ -175,7 +175,7 @@ defineObject({
 
 // ----- Placement requests -----
 defineObject({
-  key: 'foster_request', label: 'Placement request', plural: 'Placement requests', group: 'foster', icon: 'inbox', numberPrefix: 'PR', phi: true, hidden: true, noClone: true, route: '/foster-care/requests', dateField: 'needed_by',
+  key: 'foster_request', taggable: true, label: 'Placement request', plural: 'Placement requests', group: 'foster', icon: 'inbox', numberPrefix: 'PR', phi: true, hidden: true, noClone: true, route: '/foster-care/requests', dateField: 'needed_by',
   description: 'Children who need a home', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('status', 'Status', 'foster_request_status', { required: true, default: 'open', readOnly: true }), pick('urgency', 'Urgency', 'foster_urgency', { required: true, default: 'planned' }),
@@ -212,7 +212,7 @@ defineObject({
 
 // ----- Placements -----
 defineObject({
-  key: 'foster_placement', label: 'Placement', plural: 'Placements', group: 'foster', icon: 'home', numberPrefix: 'PL', phi: true, hidden: true, noClone: true, route: '/foster-care/placements', dateField: 'start_on',
+  key: 'foster_placement', taggable: true, label: 'Placement', plural: 'Placements', group: 'foster', icon: 'home', numberPrefix: 'PL', phi: true, hidden: true, noClone: true, route: '/foster-care/placements', dateField: 'start_on',
   description: 'Children placed in resource family homes', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), ref('request_id', 'Placement request', 'foster_request', { readOnly: true }), ref('home_id', 'Home', 'foster_home', { required: true, readOnly: true }), ref('previous_id', 'Previous placement', 'foster_placement', { readOnly: true }),
@@ -247,7 +247,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'foster_visit', label: 'Foster care visit', plural: 'Foster care visits', group: 'foster', icon: 'car', numberPrefix: 'FV', phi: true, hidden: true, noClone: true, dateField: 'start_at',
+  key: 'foster_visit', taggable: true, label: 'Foster care visit', plural: 'Foster care visits', group: 'foster', icon: 'car', numberPrefix: 'FV', phi: true, hidden: true, noClone: true, dateField: 'start_at',
   description: 'Home visits and family visits', nameTemplate: '{number}',
   fields: [
     pick('type', 'Visit type', 'foster_visit_type', { required: true }), ref('home_id', 'Home', 'foster_home'), ref('placement_id', 'Placement', 'foster_placement'), ref('member_id', 'Member', 'member'), pick('status', 'Status', 'foster_visit_status', { required: true, default: 'planned' }),
@@ -263,7 +263,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'foster_hearing', label: 'Hearing', plural: 'Hearings', group: 'foster', icon: 'bank', phi: true, hidden: true, noClone: true, dateField: 'at',
+  key: 'foster_hearing', taggable: true, label: 'Hearing', plural: 'Hearings', group: 'foster', icon: 'bank', phi: true, hidden: true, noClone: true, dateField: 'at',
   description: 'Court hearings', nameTemplate: '{type} {at}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('placement_id', 'Placement', 'foster_placement'), pick('type', 'Hearing type', 'foster_hearing_type', { required: true }), datetime('at', 'Date and time', { required: true }), text('court', 'Court'), text('department', 'Department'), text('court_case', 'Court case number'), user('worker_id', 'Social worker', { required: true, default: '$me' }),

@@ -2,7 +2,7 @@
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
-import { createTask } from '../clinical/common.js';
+import { createTask, quietCase } from '../clinical/common.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -441,7 +441,9 @@ export class Run {
     const { subject } = await this.context();
     if (!subject) return;
     const deadline = row.deadline;
-    const lines = [def.description];
+    // What a step of a restricted case is called stays inside the case: the details open with it.
+    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
+    const lines = [quiet ? named : null, def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
@@ -454,7 +456,7 @@ export class Run {
     const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const task = await createRecord(this.ctx, 'task', {
-        subject: (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
+        subject: quiet ? `Do what is due on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
         ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
@@ -954,7 +956,7 @@ export class Run {
     if (row.task_id) await this.syncTask(row, { assignee_id: userId, owner_id: userId });
     else if (this.needsTask(def)) await this.createTask(row, def);
     await this.log('step_reassigned', stepKey, { from: previous, to: userId, reason }, actorOf(ctx));
-    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: `A workflow step was given to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
+    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'A workflow step was given to you' : `A workflow step was given to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
   }
 
   async changeDueDate(ctx: Ctx, stepKey: string, dueDate: string | null, reason: string): Promise<void> {
@@ -1361,6 +1363,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
       if (!row.due_date || !row.deadline) return;
       const link = `/o/${row.subject_object}/${row.subject_id}`;
       // Notices name the step and the record number only: no member name and no health detail.
+      if (row.subject_object === 'episode' && await quietCase(row.agency_id, row.subject_id)) row.title = 'Step of a restricted case';
       const about = labelOf(row) ? ` (${labelOf(row)})` : '';
       const sent = new Set(row.reminders_sent ?? []);
       const dueLeads = (row.deadline.reminders ?? []).filter((lead) => !sent.has(lead) && today >= addCalendarDays(row.due_date!, -lead) && today <= row.due_date!);
@@ -1441,8 +1444,8 @@ async function passedUp(run: Run, row: StepRow): Promise<string[]> {
 /** After the holiday list or the working week changes, running business-day deadlines are counted again (TASK-177).
  *  Each date that moves is kept on the case's history and on the task, with both dates, and the owner is told. */
 export async function recountDeadlines(agencyId: string): Promise<number> {
-  const open = () => query<{ id: string; instance_id: string; step_key: string; title: string; owner_id: string | null; task_id: string | null; due: string | null }>(
-    `select s.id, s.instance_id, s.step_key, s.title, s.owner_id, s.task_id, to_char(s.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id
+  const open = () => query<{ id: string; instance_id: string; step_key: string; title: string; owner_id: string | null; task_id: string | null; due: string | null; subject_object: string; subject_id: string }>(
+    `select i.subject_object, i.subject_id, s.id, s.instance_id, s.step_key, s.title, s.owner_id, s.task_id, to_char(s.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id
       where s.agency_id = $1 and i.status = 'active' and s.status in ('available', 'in_progress', 'blocked') and s.deadline->>'unit' in ('business_days', 'working_days')`, [agencyId]);
   const before = await open();
   for (const instanceId of new Set(before.map((s) => s.instance_id))) {
@@ -1457,7 +1460,7 @@ export async function recountDeadlines(agencyId: string): Promise<number> {
     const words = `Deadline moved from ${step.due ?? 'no date'} to ${to ?? 'no date'} after the holiday calendar changed`;
     await query(`insert into wf_event (agency_id, instance_id, step_key, type, actor_id, actor_name, at, detail) values ($1,$2,$3,'deadline_moved',$4,$5,$6,$7)`, [agencyId, step.instance_id, step.step_key, SYSTEM_USER_ID, SYSTEM_USER_NAME, now(), JSON.stringify({ from: step.due, to })]);
     if (step.task_id) await audit({ agencyId, userId: null, userName: SYSTEM_USER_NAME, action: 'activity', object: 'task', recordId: step.task_id, recordLabel: '', summary: words });
-    if (step.owner_id) await notify(agencyId, step.owner_id, { title: `Deadline moved: ${step.title}`, body: words, link: step.task_id ? `/tasks?task=${step.task_id}` : '/tasks' });
+    if (step.owner_id) await notify(agencyId, step.owner_id, { title: step.subject_object === 'episode' && await quietCase(agencyId, step.subject_id) ? 'Deadline moved' : `Deadline moved: ${step.title}`, body: words, link: step.task_id ? `/tasks?task=${step.task_id}` : '/tasks' });
   }
   return moved;
 }

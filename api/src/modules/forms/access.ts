@@ -2,7 +2,7 @@
 // code, and locks after five wrong tries. Precedent: the signer's private link in e-signature, and Phreesia's intake link.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -31,7 +31,7 @@ export const splitToken = (given: string): { token: string; item: number | null 
 export async function linkRow(token: string): Promise<LinkRow | null> {
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw notFound('Form');
   const [row] = await query<LinkRow>(`select * from form_link where token_hash = $1`, [sha(token)]);
-  if (row) enterAgency(row.agency_id);
+  if (row) { enterAgency(row.agency_id); enterTagsBy('own link'); }
   return row ?? null;
 }
 

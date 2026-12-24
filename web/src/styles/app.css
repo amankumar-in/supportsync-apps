@@ -155,6 +155,8 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ls-on.ant-btn { background: var(--ss-selected); }
 .ls-on b { margin-inline-start: var(--ss-4); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ls-name, .ls-next { display: grid; line-height: 20px; }
+@media (min-width: 768px) { .ss-cell-primary a { white-space: nowrap; } }
+.ss-row-reveal { justify-self: start; padding: 0; border: 0; background: none; color: var(--ant-color-link); font-size: var(--ss-text-small); cursor: pointer; }
 .ls-name small, .ls-next small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); line-height: 18px; }
 .ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
 .ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }

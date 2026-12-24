@@ -1,6 +1,7 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { PROGRAM_FUNCTIONS } from './program-name.js';
+import { RESTRICTED_CARE } from './restricted-care.js';
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
 import { ownerPool } from '../db/owner.js';
@@ -18,7 +19,7 @@ const PLAIN = new Set(['form_key', 'form_name', 'language', 'signature_request_i
   'linked_object', 'linked_id', 'external_address', 'merged_into_id', 'mime', 'extension', 'sha256', 'current_version_id', 'source', 'signature_status', 'trashed_from_folder', 'consent_status', 'series_id', 'network_ref', 'source_system', 'external_id']);
 /** Which columns of a tagged record are sealed: all its texts, lists of words and JSON. Dates, numbers, links and choices are not. */
 export function sealedColumns(def: ObjectDef): SealedColumns {
-  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !f.sql && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
+  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !f.sql && !PLAIN.has(f.key) && !def.unsealed?.includes(f.key) && types.includes(f.type)).map((f) => f.key);
   return { text: of('text', 'textarea', 'richtext', 'email', 'phone', 'url'), json: [...of('json'), 'custom'], lists: of('tags') };
 }
 
@@ -109,9 +110,13 @@ async function makeTables(): Promise<void> {
   for (const make of extraSteps) await make();
   await alone(TAG_FUNCTIONS); if ((await query<{ t: string | null }>(`select to_regclass('public.o_program')::text as t`))[0]!.t) await alone(PROGRAM_FUNCTIONS);
   for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
-    const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
+    const table = tableOf(def);
+    // A column that follows another by itself, so that nobody has to keep it: a lead has a member only after it became one.
+    if (def.memberFrom !== undefined) await alone(`alter table ${table} add column if not exists member_id uuid generated always as (${def.memberFrom ? `"${def.memberFrom}"` : 'null::uuid'}) stored`);
+    await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
     await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);
   }
+  if ((await query<{ n: number }>(`select count(*)::int as n from pg_attribute where attrelid in (to_regclass('public.o_episode'), to_regclass('public.o_care_team_member')) and attname = 'sensitive_tags' and not attisdropped`))[0]!.n === 2) await alone(RESTRICTED_CARE);
   // A tool that loads only some modules has only their tables; the test of tagged records checks that the whole server has them all.
   const there = async (table: string) => (await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [table]))[0]!.t !== null;
   for (const [table, c] of Object.entries(TAG_CHILDREN)) {

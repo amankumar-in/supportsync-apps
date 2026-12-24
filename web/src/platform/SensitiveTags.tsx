@@ -9,19 +9,21 @@ import { useMeta } from '../lib/meta';
 
 interface Choices { ready: boolean; tags: Array<{ key: string; label: string; approved: boolean }> }
 
-/** Kinds about a person before there is a member. They have no plain "restricted" mark, so only a person approved for a tag can close one. */
-const alone = (object: string) => object === 'referral';
+/** Kinds that can be closed without naming a member (a referral before there is one, a group session), and where the person stands afterwards. */
+const ALONE: Record<string, string> = { referral: '/referrals', calendar_event: '/calendar' };
+/** Kinds without a plain "restricted" mark: only a person approved for a tag can close one. */
+const noMark = (object: string, fields: Array<{ key: string }> | undefined) => !fields?.some((f) => f.key === 'sensitive' || f.key === 'restricted') || ['referral', 'calendar_event', 'outreach_attempt', 'consent'].includes(object);
 /** The menu line and its dialog. Nothing for a record without a member (a referral needs none), for a kind that has no tags, and for people who cannot edit it. */
 export function useSensitiveTags(object: string, record: { id: string; memberId: unknown; tags?: unknown } | null, mayEdit = true): { items: Array<{ key: string; label: string; onClick: () => void }>; dialog: ReactNode } {
   const { object: objectOf, can } = useMeta(); const [open, setOpen] = useState(false);
-  const fits = Boolean(record && (record.memberId || alone(object)) && mayEdit && can(`${object}.edit`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
-  return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={alone(object) ? '/referrals' : `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
+  const fits = Boolean(record && (record.memberId || ALONE[object]) && mayEdit && can(`${object}.edit`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
+  return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={ALONE[object] ?? `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
 }
 
 function TagDialog({ object, id, home, has, onClose }: { object: string; id: string; home: string; has: string[]; onClose: () => void }) {
-  const { message } = App.useApp(); const go = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { message } = App.useApp(); const { object: objectOf } = useMeta(); const plain = noMark(object, objectOf(object)?.fields); const go = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['tag-choices'], queryFn: () => api<Choices>('/api/actions/get_tag_choices', { json: {} }) });
-  const mine = (q.data?.tags ?? []).filter((t) => t.approved && !has.includes(t.key)); const picked = Form.useWatch('how', form) as string | undefined; const how = mine.length ? (alone(object) ? 'add' : picked ?? 'add') : 'ask'; const none = alone(object) && !mine.length;
+  const mine = (q.data?.tags ?? []).filter((t) => t.approved && !has.includes(t.key)); const picked = Form.useWatch('how', form) as string | undefined; const how = mine.length ? (plain ? 'add' : picked ?? 'add') : 'ask'; const none = plain && !mine.length;
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
     try {
@@ -36,7 +38,7 @@ function TagDialog({ object, id, home, has, onClose }: { object: string; id: str
       {q.data && !q.data.ready && <Alert type="warning" showIcon title="Sensitive tags are not set up on this server yet. Mark the record as restricted." />}
       {q.data?.ready && none && <Alert type="info" showIcon title={has.length ? 'It has every tag that you are approved for.' : 'You are not approved for a sensitive tag. Ask the privacy officer to add one.'} />}
       {q.isLoading ? <Skeleton active /> : q.data?.ready && !none && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ how: 'add' }}>
-        {mine.length > 0 && !alone(object) && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
+        {mine.length > 0 && !plain && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
         {how === 'add' ? <>
           <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={mine.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>
           <Alert type="info" showIcon title="Only people approved for these tags can open the record, with a reason. Only the privacy officer can take a tag off." />

@@ -4,6 +4,7 @@
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
+import { openTags } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
@@ -121,6 +122,8 @@ list('consent_type', 'Consent type', [
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
   c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('part2_own', 'Member’s own permission for substance use information'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
+/** Consents that hold for the member in every program, so that nobody asks for them twice because they were signed in a restricted case. */
+const MEMBER_WIDE = new Set(['ascmi_ab133', 'ascmi_non_ab133', 'privacy_notice', 'telehealth_video', 'telehealth_audio', 'ai_assistance', 'text_messaging', 'medication_history', 'electronic_records']);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
 list('consent_signer', 'Signers', [c('member', 'Member'), c('representative', 'Parent, guardian or legal representative')], true);
@@ -262,7 +265,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'form_assignment', label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
+  key: 'form_assignment', taggable: true, unsealed: ['source_key'], label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
     pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
@@ -325,7 +328,7 @@ async function parentPlanGuard(ctx: HookContext, next: Record<string, unknown>, 
 }
 
 defineObject({
-  key: 'care_plan', label: 'Care plan', plural: 'Care plans', group: 'clinical', icon: 'profile', numberPrefix: 'CP', phi: true, stageField: 'status', dateField: 'review_due',
+  key: 'care_plan', taggable: true, unsealed: ['lineage_id'], label: 'Care plan', plural: 'Care plans', group: 'clinical', icon: 'profile', numberPrefix: 'CP', phi: true, stageField: 'status', dateField: 'review_due',
   description: 'Care plan',
   nameTemplate: '{number} v{version}',
   fields: [
@@ -372,7 +375,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_goal', label: 'Goal', plural: 'Goals', group: 'clinical', icon: 'aim', hidden: true, phi: true, stageField: 'status', dateField: 'target_date',
+  key: 'care_plan_goal', taggable: true, unsealed: ['lineage_id'], label: 'Goal', plural: 'Goals', group: 'clinical', icon: 'aim', hidden: true, phi: true, stageField: 'status', dateField: 'target_date',
   description: 'Care plan goal',
   nameField: 'goal',
   fields: [
@@ -408,7 +411,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_intervention', label: 'Action', plural: 'Actions', group: 'clinical', icon: 'check-circle', hidden: true, phi: true, stageField: 'status', dateField: 'due_date',
+  key: 'care_plan_intervention', taggable: true, unsealed: ['lineage_id'], label: 'Action', plural: 'Actions', group: 'clinical', icon: 'check-circle', hidden: true, phi: true, stageField: 'status', dateField: 'due_date',
   description: 'Care plan intervention',
   nameField: 'description',
   fields: [
@@ -452,7 +455,7 @@ async function agencyToday(ctx: HookContext): Promise<string> {
 }
 
 defineObject({
-  key: 'care_team_member', label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
+  key: 'care_team_member', taggable: true, label: 'Care team member', plural: 'Care team', group: 'clinical', icon: 'usergroup-add', hidden: true, phi: true,
   description: 'Care team',
   nameField: 'name',
   fields: [
@@ -488,7 +491,7 @@ defineObject({
 
 // Money spent for one member as part of the plan (a deposit, a bus pass). One person asks, another approves, and only then can it be marked paid.
 defineObject({
-  key: 'flex_fund', label: 'Flexible funds entry', plural: 'Flexible funds', group: 'clinical', icon: 'dollar', hidden: true, phi: true, numberPrefix: 'FF', stageField: 'status', dateField: 'requested_on', noClone: true,
+  key: 'flex_fund', taggable: true, noTagsFrom: ['receipt_id'], label: 'Flexible funds entry', plural: 'Flexible funds', group: 'clinical', icon: 'dollar', hidden: true, phi: true, numberPrefix: 'FF', stageField: 'status', dateField: 'requested_on', noClone: true,
   description: 'Flexible funds', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { required: true }), ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal'),
@@ -702,7 +705,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_event', label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
+  key: 'transition_event', taggable: true, label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
   description: 'Transitions of care',
   nameTemplate: '{number} {facility}',
   fields: [
@@ -758,7 +761,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'pregnancy', label: 'Pregnancy', plural: 'Pregnancies', group: 'clinical', icon: 'heart', numberPrefix: 'PG', phi: true, dateField: 'due_date', route: '/clinical/pregnancies',
+  key: 'pregnancy', taggable: true, label: 'Pregnancy', plural: 'Pregnancies', group: 'clinical', icon: 'heart', numberPrefix: 'PG', phi: true, dateField: 'due_date', route: '/clinical/pregnancies',
   description: 'Pregnancy and postpartum support',
   nameTemplate: '{number}',
   fields: [
@@ -788,7 +791,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_contact', label: 'Transition contact', plural: 'Transition contacts', group: 'clinical', icon: 'phone', phi: true, hidden: true, dateField: 'happened_on',
+  key: 'transition_contact', taggable: true, noTagsFrom: ['note_id'], label: 'Transition contact', plural: 'Transition contacts', group: 'clinical', icon: 'phone', phi: true, hidden: true, dateField: 'happened_on',
   description: 'Contacts and provider visits after a transition or a pregnancy',
   nameTemplate: '{purpose} {happened_on}',
   fields: [
@@ -849,7 +852,8 @@ async function signatureProof(ctx: HookContext, method: string, requestId: strin
 }
 
 defineObject({
-  key: 'consent', label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
+  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not (platform/types.ts).
+  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
   description: 'Consents, authorizations and notices',
   nameTemplate: '{number} {type}',
   fields: [
@@ -965,12 +969,13 @@ defineObject({
       const criteria = saved.criteria as { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown } | null;
       if (isAscmi(saved.type) && criteria && JSON.stringify(criteria) !== JSON.stringify(existing?.criteria ?? null)) {
         const answers = [criteria.managed_care, criteria.bh_services, criteria.ji_prerelease];
+        // The answers are about the member, so they reach a restricted case as well; nothing of it is read here.
         if (answers.every((a) => typeof a === 'boolean')) {
-          await ctx.query(
+          await openTags('follow-up', () => ctx.query(
             `update o_episode set ab133_managed_care = $3, ab133_bh_services = $4, ab133_ji_prerelease = $5, updated_at = $6
               where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and (id = $2 or ($2::uuid is null and member_id = $7))`,
             [ctx.agencyId, saved.episode_id ?? null, answers[0], answers[1], answers[2], now(), saved.member_id],
-          );
+          ));
         }
       }
       // A new ASCMI form takes effect the day it is signed; the earlier one is marked as replaced that day.

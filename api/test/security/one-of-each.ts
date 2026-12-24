@@ -2,7 +2,7 @@
 import type { FieldDef } from '../../src/platform/types.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string): Promise<{ all: Record<string, string[]>; failed: string[] }> {
+export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string | ((object: string) => string)): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
   const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = `${dayIn(sys.agency.timezone)}T12:00:00.000Z`; // The agency's day: in the evening the UTC day is already tomorrow.
   const FORMATS: Record<string, string> = { npi: '1234567893' };
@@ -12,12 +12,14 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
     if (f.type === 'user') return by; if (f.type === 'date') return today.slice(0, 10); if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
     if (f.type === 'number' || f.type === 'currency' || f.type === 'percent') return Math.max(1, f.min ?? 1); if (f.type === 'boolean') return undefined;
     if (f.type === 'picklist' || f.type === 'multipicklist') { const first = picklistFor(f.picklist!)?.[0]?.value; return f.type === 'picklist' ? first : first ? [first] : undefined; }
-    if (['text', 'textarea', 'richtext'].includes(f.type) && !f.format) return `${ofMember(object) ? mark : 'ZZTEST'} ${f.key}`.slice(0, f.maxLength ?? 200); return FORMATS[f.format ?? ''];
+    if (f.unique && f.type === 'text' && !f.format) return `zztest-${crypto.randomUUID()}`.slice(0, f.maxLength ?? 200);
+    if (['text', 'textarea', 'richtext'].includes(f.type) && !f.format) return `${ofMember(object) ? (typeof mark === 'string' ? mark : mark(object)) : 'ZZTEST'} ${f.key}`.slice(0, f.maxLength ?? 200); return FORMATS[f.format ?? ''];
   };
   const make = async (object: string, more: Record<string, unknown>, depth: number, every = false) => {
     const data: Record<string, unknown> = {}; for (const f of getObject(object).fields as FieldDef[]) {
+      // Of a member with a case, everything belongs to it.
       // What names the member or a person is always filled in, the rest only where the record needs it.
-      if (f.custom || f.type === 'autonumber' || !(every || f.required || f.type === 'user' || (f.type === 'lookup' && f.ref === 'member') || (f.searchable && !f.unique))) continue; const v = await value(object, f, depth); if (v !== undefined) data[f.key] = v; }
+      if (f.custom || f.type === 'autonumber' || !(every || f.required || f.type === 'user' || (f.type === 'lookup' && (f.ref === 'member' || (known.program && known.episode && typeof mark === 'function' && ['episode', 'program'].includes(f.ref ?? '')))) || (f.searchable && !f.unique))) continue; const v = await value(object, f, depth); if (v !== undefined) data[f.key] = v; }
     return (await createRecord(sys, object, { ...data, ...more }, { system: true, skipHooks: true })).id as string;
   };
   const one = async (object: string, depth = 0): Promise<string | undefined> => { if (known[object]) return known[object]; if (depth > 5) return undefined; known[object] = await make(object, {}, depth); return known[object]; };
@@ -39,10 +41,12 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   const [workflow] = await query<{ id: string; version: string }>(`select definition_id as id, id as version from wf_definition_version where agency_id = $1 limit 1`, [sys.agency.id]); if (workflow) Object.assign(known, { definition: workflow.id, version: workflow.version });
   // A visit kept on a device belongs to a device, which names no member.
   known.device = (await query<{ id: string }>(`insert into offline_device (agency_id, user_id, name, token_hash, created_at, last_seen_at) values ($1, $2, 'ZZTEST', $3, $4, $4) returning id`, [sys.agency.id, by, crypto.randomUUID(), today]))[0]!.id;
+  // Whoever signs in to the member website has one account of their own.
+  const reader = crypto.randomUUID(); await query(`insert into "user" (id, name, email) values ($1, 'ZZTEST reader', $2)`, [reader, `${reader}@zztest.example`]);
   for (const { t, cols } of own) {
     const fill = cols.flatMap(({ n, k, must }): Array<[string, unknown]> => {
-      if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];
-      if (!must) return []; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${mark} ${n}`]]; });
+      if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (t === 'portal_account' && n === 'user_id') return [[n, reader]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];
+      if (!must) return []; if (t === 'portal_note_hold' && n === 'reason') return [[n, 'danger']]; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${typeof mark === 'string' ? mark : 'ZZTEST'} ${n}`]]; });
     await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, fill.map(([, v]) => v)).then(([row]) => { const id = (row as { id?: unknown } | undefined)?.id; if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) known[t] ??= id; }).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
     if (t === 'video_visit' && known.video_visit) known.visit = known.video_visit; // The tables of a visit come after it.
   }

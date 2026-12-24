@@ -5,6 +5,9 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
 export interface FieldDef {
+  /** Also asked on the short form of a new record. */
+  quickAdd?: boolean;
+  offFilters?: boolean;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */
@@ -50,5 +53,5 @@ export interface Filter { field: string; op: FilterOp; value?: unknown }
 export interface FilterSet { filters: Filter[]; match?: 'and' | 'or'; within?: FilterSet[] }
 export interface Sort { field: string; dir: 'asc' | 'desc' }
 export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
-export interface ViewConfig { filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
+export interface ViewConfig { /** The view everyone starts with who has not chosen one. */ forEveryone?: boolean; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
 export interface SavedView { id: string; name: string; config: ViewConfig; /** Everyone at the agency sees it. */ shared: boolean; /** These teams see it. */ team_ids?: string[] | null; mine?: boolean; by_name?: string | null; position: number }

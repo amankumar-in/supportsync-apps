@@ -4,7 +4,7 @@
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { query, transaction } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -304,7 +304,7 @@ export async function sessionWords(ctx: Ctx, memberId: string, limit: number): P
 
 type Whose = Pick<VisitRow, 'agency_id' | 'member_id' | 'episode_id' | 'event_id'>;
 /** The holds over a session's recordings, by its member, its Episode and its day. */
-const holdsOf = async (v: Whose) => heldAbout(v.agency_id, { memberId: v.member_id, episodeId: v.episode_id, day: (await query<{ start: Date }>(`select start_at as start from o_calendar_event where id = $1 and agency_id = $2`, [v.event_id, v.agency_id]))[0]?.start ?? null });
+const holdsOf = async (v: Whose) => heldAbout(v.agency_id, { memberId: v.member_id, episodeId: v.episode_id, day: (await openTags('keeping', () => query<{ start: Date }>(`select start_at as start from o_calendar_event where id = $1 and agency_id = $2`, [v.event_id, v.agency_id])))[0]?.start ?? null });
 export type Part = 'audio' | 'transcript' | 'all';
 /** Takes the sound, the words or both away for good. That they existed, and who deleted them, stays in the log. */
 async function wipe(recordingId: string, part: Part, by: string | null, reason: string): Promise<void> {
@@ -373,17 +373,19 @@ export async function tendRecordings(): Promise<void> {
 /** How much is kept, by program and by age, and what the schedule deletes in the next 30 days. */
 export async function storage(ctx: Ctx) {
   const rules = visitSettings(ctx.agency).capture.keep; const soon = new Date(now().getTime() + 30 * 86_400_000);
-  const rows = await query<{ id: string; size: number; created_at: Date; audio: boolean; words: boolean; program: string | null; program_name: string | null; type: string | null; signed_at: Date | null; status: string | null; held: boolean }>(
-    `select r.id, r.size, r.created_at, r.audio_deleted_at is null as audio, exists (select 1 from visit_transcript t where t.recording_id = r.id) as words, coalesce(n.program_id, e.program_id, p.program_id) as program, g.name as program_name, n.type, n.signed_at, n.status,
+  const rows = await openTags('keeping', () => query<{ id: string; member_id: string | null; tagged: boolean; size: number; created_at: Date; audio: boolean; words: boolean; program: string | null; program_name: string | null; type: string | null; signed_at: Date | null; status: string | null; held: boolean }>(
+    `select r.id, v.member_id, g.record_tag is not null as tagged, r.size, r.created_at, r.audio_deleted_at is null as audio, exists (select 1 from visit_transcript t where t.recording_id = r.id) as words, coalesce(n.program_id, e.program_id, p.program_id) as program, g.name as program_name, n.type, n.signed_at, n.status,
             exists (select 1 from o_legal_hold h where h.agency_id = r.agency_id and ${active('h')} and ${covers('h', { members: 'array_remove(array[v.member_id::text], null)', episode: 'v.episode_id::text', days: 'array_remove(array[agency_day(r.agency_id, e.start_at)], null)' })}) as held
        from visit_recording r join video_visit v on v.id = r.visit_id join o_calendar_event e on e.id = v.event_id left join o_note n on n.id = v.note_id left join o_episode p on p.id = v.episode_id left join o_program g on g.id = coalesce(n.program_id, e.program_id, p.program_id)
-      where r.agency_id = $1 and r.deleted_at is null`, [ctx.agency.id]);
+      where r.agency_id = $1 and r.deleted_at is null`, [ctx.agency.id]));
+  // A total of one member's recordings would say in which restricted program that member is.
+  const alone = (r: (typeof rows)[number]) => r.tagged && new Set(rows.filter((x) => x.program === r.program).map((x) => x.member_id)).size < 2;
   const AGES: Array<[string, number]> = [['Up to 30 days', 30], ['31 to 90 days', 90], ['91 to 365 days', 365], ['More than a year', Infinity]];
   const group = (key: (r: (typeof rows)[number]) => string) => { const m = new Map<string, { label: string; count: number; bytes: number }>(); for (const r of rows) { const k = key(r); const g = m.get(k) ?? { label: k, count: 0, bytes: 0 }; g.count++; if (r.audio) g.bytes += r.size; m.set(k, g); } return [...m.values()]; };
   const due = (r: (typeof rows)[number], what: 'audio' | 'transcript') => { const d = dueAt(keepRule(rules, what, r.program, r.type), new Date(r.created_at), r.signed_at && ['signed', 'amended'].includes(String(r.status)) ? new Date(r.signed_at) : null); return Boolean(d && d <= soon); };
   const age = (r: (typeof rows)[number]) => AGES.find(([, days]) => now().getTime() - new Date(r.created_at).getTime() <= days * 86_400_000)![0];
   return {
-    count: rows.length, bytes: rows.reduce((n, r) => n + (r.audio ? r.size : 0), 0), transcripts: rows.filter((r) => r.words).length, by_program: group((r) => r.program_name ?? 'No program').sort((a, b) => b.bytes - a.bytes), by_age: AGES.flatMap(([label]) => group(age).filter((g) => g.label === label)),
+    count: rows.length, bytes: rows.reduce((n, r) => n + (r.audio ? r.size : 0), 0), transcripts: rows.filter((r) => r.words).length, by_program: group((r) => (alone(r) ? 'Restricted' : r.program_name ?? 'No program')).sort((a, b) => b.bytes - a.bytes), by_age: AGES.flatMap(([label]) => group(age).filter((g) => g.label === label)),
     due: { audio: rows.filter((r) => r.audio && !r.held && due(r, 'audio')).length, transcripts: rows.filter((r) => r.words && !r.held && due(r, 'transcript')).length }, held: rows.filter((r) => r.held).length,
   };
 }

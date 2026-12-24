@@ -1,6 +1,8 @@
 // Classes on a county invoice. How many units a class used and whether it goes on the invoice is decided on the county referral, class by class
 // (programs/county.ts, county_session), with the program's own rule for a missed class. Billing reads that decision and never makes one of its own: a claim
 // whose charges say something else does not go out until one of the two is corrected.
+import { openTags } from '../../db/scope.js';
+import { titleFor } from '../scheduling/access.js';
 import type { Ctx } from '../../lib/context.js';
 import { mine } from './access.js';
 import { count, usDay } from '../../lib/words.js';
@@ -16,15 +18,16 @@ export interface CountyClass { event_id: string; /** The referral that decides o
 /** The member's classes under a referral of this payer in the months of the claim, with what was decided for each. */
 async function classesOf(ctx: Ctx, claim: Row, from: string, to: string): Promise<CountyClass[]> {
   if (!claim.member_id || !claim.payer_id || !from || !to) return [];
-  return query<CountyClass>(
-    `select e.id::text as event_id, coalesce(s.county_id, r.id)::text as county_id, agency_day(e.agency_id, e.start_at)::text as on, e.title, x->>'attendance' as attendance, s.units::float as units, s.invoice, u.name as staff, to_char(e.start_at at time zone $6, 'HH24:MI') as at
+  const found = await openTags('billing', () => query<CountyClass & { sensitive_tags: string[] | null; kind: string }>(
+    `select e.sensitive_tags, e.kind, e.id::text as event_id, coalesce(s.county_id, r.id)::text as county_id, agency_day(e.agency_id, e.start_at)::text as on, e.title, x->>'attendance' as attendance, s.units::float as units, s.invoice, u.name as staff, to_char(e.start_at at time zone $6, 'HH24:MI') as at
        from o_calendar_event e cross join lateral jsonb_array_elements(coalesce(e.roster, '[]'::jsonb)) x left join "user" u on u.id = e.staff_id
        left join lateral (select k.units, k.invoice, c.id as county_id from county_session k join o_county_authorization c on c.id = k.county_authorization_id and c.agency_id = k.agency_id where k.agency_id = e.agency_id and k.event_id = e.id and k.member_id = $2 and c.payer_id = $3 order by k.set_at desc limit 1) s on true
        join lateral (select c.id from o_county_authorization c where c.agency_id = e.agency_id and c.member_id = $2 and c.payer_id = $3 and c.deleted_at is null and c.status in ('active', 'closed', 'superseded') and (e.program_id is null or e.program_id = c.program_id) order by (c.status = 'active') desc, c.start_date desc limit 1) r on true
       where e.agency_id = $1 and e.deleted_at is null and e.is_group is true and e.rrule is null and x->>'member_id' = $2::text and x->>'status' = 'enrolled'
         and agency_day(e.agency_id, e.start_at) between date_trunc('month', $4::date)::date and (date_trunc('month', $5::date) + interval '1 month - 1 day')::date
       order by e.start_at`,
-    [ctx.agency.id, claim.member_id, claim.payer_id, from, to, ctx.agency.timezone]);
+    [ctx.agency.id, claim.member_id, claim.payer_id, from, to, ctx.agency.timezone]));
+  return found.map(({ sensitive_tags, kind, ...x }) => ({ ...x, title: titleFor({ title: x.title, sensitive_tags, kind, member_id: String(claim.member_id), id: x.event_id }) }));
 }
 
 /** The claim that a class without a charge belongs to: the first open one that reaches its day, else the last open one of the months. A class inside the days of a claim that was already sent is not listed twice. */
@@ -64,14 +67,14 @@ export const attendanceWord = (c: CountyClass | undefined): string => (!c || CAM
 /** Classes that the county pays by unit and that have no charge yet, also missed ones. Who is in a domestic violence group is named only to people with that permission; for others they are counted. */
 export async function classesWithoutCharge(ctx: Ctx, from: string, to: string): Promise<{ classes: Row[]; classes_hidden: number }> {
   const params: unknown[] = [ctx.agency.id, from, to]; const open = mine(ctx, 'member', 's.member_id', params);
-  const all = await query<Row & { service: string }>(
-    `select s.id, s.event_id, s.on_date::text as date, s.member_id, concat_ws(', ', m.last_name, m.first_name) as member, coalesce(e.title, s.title) as title, s.units::float as units, c.service, c.program_id, c.payer_id, c.episode_id, e.staff_id, u.name as staff, x->>'attendance' as attendance
+  const all = await openTags('billing', () => query<Row & { service: string }>(
+    `select e.sensitive_tags, e.kind, s.id, s.event_id, s.on_date::text as date, s.member_id, concat_ws(', ', m.last_name, m.first_name) as member, coalesce(e.title, s.title) as title, s.units::float as units, c.service, c.program_id, c.payer_id, c.episode_id, e.staff_id, u.name as staff, x->>'attendance' as attendance
        from county_session s join o_county_authorization c on c.id = s.county_authorization_id and c.agency_id = s.agency_id join o_member m on m.id = s.member_id and m.deleted_at is null join o_calendar_event e on e.id = s.event_id and e.deleted_at is null left join "user" u on u.id = e.staff_id
        left join lateral (select r.value as x from jsonb_array_elements(coalesce(e.roster, '[]'::jsonb)) r where r.value->>'member_id' = s.member_id::text limit 1) r on true
       where s.agency_id = $1 and s.invoice is true and s.units > 0 and s.on_date between $2::date and $3::date
         and not exists (select 1 from o_service_line l where l.agency_id = s.agency_id and l.member_id = s.member_id and l.calendar_event_id = s.event_id and l.deleted_at is null and l.voided_at is null) and ${open}
-      order by s.on_date limit 500`, params);
-  const classes = ctx.can('dv.roster') ? all : all.filter((x) => !DV.includes(x.service)); return { classes: classes.map((x) => ({ ...x, attendance: attendanceWord(x as unknown as CountyClass) })), classes_hidden: all.length - classes.length };
+      order by s.on_date limit 500`, params));
+  const classes = ctx.can('dv.roster') ? all : all.filter((x) => !DV.includes(x.service)); return { classes: classes.map(({ sensitive_tags, kind, ...x }) => ({ ...x, title: titleFor({ title: x.title, sensitive_tags, kind, member_id: x.member_id, id: x.event_id }), attendance: attendanceWord(x as unknown as CountyClass) })), classes_hidden: all.length - classes.length };
 }
 
 /** The invoice each class of a member went on, for the county's evidence report: class to invoice number. */

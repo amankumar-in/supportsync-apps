@@ -1,6 +1,7 @@
 // Who can see and change what on a calendar. A person always sees their own calendar. Everyone
 // else goes through the calendar's sharing, and private events show only as "Busy" unless the
 // viewer is part of the event or may make changes on that calendar.
+import { rowOpened } from '../../platform/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { DV, isDvService } from '../programs/services-list.js';
@@ -277,7 +278,10 @@ export const outsideDetailAllowed = (agency: { settings: Record<string, unknown>
 export const neutralTitle = (row: { kind?: string | null }) => (row.kind === 'appointment' ? 'Appointment' : row.kind === 'out_of_office' ? 'Out of office' : 'Busy');
 
 /** The title for anything that leaves the calendar: notifications, emails, outside calendars. A domestic violence group is never named there. */
-export const titleOutside = (row: { kind?: string | null; title?: unknown; group_service?: unknown }): string => (isDvService(row.group_service) ? neutralTitle(row) : String(row.title ?? ''));
+export const titleOutside = (row: { kind?: string | null; title?: unknown; group_service?: unknown; sensitive_tags?: unknown }): string => (isDvService(row.group_service) || (row.sensitive_tags as string[] | null)?.length ? neutralTitle(row) : String(row.title ?? ''));
+
+/** The title of an entry in a list that counts restricted ones too (time taken, services without a charge). */
+export const titleFor = (row: Parameters<typeof titleOutside>[0] & { id?: unknown; member_id?: unknown }): string => (rowOpened(row) ? String(row.title ?? '') : neutralTitle(row));
 
 /** The title in an email to staff. An entry about a person says only what kind it is: its title may hold a name, and a mailbox is outside the product. The link opens the rest. */
 export const titleInEmail = (row: { kind?: string | null; title?: unknown; group_service?: unknown; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): string => (aboutPerson(row) ? (row.kind === 'appointment' ? 'Appointment' : 'Calendar entry') : titleOutside(row));

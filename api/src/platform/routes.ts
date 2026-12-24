@@ -243,7 +243,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object), ...(getObject(request.params.object)?.fields ?? []).filter((f) => f.seenWith && !f.sensitive && !seesField(ctx, f)).map((f) => f.key)]);
     const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
-    const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, changes: e.changes })));
+    const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, record_id: request.params.id, changes: e.changes })));
     return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };
   });
 

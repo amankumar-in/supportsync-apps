@@ -1,5 +1,6 @@
 // The board: one column per stage, or per value of any other dropdown. A card says who has it, what is next and whether it has gone quiet.
 // Dragging moves it; so does the menu on the card, which is how it works on a phone and with the keyboard. Precedents: HubSpot, Pipedrive.
+import { Presence } from './Presence';
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Avatar, Button, Dropdown, Select, Skeleton } from 'antd';
@@ -32,8 +33,8 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
       </header>
       {fields.map((f) => (record[f.key] === null || record[f.key] === undefined || record[f.key] === '' ? null : <div key={f.key} className="bd-fact">{f.type === 'currency' ? formatDollars(record[f.key]) : <FieldValue field={f} record={record} compact />}</div>))}
       <footer>
-        <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts ? 'Nothing planned' : ''}</span>
-        {owner && <Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar>}
+        <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts && def.key !== 'task' ? 'Nothing planned' : ''}</span>
+        {owner && <Presence userId={owner.id}><Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar></Presence>}
       </footer>
       {facts?.late && <p className="bd-quiet"><Icon name="late" />First response is late</p>}
       {facts?.stale && !facts.late && <p className="bd-quiet"><Icon name="late" />No activity for {facts.quiet_days} days</p>}
@@ -51,7 +52,7 @@ function Column({ option, count, money, folded, onFold, children }: { option: Pi
   );
 }
 
-export function BoardView({ def, params, boardField, onBoardField }: { def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void }) {
+export function BoardView({ def, params, boardField, onBoardField, fields: onCards }: { def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void; /** The fields the person chose for the cards; left out, the list's first ones. */ fields?: string[] }) {
   const { picklist, can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const canEdit = can(`${def.key}.edit`); const store = `ss-board:${def.key}`;
   const [folded, setFolded] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '[]') as string[]; } catch { return []; } });
   const fold = (value: string) => { const next = folded.includes(value) ? folded.filter((x) => x !== value) : [...folded, value]; setFolded(next); localStorage.setItem(store, JSON.stringify(next)); };
@@ -69,7 +70,7 @@ export function BoardView({ def, params, boardField, onBoardField }: { def: Obje
     save.mutate({ id: record.id, values: { [boardField]: to.value } }, { onSuccess: () => message.success(`Moved to ${to.label}`), onError: (e) => message.error(e instanceof Error ? e.message : 'Could not move the record.') });
   };
   const amount = def.fields.find((f) => f.type === 'currency'); const chance = def.fields.find((f) => f.key === 'probability');
-  const cardFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, 3);
+  const cardFields = (onCards ?? def.listColumns).map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, onCards ? 6 : 3);
   const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && (picklist(f.picklist)?.options.length ?? 0) <= 20);
   const bar = (
     <div className="bd-bar">

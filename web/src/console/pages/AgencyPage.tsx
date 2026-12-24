@@ -27,7 +27,7 @@ import { toneOf } from '../../ui/tone';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
-  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
+  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
   counts: { staff: number; members: number; claims: number };
@@ -108,6 +108,8 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
               { key: 'b', label: 'Business associate agreement', children: signed(d.info.baaReference, a.baaSignedOn) }, { key: 'x', label: 'Its exhibits', children: a.baaExhibits ?? 'Not recorded' },
               { key: 's', label: 'Services agreement', children: signed(a.servicesReference, a.servicesSignedOn) }, { key: 'p', label: 'Service organization clause (42 CFR Part 2)', children: signed(a.part2Reference, a.part2SignedOn) },
+              { key: 'tv', label: 'Texting vendor agreement', children: a.textVendorSignedOn ? formatDate(a.textVendorSignedOn) : 'Not recorded' }, { key: 'tr', label: 'Texting number registered', children: a.textRegisteredOn ? formatDate(a.textRegisteredOn) : 'Not recorded' },
+              { key: 'tl', label: 'Legal review of texting', children: a.textReviewedOn ? formatDate(a.textReviewedOn) : 'Not recorded' }, { key: 'ev', label: 'Email vendor agreement', children: a.emailVendorSignedOn ? formatDate(a.emailVendorSignedOn) : 'Not recorded' },
             ]} />
           </Section>
         </Col>
@@ -142,6 +144,10 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             <Form.Item name="servicesSignedOn" label="Services agreement date signed"><DayInput /></Form.Item>
             <Form.Item name="part2Reference" label="Service organization clause reference (42 CFR Part 2)" extra="Needed before the agency can use Part 2 mode with real records."><Input maxLength={200} /></Form.Item>
             <Form.Item name="part2SignedOn" label="Service organization clause date signed"><DayInput /></Form.Item>
+            <Form.Item name="textVendorSignedOn" label="Texting vendor agreement date signed" extra="With a business associate agreement."><DayInput /></Form.Item>
+            <Form.Item name="textRegisteredOn" label="Texting number registration date"><DayInput /></Form.Item>
+            <Form.Item name="textReviewedOn" label="Legal review of texting date"><DayInput /></Form.Item>
+            <Form.Item name="emailVendorSignedOn" label="Email vendor agreement date signed" extra="With a business associate agreement."><DayInput /></Form.Item>
             <Form.Item name="reason" label="Reason for the change" rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
           </>}
           {dialog === 'status' && <Form.Item name="status" label="Status" required extra="Suspended: members’ records, consent, records requests and export keep working. Read-only: everything can be read. Closed: nobody can open the agency."><Select options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} /></Form.Item>}

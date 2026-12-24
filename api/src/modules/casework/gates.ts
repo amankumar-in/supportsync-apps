@@ -45,13 +45,7 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
   if (rules.type === 'cs' && !String(episode.qualification ?? '').trim()) gap('qualification', 'the evidence that the member qualifies for this service is not recorded');
   if (rules.type === 'ccm' && !episode.exclusion_screened_on) gap('exclusion', 'the check for another care management program is not recorded');
   if (rules.agreement && !hasAgreed(episode)) gap('agreement', `the member’s agreement to take part in ${rules.name} is not recorded`);
-  // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
-  // optional for ECM, but the choice must be on file before services start.
-  if (rules.ascmi) {
-    const consent = await query<{ status: string }>(
-      `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]);
-    if (!consent.length) gap('consent', 'no ASCMI consent or recorded refusal is on file');
-  }
+  // Sharing consent (ASCMI) is optional for ECM and nothing waits for it: a task keeps the question (casework/engine.ts).
   // Eligibility: the latest answer that speaks for the enrollment date. Medi-Cal coverage runs by the month, so a check
   // made afterwards for that same month counts (a check run the evening after the visit, for example); otherwise the
   // answer must be from the 30 days before. Days are the agency's own, so a check at 5 PM Pacific is today's check.
@@ -65,7 +59,7 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
     else if (new Date(`${on}T12:00:00Z`).getTime() - new Date(`${latest.run_at}T12:00:00Z`).getTime() > 30 * 86_400_000) gap('coverage', `coverage was last checked on ${latest.run_at}, more than 30 days before`);
   }
   // DHCS starts the benefit at the first billable service, never at outreach or on the day someone moves the stage.
-  if (rules.firstService && !episode.benefit_start) gap('service', 'no ECM service is signed yet (the first one sets the enrollment date; if it was recorded in another system, enter the benefit start date)');
+  if (rules.firstService && !episode.benefit_start && !episode.benefit_start_suggested) gap('service', 'no ECM service is signed yet (the first one sets the enrollment date; if it was recorded in another system, enter the benefit start date)');
   // A Community Supports service starts with the plan's approval, which gives its dates and units.
   if (rules.authorization) {
     const approved = await query(`select 1 from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('approved', 'partial') and coalesce(type, '') <> 'outreach' and (episode_id = $3 or (episode_id is null and program_id = $4)) and (end_date is null or end_date >= $5::date) limit 1`, [agencyId, memberId, episode.id ?? null, episode.program_id ?? null, on]);

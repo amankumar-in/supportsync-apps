@@ -8,8 +8,8 @@ import { memberReach } from '../members/contact-use.js';
 import { readsMessages } from '../portal/reads-messages.js';
 import type { MergeData, RecipientKind, SendInput } from './rules.js';
 
-export type PersonObject = 'member' | 'member_contact' | 'contact' | 'lead';
-export const PERSON_OBJECTS: PersonObject[] = ['member', 'member_contact', 'contact', 'lead'];
+export type PersonObject = 'member' | 'member_contact' | 'contact' | 'lead' | 'care_team_member';
+export const PERSON_OBJECTS: PersonObject[] = ['member', 'member_contact', 'contact', 'lead', 'care_team_member'];
 export const kindOf = (object: string): RecipientKind => (object === 'member' ? 'member' : object === 'member_contact' ? 'helper' : object === 'contact' ? 'contact' : object === 'lead' ? 'lead' : 'unknown');
 
 export interface Person {
@@ -42,6 +42,14 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: (m.safe_phone as string | null) ?? null, unsafeToText: m.unsafe_to_text === true, discreet: m.discreet_notices === true || m.safety_hold === true, staffAssisted: m.staff_assisted === true, noticesOff: Array.isArray(m.notices_off) ? (m.notices_off as string[]) : [], careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
   }
+  // A professional on a care team, outside the agency: written to about the member, never treated as the member (MEMB-168).
+  if (object === 'care_team_member') {
+    const [t] = await query<{ name: string; email: string | null; phone: string | null }>(`select name, email, phone from o_care_team_member where agency_id = $1 and id = $2 and deleted_at is null and kind = 'outside'`, [agencyId, id]);
+    if (!t) return null;
+    const [firstName = '', ...rest] = t.name.split(' ');
+    return { object: 'care_team_member', id, kind: 'contact', name: t.name, firstName, lastName: rest.join(' '), preferredName: null, phone: t.phone, email: t.email, language: null, okText: false, okEmail: true,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: null, helper: null };
+  }
   if (object === 'member_contact') {
     const [h] = await query<Record<string, unknown>>(
       `select h.id, h.first_name, h.last_name, h.phone, h.email, h.language, h.may_receive_messages, h.valid_from, h.valid_until, h.revoked_on, h.member_id, ${part2ModeSql('h.agency_id')} as part2,
@@ -69,7 +77,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     };
   }
   if (object === 'lead') {
-    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id, ${part2ModeSql('o_lead.agency_id')} as part2 from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id, (sensitive_tags is not null or ${part2ModeSql('o_lead.agency_id')}) as part2 from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!l) return null;
     return {
       object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
@@ -98,14 +106,14 @@ export async function addressState(agencyId: string, channel: string, address: s
   return { verified: verified.length > 0, optedOut: out.length > 0, sharedWith: Math.max(0, shared.length - 1) };
 }
 
-/** Everyone whose record carries this phone number or email (a phone is often shared by a household). */
+/** Everyone whose record carries this phone number or email (a phone is often shared by a household). Not a restricted lead: a message from its number arrives as one from an unknown number, or in the conversation that is there. */
 export async function peopleOnAddress(agencyId: string, channel: 'sms' | 'email', address: string): Promise<Array<{ object: PersonObject; id: string; name: string; member_id: string | null }>> {
   const sms = channel === 'sms';
   return query(
     `select 'member' as object, id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) as name, id as member_id from o_member where agency_id = $1 and deleted_at is null and ${sms ? '(phone = $2 or phone_alt = $2)' : 'lower(email) = $2'}
      union all select 'member_contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), member_id from o_member_contact where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}
      union all select 'contact', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_contact where agency_id = $1 and deleted_at is null and ${sms ? '(mobile = $2 or phone = $2)' : 'lower(email) = $2'}
-     union all select 'lead', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_lead where agency_id = $1 and deleted_at is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}`,
+     union all select 'lead', id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')), null from o_lead where agency_id = $1 and deleted_at is null and sensitive_tags is null and ${sms ? 'phone = $2' : 'lower(email) = $2'}`,
     [agencyId, address]);
 }
 

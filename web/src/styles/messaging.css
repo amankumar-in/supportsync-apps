@@ -384,3 +384,20 @@
 .msg-size-small { font-size: var(--ant-font-size-sm); }
 .msg-size-large { font-size: var(--ant-font-size-lg); }
 .msg-size-x-large { font-size: var(--ant-font-size-xl); }
+
+.msg-secure { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; }
+.msg-secure > .ant-input { flex: 1 1 12em; width: auto; }
+.msg-secure p { margin: 0; flex-basis: 100%; color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); }
+/* Inside the message, so it takes the message's own color. */
+.msg-secure-line { margin: 4px 0 0; font-size: var(--ant-font-size-sm); }
+.msg-secure-line .ant-btn-link { color: inherit; text-decoration: underline; }
+
+.msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+.msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ss-space-4); padding-block-end: var(--ss-space-2); }
+.msg-inbox-solo { display: flex; flex-direction: column; }
+.notice-from { min-width: var(--ss-menu); }
+.notice-reply { display: flex; gap: var(--ss-8); flex-basis: 100%; order: 1; }
+.notice-filters { max-width: 100%; overflow-x: auto; }
+.notice-row .ant-list-item-action { display: flex; flex-wrap: wrap; row-gap: var(--ss-4); max-width: 100%; margin-inline-start: 0; }
+.notice-row { flex-wrap: wrap; }
+@media (max-width: 600px) { .notice-row.ant-list-item .ant-list-item-action { flex-basis: 100%; } .notice-row.ant-list-item .ant-list-item-action > li { padding-inline: 0; } .notice-row.ant-list-item .ant-list-item-action-split { display: none; } .notice-row.ant-list-item .ant-list-item-action .ant-btn-text { padding-inline: var(--ss-8); } }

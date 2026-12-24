@@ -1,8 +1,10 @@
 // A task the software makes always has a due date and a person. When the work has no deadline of its own (or one that is
 // not confirmed with the plan), the due date is the agency's own target for that priority, counted in its business days
 // and labeled as such, so it is never mistaken for a rule. A person's own task is left as they wrote it.
+import { fieldError } from '../../platform/actions.js';
+import { closedLink } from './access.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -47,16 +49,58 @@ export const NOT_PUBLISHED = 'Due date not published';
 /** A task of a deadline nobody confirmed carries an agency target, and says that the deadline itself is unverified (TASK-131). */
 export const UNVERIFIED = 'Deadline unverified';
 
-/** Fills the due date and the person on a task as it is saved. */
+const CARE = ['member_id', 'assignee_id', 'backup_assignee_id', 'due_date', 'queue_id'];
+
+/** Who stands in on a task about a member: the case's backup, the person's supervisor, the case's supervisor or care manager, then a supervisor. Never the person it is assigned to, and never one who cannot open what the task is about. */
+export async function backupFor(q: Query, agencyId: string, t: { assignee: unknown; episode_id?: unknown; member_id?: unknown; links?: Record<string, unknown> }): Promise<string | null> {
+  const found = await openTags('follow-up', () => q<{ user_id: string }>(
+    `select p.user_id from (
+        select 1 as n, e.backup_care_manager_id as user_id from o_episode e where e.agency_id = $1 and e.id = $3::uuid
+        union all select 2, e.backup_care_manager_id from o_episode e where e.agency_id = $1 and e.member_id = $4::uuid and e.deleted_at is null and e.stage <> 'closed'
+        union all select 3, m.backup_care_manager_id from o_member m where m.agency_id = $1 and m.id = $4::uuid
+        union all select 3, a.supervisor_user_id from staff_account a where a.agency_id = $1 and a.user_id = $2::text
+        union all select 4, e.supervisor_id from o_episode e where e.agency_id = $1 and e.id = $3::uuid
+        union all select 5, m.care_manager_id from o_member m where m.agency_id = $1 and m.id = $4::uuid
+        union all select 6, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'supervisor'
+        union all select 7, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'agency_admin') p
+      join membership s on s.agency_id = $1 and s.user_id = p.user_id and s.status = 'active' where p.user_id is distinct from $2::text order by p.n, p.user_id limit 12`,
+    [agencyId, t.assignee ?? null, t.episode_id ?? null, t.member_id ?? null]));
+  for (const person of found) if (!(await closedLink(agencyId, person.user_id, t.links ?? { member_id: t.member_id, episode_id: t.episode_id }))) return person.user_id;
+  return null;
+}
+
+/** Fills the due date and the person on a task as it is saved, and keeps a care task from belonging to nobody. */
 export async function taskDefaults(ctx: { agencyId: string; system?: boolean; query: Query }, next: Record<string, unknown>, existing: RecordRow | null): Promise<void> {
   const value = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]) ?? null;
   if (next.due_date && String(next.due_date).slice(0, 10) !== String(existing?.due_date ?? '').slice(0, 10) && next.due_date_basis === undefined) next.due_date_basis = null;
-  if (!ctx.system || value('source') === 'person' || ['done', 'cancelled'].includes(String(value('status')))) return;
-  if (!value('due_date') && value('due_date_basis') !== NOT_PUBLISHED) {
-    const target = await targetDate(ctx.query, ctx.agencyId, value('priority'));
-    Object.assign(next, target, value('due_date_basis') === UNVERIFIED ? { due_date_basis: `${UNVERIFIED}. ${target.due_date_basis}` } : {});
+  if (['done', 'cancelled'].includes(String(value('status')))) return;
+  // What the product makes itself gets an agency target date and a person.
+  if (ctx.system && value('source') !== 'person') {
+    if (!value('due_date') && value('due_date_basis') !== NOT_PUBLISHED) {
+      const target = await targetDate(ctx.query, ctx.agencyId, value('priority'));
+      Object.assign(next, target, value('due_date_basis') === UNVERIFIED ? { due_date_basis: `${UNVERIFIED}. ${target.due_date_basis}` } : {});
+    }
+    if (!value('assignee_id') && !value('queue_id')) next.assignee_id = await personFor(ctx.query, ctx.agencyId, { episode_id: value('episode_id'), member_id: value('member_id'), referral_id: value('referral_id') });
   }
-  if (!value('assignee_id') && !value('queue_id')) next.assignee_id = await personFor(ctx.query, ctx.agencyId, { episode_id: value('episode_id'), member_id: value('member_id'), referral_id: value('referral_id') });
+  // A care task has an owner, a backup and a due date (TASK-181). What a new or older task lacks is filled in, so that a
+  // one-line way of adding a task keeps working; what is there cannot be taken away. A task waiting in a queue has no owner yet.
+  if (!value('member_id') || (existing && !CARE.some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? '')))) return;
+  const who = { episode_id: value('episode_id'), member_id: value('member_id') };
+  const removed = (key: string) => key in next && !next[key] && Boolean(existing?.[key]);
+  const queued = () => Boolean(value('queue_id')) && !value('assignee_id');
+  if (!ctx.system) {
+    const taken = ([['assignee_id', 'an owner'], ['backup_assignee_id', 'a backup'], ['due_date', 'a due date']] as const).filter(([key]) => removed(key) && !(key !== 'due_date' && queued()));
+    if (taken.length) throw fieldError(taken[0]![0], `A task about a member needs ${taken.map((t) => t[1]).join(' and ')}.`);
+  }
+  if (!value('due_date') && value('due_date_basis') !== NOT_PUBLISHED) Object.assign(next, await targetDate(ctx.query, ctx.agencyId, value('priority')));
+  if (queued()) return;
+  const links = { ...(existing ?? {}), ...next };
+  if (!value('assignee_id')) {
+    const owner = await personFor(ctx.query, ctx.agencyId, who);
+    if (owner && !(await closedLink(ctx.agencyId, owner, links))) next.assignee_id = owner;
+  }
+  // A backup who becomes the owner no longer stands in.
+  if (!value('backup_assignee_id') || value('backup_assignee_id') === value('assignee_id')) next.backup_assignee_id = await backupFor(ctx.query, ctx.agencyId, { assignee: value('assignee_id'), ...who, links });
 }
 
 /** Open tasks made before this rule: each gets the agency target counted from today, and a person. Spread over a few passes. */

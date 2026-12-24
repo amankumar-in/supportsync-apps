@@ -143,5 +143,5 @@ onRequestCompleted(async (ctx, request) => {
 onRequestDeclined(async (ctx, request) => {
   if (!ours(request)) return;
   await sysUpdate(ctx, 'form_response', String(request.related_id), { signature_status: 'declined' });
-  await createTask(ctx, { subject: `Follow up: the signature was declined (${tr(String(request.title))})`, assignee_id: request.owner_id as string | null, member_id: request.member_id as string | null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${String(request.related_id)}:declined` });
+  await createTask(ctx, { subject: `Follow up: the signature was declined (${tr(String(request.title))})`, assignee_id: request.owner_id as string | null, member_id: request.member_id as string | null, episode_id: request.episode_id as string | null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${String(request.related_id)}:declined`, words: true });
 });
