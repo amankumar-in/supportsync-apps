@@ -25,6 +25,7 @@ export async function planFormRoutes(app: FastifyInstance) {
       lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await (await import('../modules/casework/auth-actions.js')).resendUnopened(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       import('../modules/clinical/assessment-tasks.js').then((m) => m.syncAllAssessmentTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Assessment task check failed'));
+      import('../modules/clinical/documentation-rules.js').then((m) => m.documentationTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Documentation rule check failed'));
       import('../modules/clinical/measures.js').then((m) => m.runMeasures()).catch((e: Error) => app.log.error({ error: e.message }, 'Assigned measure check failed'));
     };
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();

@@ -172,7 +172,7 @@ export async function canDiscloseMany(ctx: Ctx, request: Omit<DiscloseRequest, '
  */
 export async function logDisclosure(ctx: Ctx, input: {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null; outOfState?: boolean;
-  purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; documentRef?: string | null; referralOutId?: string | null;
+  purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; routeId?: string | null; documentRef?: string | null; referralOutId?: string | null;
   requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null; /** The information already left: it is recorded as it was, also without a legal basis. Only a log entry by hand may say this. */ happened?: boolean;
 }): Promise<{ disclosure: RecordRow; decisions: ShareDecision[] }> {
   assertCan(ctx, 'disclosure.create');
@@ -199,7 +199,7 @@ export async function logDisclosure(ctx: Ctx, input: {
   if (!lawful && !input.happened) needPart2Notice(input.categories, consentId, input.part2Notice);
   const disclosure = await writeDisclosure(ctx, {
     memberId: input.memberId, episodeId: input.episodeId, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, careTeamMemberId: input.careTeamMemberId, recipientState: input.recipientState, outOfState: input.outOfState,
-    purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,
+    purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, routeId: input.routeId, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,
     basisDetail: lawful ? `Required by law: ${input.requiredByLaw!.trim()}` : check.decisions.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), checkResult: check.decisions, part2Notice: !lawful && input.categories.includes('sud_part2') && input.part2Notice === true, by: personId(ctx), at: input.at,
   });
   return { disclosure, decisions: check.decisions };
@@ -210,7 +210,7 @@ export async function disclosureAccounting(ctx: Ctx, memberId: string, from?: st
   assertCan(ctx, 'disclosure.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<Row>(
-    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_state, d.recipient_address, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.files, d.legal_basis, d.consent_id, d.basis_detail, d.part2_notice, d.voided, u.name as disclosed_by_name, d.correction, d.suspended_until::text as suspended_until,
+    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_state, d.recipient_address, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.files, d.legal_basis, d.consent_id, d.basis_detail, d.part2_notice, d.voided, d.delivery, d.delivery_on::text as delivery_on, u.name as disclosed_by_name, d.correction, d.suspended_until::text as suspended_until,
             (select x.number from o_disclosure x where x.id = d.corrects_id) as corrects, (select x.number from o_disclosure x where x.agency_id = d.agency_id and x.corrects_id = d.id and x.deleted_at is null limit 1) as corrected_by
        from o_disclosure d left join "user" u on u.id = d.disclosed_by
       where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ($3::date is null or agency_day($1, d.disclosed_at) >= $3::date) and ($4::date is null or agency_day($1, d.disclosed_at) <= $4::date)

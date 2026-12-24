@@ -41,7 +41,7 @@ export const checkSharing = (question: ShareQuestion) => cPost<ShareCheck>('/dis
 
 export interface DisclosureRow {
   id: string; number: string | null; disclosed_at: string; recipient_name: string; purpose: string; purpose_detail: string | null; categories: string[] | null; description: string;
-  route: string | null; legal_basis: string; basis_detail: string | null; disclosed_by_name: string | null; correction: string | null; consent_id: string | null; voided: boolean | null; corrects: string | null; corrected_by: string | null; suspended_until: string | null;
+  route: string | null; delivery?: 'waiting' | 'received' | 'failed' | null; delivery_on?: string | null; legal_basis: string; basis_detail: string | null; disclosed_by_name: string | null; correction: string | null; consent_id: string | null; voided: boolean | null; corrects: string | null; corrected_by: string | null; suspended_until: string | null;
 }
 export function useDisclosures(memberId: string | undefined, from?: string | null, to?: string | null) {
   const query = [from ? `from=${from}` : '', to ? `to=${to}` : ''].filter(Boolean).join('&');

@@ -6,7 +6,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { logFailure } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { systemCtx } from '../workflow/store.js';
 
@@ -27,6 +27,21 @@ export async function electronicProblem(ctx: Ctx, organizationId: string | null 
   if (!organizationId) return 'Choose the organization from your organizations: referrals are sent electronically only to one with an agreement on file.';
   const a = await agreementOf(ctx.agency.id, organizationId, today); if (a.state === 'current') return null;
   return `${a.state === 'expired' ? `The agreement with this organization ended${a.expires_on ? ` on ${usDay(a.expires_on)}` : ''}.` : 'No agreement with this organization is on file.'} Member information can’t be sent electronically. Refer by phone or in person, or add the agreement.`;
+}
+/** The confirmed address or number something about a member goes to, or the field that is wrong. Phone, in person and "other" need none. */
+export async function confirmedRoute(ctx: Ctx, i: { organizationId?: string | null; route: string; routeId?: string | null }): Promise<string | null> {
+  if (ELECTRONIC.has(i.route)) {
+    if (!i.organizationId) throw fieldError('organization_id', 'Organization is required to send electronically: the agreement and the confirmed address are kept with it.');
+    const a = await agreementOf(ctx.agency.id, i.organizationId, agencyToday(ctx));
+    if (a.state !== 'current') throw fieldError('route', `${a.state === 'expired' ? `The agreement with this organization ended${a.expires_on ? ` on ${usDay(a.expires_on)}` : ''}.` : 'No agreement with this organization is on file.'} Choose another submission method, or add the agreement.`);
+  }
+  const kinds = ROUTE_OF[i.route]; if (!kinds) return null;
+  const routes = i.organizationId ? (await routesOf(ctx.agency.id, i.organizationId)).filter((x) => kinds.includes(x.kind)) : [];
+  // A letter by mail to a person or an office without a record goes to the address on its envelope.
+  if (!i.organizationId) return null;
+  const one = i.routeId ? routes.find((x) => x.id === i.routeId) : routes.length === 1 ? routes[0] : null;
+  if (!one) throw fieldError(routes.length ? 'route_id' : 'route', routes.length ? 'Confirmed address or number is required.' : 'No confirmed address or number of this kind is on file for this organization. Add it under Referral routes on the organization.');
+  return one.id;
 }
 export interface RouteRow { id: string; kind: string; value: string; contact_id: string | null; confirmed_on: string; confirmed_with: string }
 export const routesOf = (agencyId: string, organizationId: string) => query<RouteRow>(`select id, kind, value, contact_id, confirmed_on::text, confirmed_with from o_partner_route where agency_id = $1 and organization_id = $2 and deleted_at is null and status = 'active' order by confirmed_on desc`, [agencyId, organizationId]);

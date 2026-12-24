@@ -7,6 +7,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatClock, formatDateTime } from '../../../lib/format';
 import { useWayBack } from '../../../lib/way-back';
+import { api } from '../../../lib/api';
+import type { RecordRow } from '../../../lib/types';
+import { OwnFields } from '../OwnFields';
 import { useMeta } from '../../../lib/meta';
 import { UserInput } from '../../../platform/FieldInput';
 import { DocumentEditor } from '../../../ui/document/Editor';
@@ -148,7 +151,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
           onComment={can('care_plan.view') && (edit || !view.can.edit) ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
           head={<PlanHead view={view} />} foot={<ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot view={view} run={run} asked={signature} onAsk={() => setAskSign(true)} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => setSignOpen(true)} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>}
           about={<PlanNext view={view} blockers={blockers} soon={soon} asks={proposals.asks} />}
-          rest={<PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} onSend={() => setAsking('summary')} />}
+          rest={<><OwnFields object="care_plan" record={plan as unknown as RecordRow} onSave={edit ? async (patch) => { if (!(await run(() => api(`/api/o/care_plan/${plan.id}`, { method: 'PATCH', json: patch }), 'Fields saved'))) throw new Error('Not saved'); } : undefined} /><PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} onSend={() => setAsking('summary')} /></>}
         />
       </PlanToolsContext>
 

@@ -1,13 +1,16 @@
-// Documentation that is due: unsigned and aging notes, assessments due and care plan reviews due.
-import { Card, Segmented, Skeleton, Tag } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+// Documentation that is due, one list at a time: notes to sign, assessments, care plans, what a health plan asks for, and visits nobody wrote a note for.
+// Precedent: Epic In Basket's chart completion and Credible's overdue documentation list.
+import { Segmented, Select, Skeleton } from 'antd';
 import { lazy, Suspense, useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useClinical } from '../api';
-import { Blank, Loadable, MemberLink, NoDueDate, PickTag, type UndatedCase } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+import { LeftOut } from '../../../platform/LeftOut';
+import { Status, type Tone } from '../../../ui/Page';
+import { useClinical } from '../api';
+import { StartFormModal } from '../forms/StartForm';
+import { Loadable, MemberLink, NoDueDate, usePickLabel, type UndatedCase } from '../shared';
 
 const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
 
@@ -16,125 +19,94 @@ interface UnsignedNote { id: string; number: string; type: string; status: strin
 interface UnsignedView { scope: string; signDueHours: number; counts: Record<string, number>; byAuthor: Array<{ author_id: string; author_name: string | null; drafts: number; overdue: number; pending_cosign: number; oldest_cosign_days: number | null; average_days: number | null; signed: number }>; notes: UnsignedNote[] }
 interface DueItem { episode_id: string | null; episode_number: string | null; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue?: boolean; response_id?: string | null; why?: string; authorization_id?: string | null }
 interface ReviewsDue { today: string; reviews: Array<{ id: string; number: string; version: number; review_due: string; member_id: string; first_name: string | null; last_name: string | null; care_manager_name: string | null; overdue: boolean }>; plansDue: Array<{ episode_id: string; episode_number: string; member_id: string; first_name: string | null; last_name: string | null; care_plan_due: string; overdue: boolean }>; undated: UndatedCase[] }
+/** A document asked for by a confirmed rule of a health plan or program. */
+interface Owed { kind: string; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string; owner_id?: string | null; what?: string; episode_id?: string; form_id?: string | null; waiting_id?: string | null }
+type Scope = 'mine' | 'team' | 'all'; type View = 'notes' | 'authors' | 'assessments' | 'plans' | 'rules' | 'visits';
 
 const name = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
-const BUCKETS: Array<{ key: string; label: string; tone?: 'good' | 'warn' | 'bad' }> = [
-  { key: 'not_due', label: 'Not due' }, { key: 'due_soon', label: 'Due within 24 hours', tone: 'warn' }, { key: 'overdue', label: 'Overdue', tone: 'bad' },
-  { key: 'overdue_7_days', label: 'Overdue 7+ days', tone: 'bad' }, { key: 'overdue_30_days', label: 'Overdue 30+ days', tone: 'bad' },
-  { key: 'pending_cosign', label: 'Pending co-signature' }, { key: 'returned', label: 'Returned', tone: 'warn' },
-];
-const KIND: Record<string, string> = { initial: 'Initial assessment', reassessment: 'Reassessment', in_progress: 'In progress' };
+const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+const BUCKETS = [{ value: 'due_soon', label: 'Due within 24 hours' }, { value: 'overdue', label: 'Overdue' }, { value: 'overdue_7_days', label: 'Overdue 7+ days' }, { value: 'overdue_30_days', label: 'Overdue 30+ days' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'returned', label: 'Returned' }, { value: 'not_due', label: 'Not due' }];
+const KIND: Record<string, string> = { initial: 'Initial assessment', reassessment: 'Reassessment', in_progress: 'Assessment in progress', time_point: 'Time point' };
 
-function agingTag(note: UnsignedNote) {
-  if (note.status === 'pending_cosign') return <Tag color={note.days_waiting_for_cosign !== null && note.days_waiting_for_cosign >= 3 ? 'gold' : undefined} variant="outlined">Pending co-signature: {note.cosigner_name ?? 'unassigned'}{note.days_waiting_for_cosign ? ` · ${note.days_waiting_for_cosign} ${note.days_waiting_for_cosign === 1 ? 'day' : 'days'}` : ''}</Tag>;
-  const a = note.aging;
-  if (!a) return null;
-  if (a.bucket === 'not_due') return <Tag variant="outlined">Due in {Math.round(a.hoursLeft)} hours</Tag>;
-  if (a.bucket === 'due_soon') return <Tag color="gold" variant="outlined">Due in {Math.max(1, Math.round(a.hoursLeft))} hours</Tag>;
-  return <Tag color="red" variant="outlined">{a.daysOverdue < 1 ? 'Overdue' : `Overdue ${a.daysOverdue} day${a.daysOverdue === 1 ? '' : 's'}`}</Tag>;
+/** How long a note has, or whom it waits for. */
+function standing(note: UnsignedNote): [Tone, string] | null {
+  if (note.status === 'pending_cosign') { const waits = note.days_waiting_for_cosign; return [waits !== null && waits >= 3 ? 'warn' : 'none', `Waiting for ${note.cosigner_name ?? 'a co-signer'}${waits ? `, ${days(waits)}` : ''}`]; }
+  const a = note.aging; if (!a) return null; const hours = Math.max(1, Math.round(a.hoursLeft));
+  if (a.bucket === 'not_due' || a.bucket === 'due_soon') return [a.bucket === 'due_soon' ? 'warn' : 'none', `Due in ${hours} ${hours === 1 ? 'hour' : 'hours'}`];
+  return ['bad', a.daysOverdue < 1 ? 'Overdue' : `Overdue ${days(a.daysOverdue)}`];
 }
+const Due = ({ on, late }: { on: string; late: boolean }) => <>{formatDate(on)} {late && <Status tone="bad">Overdue</Status>}</>;
 
 export function Documentation() {
-  const { can } = useMeta();
-  const supervisor = can('notes.cosign');
-  const [scope, setScope] = useState<'mine' | 'team' | 'all'>(supervisor ? 'all' : 'mine');
-  const [bucket, setBucket] = useState<string | null>(null);
-  const [author, setAuthor] = useState<string | null>(null);
+  const { can, meta } = useMeta(); const label = usePickLabel(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const supervisor = can('notes.cosign');
+  const [scope, setScope] = useState<Scope>(supervisor ? 'all' : 'mine'); const [bucket, setBucket] = useState<string | null>(null); const [author, setAuthor] = useState<string | null>(null); const [start, setStart] = useState<Owed | null>(null);
+  const mine = scope === 'mine' ? '&mine=1' : '';
   const unsigned = useClinical<UnsignedView>(['notes-unsigned', scope], `/notes/unsigned?scope=${scope}`, { keep: true });
-  const assessments = useClinical<{ today: string; items: DueItem[] }>(['assessments-due', scope], can('form_response.view') ? `/assessments/due?withinDays=30${scope === 'mine' ? '&mine=1' : ''}` : null);
-  const reviews = useClinical<ReviewsDue>(['plan-reviews-due', scope], can('care_plan.view') ? `/care-plans/reviews-due?withinDays=30${scope === 'mine' ? '&mine=1' : ''}` : null);
-
-  const inBucket = (n: UnsignedNote) => !bucket || (bucket === 'pending_cosign' ? n.status === 'pending_cosign' : bucket === 'returned' ? Boolean(n.returned_at) && n.status === 'draft' : n.aging?.bucket === bucket);
-  const noteColumns: ColumnsType<UnsignedNote> = [
-    { title: 'Note', dataIndex: 'number', render: (v: string, n) => <Link to={`/notes/${n.id}`} className="ss-row-link">{v}</Link> },
-    { title: 'Type', dataIndex: 'type', render: (v: string) => <PickTag list="note_type" value={v} /> },
-    { title: 'Member', key: 'member', render: (_, n) => <MemberLink id={n.member_id} name={name(n)} /> },
-    { title: 'Date of service', dataIndex: 'service_date', sorter: (a, b) => a.service_date.localeCompare(b.service_date), render: (v: string, n) => <span>{formatDate(v)}{n.late_entry ? <Tag className="cls-gap-tag" color="gold" variant="outlined">Late entry</Tag> : null}</span> },
-    { title: 'Author', dataIndex: 'author_name' },
-    { title: 'Status', key: 'status', render: (_, n) => (n.returned_at && n.status === 'draft' ? <Tag color="orange" variant="outlined">Returned</Tag> : <PickTag list="note_status" value={n.status} />) },
-    { title: 'Signature due', key: 'aging', sorter: (a, b) => (a.aging?.hoursLeft ?? 9e9) - (b.aging?.hoursLeft ?? 9e9), defaultSortOrder: 'ascend', render: (_, n) => agingTag(n) },
+  const assessments = useClinical<{ today: string; items: DueItem[] }>(['assessments-due', scope], can('form_response.view') ? `/assessments/due?withinDays=30${mine}` : null);
+  const reviews = useClinical<ReviewsDue>(['plan-reviews-due', scope], can('care_plan.view') ? `/care-plans/reviews-due?withinDays=30${mine}` : null);
+  const owed = useClinical<{ items: Owed[] }>(['assessment-compliance'], '/assessment-compliance');
+  const rules = (owed.data?.items ?? []).filter((r) => r.kind === 'rule' && (scope !== 'mine' || r.owner_id === meta.user.id));
+  const plans = [
+    ...(reviews.data?.reviews ?? []).map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: `Review of ${r.number}, version ${r.version}`, to: `/care-plans/${r.id}`, due: r.review_due as string | null, overdue: r.overdue, undated: null as UndatedCase | null })),
+    ...(reviews.data?.plansDue ?? []).map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: 'First care plan', to: `/care-plans/start?episode=${r.episode_id}`, due: r.care_plan_due as string | null, overdue: r.overdue, undated: null as UndatedCase | null })),
+    ...(reviews.data?.undated ?? []).map((r) => ({ key: `u-${r.episode_id}`, member_id: r.member_id, member: name(r), what: 'First care plan', to: `/care-plans/start?episode=${r.episode_id}`, due: null as string | null, overdue: false, undated: r as UndatedCase | null })),
+  ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
+  const counted = (text: string, n: number | undefined) => (n ? `${text} (${n})` : text);
+  const views: Array<{ value: View; label: string }> = [
+    { value: 'notes', label: counted('Notes to sign', unsigned.data?.notes.length) }, ...(supervisor && scope !== 'mine' ? [{ value: 'authors' as const, label: 'By author' }] : []),
+    ...(can('form_response.view') ? [{ value: 'assessments' as const, label: counted('Assessments', assessments.data?.items.length) }] : []), ...(can('care_plan.view') ? [{ value: 'plans' as const, label: counted('Care plans', plans.length) }] : []),
+    ...(rules.length ? [{ value: 'rules' as const, label: counted('Health plan rules', rules.length) }] : []), ...(can('calendar_event.view') ? [{ value: 'visits' as const, label: 'Visits without notes' }] : []),
   ];
-
+  const view = views.some((v) => v.value === params.get('show')) ? params.get('show') as View : 'notes';
+  const show = (v: View) => setParams((p) => { const n = new URLSearchParams(p); if (v === 'notes') n.delete('show'); else n.set('show', v); return n; }, { replace: true });
+  const notes = (unsigned.data?.notes ?? []).filter((n) => (!author || n.author_id === author) && (!bucket || (bucket === 'pending_cosign' ? n.status === 'pending_cosign' : bucket === 'returned' ? Boolean(n.returned_at) && n.status === 'draft' : n.aging?.bucket === bucket)));
+  const open = (r: Owed) => {
+    if (r.waiting_id) void navigate(r.what === 'note' ? `/notes/${r.waiting_id}` : r.what === 'form' ? `/forms/responses/${r.waiting_id}` : `/care-plans/${r.waiting_id}`);
+    else if (r.what === 'form') setStart(r); else void navigate(r.what === 'note' ? `/o/member/${r.member_id}?tab=chart-notes` : `/o/member/${r.member_id}?tab=chart-care-plan`);
+  };
+  const page = { pageSize: 25, hideOnSinglePage: true };
   return (
-    <div className="cl-stack">
-      {supervisor && <div className="cl-toolbar"><Segmented<'mine' | 'team' | 'all'> value={scope} onChange={(v) => { setScope(v); setAuthor(null); }} aria-label="Scope" options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} /></div>}
-      <Loadable query={unsigned}>
-        {(data) => {
-          const notes = data.notes.filter((n) => inBucket(n) && (!author || n.author_id === author));
-          return (
-            <div className="cl-stack">
-              <Segmented<string>
-                aria-label="Aging" value={bucket ?? 'all'} onChange={(v) => setBucket(v === 'all' ? null : v)}
-                options={[{ value: 'all', label: 'All unsigned' }, ...BUCKETS.map((b) => ({ value: b.key, label: `${b.label}${data.counts[b.key] ? ` (${data.counts[b.key]})` : ''}` }))]}
-              />
-              {data.byAuthor.length > 1 && (
-                <Card size="small" title="By author" className="cl-card cl-card-flush">
-                  <DataTable opens={{ run: (row) => setAuthor(author === row.author_id ? null : row.author_id) }}
-                    rowKey="author_id" size="small" pagination={false} dataSource={data.byAuthor} scroll={{ x: 'max-content' }}
-                    rowClassName={(row) => (author === row.author_id ? 'cls-row-on' : '')}
-                    columns={[
-                      { title: 'Author', dataIndex: 'author_name' },
-                      { title: 'Unsigned drafts', dataIndex: 'drafts', align: 'right', sorter: (a, b) => a.drafts - b.drafts },
-                      { title: 'Overdue', dataIndex: 'overdue', align: 'right', sorter: (a, b) => a.overdue - b.overdue, render: (v: number) => <span className={v ? 'cls-bad ss-num' : 'ss-num'}>{v}</span> },
-                      { title: 'Pending co-signature', dataIndex: 'pending_cosign', align: 'right', sorter: (a, b) => a.pending_cosign - b.pending_cosign },
-                      { title: 'Oldest waiting', key: 'old', align: 'right', sorter: (a, b) => (a.oldest_cosign_days ?? -1) - (b.oldest_cosign_days ?? -1), render: (_, a) => (a.oldest_cosign_days === null ? '' : `${a.oldest_cosign_days} ${a.oldest_cosign_days === 1 ? 'day' : 'days'}`) },
-                      { title: 'Service to signature, last 90 days', key: 'avg', align: 'right', sorter: (a, b) => (a.average_days ?? -1) - (b.average_days ?? -1), render: (_, a) => (a.average_days === null ? 'No signed notes' : `${a.average_days} ${a.average_days === 1 ? 'day' : 'days'} on average (${a.signed} ${a.signed === 1 ? 'note' : 'notes'})`) },
-                    ]}
-                  />
-                </Card>
-              )}
-              <Card size="small" title={`Unsigned notes (${notes.length})`} className="cl-card cl-card-flush">
-                <DataTable<UnsignedNote> opens={{ to: (n) => `/notes/${n.id}` }} rowKey="id" size="small" columns={noteColumns} dataSource={notes} pagination={notes.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} showSorterTooltip={false} locale={{ emptyText: <Blank>No unsigned notes</Blank> }} />
-              </Card>
-            </div>
-          );
-        }}
-      </Loadable>
-      {can('form_response.view') && (
-        <Card size="small" title="Assessments due (30 days)" className="cl-card cl-card-flush">
-          <Loadable query={assessments} rows={2}>
-            {(data) => (
-              <DataTable<DueItem> opens={{ to: (r) => (r.response_id ? `/forms/responses/${r.response_id}` : null) }}
-                rowKey={(r) => `${r.episode_id}-${r.kind}-${r.response_id ?? ''}`} size="small" pagination={false} dataSource={data.items} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No assessments due</Blank> }}
-                columns={[
-                  { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={name(r)} /> },
-                  { title: 'Episode', dataIndex: 'episode_number' },
-                  { title: 'Assessment', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link className="ss-row-link" to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
-                  { title: 'Due', dataIndex: 'due_date', render: (v: string | null, r) => (v ? <span>{formatDate(v)} {r.overdue || v.slice(0, 10) < data.today ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> : <NoDueDate item={r} />) },
-                ]}
-              />
-            )}
-          </Loadable>
-        </Card>
-      )}
-      {can('care_plan.view') && (
-        <Card size="small" title="Care plans due (30 days)" className="cl-card cl-card-flush">
-          <Loadable query={reviews} rows={2}>
-            {(data) => {
-              const rows = [
-                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link className="ss-row-link" to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, to: `/care-plans/${r.id}`, due: r.review_due as string | null, overdue: r.overdue, undated: null as UndatedCase | null })),
-                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null as string | null, due: r.care_plan_due, overdue: r.overdue, undated: null })),
-                ...data.undated.map((r) => ({ key: `u-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null, due: null, overdue: false, undated: r })),
-              ].sort((a, b) => (a.due ?? '').localeCompare(b.due ?? ''));
-              return (
-                <DataTable opens={{ to: (r) => r.to }}
-                  rowKey="key" size="small" pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No care plans due</Blank> }}
-                  columns={[
-                    { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },
-                    { title: 'Care plan', dataIndex: 'what' },
-                    { title: 'Due', dataIndex: 'due', render: (v: string | null, r) => r.undated ? <NoDueDate item={r.undated} /> : <span>{formatDate(v)} {r.overdue ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
-                  ]}
-                />
-              );
-            }}
-          </Loadable>
-        </Card>
-      )}
-      {can('calendar_event.view') && (
-        <Card size="small" title="Completed visits without notes" className="cl-card">
-          <Suspense fallback={<Skeleton active />}><MissingNotes /></Suspense>
-        </Card>
-      )}
-    </div>
+    <>
+      <div className="clb-filters">
+        <Select<View> className="cls-view" aria-label="Documents" value={view} onChange={show} options={views} />
+        {supervisor && view !== 'visits' && <Segmented<Scope> value={scope} onChange={(v) => { setScope(v); setAuthor(null); if (v === 'mine' && view === 'authors') show('notes'); }} aria-label="Whose documents" options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} />}
+        {view === 'notes' && <Select className="cls-view" allowClear placeholder="Any status" aria-label="Status" value={bucket} onChange={(v) => setBucket(v ?? null)} options={BUCKETS} />}
+        {view === 'notes' && (unsigned.data?.byAuthor.length ?? 0) > 1 && <Select className="cls-view" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any author" aria-label="Author" value={author} onChange={(v) => setAuthor(v ?? null)} options={unsigned.data!.byAuthor.map((a) => ({ value: a.author_id, label: a.author_name ?? 'Unknown' }))} />}
+      </div>
+      {view !== 'visits' && <LeftOut />}
+      {view === 'notes' && <Loadable query={unsigned}>{() => (
+        <DataTable<UnsignedNote> opens={{ to: (n) => `/notes/${n.id}` }} rowKey="id" dataSource={notes} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No notes to sign' }} cards={['Signature due', 'Type']} columns={[
+          { title: 'Member', key: 'member', render: (_, n) => <strong>{name(n)}</strong> },
+          { title: 'Type', key: 'type', render: (_, n) => <>{label('note_type', n.type)} {n.returned_at && n.status === 'draft' && <Status tone="warn">Returned</Status>}</> },
+          { title: 'Date of service', key: 'date', render: (_, n) => <>{formatDate(n.service_date)} {n.late_entry && <Status tone="warn">Late entry</Status>}</> },
+          { title: 'Author', key: 'author', render: (_, n) => n.author_name ?? '' },
+          { title: 'Signature due', key: 'due', render: (_, n) => { const s = standing(n); return s && <Status tone={s[0]}>{s[1]}</Status>; } },
+        ]} />)}</Loadable>}
+      {view === 'authors' && <Loadable query={unsigned}>{(d) => (
+        <DataTable opens={{ run: (a) => { setAuthor(a.author_id); show('notes'); } }} rowKey="author_id" dataSource={d.byAuthor} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No notes to sign' }} cards={['Not signed', 'Overdue']} columns={[
+          { title: 'Author', key: 'author', render: (_, a) => <strong>{a.author_name ?? 'Unknown'}</strong> },
+          { title: 'Not signed', key: 'drafts', align: 'right', render: (_, a) => a.drafts },
+          { title: 'Overdue', key: 'overdue', align: 'right', render: (_, a) => (a.overdue ? <Status tone="bad">{a.overdue}</Status> : 0) },
+          { title: 'Pending co-signature', key: 'cosign', align: 'right', render: (_, a) => a.pending_cosign },
+          { title: 'Longest wait', key: 'wait', align: 'right', render: (_, a) => (a.oldest_cosign_days === null ? '' : days(a.oldest_cosign_days)) },
+          { title: 'Service to signature, last 90 days', key: 'avg', align: 'right', render: (_, a) => (a.average_days === null ? 'No signed notes' : days(a.average_days)) },
+        ]} />)}</Loadable>}
+      {view === 'assessments' && <Loadable query={assessments}>{(d) => (
+        <DataTable<DueItem> opens={{ to: (r) => (r.response_id ? `/forms/responses/${r.response_id}` : `/o/member/${r.member_id}?tab=chart-assessments`) }} rowKey={(r) => `${r.episode_id}-${r.kind}-${r.response_id ?? ''}-${r.due_date ?? ''}`} dataSource={d.items} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']} columns={[
+          { title: 'Member', key: 'member', render: (_, r) => <strong>{name(r)}</strong> },
+          { title: 'Assessment', key: 'what', render: (_, r) => (r.kind === 'time_point' ? r.why ?? KIND.time_point : KIND[r.kind] ?? r.kind) },
+          { title: 'Due', key: 'due', render: (_, r) => (r.due_date ? <Due on={r.due_date} late={Boolean(r.overdue) || r.due_date.slice(0, 10) < d.today} /> : <NoDueDate item={r} />) },
+        ]} />)}</Loadable>}
+      {view === 'plans' && <Loadable query={reviews}>{() => (
+        <DataTable opens={{ to: (r) => r.to }} rowKey="key" dataSource={plans} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care plans due' }} cards={['Due', 'Care plan']} columns={[
+          { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> }, { title: 'Care plan', key: 'what', render: (_, r) => r.what },
+          { title: 'Due', key: 'due', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} /> : <Due on={r.due!} late={r.overdue} />) },
+        ]} />)}</Loadable>}
+      {view === 'rules' && <DataTable<Owed> opens={{ run: open }} rowKey="id" loading={owed.isLoading} dataSource={rules} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No documents due' }} cards={['Due', 'Document']} columns={[
+        { title: 'Member', key: 'member', render: (_, r) => <strong>{r.member}</strong> }, { title: 'Document', key: 'what', render: (_, r) => r.title }, { title: 'Due', key: 'due', render: (_, r) => <Due on={r.due} late={r.overdue} /> }, { title: 'Source', key: 'source', render: (_, r) => r.source },
+      ]} />}
+      {view === 'visits' && <Suspense fallback={<Skeleton active />}><MissingNotes /></Suspense>}
+      {start && <StartFormModal open formId={start.form_id ?? undefined} memberId={start.member_id} memberName={start.member} episodeId={start.episode_id} onClose={() => setStart(null)} />}
+    </>
   );
 }
