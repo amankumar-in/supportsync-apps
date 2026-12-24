@@ -1,5 +1,5 @@
 /* Admin, API. */
-.dv-small { color: var(--ss-ink-2); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
+.dv-small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
 .dv-mono, .dv-code pre, .dv-secret code, .dv-choices code, .dv-body.ant-input { font-family: var(--ant-font-family-code); font-size: var(--ss-text-small); }
 .dv-mono { overflow-wrap: anywhere; }
 .dv-foot { display: flex; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
@@ -25,7 +25,7 @@
 /* Code that can be copied */
 .dv-code { border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); background: var(--ss-surface-sunken); overflow: hidden; }
 .dv-code + .dv-code { margin-top: var(--ss-12); }
-.dv-code-head { display: flex; justify-content: space-between; align-items: center; padding: var(--ss-4) var(--ss-4) var(--ss-4) var(--ss-12); border-bottom: 1px solid var(--ss-line); color: var(--ss-ink-2); font-size: var(--ss-text-small); }
+.dv-code-head { display: flex; justify-content: space-between; align-items: center; padding: var(--ss-4) var(--ss-4) var(--ss-4) var(--ss-12); border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .dv-code pre { margin: 0; padding: var(--ss-12); max-height: 60vh; overflow: auto; white-space: pre; }
 .dv-secret { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); background: var(--ss-surface-sunken); }
 .dv-secret code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
@@ -40,8 +40,8 @@
 .dv-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-32); }
 .dv-params { margin: 0; }
 .dv-params > div { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
-.dv-params dt small, .dv-form label small { margin-inline-start: var(--ss-8); color: var(--ss-ink-2); font-size: var(--ss-text-small); }
-.dv-params dd { margin: var(--ss-4) 0 0; color: var(--ss-ink-2); }
+.dv-params dt small, .dv-form label small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dv-params dd { margin: var(--ss-4) 0 0; color: var(--ant-color-text-secondary); }
 .dv-form { display: grid; gap: var(--ss-12); }
 .dv-form label { display: block; margin-bottom: var(--ss-4); }
 .dv-try { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }

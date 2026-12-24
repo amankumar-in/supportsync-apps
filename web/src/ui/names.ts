@@ -28,8 +28,12 @@ function parts(): void {
   for (const e of document.querySelectorAll('.ant-table-filter-trigger:not([aria-label])')) e.setAttribute('aria-label', 'Filter');
   for (const e of document.querySelectorAll('.ant-color-picker-trigger[aria-required]')) e.removeAttribute('aria-required');
 }
+/** Where only the head opens a section, its arrow is a second button for the same thing: it stays for the mouse and is left out for everybody else. */
+function arrows(): void {
+  for (const e of document.querySelectorAll<HTMLElement>('.ant-collapse-collapsible-header > .ant-collapse-expand-icon[role=button]:not([aria-hidden])')) { e.setAttribute('aria-hidden', 'true'); e.tabIndex = -1; }
+}
 /** Started once, where the app starts. */
 export function keepNames(): void {
-  let waiting = 0; const look = () => { waiting = 0; nameFields(document); orderHeadings(); parts(); };
+  let waiting = 0; const look = () => { waiting = 0; nameFields(document); orderHeadings(); parts(); arrows(); };
   new MutationObserver(() => { waiting ||= window.setTimeout(look, 120); }).observe(document.body, { childList: true, subtree: true });
 }

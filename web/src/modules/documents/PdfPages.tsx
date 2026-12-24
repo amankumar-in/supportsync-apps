@@ -256,7 +256,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, pageLabel, 
         {zoom === undefined && (
           <span className="ss-pdf-nav">
             <Button type="text" aria-label={t.zoomOut} disabled={zoomAt <= 0} onClick={() => setOwn(ZOOMS[zoomAt - 1]!)}>−</Button>
-            <Button type="text" aria-label={t.fit} title={t.fit} onClick={() => setOwn(1)}>{Math.round(own * 100)}%</Button>
+            <Button type="text" aria-label={`${Math.round(own * 100)}%. ${t.fit}`} title={t.fit} onClick={() => setOwn(1)}>{Math.round(own * 100)}%</Button>
             <Button type="text" aria-label={t.zoomIn} icon={<Icon name="plus" />} disabled={zoomAt >= ZOOMS.length - 1} onClick={() => setOwn(ZOOMS[zoomAt + 1]!)} />
           </span>
         )}
