@@ -37,7 +37,7 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
           <Select id="clp-episode" className="clp-episode-select" value={episodeId} onChange={(v) => { setEpisodeChoice(v); setPlanChoice(undefined); }} options={list.map((e) => ({ value: e.id, label: `${String(e._name ?? e.number ?? 'Episode')} · ${e._labels?.program_id ?? 'Program'} · ${label('episode_stage', e.stage)}` }))} />
           {all.length > 1 && <Select aria-label="Version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `v${p.version} (${label('care_plan_status', p.status)})` }))} />}
         </div>
-        {canStart && <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button>}
+        {canStart && planId && <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button>}
       </div>
       {plans.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : plans.error ? <LoadError error={plans.error} onRetry={() => void plans.refetch()} /> : !planId ? (
         <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button> : undefined}>
