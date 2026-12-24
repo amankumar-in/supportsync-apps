@@ -29,6 +29,7 @@ import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { useAskAdmin } from '../platform/denied';
+import { useSnippets } from '../platform/snippets';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
@@ -149,6 +150,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
   const askAdmin = useAskAdmin();
+  useSnippets(can('note.view') || can('conversation.view'));
   const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.

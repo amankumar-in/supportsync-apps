@@ -12,6 +12,7 @@ import { Icon, type IconName } from '../Icon';
 import { bringIn, partAt, partExtensions, partsIn, type PartJSON } from './parts';
 import { documentExtensions } from './schema';
 import { accept, acceptAll, reject, rejectAll, suggestionIds, type SuggestionId } from './suggest';
+import { SnippetKeys } from '../../platform/snippets';
 import '../../styles/document.css';
 
 /** Who proposed a change and why. One made by AI needs its reason and its source: without both it never reaches the page. */
@@ -105,7 +106,7 @@ function CommentCard({ info, onReply, onResolve }: { info: CommentInfo; onReply?
   );
 }
 
-const extensionsFor = (slot: Extensions | undefined, on: { onLineEnd: (key: string) => boolean; newId: () => string; onRefused: () => void }) => (slot ? partExtensions(slot) : documentExtensions()).map((e) => (e.name === 'parts' ? e.configure({ onLineEnd: on.onLineEnd }) : e.name === 'suggesting' ? e.configure({ newId: on.newId, onRefused: on.onRefused }) : e));
+const extensionsFor = (slot: Extensions | undefined, on: { onLineEnd: (key: string) => boolean; newId: () => string; onRefused: () => void }) => [SnippetKeys, ...(slot ? partExtensions(slot) : documentExtensions()).map((e) => (e.name === 'parts' ? e.configure({ onLineEnd: on.onLineEnd }) : e.name === 'suggesting' ? e.configure({ newId: on.newId, onRefused: on.onRefused }) : e))];
 const NONE: NoteCard[] = [];
 export function DocumentEditor({ value, label, editable, suggesting = false, lang, onChange, onSettled, suggestions = [], comments = [], onComment, onReply, onResolve, state, tools, head, foot, me, onSuggested, onReason, parts, notes = NONE, about, rest, bar }: DocumentEditorProps) {
   // The margin needs room beside the page: by the window, and by the place the document stands in (a tab of a record is narrower).
