@@ -19,14 +19,14 @@ describe('reading a 271', () => {
     expect(parsed.subscriber!.benefits).toHaveLength(5);
     expect(parsed.subscriber!.benefits[1]!.serviceTypeCodes).toEqual(['1', '33', '47', '48', '50', '86', '88', '98', 'AL', 'MH', 'UC']);
     expect(summary).toMatchObject({
-      status: 'active', active: true, planName: 'CENCAL HEALTH MEDI-CAL', coverageStart: '2026-01-01', coverageEnd: null, aidCode: 'M1', countyCode: '42', shareOfCost: 0,
-      managedCarePlan: 'CENCAL HEALTH', primaryCareProvider: 'PAT ZZTESTPCP', primaryCareProviderPhone: '8055550111', groupNumber: 'GRP42',
+      status: 'active', active: true, planName: 'CenCal Health Medi-Cal', coverageStart: '2026-01-01', coverageEnd: null, aidCode: 'M1', countyCode: '42', shareOfCost: 0,
+      managedCarePlan: 'CenCal Health', primaryCareProvider: 'PAT ZZTESTPCP', primaryCareProviderPhone: '8055550111', groupNumber: 'GRP42',
       traceNumber: 'ELG-000101', payerTraceNumber: 'PAYER778899', memberId: '90000005A', medicare: null, retryable: false,
     });
     expect(summary.otherPayers).toEqual([]);
     expect(summary.costShares).toEqual([expect.objectContaining({ kind: 'copay', amount: 0, period: 'Visit', serviceTypeCodes: ['98'] })]);
     expect(summary.serviceTypes.find((s) => s.code === 'MH')).toEqual({ code: 'MH', label: 'Mental health', status: 'active' });
-    expect(summary.headline).toBe('Coverage is active with CENCAL HEALTH MEDI-CAL.');
+    expect(summary.headline).toBe('Coverage is active with CenCal Health Medi-Cal.');
   });
 
   it('2. inactive', () => {
@@ -47,7 +47,7 @@ describe('reading a 271', () => {
     const { parsed, summary } = read(samples.medicare);
     expect(parsed.subscriber!.memberId).toBe('1EG4TE5MK73');
     expect(summary.status).toBe('active');
-    expect(summary.medicare).toMatchObject({ partA: true, partB: true, partAStart: '2010-07-01', partBStart: '2010-07-01', advantagePlan: 'ZZTEST MEDICARE ADVANTAGE' });
+    expect(summary.medicare).toMatchObject({ partA: true, partB: true, partAStart: '2010-07-01', partBStart: '2010-07-01', advantagePlan: 'Zztest Medicare Advantage' });
     const deductibles = summary.costShares.filter((c) => c.kind === 'deductible');
     expect(deductibles.map((d) => [d.amount, d.period])).toEqual([[100, 'Calendar year'], [40, 'Remaining']]);
     expect(summary.costShares.find((c) => c.kind === 'coinsurance')).toMatchObject({ percent: 0.2, period: 'Visit' });
@@ -83,7 +83,7 @@ describe('reading a 271', () => {
     expect(parsed.subscriber!.benefits).toEqual([]);
     expect(parsed.dependent).toMatchObject({ firstName: 'RILEY', dateOfBirth: '2015-03-09', relationshipCode: '19', relationship: 'Child' });
     expect(parsed.dependent!.traces).toEqual([{ type: '2', number: 'ELG-000107', originator: '9123456789' }]);
-    expect(summary).toMatchObject({ status: 'active', planName: 'ZZTEST PPO SILVER', coverageStart: '2026-01-01', coverageEnd: '2026-12-31', memberName: 'RILEY ZZTESTPARK', groupNumber: 'GROUP77', traceNumber: 'ELG-000107' });
+    expect(summary).toMatchObject({ status: 'active', planName: 'Zztest PPO Silver', coverageStart: '2026-01-01', coverageEnd: '2026-12-31', memberName: 'RILEY ZZTESTPARK', groupNumber: 'GROUP77', traceNumber: 'ELG-000107' });
     expect(summary.costShares.find((c) => c.kind === 'copay')).toMatchObject({ amount: 25, authorizationRequired: 'N', inNetwork: 'Y', period: 'Visit' });
     expect(summary.costShares.filter((c) => c.kind === 'deductible').map((c) => c.amount)).toEqual([3000, 1250.5]);
     expect(summary.costShares.find((c) => c.kind === 'out_of_pocket')).toMatchObject({ amount: 8000, coverageLevel: 'Family' });
@@ -98,7 +98,7 @@ describe('reading a 271', () => {
     expect(summary.aidCode).toBe('60');
     expect(summary.countyCode).toBe('40');
     expect(summary.otherPayers).toEqual([
-      { name: 'ZZTEST COMMERCIAL HEALTH', id: '99999', rank: 'primary', insuranceType: 'Commercial', policyNumber: 'ZZTEST12345', groupNumber: 'GRP9', from: '2026-01-01', to: '2026-12-31', notes: [] },
+      { name: 'Zztest Commercial Health', id: '99999', rank: 'primary', insuranceType: 'Commercial', policyNumber: 'ZZTEST12345', groupNumber: 'GRP9', from: '2026-01-01', to: '2026-12-31', notes: [] },
       { name: 'Medicare Part A', id: '', rank: '', insuranceType: 'Medicare Part A', policyNumber: '', groupNumber: '', from: '2024-01-01', to: null, notes: [] },
     ]);
     expect(summary.medicare).toMatchObject({ partA: true, partB: false });

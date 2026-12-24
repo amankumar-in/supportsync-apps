@@ -13,6 +13,7 @@ export function SetupMedicare() {
     <SetupPage title="Medicare">
       {ready.isPending ? <Skeleton active /> : ready.error ? <LoadError error={ready.error} onRetry={() => void ready.refetch()} title="Could not load the Medicare setup" /> : <>
         <RecordsCard object="medicare_enrollment" title="Enrollments" addText="Add enrollment" empty="No Medicare enrollments" columns={['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'effective_from', 'effective_to', 'status']} />
+        <RecordsCard object="medicare_mac" title="Medicare contractors (MAC)" addText="Add contractor" empty="No Medicare contractors" columns={['name', 'state', 'counties', 'payer_identifier', 'receiver_id', 'effective_from', 'effective_to', 'status']} />
         <RecordsCard object="medicare_billing_type" title="Practitioner types that may bill" addText="Add type" empty="No practitioner types" columns={['practitioner_type', 'may_bill_from', 'may_bill_until', 'source', 'confirmed']} />
       </>}
     </SetupPage>

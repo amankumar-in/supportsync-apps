@@ -43,6 +43,7 @@ export const TAG_WAYS = {
   calendar: 'Time is taken whoever it is taken by, and a room or a colleague must not be booked twice. What a person sees of a tagged appointment that they did not open is its time, staff and room',
   'own link': 'Somebody who holds the link to their own appointment or class confirms, moves or cancels it, or joins its video visit. The pages never say what it is for',
   export: 'The agency’s own complete export, which holds tagged records apart',
+  partner: 'A receiving organization opens the one referral it was sent by secure link: after its code, while the member’s consent for that organization, the agreement and the link are good, and each opening is logged. No tag or program is named (modules/partners/links.ts)',
   'own records': 'The member themselves on the member website, never a helper',
 } as const;
 export type TagWay = keyof typeof TAG_WAYS;

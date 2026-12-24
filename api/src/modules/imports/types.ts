@@ -16,6 +16,8 @@ export interface ImportOptions {
   automations: boolean;
   /** Appointments only: tell members and guests about future ones. */
   notify: boolean;
+  /** Name of the file the rows come from; set by the import itself. */
+  file?: string;
 }
 type Data = Record<string, unknown>;
 type Changes = Record<string, { from: unknown; to: unknown }>;
@@ -28,6 +30,8 @@ export interface ImportType {
   permissions: string[];
   check: (ctx: Ctx, id: string | null, data: Data, options: ImportOptions, reason: string) => Promise<Changes>;
   save: (ctx: Ctx, id: string | null, data: Data, options: ImportOptions, reason: string) => Promise<{ id: string }>;
+  /** What a person should know about a row that can be imported all the same. */
+  notes?: (ctx: Ctx, data: Data) => Promise<Array<{ field: string; message: string }>>;
 }
 
 /** Lists that people never fill from a spreadsheet: the software writes them, or they need a file or a signature. */
@@ -93,11 +97,13 @@ export async function importType(ctx: Ctx, key: string): Promise<ImportType> {
   const o = await objectFor(ctx, key);
   if (NOT_IMPORTED.has(key)) throw badRequest(`${o.plural} cannot be imported from a spreadsheet.`);
   const fields = [...o.fields.filter((x) => PLAIN.has(x.type) && !x.readOnly && !/(hash|secret|token|password)/.test(x.key)), OWNER];
-  const own = key === 'calendar_event' ? appointments : key === 'service_line' ? charges(o.fields) : null;
+  const listing = key === 'resource' ? await import('../resources/import.js') : null;
+  const own: (Pick<ImportType, 'fields' | 'check' | 'save' | 'notes'>) | null = key === 'calendar_event' ? appointments : key === 'service_line' ? charges(o.fields) : listing ? { fields: listing.listingFields(fields), check: listing.checkListing, save: listing.saveListing, notes: listing.listingNotes } : null;
   const unique = o.fields.filter((x) => (x.unique || x.type === 'email') && !x.custom).map((x) => ({ key: x.key, label: x.label }));
   return {
     key, label: o.label, plural: key === 'calendar_event' ? 'Appointments' : o.plural, phi: Boolean(o.phi), fields: own?.fields ?? fields, canUpdate: key !== 'service_line',
-    matchFields: [{ key: 'id', label: 'Record ID' }, ...(o.numberPrefix ? [{ key: 'number', label: o.fieldMap.get('number')?.label ?? 'Number' }] : []), ...unique],
+    ...(own?.notes ? { notes: own.notes } : {}),
+    matchFields: [{ key: 'id', label: 'Record ID' }, ...(listing ? [{ key: 'source_key', label: 'Source ID' }] : []), ...(o.numberPrefix ? [{ key: 'number', label: o.fieldMap.get('number')?.label ?? 'Number' }] : []), ...unique],
     permissions: [`${key}.create`, ...(o.base.writePermission ? [o.base.writePermission] : [])],
     check: own?.check ?? ((ctx2, id, data, _options, reason) => checkRecord(ctx2, key, id, data, { reason })),
     save: own?.save ?? ((ctx2, id, data, options, reason) => (id ? updateRecord(ctx2, key, id, data, { reason, quiet: !options.automations }) : createRecord(ctx2, key, data, { reason, quiet: !options.automations }))),

@@ -170,7 +170,8 @@ list('payment_batch_from', 'From', [c('payer', 'Payer'), c('member', 'Member')],
 list('payment_method', 'Payment method', ['Electronic funds transfer', 'Check', 'Card', 'Cash', 'Other']);
 
 // Electronic data interchange (docs/research/edi-direct-connections.md): direct connections first, clearinghouses optional.
-list('edi_route', 'Submission method', [c('sftp', 'Direct: secure file transfer with the payer'), c('core', 'Direct: real-time HTTPS (CAQH CORE)'), c('stedi', 'Stedi clearinghouse (optional)'), c('availity', 'Availity clearinghouse (optional)'), c('manual', 'Payer portal (manual)')], true);
+list('edi_upload_way', 'Upload method', [c('file', 'The file itself (PUT)'), c('form', 'A form with a file field (POST)')], true);
+list('edi_route', 'Submission method', [c('sftp', 'Direct: secure file transfer with the payer'), c('ftps', 'Direct: encrypted FTP (FTPS)'), c('https', 'Direct: upload over HTTPS'), c('core', 'Direct: real-time HTTPS (CAQH CORE)'), c('stedi', 'Stedi clearinghouse (optional)'), c('availity', 'Availity clearinghouse (optional)'), c('manual', 'Payer portal (manual)')], true);
 list('edi_transaction', 'Transaction', [c('270', 'Eligibility (270/271)'), c('276', 'Claim status (276/277)'), c('278', 'Authorization (278)'), c('837p', 'Professional claims (837P)'), c('837i', 'Institutional claims (837I)'), c('ack', 'Acknowledgments (999, 277CA)'), c('835', 'Payments (835)'), c('834', 'Enrollment (834)'), c('mif', 'Member Information File'), c('rtf', 'Return file and outreach tracker')], true);
 list('x12_id_qualifier', 'ID type', [c('ZZ', 'ZZ Mutually defined'), c('30', '30 Federal tax ID'), c('01', '01 DUNS'), c('XX', 'XX NPI (GS only)')], true);
 list('x12_usage', 'Usage', [c('T', 'Test'), c('P', 'Production')], true);

@@ -25,3 +25,9 @@ export function plainWords(where: string, ...texts: Array<string | null | undefi
 }
 /** "December 22, 2026", for letters. */
 export const longDay = (v: unknown) => (v ? new Date(`${String(v).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
+
+const KEPT = new Set(['HMO', 'PPO', 'EPO', 'POS', 'SNP', 'D-SNP', 'ECM', 'CS', 'MCP', 'IPA', 'PCP', 'VA', 'LLC', 'LLP', 'PC', 'MD', 'DO', 'NP', 'PA', 'RN', 'DDS', 'US', 'USA', 'CA', 'LA', 'II', 'III', 'IV', 'QMB', 'SLMB', 'FFS', 'DHCS']);
+const SPELLED: Record<string, string> = { CENCAL: 'CenCal', 'MEDI-CAL': 'Medi-Cal', CALOPTIMA: 'CalOptima', CALVIVA: 'CalViva', CALAIM: 'CalAIM', CALWORKS: 'CalWORKs', OF: 'of', AND: 'and', THE: 'the', FOR: 'for' };
+/** A name that arrives in capitals only, as payers send it ("CENCAL HEALTH"), the way people write it. A name with small letters stays as it is. */
+export const nameWords = (name: string): string => (/[a-z]/.test(name) || !/[A-Z]{3}/.test(name) ? name
+  : name.replace(/[A-Z][A-Z'’-]*/g, (w, at: number) => (KEPT.has(w) ? w : SPELLED[w] && !(at === 0 && /^[a-z]/.test(SPELLED[w]!)) ? SPELLED[w]! : w.toLowerCase().replace(/(^|[-'’])([a-z])(?=[a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()))));

@@ -5,8 +5,6 @@
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
-import { sendGate } from '../platform-console/send-gate.js';
-import { dayIn } from '../../lib/agency-date.js';
 import { closeTask } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
 import { isEcmSql } from '../casework/program-rules.js';
@@ -16,17 +14,19 @@ import { openTags } from '../../db/scope.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound, HttpError } from '../../lib/errors.js';
-import { audit } from '../../platform/audit.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { BEGINS_ON, contactsOf, ecmCases } from './contacts.js';
-import { checkProfile, fileNameFor, isoToStatewide, packagingOf, writePlanFile, type Profile } from './packaging.js';
-import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
-import { codesOf, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { checkProfile, fileNameFor, isoToStatewide, packagingOf, writePlanFile, type FilePackaging, type Profile } from './packaging.js';
+import { editionToday, isPractice, profileWith, requireProfile, toProfile } from './profiles.js';
+import { codesOf, col, columnsOf, FILE_NAMES, type FileKind } from './schema.js';
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
-import { connectionFor, pushFile } from './sftp.js';
-import { keepFile, readKept } from './store.js';
+import { flagsOf, UNKNOWN_FLAG } from './populations.js';
+import { sameAsBefore, syncGapTasks, warningGroups, type AcceptedWarning } from './report.js';
+import { assertPlanFilesOpen, dropSends, sendWhenMade } from './send.js';
+import { keepFile } from './store.js';
 import { validateRows, type Problem, type Row } from './validate.js';
 import { createHash } from 'node:crypto';
 
@@ -37,10 +37,10 @@ export const isOutboundKind = (value: unknown): value is OutboundKind => value =
 
 export interface Link { object: string; id: string; label: string }
 export interface OutProblem extends Problem { fix?: Link | { path: string; label: string } | null }
-interface Hint { message: string; fix?: OutProblem['fix']; level?: 'error' | 'warning' }
+export interface Hint { message: string; fix?: OutProblem['fix']; level?: 'error' | 'warning'; /** Several columns with one cause: said once. */ once?: true }
 /** `held`: a changed address or phone that is not put in the file by itself, as a fingerprint, so that a decision about it ends when it changes again. */
 interface Built { held?: string; entries?: string[]; key: string; memberId: string | null; memberLabel: string; values: Row; extras: Record<string, string>; links: Link[]; hints: Record<string, Hint>; notes: OutProblem[] }
-interface StoredRow {
+export interface StoredRow {
   id: string; file_id: string; row_index: number; values: Row; extras: Record<string, string>; problems: OutProblem[]; row_key: string | null; member_id: string | null; member_label: string | null;
   overrides: Record<string, { value: string; reason: string; by: string; byName: string; at: string; fingerprint?: string }>; links: Link[]; excluded: boolean; excluded_reason: string | null; result: { hints?: Record<string, Hint>; notes?: OutProblem[]; entries?: string[]; held?: string | null } | null;
 }
@@ -51,7 +51,7 @@ const C = (label: string) => col('CS_RTF', label);
 const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const day = (value: unknown): string => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === 'string' && value.startsWith('{') ? value.slice(1, -1).split(',').filter(Boolean) : []);
-const SETTINGS_FIX = { path: '/exchange?tab=settings', label: 'Open plan data file settings' };
+const SETTINGS_FIX = { path: '/exchange/setup?tab=rules', label: 'Open file rules' };
 
 interface BuildContext { ctx: Ctx; payer: RecordRow; profile: Profile; settings: ExchangeSettings; periodStart: string; periodEnd: string; today: string }
 
@@ -120,7 +120,7 @@ async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, 
 }
 
 const EPISODE_SQL = (program: string) => `
-  select e.id, ${BEGINS_ON} as begins_on, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason, e.not_enrolled_reason, e.cs_discontinue_code, e.tr_household_code, e.tr_pof_code,
+  select e.id, ${BEGINS_ON} as begins_on, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.population_flags, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason, e.not_enrolled_reason, e.cs_discontinue_code, e.tr_household_code, e.tr_pof_code,
          e.care_manager_id, e.referral_id, e.program_id, e.custom as e_custom, p.name as program_name,
          m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.state, m.safety_hold, m.confidential_address, m.confidential_phone, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          u.name as cm_name, u.email as cm_email, (select sa.phone from staff_account sa where sa.agency_id = m.agency_id and sa.user_id = u.id limit 1) as cm_phone,
@@ -174,7 +174,7 @@ async function changedContact(b: BuildContext, memberIds: string[]): Promise<{ a
 }
 
 /** The key of a decision about protected contact details among a row's decisions. It is no column of the file. */
-const HELD = 'protected_contact';
+export const HELD = 'protected_contact';
 const heldFingerprint = (m: Record<string, unknown>, address: boolean, phone: boolean) => createHash('sha256').update(JSON.stringify([String(m.member_id ?? m.id), address && [m.street, m.unit, m.city, m.zip], phone && digits(m.phone)])).digest('hex');
 
 async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
@@ -231,10 +231,12 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const assessed = ['enrolled', 'closing', 'closed'].includes(String(e.stage)) && Boolean(e.enrolled_on);
     const age = ageOn(String(e.dob ?? ''), b.periodEnd);
     const map = (age !== null && age < 21 ? x.populationToRtf.child : x.populationToRtf.adult) as Record<string, string>;
-    const ours = new Set(list(e.populations_confirmed).map((p) => map[p]).filter(Boolean));
+    // Yes, no or not recorded, for each of the state's flags. What nobody recorded is never sent as No: the row waits for an answer (or an approved decision).
+    const ours = flagsOf(e, age, map); const open: string[] = [];
     for (const [rtfColumn, mifColumn] of Object.entries(x.rtfPopulationFromMif as Record<string, string>)) {
-      values[rtfColumn] = !assessed ? 'NA' : ours.has(rtfColumn) && plan?.[mifColumn] !== '1' ? '1' : '0';
+      const answer = ours[rtfColumn]; values[rtfColumn] = !assessed ? 'NA' : plan?.[mifColumn] === '1' ? '0' : answer === 'yes' ? '1' : answer === 'no' ? '0' : ''; if (!values[rtfColumn]) open.push(rtfColumn);
     }
+    for (const id of open) hints[id] = { message: `${count(open.length, 'population of focus', 'populations of focus')} not recorded as Yes or No on the case.`, fix: episodeLink, once: true };
 
     const enrolled = Boolean(e.enrolled_on);
     // The first billable ECM service, from the signed record. A start date entered before this agency's records began is kept.
@@ -359,7 +361,7 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
     const programName = String(e.program_name ?? '').trim().toLowerCase();
     const service = serviceColumns.find((c) => c.id === chosen) ?? serviceColumns.find((c) => c.label.split(': ').slice(1).join(': ').toLowerCase() === programName) ?? null;
     if (service) values[service.id] = '1';
-    else for (const c of serviceColumns) hints[c.id] = { message: `It is not set which Community Support the program “${String(e.program_name)}” delivers.`, fix: SETTINGS_FIX };
+    else for (const c of serviceColumns) hints[c.id] = { message: `It is not set which Community Support the program “${String(e.program_name)}” delivers.`, fix: SETTINGS_FIX, once: true };
 
     const start = day(e.benefit_start) || day(e.enrolled_on);
     const engagement = (x.csEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
@@ -397,7 +399,7 @@ const builders: Record<OutboundKind, (b: BuildContext) => Promise<Built[]>> = { 
 
 // ---------- checking ----------
 
-const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Row => {
+export const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Row => {
   const out: Row = { ...row.values };
   for (const [column, o] of Object.entries(row.overrides ?? {})) out[column] = o.value;
   delete out[HELD];
@@ -406,29 +408,33 @@ const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Ro
 };
 
 /** The pre-flight check for one row: DHCS's rules, with the reason a value is missing and where to fix it. */
-export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: StoredRow['overrides']; hints: Record<string, Hint>; notes: OutProblem[]; links: Link[] }): OutProblem[] {
+export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: StoredRow['overrides']; hints: Record<string, Hint>; notes: OutProblem[]; links: Link[] }, version?: string | null, /** The plan's own setup for this file. */ plan?: FilePackaging | null): OutProblem[] {
   const overridden = new Set(Object.keys(row.overrides ?? {}));
-  const problems: OutProblem[] = validateRows(kind, [effective(row)]).map((p) => {
+  const problems: OutProblem[] = validateRows(kind, [effective(row)], { version, plan: plan ? { refusedCodes: plan.refusedCodes } : null }).map((p) => {
     const hint = p.column && !overridden.has(p.column) ? row.hints[p.column] : undefined;
     const missing = p.code === 'required' || p.code === 'conditional';
     if (hint && missing) return { ...p, level: hint.level ?? 'error', message: hint.message, fix: hint.fix === undefined ? row.links[0] ?? null : hint.fix };
     return { ...p, fix: missing ? null : row.links[0] ?? null };
   });
-  // Several service columns share one cause; say it once.
-  const seen = new Set<string>();
-  const unique = problems.filter((p) => { const k = `${p.level}|${p.message}`; if (seen.has(k) && p.message.includes('which Community Support')) return false; seen.add(k); return true; });
+  // Several columns can share one cause; say it once.
+  const shared = new Set<string>(); const causes = new Set(Object.values(row.hints).filter((h) => h.once).map((h) => h.message));
+  const unique = problems.filter((p) => { const k = `${p.level}|${p.message}`; if (shared.has(k) && causes.has(p.message)) return false; shared.add(k); return true; });
   return [...unique, ...row.notes.filter((n) => !n.column || !overridden.has(n.column))].map((p) => ({ ...p, row: 0 }));
 }
 
-async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, built: Built[], keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
+async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, version: string, built: Built[], plan: FilePackaging | undefined, keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
   await query(`delete from exchange_file_row where file_id = $1`, [fileId]);
-  let index = 0;
+  let index = 0; const known = new Set(columnsOf(kind, version).map((c) => c.id));
   for (const row of built) {
+    // What a later edition of the layout no longer asks for is not sent.
+    for (const id of Object.keys(row.values)) if (!known.has(id)) delete row.values[id];
     const was = keep.get(row.key);
     // A decision about a protected address stands only for the address it was made for.
     const stale = Boolean(was?.overrides[HELD]) && was!.overrides[HELD]!.fingerprint !== row.held;
     const kept = was && stale ? { ...was, overrides: {} } : was;
-    const problems = checkRow(kind, { ...row, overrides: kept?.overrides });
+    // So does one about a population nobody had recorded: once the record says yes or no, the record counts.
+    if (kept) kept.overrides = Object.fromEntries(Object.entries(kept.overrides).filter(([id, o]) => o.fingerprint !== UNKNOWN_FLAG || !row.values[id]));
+    const problems = checkRow(kind, { ...row, overrides: kept?.overrides }, version, plan);
     await query(
       `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
@@ -449,13 +455,13 @@ export async function outboundSummary(fileId: string) {
   };
 }
 
-async function saveCounts(ctx: Ctx, fileId: string, extra: Record<string, unknown> = {}): Promise<RecordRow> {
+export async function saveCounts(ctx: Ctx, fileId: string, extra: Record<string, unknown> = {}): Promise<RecordRow> {
   const s = await outboundSummary(fileId);
   return updateRecord(ctx, 'exchange_file', fileId, { row_count: s.included, error_count: s.errors, warning_count: s.warnings, counts: s, ...extra }, { system: true });
 }
 
-async function buildContext(ctx: Ctx, payerId: string, profileRecord: RecordRow, periodStart: string, periodEnd: string): Promise<BuildContext> {
-  return { ctx, payer: await getRecord(ctx, 'payer', payerId, { system: true }), profile: toProfile(profileRecord), settings: await getSettings(ctx.agency.id), periodStart, periodEnd, today: todayIn(ctx.agency.timezone) };
+async function buildContext(ctx: Ctx, payerId: string, profileRecord: RecordRow, kind: FileKind, version: string, periodStart: string, periodEnd: string): Promise<BuildContext> {
+  return { ctx, payer: await getRecord(ctx, 'payer', payerId, { system: true }), profile: profileWith(profileRecord, kind, version), settings: await getSettings(ctx.agency.id), periodStart, periodEnd, today: todayIn(ctx.agency.timezone) };
 }
 
 // ---------- the steps ----------
@@ -466,10 +472,10 @@ export interface StartInput { kind: OutboundKind; payerId: string; periodStart: 
 export async function startOutbound(ctx: Ctx, input: StartInput): Promise<RecordRow> {
   if (input.periodEnd < input.periodStart) throw badRequest('The period must end on or after the day it starts.');
   const profileRecord = await requireProfile(ctx, input.payerId);
-  const profileProblems = checkProfile({ ...toProfile(profileRecord), status: 'not_confirmed' });
+  const edition = editionToday(ctx, input.kind); const profileProblems = checkProfile({ ...profileWith(profileRecord, input.kind, edition), status: 'not_confirmed' });
   if (profileProblems.length) throw badRequest(`This plan’s file setup has a problem: ${profileProblems[0]}`);
   const existing = await query<{ id: string; number: string; status: string; version: number }>(
-    `select id, number, status, version from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'outbound' and period_start = $4::date and period_end = $5::date and deleted_at is null and status not in ('cancelled','replaced') order by version desc`,
+    `select id, number, status, version from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'outbound' and period_start = $4::date and period_end = $5::date and deleted_at is null and status not in ('cancelled','replaced','simulated') order by version desc`,
     [ctx.agency.id, input.kind, input.payerId, input.periodStart, input.periodEnd]);
   let version = 1;
   let previousId: string | null = null;
@@ -486,34 +492,34 @@ export async function startOutbound(ctx: Ctx, input: StartInput): Promise<Record
       ? `${FILE_NAMES[input.kind].name} for this period was already sent (${f.number}). To send a change, start a corrected version from that file.`
       : `${FILE_NAMES[input.kind].name} for this period is already being prepared (${f.number}). Open it instead.`);
   }
-  const b = await buildContext(ctx, input.payerId, profileRecord, input.periodStart, input.periodEnd);
+  const b = await buildContext(ctx, input.payerId, profileRecord, input.kind, edition, input.periodStart, input.periodEnd);
   const built = await openTags('plan and state figures', () => builders[input.kind](b));
   const file = await createRecord(ctx, 'exchange_file', {
-    kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: b.profile.status !== 'confirmed',
+    kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: edition, profile_version: Number(profileRecord.version ?? 1), practice: isPractice(b.profile),
     period_start: input.periodStart, period_end: input.periodEnd, version, previous_file_id: previousId, prepared_by: ctx.user.id,
   }, { system: true });
-  await storeRows(ctx, file.id, input.kind, built);
+  await storeRows(ctx, file.id, input.kind, edition, built, b.profile.files[input.kind]);
   await logEvent(ctx, file.id, previousId ? 'correction_started' : 'started', `${previousId ? `Started corrected version ${version}` : 'Started'}: ${built.length} row${built.length === 1 ? '' : 's'} for ${input.periodStart} to ${input.periodEnd}.`, { previousFileId: previousId });
   return saveCounts(ctx, file.id);
 }
 
-async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: string): Promise<RecordRow> {
+export async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: string): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound' || !isOutboundKind(file.kind)) throw badRequest('This is not a file prepared for a plan.');
   if (!statuses.includes(String(file.status))) throw conflict(`This file is “${statusText(String(file.status))}” and cannot be ${verb} now.`);
   return file;
 }
-const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', accepted: 'accepted by the plan', rejected: 'rejected by the plan', cancelled: 'cancelled' };
+const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', simulated: 'simulated, not sent', recorded: 'recorded manually', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', accepted: 'accepted by the plan', rejected: 'rejected by the plan', cancelled: 'canceled' };
 const statusText = (status: string) => STATUS_TEXT[status] ?? status;
 
 /** The day the file was made changes every day by itself; it is not a change in the records. */
-const producedColumns = (kind: OutboundKind) => new Set(columnsOf(kind).filter((c) => /Production Date/i.test(c.label)).map((c) => c.id));
+export const producedColumns = (kind: OutboundKind) => new Set(columnsOf(kind).filter((c) => /Production Date/i.test(c.label)).map((c) => c.id));
 
 export interface RecordChanges { added: string[]; removed: string[]; changed: string[] }
 /** What is different in the records since this file's rows were built. Rows are matched by member or attempt; values set by hand are not compared, only the record values under them. */
 export async function changesSinceBuilt(ctx: Ctx, file: RecordRow): Promise<RecordChanges> {
   const kind = file.kind as OutboundKind;
-  const b = await buildContext(ctx, String(file.payer_id), await requireProfile(ctx, String(file.payer_id), String(file.profile_id)), day(file.period_start), day(file.period_end));
+  const b = await buildContext(ctx, String(file.payer_id), await requireProfile(ctx, String(file.payer_id), String(file.profile_id)), kind, String(file.schema_version), day(file.period_start), day(file.period_end));
   const skip = producedColumns(kind);
   const facts = (values: Row) => JSON.stringify(Object.entries(values).filter(([k, v]) => v !== '' && v !== null && v !== undefined && !skip.has(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   const stored = new Map((await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [file.id])).map((r) => [r.row_key ?? r.id, r]));
@@ -536,14 +542,17 @@ export const changesText = (c: RecordChanges): string | null => {
 export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
   const file = await draftFile(ctx, fileId, ['draft'], 'rebuilt');
   const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
-  const b = await buildContext(ctx, String(file.payer_id), profileRecord, day(file.period_start), day(file.period_end));
+  const edition = editionToday(ctx, file.kind as OutboundKind); const b = await buildContext(ctx, String(file.payer_id), profileRecord, file.kind as OutboundKind, edition, day(file.period_start), day(file.period_end));
   const before = await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [fileId]);
   const keep = new Map(before.filter((r) => r.row_key).map((r) => [r.row_key!, { overrides: r.overrides ?? {}, excluded: r.excluded, excluded_reason: r.excluded_reason }]));
   const built = await openTags('plan and state figures', () => builders[file.kind as OutboundKind](b));
-  await storeRows(ctx, fileId, file.kind as OutboundKind, built, keep);
-  await logEvent(ctx, fileId, 'rebuilt', `Updated from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
-  return saveCounts(ctx, fileId, { practice: b.profile.status !== 'confirmed' });
+  await storeRows(ctx, fileId, file.kind as OutboundKind, edition, built, b.profile.files[file.kind as OutboundKind], keep);
+  await syncGapTasks(ctx, fileId); await logEvent(ctx, fileId, 'rebuilt', `Updated from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
+  return saveCounts(ctx, fileId, { practice: isPractice(b.profile), schema_version: edition, profile_version: Number(profileRecord.version ?? 1) });
 }
+
+/** The plan's setup for the kind of a file. */
+export const planOfFile = async (ctx: Ctx, file: RecordRow): Promise<FilePackaging | undefined> => toProfile(await requireProfile(ctx, String(file.payer_id), String(file.profile_id))).files[file.kind as OutboundKind];
 
 /** A reviewer sets a row aside, with a reason. A value is never typed into a file: it is corrected on the record it comes from, and the rows are built again. */
 export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string; excluded?: boolean }): Promise<{ file: RecordRow; row: StoredRow }> {
@@ -559,9 +568,9 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
     excluded = input.excluded; excludedReason = input.excluded ? input.reason!.trim() : null;
     await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
   }
-  const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), await planOfFile(ctx, file));
   await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5 where id = $1`, [rowId, JSON.stringify(overrides), excluded, excludedReason, JSON.stringify(problems)]);
-  const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
+  const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]); await syncGapTasks(ctx, file.id);
   return { file: await saveCounts(ctx, file.id), row: after! };
 }
 
@@ -580,15 +589,15 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   const overrides: StoredRow['overrides'] = { [HELD]: mark(input.share ? 'shared' : 'withheld') };
   if (input.share && address) Object.assign(overrides, { [R('Member New Address Indicator')]: mark('1'), [R('Member Residential Address')]: mark([m.street, m.unit].filter(Boolean).join(' ').trim()), [R('Member Residential City')]: mark(String(m.city ?? '')), [R('Member Residential Zip Code')]: mark(String(m.zip ?? '').slice(0, 5)) });
   if (input.share && phone) Object.assign(overrides, { [R('Member New Phone Number Indicator')]: mark('1'), [R('Member Primary Phone Number')]: mark(digits(m.phone)) });
-  const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), await planOfFile(ctx, file));
   await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [rowId, JSON.stringify(overrides), JSON.stringify(problems)]);
   await logEvent(ctx, file.id, 'protected_contact', `Row ${row.row_index + 1} (${row.member_label ?? ''}): protected ${[address && 'address', phone && 'phone number'].filter(Boolean).join(' and ')} ${input.share ? 'goes to the plan' : 'stays out of the file'}. Reason: ${input.reason.trim()}`, { rowId, shared: input.share });
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
   return { file: await saveCounts(ctx, file.id), row: after! };
 }
 
-/** Step 2: the preparer sends the checked rows for approval. Errors block; warnings must be acknowledged. */
-export async function submitOutbound(ctx: Ctx, fileId: string, input: { acknowledgeWarnings?: boolean }): Promise<RecordRow> {
+/** Step 2: the preparer sends the checked rows for approval. Errors block; each kind of warning is accepted by name with a reason, which stays with the file. */
+export async function submitOutbound(ctx: Ctx, fileId: string, input: { reasons?: Record<string, string> }): Promise<RecordRow> {
   const file = await draftFile(ctx, fileId, ['draft'], 'sent for approval');
   // The rows were built when the draft was started or last updated. Work recorded since then belongs in the file, so
   // the rows are brought up to date and the preparer checks them before anyone is asked to approve.
@@ -600,9 +609,14 @@ export async function submitOutbound(ctx: Ctx, fileId: string, input: { acknowle
   const s = await outboundSummary(fileId);
   if (!s.included) throw badRequest('There are no rows to send for this period.');
   if (s.errors) throw badRequest(`${s.rowsWithErrors} row${s.rowsWithErrors === 1 ? ' has' : 's have'} problems that must be fixed first. Fix the record, or leave the row out with a reason.`);
-  if (s.warnings && input.acknowledgeWarnings !== true) throw badRequest(`There ${s.warnings === 1 ? 'is 1 warning' : `are ${count(s.warnings, 'warning')}`}. Read them and tick the box to say you have.`);
-  const saved = await saveCounts(ctx, fileId, { status: 'awaiting_approval', prepared_by: ctx.user.id, submitted_at: now().toISOString() });
-  await logEvent(ctx, fileId, 'sent_for_approval', `Sent for approval: ${s.included} row${s.included === 1 ? '' : 's'}${s.warnings ? `, ${s.warnings} warning${s.warnings === 1 ? '' : 's'} acknowledged` : ''}.`, { summary: s });
+  // A corrected version that says the same again corrects nothing, least of all for a plan that rejected it.
+  if (file.previous_file_id && (await sameAsBefore(ctx, file))) throw conflict('Nothing changed since the version that was sent, neither the rows nor the plan’s setup. Correct the records first.');
+  const groups = await warningGroups(ctx.agency.id, fileId); const missing = groups.find((g) => (input.reasons?.[g.key]?.trim().length ?? 0) < 3);
+  if (missing) throw fieldError(`reasons.${missing.key}`, `Give a reason for this warning: ${missing.message}`);
+  const accepted: AcceptedWarning[] = groups.map((g) => ({ key: g.key, message: g.message, rows: g.rows, reason: input.reasons![g.key]!.trim().slice(0, 500), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() }));
+  const saved = await saveCounts(ctx, fileId, { status: 'awaiting_approval', prepared_by: ctx.user.id, submitted_at: now().toISOString(), warning_reasons: accepted });
+  for (const a of accepted) await logEvent(ctx, fileId, 'warning_accepted', `Accepted a warning on ${count(a.rows, 'row')}: ${a.message} Reason: ${a.reason}`, { key: a.key });
+  await logEvent(ctx, fileId, 'sent_for_approval', `Sent for approval: ${count(s.included, 'row')}.`, { summary: s });
   return saved;
 }
 
@@ -631,73 +645,30 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   if (file.status === 'generated' && file.practice !== true) throw conflict('This file has already been made. Download or send it.');
   const kind = file.kind as OutboundKind;
   const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
-  const profile = toProfile(profileRecord);
+  const profile = profileWith(profileRecord, kind, String(file.schema_version));
   const problems = checkProfile({ ...profile, status: 'not_confirmed' });
   if (problems.length) throw badRequest(`This plan’s file setup has a problem: ${problems[0]}`);
   const rows = await query<StoredRow>(`select * from exchange_file_row where file_id = $1 and excluded = false order by row_index`, [fileId]);
   if (rows.some((r) => r.problems.some((p) => p.level === 'error'))) throw badRequest('Some rows still have problems. Send the file back to the preparer.');
-  const practice = profile.status !== 'confirmed';
+  const practice = isPractice(profile); if (!practice) await assertPlanFilesOpen(ctx);
   const { buffer, contentType } = await writePlanFile(profile, kind, rows.map((r) => { const values = effective(r); for (const id of producedColumns(kind)) if (values[id] && !r.overrides?.[id]) values[id] = isoToStatewide(todayIn(ctx.agency.timezone)); return values; }), rows.map((r) => r.extras ?? {}));
   const kept = await keepFile(ctx.agency.id, buffer);
-  const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), producedAt: now(), timezone: ctx.agency.timezone });
+  const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), periodEnd: day(file.period_end), producedAt: now(), timezone: ctx.agency.timezone });
   const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
-  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, row_count: rows.length }, { system: true });
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, profile_version: Number(profileRecord.version ?? 1), row_count: rows.length }, { system: true });
   await logEvent(ctx, fileId, 'made', `Made ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
-  return saved;
+  await sendWhenMade(ctx, saved); return getRecord(ctx, 'exchange_file', fileId, { system: true });
 }
 
 /** The statuses on the sent rows are now with the plan: they are not sent again and can no longer be corrected. */
-async function reportEntries(ctx: Ctx, fileId: string): Promise<void> {
+export async function reportEntries(ctx: Ctx, fileId: string): Promise<void> {
   const rows = await query<{ result: StoredRow['result'] }>(`select result from exchange_file_row where file_id = $1 and excluded = false`, [fileId]);
   await markReported(ctx.agency.id, rows.flatMap((x) => x.result?.entries ?? []), fileId);
   const { differenceTasks } = await import('./delivery.js'); await differenceTasks(ctx, fileId);
 }
 
-/** Step 5: send it, once. By SFTP when a connection is set up; otherwise a person uploads it and records that here. */
-export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 'sftp' | 'portal' | 'secure_email'; reference?: string | null }): Promise<RecordRow> {
-  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
-  if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
-  if ([...SENT, 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${dayIn(ctx.agency.timezone, new Date(String(file.delivered_at)))}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
-  if (file.status !== 'generated') throw conflict('Make the file before sending it.');
-  if (file.practice === true) throw badRequest(`${NOT_CONFIRMED_WARNING} This is a practice file: download it to compare with the plan’s template. Record the plan’s confirmation on its file setup, then make the file again to send it.`);
-  let reference = input.reference?.trim() || null;
-  if (input.route === 'sftp') {
-    const connection = await connectionFor(ctx, String(file.payer_id), 'rtf');
-    if (!connection) throw badRequest('No file connection (SFTP) is set up for this plan. Download the file and upload it on the plan’s portal, then record that here.');
-    // The file stays "made, not sent", its history says why, and the period stays due.
-    const gate = await sendGate(ctx.agency, { what: 'plan_files', payerId: String(file.payer_id) }); if (gate.go !== 'real') { await logEvent(ctx, fileId, gate.go === 'simulate' ? 'simulated' : 'stopped', gate.message ?? 'Nothing was sent.', { code: gate.code }); throw new HttpError(409, 'not_sent', gate.message ?? 'Nothing was sent.'); }
-    reference = await pushFile(connection, String(file.file_name), await readKept(ctx.agency.id, String(file.sha256)));
-  }
-  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
-  if (file.previous_file_id) await updateRecord(ctx, 'exchange_file', String(file.previous_file_id), { status: 'replaced' }, { system: true });
-  await reportEntries(ctx, fileId);
-  const how = input.route === 'sftp' ? `by SFTP to ${reference}` : input.route === 'portal' ? 'by upload on the plan’s portal' : 'by secure email';
-  await logEvent(ctx, fileId, 'sent', `Sent ${String(file.file_name)} ${how}${input.route !== 'sftp' && reference ? ` (reference ${reference})` : ''}.`, { route: input.route, reference, sha256: file.sha256 });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Sent plan file ${String(file.file_name)} ${how}`, ip: ctx.ip, userAgent: ctx.userAgent });
-  return saved;
-}
-
-/**
- * While a plan has not confirmed its layout, the file made here is a practice file and is never sent. The agency still
- * owes the plan its data: a person copies the checked values into the template the plan gave them, sends that, and
- * records it here. The record says plainly that the plan received a hand-filled template, not this file.
- */
-export async function recordEnteredByHand(ctx: Ctx, fileId: string, input: { route: 'portal' | 'secure_email'; reference?: string | null; note: string }): Promise<RecordRow> {
-  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
-  if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
-  if ([...SENT, 'replaced'].includes(String(file.status))) throw conflict('This period was already recorded as sent. To send a change, start a corrected version.');
-  if (file.status !== 'generated') throw conflict('Make the practice file first, so the values you copy are the checked ones.');
-  if (file.practice !== true) throw badRequest('The plan’s layout is confirmed, so send the file itself. Entering by hand is only for a plan whose layout is not confirmed yet.');
-  if (input.note.trim().length < 10) throw badRequest('Say which template you filled in and who it went to.');
-  const reference = input.reference?.trim() || null;
-  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', entered_by_hand: true, delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
-  if (file.previous_file_id) await updateRecord(ctx, 'exchange_file', String(file.previous_file_id), { status: 'replaced' }, { system: true });
-  await reportEntries(ctx, fileId);
-  const how = input.route === 'portal' ? 'uploaded on the plan’s portal' : 'sent by secure email';
-  await logEvent(ctx, fileId, 'entered_by_hand', `The checked values were entered by hand into the plan’s own template and ${how}${reference ? ` (reference ${reference})` : ''}. ${input.note.trim()}`, { route: input.route, reference, sha256: file.sha256 });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Plan data for ${String(file.number)} entered by hand into the plan’s template and ${how}`, ip: ctx.ip, userAgent: ctx.userAgent });
-  return saved;
-}
+// Step 5, the way out, is send.ts.
+export { deliverOutbound, recordEnteredByHand } from './send.js';
 
 export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { reference: string; receivedOn?: string | null; note?: string | null }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
@@ -712,7 +683,8 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
 export async function cancelOutbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
   await draftFile(ctx, fileId, ['draft', 'awaiting_approval', 'approved', 'generated'], 'cancelled');
   if (!reason.trim()) throw badRequest('Say why this file is being canceled.');
+  await dropSends(ctx, fileId);
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true });
-  await logEvent(ctx, fileId, 'cancelled', `Canceled: ${reason.trim()}`);
+  await syncGapTasks(ctx, fileId); await logEvent(ctx, fileId, 'cancelled', `Canceled: ${reason.trim()}`);
   return saved;
 }

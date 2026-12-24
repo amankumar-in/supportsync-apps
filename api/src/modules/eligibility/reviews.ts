@@ -10,10 +10,10 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, ifMissing } from '../../lib/errors.js';
+import { badRequest, HttpError, ifMissing } from '../../lib/errors.js';
 import { area, bool, date, num, pick, ref, text } from '../../objects/helpers.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js';
@@ -29,7 +29,9 @@ const URGENT = ['lost_coverage', 'not_active', 'not_found', 'conflict', 'plan_ch
 export const ALWAYS = ['lost_coverage', 'not_active', 'not_found', 'plan_changed', 'managed_care_plan_changed', 'conflict'];
 
 export interface Proposal { key: string; on: 'coverage' | 'member'; field: string; label: string; from: string | null; to: string; state: 'open' | 'accepted' | 'declined'; by?: string; at?: string }
-export interface Found { memberId: string; coverageId: string | null; payerId: string; checkId?: string | null; source: 'payer' | 'portal' | 'plan_file' | 'member' | 'intake'; kinds: string[]; summary: string[]; serviceDate?: string | null; endedOn?: string | null; newPlan?: string | null; proposals?: Proposal[]; subject?: string; fallbackAssigneeId?: string | null; quiet?: string[] }
+/** What a plan's file says about coverage nobody recorded yet. It covers nothing until a person adds it. */
+export interface NewCoverage { plan_name: string | null; member_number: string | null; from: string | null; from_why: string; medicare: boolean | null; file_id: string; file: string; row: number }
+export interface Found { memberId: string; coverageId: string | null; payerId: string; checkId?: string | null; source: 'payer' | 'portal' | 'plan_file' | 'member' | 'intake'; kinds: string[]; summary: string[]; serviceDate?: string | null; endedOn?: string | null; newPlan?: string | null; proposals?: Proposal[]; /** Coverage a file lists that is not on record. */ newCoverage?: NewCoverage; /** The caller asks for the decision itself, once for all members of a file. */ noTask?: boolean; subject?: string; fallbackAssigneeId?: string | null; quiet?: string[] }
 
 const day = (v: unknown): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
 const uniq = <T,>(list: T[]) => [...new Set(list)];
@@ -63,11 +65,11 @@ export async function openChange(ctx: Ctx, f: Found): Promise<{ id: string; task
     news = kinds.some((k) => !before.includes(k));
     record = await sysUpdate(ctx, CHANGE, had.id, {
       kinds: uniq([...before.filter((k) => k !== 'not_verified'), ...kinds]), summary: uniq([...String(open.summary ?? '').split('\n').filter(Boolean), ...f.summary]).join('\n').slice(0, 8000), eligibility_check_id: f.checkId ?? open.eligibility_check_id ?? null, coverage_id: open.coverage_id ?? f.coverageId, ended_on: f.endedOn ?? day(open.ended_on), new_plan_name: f.newPlan ?? open.new_plan_name ?? null,
-      proposals: [...old.filter((p) => !(f.proposals ?? []).some((n) => n.key === p.key)), ...(f.proposals ?? [])],
+      ...(f.newCoverage ? { new_coverage: f.newCoverage } : {}), proposals: [...old.filter((p) => !(f.proposals ?? []).some((n) => n.key === p.key)), ...(f.proposals ?? [])],
     }, 'More was found');
-  } else record = await sysCreate(ctx, CHANGE, { member_id: f.memberId, coverage_id: f.coverageId, payer_id: f.payerId, episode_id: people.episode, eligibility_check_id: f.checkId ?? null, kinds, source: f.source, found_on: today, service_date: f.serviceDate ?? today, ended_on: f.endedOn ?? null, new_plan_name: f.newPlan ?? null, summary: f.summary.join('\n').slice(0, 8000), proposals: f.proposals ?? [], owner_user_id: people.owner, backup_user_id: people.backup, steps: [] });
+  } else record = await sysCreate(ctx, CHANGE, { member_id: f.memberId, coverage_id: f.coverageId, payer_id: f.payerId, episode_id: people.episode, eligibility_check_id: f.checkId ?? null, kinds, source: f.source, found_on: today, service_date: f.serviceDate ?? today, ended_on: f.endedOn ?? null, new_plan_name: f.newPlan ?? null, summary: f.summary.join('\n').slice(0, 8000), proposals: f.proposals ?? [], new_coverage: f.newCoverage ?? null, owner_user_id: people.owner, backup_user_id: people.backup, steps: [] });
   if (kinds.includes('lost_coverage') || kinds.includes('not_active')) await markAuthorizations(ctx, f.memberId, f.payerId, f.endedOn ?? f.serviceDate ?? today);
-  if (!news) return { id: record.id, taskId: null };
+  if (!news || f.noTask) return { id: record.id, taskId: null };
   const urgent = kinds.some((k) => URGENT.includes(k)); const [payer] = await query<{ name: string }>(`select coalesce(short_name, name) as name from o_payer where id = $1 and agency_id = $2`, [f.payerId, ctx.agency.id]);
   const subject = f.subject ?? `Decide the coverage change with ${payer?.name ?? 'the payer'}`;
   const task = await createTask(ctx, { subject, description: [...f.summary.map((s) => `• ${s}`), '', urgent ? 'Services on or after this date may not be paid until coverage is confirmed.' : ''].join('\n').trim(), due_date: today, priority: urgent ? 'high' : 'normal', assignee_id: String(record.owner_user_id ?? people.owner ?? ctx.user.id), member_id: f.memberId, episode_id: people.episode, type: 'eligibility_check', source: 'eligibility', source_key: key(record.id) });
@@ -116,8 +118,21 @@ const kindsOf = (r: RecordRow) => (r.kinds as string[] | null) ?? [];
 const openProposals = (r: RecordRow) => ((r.proposals as Proposal[] | null) ?? []).filter((p) => p.state === 'open');
 async function closeTasks(ctx: Ctx, id: string): Promise<void> { for (const k of [key(id), `coverage_change:${id}:billing`, `coverage_change:${id}:intake`]) await closeTask(ctx, k); }
 async function resolve(ctx: Ctx, r: RecordRow, outcome: string, note: string | null, more: Record<string, unknown> = {}) {
-  await closeTasks(ctx, r.id);
+  await closeTasks(ctx, r.id); await closeFileTask(ctx, r);
   return { patch: { status: 'resolved', outcome, outcome_note: note, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id, proposals: ((r.proposals as Proposal[] | null) ?? []).map((p) => (p.state === 'open' ? { ...p, state: 'declined', by: ctx.user.name, at: now().toISOString() } : p)), ...more }, note };
+}
+export const coverageTask = (fileId: string) => `exchange_file:${fileId}:coverage`;
+/** The one task for all coverage of a file closes with its last item. */
+async function closeFileTask(ctx: Ctx, r: RecordRow): Promise<void> {
+  const file = (r.new_coverage as NewCoverage | null)?.file_id; if (!file) return;
+  if (!(await query(`select 1 from o_coverage_change where agency_id = $1 and new_coverage->>'file_id' = $2 and status = 'open' and deleted_at is null and id <> $3 limit 1`, [ctx.agency.id, file, r.id])).length) await closeTask(ctx, coverageTask(file));
+}
+/** Adds the coverage a file lists, in the name of the person who confirms it. */
+async function addListed(ctx: Ctx, r: RecordRow, v: { plan_name: string | null; member_number: string | null; from: string; medicare: boolean | null }): Promise<RecordRow> {
+  const n = r.new_coverage as NewCoverage; const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and (end_date is null or end_date >= $4::date) limit 1`, [ctx.agency.id, r.member_id, r.payer_id, v.from]);
+  if (has) throw badRequest('This member already has coverage with this plan from that day. Resolve the item without a change.');
+  const payer = await getRecord(ctx, 'payer', String(r.payer_id), { audit: false });
+  return createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: r.payer_id, plan_name: v.plan_name || payer.name, member_number_text: v.member_number, effective_date: v.from, rank: 1, status: 'active', ...(v.medicare === null ? {} : { medicare_dual: v.medicare }), notes: `Listed in plan file ${n.file}, row ${n.row}, and confirmed by ${ctx.user.name}. ${n.from_why} Not verified until an eligibility check confirms it.` }, { reason: `Confirmed from plan file ${n.file}, row ${n.row}` });
 }
 async function endCoverage(ctx: Ctx, r: RecordRow, on: string): Promise<void> {
   if (!r.coverage_id) throw badRequest('No coverage record is linked to this change.');
@@ -127,12 +142,15 @@ async function endCoverage(ctx: Ctx, r: RecordRow, on: string): Promise<void> {
 }
 
 export const changeSteps: Step<S>[] = [
-  { key: 'use', label: 'Use the payer’s details', primary: (r) => openProposals(r).length > 0 && !kindsOf(r).some((k) => DOUBT.includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && openProposals(r).length > 0,
+  { key: 'add', label: 'Add this coverage', primary: (r) => kindsOf(r).includes('plan_file_new'), open: (r, ctx) => isOpen(r) && edits(ctx) && ctx.can('coverage.create') && !r.coverage_id && Boolean(r.new_coverage),
+    asks: (r) => { const n = r.new_coverage as NewCoverage; return [{ ...text('plan_name', 'Plan name', { maxLength: 200 }), initial: n.plan_name }, { ...text('member_number', 'Member ID with the plan', { required: true, maxLength: 80 }), initial: n.member_number }, { ...date('from', 'Effective date', { required: true, help: n.from_why }), initial: n.from }, { ...bool('medicare', 'Also has Medicare'), initial: n.medicare === true }]; },
+    run: async (ctx, r, v) => { const made = await addListed(ctx, r, { plan_name: (v.plan_name as string | null) ?? null, member_number: String(v.member_number), from: String(v.from), medicare: v.medicare === true ? true : (r.new_coverage as NewCoverage).medicare === null ? null : false }); return resolve(ctx, r, 'confirmed', `Coverage added from plan file ${(r.new_coverage as NewCoverage).file}`, { new_coverage_id: made.id }); } },
+  { key: 'use', label: 'Use the payer’s details', primary: (r) => openProposals(r).length > 0 && !kindsOf(r).some((k) => DOUBT.includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && openProposals(r).length > 0 && (Boolean(r.coverage_id) || openProposals(r).every((p) => p.on === 'member')),
     asks: (r) => openProposals(r).map((p) => ({ ...bool(p.key, `${p.label}: ${p.to}`, { help: `Now ${p.from ?? 'empty'}` }), initial: true })),
     run: async (ctx, r, v) => {
       const list = (r.proposals as Proposal[]).map((p): Proposal => (p.state !== 'open' ? p : { ...p, state: v[p.key] === true ? 'accepted' : 'declined', by: ctx.user.name, at: now().toISOString() })); const taken = list.filter((p) => v[p.key] === true);
       if (!taken.length) throw badRequest('Choose at least one detail, or resolve the change instead.');
-      for (const on of ['coverage', 'member'] as const) { const patch = Object.fromEntries(taken.filter((p) => p.on === on).map((p) => [p.field, p.field === 'share_of_cost' ? Number(p.to) : p.to])); if (Object.keys(patch).length) await updateRecord(ctx, on, String(on === 'member' ? r.member_id : r.coverage_id), patch, { reason: `Accepted from the payer’s answer, ${String(r.number)}` }); }
+      for (const on of ['coverage', 'member'] as const) { const patch = Object.fromEntries(taken.filter((p) => p.on === on).map((p) => [p.field, p.field === 'share_of_cost' ? Number(p.to) : p.field === 'medicare_dual' ? p.to === 'Yes' : p.to])); if (Object.keys(patch).length) await updateRecord(ctx, on, String(on === 'member' ? r.member_id : r.coverage_id), patch, { reason: `Accepted from ${r.source === 'plan_file' ? 'the plan’s file' : 'the payer’s answer'}, ${String(r.number)}` }); }
       const note = `Accepted: ${taken.map((p) => p.label).join(', ')}`; const only = kindsOf(r).every((k) => ['details', 'aid_code_changed', 'pcp_changed', 'share_of_cost'].includes(k));
       if (only) { const out = await resolve(ctx, { ...r, proposals: list }, 'confirmed', note); return out; }
       return { patch: { proposals: list }, note };
@@ -193,6 +211,28 @@ export async function changeWorklist(ctx: Ctx, options: { status?: string; membe
   return { rows: records.map(({ proposals: _p, steps: _s, ...r }) => ({ ...r, urgent: kindsOf(r as RecordRow).some((k) => URGENT.includes(k)) })), today: agencyToday(ctx) };
 }
 
+/** Coverage that plans' files list and nobody recorded yet: the ones this person may open, to tick and add together. */
+export async function listedCoverage(ctx: Ctx, fileId?: string) {
+  assertCan(ctx, 'coverage.view'); const all = await query<{ id: string }>(`select id from o_coverage_change where agency_id = $1 and status = 'open' and deleted_at is null and new_coverage is not null and coverage_id is null ${fileId ? `and new_coverage->>'file_id' = $2` : ''} order by found_on, number limit 1000`, [ctx.agency.id, ...(fileId ? [fileId] : [])]);
+  const seen = await visibleIds(ctx, CHANGE, all.map((r) => r.id)); const rows = [];
+  for (const { id } of all) if (seen.has(id)) { const r = await getRecord(ctx, CHANGE, id, { audit: false }); const l = (r._labels ?? {}) as Record<string, string>; rows.push({ id, number: String(r.number), member_id: r.member_id, member: l.member_id ?? '', payer: l.payer_id ?? '', ...(r.new_coverage as NewCoverage) }); }
+  return { rows, hidden: all.length - rows.length, may_add: edits(ctx) && ctx.can('coverage.create') };
+}
+defineAction({ name: 'list_plan_file_coverage', title: 'List coverage from plan files', effect: 'read', permission: ['coverage.view'], description: 'Coverage that a health plan’s file lists for members who have none on record with that plan. It covers nothing until a person adds it.', input: z.object({ file_id: z.uuid().nullish().describe('Only this plan file.') }), run: (ctx, i) => listedCoverage(ctx, i.file_id ?? undefined) });
+defineAction({
+  name: 'add_plan_file_coverage', title: 'Add coverage from plan files', effect: 'change', permission: ['coverage.edit', 'coverage.create'], description: 'Adds the coverage a health plan’s file lists for the chosen members, as the file gives it, in the name of the person. An eligibility check still has to verify it.',
+  input: z.object({ change_ids: z.array(z.uuid()).min(1, 'Choose at least one member.').max(500).describe('The items from list_plan_file_coverage.') }),
+  run: async (ctx, i) => {
+    let added = 0; const failed: Array<{ id: string; why: string }> = [];
+    for (const id of i.change_ids) try {
+      const r = await getRecord(ctx, CHANGE, id); const n = r.new_coverage as NewCoverage | null; if (!isOpen(r) || !n || r.coverage_id) throw badRequest('Someone already settled this item. Reload the list.');
+      if (!n.from) throw badRequest('The file gives no date to start from. Open the item and enter the effective date.');
+      const made = await addListed(ctx, r, { plan_name: n.plan_name, member_number: n.member_number, from: n.from, medicare: n.medicare }); const { patch } = await resolve(ctx, r, 'confirmed', `Coverage added from plan file ${n.file}`, { new_coverage_id: made.id }); await sysUpdate(ctx, CHANGE, id, patch, 'Coverage added'); added += 1;
+    } catch (e) { if (!(e instanceof HttpError)) throw e; failed.push({ id, why: e.message }); }
+    return { added, failed };
+  },
+});
+
 /** The member says their coverage changed. Their word asks for a check and changes nothing (ELIG-117). */
 defineAction({
   name: 'report_coverage_change', title: 'Record a coverage change the member reported', effect: 'change', permission: ['coverage.view'], description: 'Records that a member says their health plan or coverage changed. It asks for an eligibility check; the coverage on file stays as it is.',
@@ -220,3 +260,11 @@ export async function escalateChanges(): Promise<number> {
   });
   return n;
 }
+
+/** Somebody recorded the coverage another way: the question from the file is answered. */
+onRecordEvent(async (e) => {
+  if (e.object !== 'coverage' || e.type !== 'created') return; const c = e.record;
+  for (const r of await query<{ id: string }>(`select id from o_coverage_change where agency_id = $1 and member_id = $2 and payer_id = $3 and status = 'open' and deleted_at is null and kinds = array['plan_file_new']::text[]`, [e.ctx.agency.id, c.member_id, c.payer_id])) {
+    const change = await getRecord(e.ctx, CHANGE, r.id, { system: true, audit: false }); const { patch } = await resolve(e.ctx, change, 'confirmed', 'The coverage was recorded', { new_coverage_id: c.id }); await sysUpdate(e.ctx, CHANGE, r.id, patch, 'The coverage was recorded');
+  }
+});
