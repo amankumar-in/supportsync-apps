@@ -1,12 +1,19 @@
 // Choosing the picture on a task's board card, among the pictures attached to the task. Precedent: "Set cover" on an Asana or Trello card.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Modal, Skeleton } from 'antd';
-import { API_URL } from '../../config';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
+import { API_URL } from '../../config';
 import { Nothing } from '../../ui/Page';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Could not save.');
 interface Pictures { pictures: Array<{ id: string; name: string }>; chosen: string | null }
+
+/** The picture somebody chose for each of these task cards. */
+export function useTaskCovers(ids: string[]) {
+  const { data } = useQuery({ queryKey: ['board-facts', 'task', ids], enabled: ids.length > 0, placeholderData: keepPreviousData, queryFn: () => act<{ cards: Record<string, { cover?: string | null }> }>('get_board_facts', { object: 'task', record_ids: ids }) });
+  return (id: string) => { const cover = data?.cards[id]?.cover; return cover ? <img className="bd-cover" src={`${API_URL}/api/documents/${cover}/content`} alt="" loading="lazy" draggable={false} /> : null; };
+}
 
 export function TaskCover({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const { message } = App.useApp(); const queries = useQueryClient();
