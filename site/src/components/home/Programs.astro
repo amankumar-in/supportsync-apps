@@ -1,63 +1,85 @@
 ---
-import { Picture } from 'astro:assets';
-import kitchen from '../../assets/photos/kitchen.jpg';
-import housing from '../../assets/photos/housing.jpg';
-import counseling from '../../assets/photos/counseling.jpg';
-import chw from '../../assets/photos/chw.jpg';
-import doula from '../../assets/photos/doula.jpg';
-import foster from '../../assets/photos/foster.jpg';
-const programs = [
-  { name: 'Enhanced Care Management', href: '/who-we-serve/enhanced-care-management/', text: 'Outreach, assessments, care plans and monthly health plan reporting.', image: kitchen, alt: 'A care manager listens to an older man at his kitchen table.' },
-  { name: 'Community Supports', href: '/who-we-serve/community-supports/', text: 'Referrals, authorizations and service notes for housing, recuperative care and more.', image: housing, alt: 'A housing navigator and a man in his new apartment, next to moving boxes.' },
-  { name: 'Behavioral health', href: '/who-we-serve/behavioral-health/', text: 'Progress notes, treatment plans, group sessions and telehealth.', image: counseling, alt: 'A counselor and a young woman talk in a small clinic office.' },
-  { name: 'Community health workers', href: '/who-we-serve/community-health-workers/', text: 'Visit notes, units and claims.', image: chw, alt: 'A community health worker shows a leaflet to a farmworker beside a strawberry field.' },
-  { name: 'Doula services', href: '/who-we-serve/doula-services/', text: 'Prenatal and postpartum visits, and labor and delivery support.', image: doula, alt: 'A doula and a pregnant woman laugh together on a living room rug.' },
-  { name: 'Foster care', href: '/who-we-serve/foster-care/', text: 'Resource family approval and placements.', image: foster, alt: 'A social worker talks with a foster father on his front porch.' },
-];
+import { PROGRAMS_PART } from '../../content/home';
+import Icon from '../Icon.astro';
+import Crop from './Crop.astro';
+import ecm from '../../assets/screens/ecm.png';
+import ecmPhone from '../../assets/screens/ecm-phone.png';
+import supports from '../../assets/screens/supports.png';
+import supportsPhone from '../../assets/screens/supports-phone.png';
+import group from '../../assets/screens/group.png';
+import groupPhone from '../../assets/screens/group-phone.png';
+import workerNote from '../../assets/screens/worker-note.png';
+import doulaVisits from '../../assets/screens/doula-visits.png';
+import doulaVisitsPhone from '../../assets/screens/doula-visits-phone.png';
+import doulaSchedule from '../../assets/screens/doula-schedule.png';
+import foster from '../../assets/screens/foster.png';
+import fosterPhone from '../../assets/screens/foster-phone.png';
+interface Shot { wide: ImageMetadata; phone?: ImageMetadata; width: number; alt: string; desktopOnly?: boolean }
+/* A wide screen stands under the words, a narrow one beside them, so that both can be read. */
+const screens: Record<string, { beside: boolean; shots: Shot[] }> = {
+  ecm: { beside: false, shots: [{ wide: ecm, phone: ecmPhone, width: 980, alt: 'ECM caseload with each member’s stage, last contact, the date the approval ends and language.' }] },
+  supports: { beside: false, shots: [{ wide: supports, phone: supportsPhone, width: 980, alt: 'Six incoming referrals with who sent them, how long ago they arrived and their status. One is expedited.' }] },
+  behavioral: { beside: true, shots: [{ wide: group, phone: groupPhone, width: 560, alt: 'Group session note: what the group did, and a line and minutes for each person who attended.' }] },
+  workers: { beside: true, shots: [{ wide: workerNote, width: 390, alt: 'Home visit note on a phone, with the time, place and type of contact, and the narrative.' }] },
+  doula: { beside: true, shots: [
+    { wide: doulaVisits, phone: doulaVisitsPhone, width: 626, alt: 'Doula visits used: initial visit 1 of 1, prenatal and postpartum visits 3 of 8, extended postpartum visits 0 of 2.' },
+    { wide: doulaSchedule, width: 682, alt: 'Upcoming appointments: two prenatal visits and a birth plan visit.', desktopOnly: true },
+  ] },
+  foster: { beside: false, shots: [{ wide: foster, phone: fosterPhone, width: 980, alt: 'Four resource families compared with a child’s needs: open beds, age, language and county, with what does not match in yellow.' }] },
+};
+const programs = PROGRAMS_PART.programs;
 ---
-<section>
+<section id="programs">
   <div class="wrap">
-    <div class="top"><h2>Who we serve</h2><p class="lead">Community-based organizations, clinics and foster family agencies in California.</p></div>
-    <ul>
+    <div class="top"><h2>{PROGRAMS_PART.title}</h2><p class="lead">{PROGRAMS_PART.text}</p></div>
+    <div class="pick">
+      <div class="tabs" role="tablist" aria-label="Programs">
+        {programs.map((p, i) => <button type="button" role="tab" id={`tab-${p.key}`} aria-controls={`panel-${p.key}`} aria-selected={i === 0} tabindex={i === 0 ? 0 : -1}>{p.name}</button>)}
+      </div>
       {programs.map((p, i) => (
-        <li>
-          <a href={p.href}>
-            <span class="photo"><Picture src={p.image} alt={p.alt} formats={['avif', 'webp']} widths={[400, 700, 1000, 1500]} sizes={i < 2 ? '(max-width: 47rem) 92vw, 48vw' : '(max-width: 47rem) 92vw, (max-width: 68rem) 46vw, 23vw'} quality={72} /></span>
-            <h3>{p.name}</h3>
-            <p>{p.text}</p>
-          </a>
-        </li>
+        <div class:list={['panel', { off: i > 0, beside: screens[p.key]!.beside }]} role="tabpanel" id={`panel-${p.key}`} aria-labelledby={`tab-${p.key}`}>
+          <div class="about">
+            <div><h3>{p.title}</h3><p>{p.text}</p><a class="link" href={p.link.href}>{p.link.label}</a></div>
+            <ul>{p.points.map((t) => <li><Icon name="check" size="1.25rem" /><span>{t}</span></li>)}</ul>
+          </div>
+          <div class:list={['shots', { center: p.key === 'workers' }]}>{screens[p.key]!.shots.map((s) => <div class:list={{ desktop: s.desktopOnly }}><Crop {...s} /></div>)}</div>
+        </div>
       ))}
-    </ul>
+    </div>
   </div>
 </section>
 <style>
-  section { padding-bottom: var(--gap-section); }
-  .top { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.75rem; align-items: end; }
-  .top p { max-width: 36rem; }
-  ul { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3rem 1.75rem; margin-top: 3rem; }
-  li { grid-column: span 3; }
-  li:nth-child(1) { grid-column: span 7; }
-  li:nth-child(2) { grid-column: span 5; }
-  a { display: block; text-decoration: none; }
-  .photo { display: block; overflow: hidden; border-radius: .75rem; aspect-ratio: 1; }
-  li:nth-child(-n + 2) .photo { aspect-ratio: auto; height: clamp(18rem, 32vw, 28rem); border-radius: var(--round); }
-  .photo :global(img) { width: 100%; height: 100%; object-fit: cover; }
-  li:nth-child(1) :global(img) { object-position: 50% 60%; }
-  li:nth-child(2) :global(img) { object-position: 22% 50%; }
-  li:nth-child(4) :global(img) { object-position: 52% 50%; }
-  li:nth-child(5) :global(img) { object-position: 45% 50%; }
-  li:nth-child(6) :global(img) { object-position: 58% 50%; }
-  h3 { margin-top: 1.1rem; }
-  li:nth-child(-n + 2) h3 { font-size: 1.625rem; }
-  li p { margin-top: .3rem; font-size: 1.0625rem; }
-  a:hover h3 { text-decoration: underline; text-decoration-thickness: .08em; text-underline-offset: .18em; }
-  @media (max-width: 68rem) { li { grid-column: span 6; } .photo { aspect-ratio: 1.4; } }
-  @media (max-width: 47rem) {
-    .top { grid-template-columns: 1fr; }
-    ul { grid-template-columns: 1fr; gap: 2.25rem; margin-top: 2rem; }
-    li, li:nth-child(1), li:nth-child(2) { grid-column: 1 / -1; }
-    .photo, li:nth-child(-n + 2) .photo { height: auto; aspect-ratio: 1.45; border-radius: .75rem; }
-    li:nth-child(-n + 2) h3 { font-size: 1.375rem; }
+  section { background: var(--mist); padding-block: var(--gap-section); }
+  .top { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; align-items: end; }
+  .pick { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); gap: 0 2.5rem; align-items: start; margin-top: 3.25rem; }
+  .tabs { display: grid; gap: .25rem; position: sticky; top: 6rem; }
+  .tabs button { text-align: left; padding: .8rem 1.1rem; border-radius: .75rem; font-size: 1.125rem; line-height: 1.25; font-weight: 640; color: var(--navy); }
+  .tabs button:not([aria-selected='true']):hover { background: var(--sky); }
+  .tabs button[aria-selected='true'] { background: var(--navy); color: #fff; }
+  .panel { min-width: 0; }
+  .panel.off { display: none; }
+  h3 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.375rem); letter-spacing: -.028em; line-height: 1.1; }
+  .about { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.5rem 3rem; }
+  .about p { margin: .9rem 0 1rem; }
+  ul { display: grid; gap: .75rem; align-content: start; padding-top: .35rem; }
+  li { display: flex; gap: .7rem; font-weight: 600; color: var(--navy); line-height: 1.35; }
+  li :global(svg) { flex: none; margin-top: .1rem; color: var(--coral-deep); }
+  .shots { display: grid; gap: 1.25rem; margin-top: 2.25rem; }
+  .beside { display: grid; grid-template-columns: minmax(16rem, 4fr) 7fr; gap: 2.5rem; align-items: start; }
+  .beside .about { grid-template-columns: 1fr; }
+  .beside .shots { margin-top: 0; justify-items: end; }
+  .beside .shots.center { justify-items: center; }
+  @media (max-width: 76rem) { .pick { grid-template-columns: 1fr; gap: 2.5rem; } .tabs { position: static; grid-template-columns: repeat(3, 1fr); gap: .5rem; } .tabs button:not([aria-selected='true']) { background: #fff; } .tabs button:not([aria-selected='true']):hover { background: var(--sky); } }
+  @media (max-width: 56rem) { .top, .beside { grid-template-columns: 1fr; } .beside .shots { justify-items: start; } }
+  @media (max-width: 40rem) {
+    .pick { margin-top: 2rem; gap: 2rem; }
+    .tabs { grid-template-columns: 1fr 1fr; }
+    .tabs button { padding: .7rem .9rem; font-size: 1rem; min-height: 3.5rem; }
+    .about { grid-template-columns: 1fr; }
+    .beside { gap: 2rem; }
+    .shots, .beside .shots { justify-items: center; }
+    .shots { margin-top: 2rem; }
+    .desktop { display: none; }
   }
 </style>
+<script>import '../../scripts/tabs';</script>

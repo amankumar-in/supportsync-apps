@@ -3,15 +3,16 @@ import { getImage } from 'astro:assets';
 import day from '../../assets/art/coast-day.png';
 import phone from '../../assets/art/coast-day-phone.png';
 import { DEMO } from '../../content/navigation';
+import { HERO } from '../../content/home';
 const set = async (src: ImageMetadata, widths: number[], format: 'avif' | 'webp') => (await getImage({ src, widths, format, quality: format === 'avif' ? 60 : 82 })).srcSet.attribute;
 const fallback = await getImage({ src: day, width: 1600, format: 'webp' });
 const wide = [1100, 1600, 2200, day.width]; const tall = [420, 780, 1170, phone.width];
 ---
 <section class="hero">
   <div class="wrap words">
-    <h1>The EHR for Medi-Cal community providers</h1>
-    <p class="lead">Care management, clinical documentation, scheduling and billing in one system for agencies serving Medi-Cal and Medicare members.</p>
-    <p class="act"><a class="button" href={DEMO}>Book a demo</a><a class="button plain" href="#product">See the product</a></p>
+    <h1>{HERO.title}</h1>
+    <p class="lead">{HERO.text}</p>
+    <p class="act"><a class="button" href={DEMO}>{HERO.demo}</a><a class="button plain" href="#product">{HERO.see}</a></p>
   </div>
   <picture>
     <source media="(max-width: 47rem)" type="image/avif" srcset={await set(phone, tall, 'avif')} sizes="100vw" width={phone.width} height={phone.height} />
@@ -24,7 +25,7 @@ const wide = [1100, 1600, 2200, day.width]; const tall = [420, 780, 1170, phone.
   .hero { position: relative; background: var(--sky); overflow: hidden; }
   .words { position: relative; z-index: 1; padding-top: clamp(2rem, 4.4vw, 4.5rem); }
   h1 { max-width: 11.5em; }
-  .lead { max-width: 35rem; margin-top: 1.5rem; color: #24344c; }
+  .lead { max-width: 39rem; margin-top: 1.5rem; color: #24344c; }
   .act { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
   picture { display: block; margin-top: calc(2.5rem - 28.4vw); }
   img { width: 100%; height: auto; }

@@ -1,0 +1,23 @@
+---
+import { QUESTIONS } from '../../content/home';
+import Icon from '../Icon.astro';
+---
+<section>
+  <div class="wrap">
+    <h2>{QUESTIONS.title}</h2>
+    <div class="list">{QUESTIONS.list.map((x, i) => <details open={i === 0}><summary><h3>{x.q}</h3><Icon name="caret-down" /></summary><p>{x.a}</p></details>)}</div>
+  </div>
+</section>
+<style>
+  section { background: var(--mist); padding-block: var(--gap-section); }
+  .wrap { display: grid; grid-template-columns: 5fr 8fr; gap: 2rem 4rem; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.1vw, 3.125rem); }
+  details { border-bottom: 1px solid var(--line); }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.35rem 0; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  details:first-child summary { padding-top: .4rem; }
+  summary :global(svg) { flex: none; color: var(--blue-deep); transition: transform .15s; }
+  details[open] summary :global(svg) { transform: rotate(180deg); }
+  details p { padding-bottom: 1.6rem; max-width: 44rem; }
+  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; } }
+</style>

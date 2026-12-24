@@ -1,0 +1,36 @@
+---
+import { Picture } from 'astro:assets';
+import coast from '../../assets/art/coast-day.png';
+import summary from '../../assets/screens/summary.png';
+import summaryPhone from '../../assets/screens/summary-phone.png';
+import { ASSISTANT } from '../../content/home';
+import Crop from './Crop.astro';
+---
+<section>
+  <div class="wrap">
+    <div class="scene">
+      <Picture src={coast} alt="" formats={['avif', 'webp']} widths={[900, 1400, 2100]} sizes="(max-width: 64rem) 160vw, 75rem" quality={62} />
+      <div class="card"><Crop wide={summary} phone={summaryPhone} width={600} alt="AI summary for a 9:00 AM visit: three points from recent notes, questions to ask today, an open task, and links to the notes it was written from." /></div>
+    </div>
+    <div class="words">
+      <h2>{ASSISTANT.title}</h2>
+      <p class="lead">{ASSISTANT.text}</p>
+      <ul>{ASSISTANT.points.map((p) => <li><h3>{p.title}</h3><p>{p.text}</p></li>)}</ul>
+      <a class="link" href={ASSISTANT.link.href}>{ASSISTANT.link.label}</a>
+    </div>
+  </div>
+</section>
+<style>
+  section { padding-bottom: var(--gap-section); }
+  .wrap { display: grid; grid-template-columns: 1.15fr 1fr; gap: 4rem; align-items: stretch; }
+  .scene { position: relative; overflow: hidden; border-radius: var(--round); display: grid; align-items: center; padding: 3.5rem 2.75rem; background: var(--sky); }
+  .scene > :global(picture) { position: absolute; inset: 0; }
+  .scene > :global(picture img) { width: 100%; height: 100%; object-fit: cover; object-position: 78% 100%; }
+  .card { position: relative; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.1vw, 3.125rem); }
+  .lead { margin-top: 1.25rem; }
+  ul { display: grid; gap: 1.5rem; margin: 2.25rem 0 1.75rem; }
+  li p { margin-top: .2rem; }
+  @media (max-width: 64rem) { .wrap { grid-template-columns: 1fr; gap: 2.75rem; } .words { order: -1; } .card { max-width: 37.5rem; margin-inline: auto; width: 100%; } }
+  @media (max-width: 40rem) { .scene { margin-inline: calc(-1 * var(--edge)); border-radius: 0; padding: 2.5rem var(--edge); } }
+</style>

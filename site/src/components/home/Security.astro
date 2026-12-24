@@ -1,0 +1,19 @@
+---
+import { Picture } from 'astro:assets';
+import field from '../../assets/photos/chw.jpg';
+import { SECURITY } from '../../content/home';
+---
+<section>
+  <div class="wrap">
+    <Picture src={field} alt="A community health worker goes over a page with a farmworker beside a strawberry field." formats={['avif', 'webp']} widths={[600, 900, 1300, 2000]} sizes="(max-width: 60rem) 92vw, 46rem" quality={72} />
+    <div><h2>{SECURITY.title}</h2><p class="lead">{SECURITY.text}</p><a class="link" href={SECURITY.link.href}>{SECURITY.link.label}</a></div>
+  </div>
+</section>
+<style>
+  section { padding-block: var(--gap-section); }
+  .wrap { display: grid; grid-template-columns: 7fr 5fr; gap: 4.5rem; align-items: center; }
+  .wrap :global(img) { width: 100%; border-radius: var(--round); }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.1vw, 3.125rem); }
+  .lead { margin: 1.25rem 0 1.5rem; }
+  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 2.25rem; } }
+</style>

@@ -1,0 +1,17 @@
+---
+/** Part of a real screen, as a sheet, never larger than it is in the product. Phones get the phone screen. */
+import { getImage } from 'astro:assets';
+interface Props { wide: ImageMetadata; phone?: ImageMetadata; width: number; alt: string }
+const { wide, phone, width, alt } = Astro.props;
+const set = async (src: ImageMetadata, size: number, format: 'avif' | 'webp') => (await getImage({ src, widths: [...new Set([size, Math.min(src.width, Math.round(size * 1.5)), Math.min(src.width, size * 2)])], format, quality: format === 'avif' ? 72 : 86 })).srcSet.attribute;
+const fallback = await getImage({ src: wide, width, format: 'webp' });
+const small = phone ? Math.round(phone.width / 3) : 0;
+---
+<picture>
+  {phone && (['avif', 'webp'] as const).map(async (f) => <source media="(max-width: 40rem)" type={`image/${f}`} srcset={await set(phone, small, f)} sizes={`min(${small}px, 92vw)`} width={phone.width} height={phone.height} />)}
+  <source type="image/avif" srcset={await set(wide, width, 'avif')} sizes={`min(${width}px, 92vw)`} />
+  <img src={fallback.src} srcset={await set(wide, width, 'webp')} sizes={`min(${width}px, 92vw)`} width={wide.width} height={wide.height} alt={alt} loading="lazy" decoding="async" style={`--w: ${width}px`} />
+</picture>
+<style>
+  img { width: 100%; max-width: var(--w); height: auto; border-radius: .75rem; background: #fff; box-shadow: 0 0 0 1px rgb(11 31 58 / .08), 0 1rem 2.5rem rgb(11 31 58 / .16); }
+</style>

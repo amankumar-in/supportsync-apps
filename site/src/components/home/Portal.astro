@@ -1,0 +1,30 @@
+---
+import { Picture } from 'astro:assets';
+import english from '../../assets/screens/portal-en.png';
+import spanish from '../../assets/screens/portal-es.png';
+import { PORTAL } from '../../content/home';
+const phones = [
+  { src: english, alt: 'Member portal home in English: the next visit with a Confirm button, and messages.' },
+  { src: spanish, alt: 'The same page in Spanish.' },
+];
+---
+<section>
+  <div class="wrap">
+    <div class="words"><h2>{PORTAL.title}</h2><p class="lead">{PORTAL.text}</p><a class="link" href={PORTAL.link.href}>{PORTAL.link.label}</a></div>
+    <div class="phones">{phones.map((p) => <div class="phone"><Picture src={p.src} alt={p.alt} formats={['avif', 'webp']} widths={[330, 500, 660, 990]} sizes="(max-width: 40rem) 46vw, 20rem" quality={78} /></div>)}</div>
+  </div>
+</section>
+<style>
+  section { background: var(--sky); overflow: hidden; }
+  .wrap { display: grid; grid-template-columns: 1fr auto; gap: 3rem 5rem; align-items: center; }
+  .words { padding-block: var(--gap-section); }
+  .lead { margin: 1.25rem 0 1.5rem; max-width: 34rem; }
+  .phones { display: flex; gap: 1.75rem; align-self: end; height: 40rem; }
+  .phone { width: 20rem; border: .6rem solid var(--navy); border-radius: 2.75rem; overflow: hidden; background: #fff; align-self: flex-start; }
+  .phone:nth-child(1) { margin-top: 3rem; }
+  .phone:nth-child(2) { margin-top: 7rem; }
+  .phone :global(img) { width: 100%; }
+  @media (max-width: 75rem) { .wrap { gap: 3rem; } .phone { width: 16rem; } .phones { height: 34rem; gap: 1.25rem; } }
+  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 0; } .words { padding-bottom: 0; } .phones { justify-self: center; } }
+  @media (max-width: 40rem) { .phones { height: auto; gap: .75rem; padding: 2.5rem 0 3rem; margin-inline: -.5rem; } .phone, .phone:nth-child(n) { width: calc(50vw - 1.25rem); margin-top: 0; border-width: .3rem; border-radius: 1.5rem; } }
+</style>
