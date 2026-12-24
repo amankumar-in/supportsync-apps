@@ -4,7 +4,7 @@ import { WriteWithAi } from '../../ai/WriteWithAi';
 import { RollbackOutlined } from '@ant-design/icons';
 import type { JSONContent } from '@tiptap/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Checkbox, Collapse, Drawer, Empty, Form, Input, InputNumber, List, Modal, Progress, Radio, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, AutoComplete, type AutoCompleteProps, Button, Checkbox, Collapse, Drawer, Empty, Form, Input, InputNumber, List, Modal, Progress, Radio, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
@@ -47,7 +47,7 @@ export function DiagnosisInput({ value, onChange, id, disabled, memberId }: { me
   const own = [...problems].filter((p) => p.code).sort((a, b) => Number(b.is_primary === true) - Number(a.is_primary === true) || Number(a.rank ?? 99) - Number(b.rank ?? 99));
   const query = useQuery({ queryKey: ['clinical', 'icd10', search], enabled: search.trim().length >= 2, staleTime: 60_000, retry: false, queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }>; source: string }>(`/icd10?q=${encodeURIComponent(search.trim())}&limit=20`) });
   const line = (code: string, words: ReactNode, tags?: ReactNode) => ({ value: code, label: <span className="cln-icd"><strong>{code}</strong> {words} {tags}</span> }); const typed = search.trim().length >= 2;
-  const options = typed ? (query.data?.results ?? []).map((r) => line(r.code, r.description, !r.billable && <Status tone="warn">Not billable</Status>)) : [
+  const options: AutoCompleteProps['options'] = typed ? (query.data?.results ?? []).map((r) => line(r.code, r.description, !r.billable && <Status tone="warn">Not billable</Status>)) : [
     ...(own.length ? [{ label: 'Problem list', options: own.map((p) => line(String(p.code), String(p.description ?? ''), <span className="cln-icd-facts">{[p.is_primary ? 'Primary' : null, label('diagnosis_status', p.status), p.onset_date ? `since ${formatDate(p.onset_date)}` : null].filter(Boolean).join(', ')}</span>)) }] : []),
     ...(favorites.length ? [{ label: 'Favorites', options: favorites.filter((f) => !own.some((p) => p.code === f.code)).map((f) => line(f.code, f.description, f.problem && <Status tone="warn">Not billable</Status>)) }] : []),
   ];

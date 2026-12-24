@@ -71,6 +71,6 @@ describe.skipIf(!url)('roles of staff', () => {
     const { accessReviewDue } = await import('../../src/modules/compliance/program.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(agencyId); expect(await accessReviewDue(ctx, 3)).toBe(true); expect(await accessReviewDue(ctx, 3)).toBe(false);
     const [r] = await db.query<{ id: string; reviewer_id: string; people: any[] }>(`select id, reviewer_id, people from o_access_review where agency_id = $1`, [agencyId]); expect(r!.reviewer_id).toBe(people.mia!.id); const of = (n: string) => r!.people.find((p) => p.user_id === people[n]!.id); expect(of('tom').flags).toContain('idle'); expect(of('ada').flags).not.toContain('idle'); expect(of('bea').more_roles).toEqual(['Care Manager']);
     expect((await send('mia', 'POST', `/api/compliance/access-reviews/${r!.id}/decide`, { user_id: people.tom!.id, decision: 'remove' })).s).toBe(400); for (const n of ['ada', 'bea']) await send('mia', 'POST', `/api/compliance/access-reviews/${r!.id}/decide`, { user_id: people[n]!.id, decision: 'keep' });
-    expect((await send('mia', 'POST', `/api/compliance/access-reviews/${r!.id}/decide`, { user_id: people.tom!.id, decision: 'remove', note: 'Left in June' })).b.change_count).toBe(1);
+    expect((await send('mia', 'POST', `/api/compliance/access-reviews/${r!.id}/decide`, { user_id: people.tom!.id, decision: 'remove', note: 'Left in June' })).b).toMatchObject({ change_count: 0, remove_count: 1 });
   });
 });

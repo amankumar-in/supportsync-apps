@@ -79,3 +79,16 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }
 .ss-stack .cp-state small { margin-inline-start: var(--ss-8); }
 .cp-pre { white-space: pre-line; }
+
+/* Incident types, chart audits, the calendar of the program */
+.cp-stack { display: grid; justify-items: start; gap: 2px; white-space: normal; }
+.cp-stack small { color: var(--ant-color-text-secondary); }
+.cp-intro { max-height: 280px; margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); overflow-y: auto; border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-ticks.ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.cp-heading { margin: var(--ss-24) 0 var(--ss-12); font-size: var(--ant-font-size); font-weight: 600; }
+.cp-rule { min-width: 0; margin: 0 0 var(--ss-16); padding: 0 0 var(--ss-16); border: 0; border-bottom: 1px solid var(--ss-line); }
+.cp-num { font-variant-numeric: tabular-nums; }
+.cp-range { justify-content: flex-start; gap: var(--ss-16); }
+.cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; }
+.cp-contact-row > .ant-btn { margin-bottom: 24px; }
+@media (max-width: 767px) { .cp-contact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
