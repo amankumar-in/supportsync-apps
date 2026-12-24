@@ -17,7 +17,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
   const { option } = useMeta(); const { message } = App.useApp(); const [all, setAll] = useState(false); const [dialog, setDialog] = useState<Dialog | null>(null);
   const q = useQuery({ queryKey: ['foster', 'matches', id], queryFn: () => api<{ matches: Match[] }>(`/api/foster/requests/${id}/matches`) });
   const rows = q.data?.matches ?? []; const possible = rows.filter((m) => !m.stops.length); const waiting = new Set(asked.filter((o) => ['asked', 'accepted'].includes(o.status)).map((o) => o.home_id));
-  const ask = (m: Match) => setDialog({ label: `Ask ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
+  const ask = (m: Match) => setDialog({ label: `Contact ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
   return (
     <>
       <div className="cp-bar"><label className="cp-inline"><Switch size="small" checked={all} onChange={setAll} /> Show homes that cannot take the child ({rows.length - possible.length})</label></div>
@@ -25,7 +25,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
         { title: 'Home', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'County', dataIndex: 'county', render: (v: string | null) => option('county_ca', v)?.label ?? v }, { title: 'Open beds', dataIndex: 'open_beds', align: 'right' },
         { title: 'Matches', render: (_, m) => <div className="fc-tags">{m.fits.map((x) => <Tag key={x}>{x}</Tag>)}</div> },
         { title: 'Does not match', render: (_, m) => <div className="fc-tags">{m.stops.map((x) => <Tag key={x} color="red">{x}</Tag>)}{m.conflicts.map((x) => <Tag key={x} color="gold">{x}</Tag>)}</div> },
-        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? <Tag>Asked</Tag> : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor decides on a home that does not match.' : undefined} onClick={() => ask(m)}>Ask</Button>) }] : []),
+        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? <Tag>Asked</Tag> : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>Send request</Button>) }] : []),
       ]} />
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </>
