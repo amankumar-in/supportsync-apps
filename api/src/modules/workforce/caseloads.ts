@@ -9,7 +9,7 @@ export const NO_CASES: CaseCount = { led: 0, backup: 0 };
 export const OPEN_CASE = `e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed'`;
 
 /** "My members" and "My episodes": the people somebody cares for, as lead or backup on the member or on an open case, beside the records they own. */
-registerListFilter('cared_by', { objects: ['member', 'episode'], sql: (ids, agency, object) => (object === 'episode'
+registerListFilter('cared_by', { objects: ['member', 'episode'], people: true, sql: (ids, agency, object) => (object === 'episode'
   ? `(t.care_manager_id = any(${ids}) or t.backup_care_manager_id = any(${ids}) or t.owner_id = any(${ids}))`
   : `(t.care_manager_id = any(${ids}) or t.backup_care_manager_id = any(${ids}) or t.owner_id = any(${ids}) or exists (select 1 from o_episode e where e.agency_id = ${agency} and e.member_id = t.id and ${OPEN_CASE} and (e.care_manager_id = any(${ids}) or e.backup_care_manager_id = any(${ids}))))`) });
 
