@@ -281,11 +281,11 @@ async function captionTo(room: Room, from: Conn, line: string, spoken: string | 
 }
 /** One stretch of one person's speech (16 kHz mono 16-bit PCM) becomes a caption line for the people who can hear them. */
 async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
-  const live = room.live; const run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
+  let live = room.live; let run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
   if ((!live && !run) || conn.seat.state !== 'admitted') return;
   if (pcm.length < PCM_BYTES_PER_SECOND * 0.3 || pcm.length > PCM_BYTES_PER_SECOND * 13) return;
-  // The emergency off switch of AI stops captions and transcripts too (TELE-252).
-  const { switchedOff } = await import('../platform-console/switches.js'); if (await switchedOff('ai', room.agencyId)) return;
+  // The off switches of AI stop captions and transcripts too, each by itself (TELE-252).
+  const { visitPaused } = await import('../ai/gate.js'); if (live && await visitPaused(room.agencyId, room.visitId, 'captions')) live = null; if (run && await visitPaused(room.agencyId, room.visitId, 'transcripts')) run = null; if (!live && !run) return;
   // At most two stretches from one person at a time: a slow answer must not pile up behind someone who keeps talking.
   const running = room.inFlight.get(conn.seat.id) ?? 0;
   if (running >= 2) return;
@@ -419,6 +419,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (!settings.features.captions) { send(conn, { t: 'error', message: 'Captions are turned off for this agency.' }); return; }
       const { captionSource } = await import('./speech.js'); const source = captionSource(agency, settings);
       if (!source) { send(conn, { t: 'error', message: 'Captions need a speech-to-text service. None is connected.' }); return; }
+      const paused = source.test ? null : await (await import('../ai/gate.js')).visitPaused(room.agencyId, room.visitId, 'captions'); if (paused) { send(conn, { t: 'error', message: paused }); return; }
       if (lang !== 'spoken') { const no = await canTranslate(agency, (await visit()).member_id, await visit()); if (no) { send(conn, { t: 'error', message: no }); return; } }
       const first = !room.live && !room.captions; room.readers.set(conn.seat.id, lang);
       if (first && !source.test) { room.live = { language: settings.speechLanguage }; await writeLog(await visit(), { kind: 'captions_on', seat: conn.seat }); }

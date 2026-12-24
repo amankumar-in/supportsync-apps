@@ -9,22 +9,23 @@ import { getRecord } from '../../platform/engine.js';
 import { ownWords } from './own-words.js';
 import { aiSettings } from './settings.js';
 import { closedToAi, generate, readerOf, type Material } from './generate.js';
+import { readAbout } from './gate.js';
 
 type Row = Record<string, any>;
 export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template' | 'task' | 'billing' | 'month';
 export { ownWords };
 
-export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
+export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; readAbout(id); const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
 /** Signed notes of a member, newest first, as far as this person may read them. */
 export async function notesOf(ctx: Ctx, memberId: string, o: { since?: string | null; limit?: number } = {}): Promise<Row[]> {
-  const { listRecords } = await import('../../platform/engine.js'); const rows = (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records;
+  readAbout(memberId); const { listRecords } = await import('../../platform/engine.js'); const rows = (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended'] }, ...(o.since ? [{ field: 'service_date', op: 'gte' as const, value: o.since }] : [])], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: o.limit ?? 8 })).records;
   return rows.map((n) => ({ id: n.id, number: n.number, service_date: String(n.service_date).slice(0, 10), signed_at: n.signed_at, type: (n._labels as Row)?.type ?? n.type, narrative: n.narrative, member_response: n.member_response, plan: n.plan, template_answers: n.content, amendments: ((n.amendments ?? []) as Row[]).map((a) => a.text) }));
 }
 
 export interface TickedGoal { goal_id: string; progress_note?: string | null; status?: string | null; progress_pct?: number | null }
 /** The member's care plan in effect as the AI reads it: open goals, their objectives and open actions, and which of them this note is about. What the member said in their own words stays out: it is quoted by people only. */
 export async function planOf(ctx: Ctx, memberId: unknown, ticked: TickedGoal[] = []): Promise<Row[]> {
-  if (!memberId || !ctx.can('care_plan.view')) return [];
+  if (!memberId || !ctx.can('care_plan.view')) return []; readAbout(memberId);
   const goals = await query<Row>(`select g.id::text, g.goal, g.domain, g.status, g.progress_pct, g.objectives, to_char(g.target_date, 'YYYY-MM-DD') as target_date from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null and p.deleted_at is null and ((p.status = 'active' and coalesce(g.status, 'not_started') not in ('met', 'not_met', 'discontinued')) or g.id::text = any($3::text[])) order by g.position nulls last, g.created_at limit 15`, [ctx.agency.id, memberId, ticked.map((t) => t.goal_id)]);
   const actions = goals.length ? await query<Row>(`select goal_id::text, description, status, to_char(due_date, 'YYYY-MM-DD') as due from o_care_plan_intervention where agency_id = $1 and goal_id::text = any($2::text[]) and deleted_at is null and coalesce(status, 'planned') in ('planned', 'in_progress') order by due_date nulls last limit 40`, [ctx.agency.id, goals.map((g) => g.id)]) : [];
   return goals.map((g) => { const t = ticked.find((x) => x.goal_id === g.id); return { goal: g.goal, area: g.domain, status: g.status, progress_percent: g.progress_pct, target_date: g.target_date, objectives: Array.isArray(g.objectives) ? (g.objectives as unknown[]).map((o) => (typeof o === 'string' ? o : (o as Row)?.text ?? (o as Row)?.label ?? o)) : [], open_actions: actions.filter((a) => a.goal_id === g.id).map(({ goal_id: _g, ...a }) => a), ...(t ? { ticked_on_this_note: true, progress_written_on_this_note: t.progress_note ?? null } : {}) }; });

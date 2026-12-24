@@ -15,7 +15,9 @@ import { getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { assistantProblem } from '../assistant/settings.js';
 import { ctxForUser } from '../reports/store.js';
+import { memberPaused, pausedMembers, readAbout } from './gate.js';
 import { closedToAi, readerOf } from './generate.js';
+import { switchedOff } from '../platform-console/switches.js';
 import { aiSettings, DRAFT_KINDS, type DraftKind } from './settings.js';
 
 registerDdl(
@@ -37,6 +39,7 @@ const kinds = new Map<DraftKind, Kind>(); export const draftKind = (key: DraftKi
 const PER_RUN = 6; const PER_DAY = 150; const TRIES = 3;
 /** One round for one agency. Returns how many drafts are new. */
 export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Promise<number> {
+  if (await switchedOff('ai', agency.id, 'drafts')) return 0;
   const on = aiSettings(agency).drafts; let made = 0; let left = PER_RUN;
   // A draft nobody approved is deleted after the set days, 14 unless the agency chose otherwise (TELE-221). Its row stays, without the text, so that it is not written again.
   const { visitSettings } = await import('../visits/settings.js');
@@ -45,11 +48,11 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   for (const [key, kind] of kinds) {
     if (!on[key] || (only && !only.includes(key))) continue;
     for (const f of await closedToAi(() => kind.find(agency)).catch((e) => { console.error('AI drafts:', key, e); return [] as Found[]; })) {
-      if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx))) continue;
+      if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx)) || (await memberPaused(agency.id, f.member_id, 'drafts'))) continue;
       const [row] = await query<Draft & { tries: number }>(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, created_at) values ($1,$2,$3,$4,$5,$6,$7,'making',1,$8) on conflict (agency_id, kind, material) do update set status = 'making', tries = ai_draft.tries + 1 where (ai_draft.status = 'failed' or (ai_draft.status = 'making' and ai_draft.created_at < $8::timestamptz - interval '20 minutes')) and ai_draft.tries < ${TRIES} returning *`, [agency.id, key, f.material, f.owner_id, f.member_id, f.record_type, f.record_id, now()]); if (!row) continue;
       left -= 1;
       try {
-        const m = await closedToAi(() => kind.make(readerOf(ctx), f)); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
+        const m = await closedToAi(() => { readAbout(f.member_id); return kind.make(readerOf(ctx), f); }); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
         await query(`update ai_draft set status = 'replaced', decided_at = $5 where agency_id = $1 and kind = $2 and record_type = $3 and record_id = $4 and status = 'ready'`, [agency.id, key, f.record_type, f.record_id, now()]);
         await query(`update ai_draft set status = 'ready', title = $2, made_from = $3, content = $4, made_at = $5 where id = $1`, [row.id, m.title, m.made_from, JSON.stringify(m.content), now()]); made += 1;
       } catch (e) { await query(`update ai_draft set status = 'failed' where id = $1`, [row.id]); console.error('AI drafts:', key, e instanceof Error ? e.message : e); }
@@ -75,9 +78,11 @@ defineAction({
   name: 'list_ai_drafts', title: 'List drafts to review', effect: 'read', permission: [], description: 'Drafts the AI prepared that wait for this person, or for one record.',
   input: z.object({ record_type: z.string().max(60).nullish().describe('Only drafts for this kind of record.'), record_id: z.string().max(80).nullish().describe('Only drafts for this record.') }),
   run: async (ctx, i) => {
-    if (await assistantProblem(ctx)) return { drafts: [] }; const on = aiSettings(ctx.agency).drafts; const out = [];
+    if ((await assistantProblem(ctx)) || (await switchedOff('ai', ctx.agency.id, 'drafts'))) return { drafts: [] }; const on = aiSettings(ctx.agency).drafts; const out = [];
     const rows = await query<Draft>(`select * from ai_draft where agency_id = $1 and status = 'ready' and ${i.record_id ? `record_type = $3 and record_id = $4 and (owner_id = $2 or $5)` : `owner_id = $2`} order by made_at desc limit 60`, i.record_id ? [ctx.agency.id, ctx.user.id, i.record_type ?? '', i.record_id, ctx.can('notes.cosign')] : [ctx.agency.id, ctx.user.id]);
+    const paused = await pausedMembers(ctx.agency.id, rows.flatMap((d) => d.member_id ?? []), 'drafts');
     for (const d of rows) {
+      if (d.member_id && paused.has(d.member_id)) continue;
       // A draft is work: whoever cannot change that kind of record has nothing to do with it.
       if (getObject(d.record_type) && !ctx.can(`${d.record_type}.edit`)) continue;
       if (!on[d.kind]) continue; if (kinds.get(d.kind)?.still && !(await kinds.get(d.kind)!.still!(d))) { await query(`update ai_draft set status = 'replaced', decided_at = $2 where id = $1 and status = 'ready'`, [d.id, now()]); continue; }

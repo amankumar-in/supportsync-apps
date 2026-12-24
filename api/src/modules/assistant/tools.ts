@@ -4,13 +4,15 @@
 import { cardDetails as cardFacts } from './card-facts.js';
 import type { CardLine } from './cards.js';
 import { marksOn } from './filled.js';
+import { pausedMembers, withoutPaused } from '../ai/gate.js';
+import { ordersInside } from '../ai/orders.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { actionsFor, type ActionEffect } from '../../platform/actions.js';
-import { agencyPicklists, objectsFor } from '../../platform/engine.js';
+import { agencyPicklists, objectsFor, relativeRange } from '../../platform/engine.js';
 import { actionCards, hiddenActions, inputOf, routeActions, type CardSpec, type RouteAction } from './catalog.js';
 import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
@@ -21,12 +23,14 @@ import { GENDERED, noDashes, past } from './wording.js';
 /** Where a record is worked on. Record types without a page of their own open on the plain record page. */
 const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
 export const recordPage = (type: string, id: string): string => `${PAGES[type] ?? `/o/${type}`}/${id}`;
-export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string; /** Members this run read about. */ members?: Set<string>; warned?: Set<string> }
+export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string; /** Members this run read about. */ members?: Set<string>; warned?: Set<string>; /** Something it read speaks to the AI: from then on nothing is changed without the person’s click (TELE-244). */ told?: boolean }
 /** One request to the app, as the person. */
 export async function call(c: Caller, method: string, url: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  const about = [...url.matchAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g)].map((m) => m[0]).concat(Object.entries(obj(body)).flatMap(([k, v]) => (/member/i.test(k) && isUuid(v) ? [v as string] : [])));
+  const [paused] = (await pausedMembers(c.ctx.agency.id, about, 'assistant')).values(); if (paused) return { status: 503, body: { message: `${paused} The person can do this on the page.` } };
   const r = await asAssistant({ runId: c.runId }, async () => c.app.inject({ method: method as 'GET', url, headers: { ...c.headers, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { payload: JSON.stringify(body) } : {}) }));
   const type = String(r.headers['content-type'] ?? ''); if (r.statusCode < 400 && !type.includes('json')) return { status: r.statusCode, body: r.payload ? { note: 'The app answered with a file, which you cannot read.' } : { ok: true } };
-  try { const got = r.payload ? JSON.parse(r.payload) : { ok: true }; if (r.statusCode < 400) noteMembers(c, url, got); return { status: r.statusCode, body: got }; } catch { return { status: r.statusCode, body: {} }; }
+  try { let got = r.payload ? JSON.parse(r.payload) : { ok: true }; if (r.statusCode < 400) { const kept = await withoutPaused(c.ctx.agency.id, got, (row) => (isUuid(row.id) && (row.object === 'member' || ('first_name' in row && 'last_name' in row)) ? (row.id as string) : null)); if (kept.left) got = kept.value && typeof kept.value === 'object' && !Array.isArray(kept.value) ? { left_out: `${kept.left} left out. ${kept.message}`, ...kept.value } : { left_out: `${kept.left} left out. ${kept.message}`, rows: kept.value }; noteMembers(c, url, got); if (ordersInside(got)) c.told = true; } return { status: r.statusCode, body: got }; } catch { return { status: r.statusCode, body: {} }; }
 }
 
 // ---------- What there is to call ----------
@@ -196,6 +200,15 @@ function orderWords(o: { fields: Array<{ key: string; label: string; type: strin
   const s = sort?.[0] ?? o.defaultSort ?? { field: 'created_at', dir: 'desc' as const }; const f = o.fields.find((x) => x.key === s.field); const dated = f ? ['date', 'datetime'].includes(f.type) : /_at$/.test(s.field);
   return `sorted by ${f?.label ?? s.field}, ${dated ? (s.dir === 'desc' ? 'the latest first' : 'the earliest first') : s.dir === 'desc' ? 'from the end' : 'from the start'}`;
 }
+// Work that still waits from before the period that was asked about. A list of “this week” that is silent about three older open tasks reads as if there were none.
+const DEADLINE = /due|deadline|expires|expiry|end_date|ends_on|valid_until|follow_up|respond_by|last_day|filing/; const FINISHED = /^(done|completed?|closed|cancell?ed|paid|void(ed)?|withdrawn|resolved|met|submitted|sent|accepted|signed|final|archived|inactive|not_needed|written_off|denied|expired)$/;
+async function waitingBefore(c: Caller, o: { key: string; plural: string; fields: Array<{ key: string; label: string; type: string; picklist?: string }> }, filters: Array<{ field: string; op: string; value?: unknown }>): Promise<Record<string, unknown>> {
+  const at = filters.findIndex((f) => DEADLINE.test(f.field) && ['date', 'datetime'].includes(o.fields.find((x) => x.key === f.field)?.type ?? '') && ['gte', 'gt', 'between', 'eq', 'relative'].includes(f.op)); if (at < 0) return {};
+  const f = filters[at]!; const from = f.op === 'relative' ? relativeRange(String(f.value), c.ctx.agency.timezone)[0] : f.op === 'between' ? (f.value as unknown[] | undefined)?.[0] : f.value; if (!from) return {};
+  const status = o.fields.find((x) => x.key === 'status'); const rest = filters.filter((_, i) => i !== at); const closed = status?.picklist && !rest.some((x) => x.field === 'status') ? ((await agencyPicklists(c.ctx.agency.id)).find((p) => p.key === status.picklist)?.options ?? []).map((x) => x.value).filter((v) => FINISHED.test(v)) : [];
+  const r = await call(c, 'POST', `/api/o/${o.key}/query`, { filters: [...rest, ...(closed.length ? [{ field: 'status', op: 'not_in', value: closed }] : []), { field: f.field, op: 'lt', value: from }], page: 1, pageSize: 1 }); const n = r.status < 400 ? Number(obj(r.body).total) : 0;
+  return n > 0 ? { still_open_from_before: `${n} more ${n === 1 ? 'is' : 'are'} not finished, with ${o.fields.find((x) => x.key === f.field)!.label} before ${String(from).slice(0, 10)}. They are not in this list. Say so in a sentence with the number, or search for them when the question is about what is overdue or still to do.` } : {};
+}
 const ENTRY = ['id', 'instance_id', 'title', 'kind', 'status', 'start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'member_id', 'staff_id', 'is_recurring', 'location_type', 'cancel_reason', 'note_id', 'restricted', 'closed', 'site_id', 'room_id'];
 /** Entries of the calendar with what a person asks about them, so that a busy week fits into one answer, each with its day of the week. */
 export function calendarForModel(body: unknown, zone: string): unknown {
@@ -212,7 +225,7 @@ export interface Read { one: string; many: string; ids: string[] }
 /** What a step made or changed, so that eight goals are one line. */
 export interface Did { verb: 'Created' | 'Changed'; one: string; many: string; id: string }
 /** What a step did, for the chat and for the model. `ends` stops the turn. */
-export interface Outcome { model: string; ok: boolean; title: string; read?: Read; did?: Did; one?: string; link?: { path: string; title: string }; changed?: boolean; open?: { path: string; title: string }; ask?: Question[]; confirm?: { doable: Doable; input: Record<string, unknown>; card?: CardSpec; warn?: string }; private?: Array<{ label: string; value: string }> }
+export interface Outcome { model: string; ok: boolean; title: string; read?: Read; did?: Did; one?: string; link?: { path: string; title: string }; changed?: boolean; open?: { path: string; title: string }; ask?: Question[]; confirm?: { doable: Doable; input: Record<string, unknown>; card?: CardSpec; warn?: CardLine[] }; private?: Array<{ label: string; value: string }> }
 const failed = (title: string, message: string): Outcome => ({ model: JSON.stringify({ error: message }), ok: false, title });
 const answerIn = (zone: string) => (r: { status: number; body: unknown }, title: string, changed = false, gives = false): Outcome => { if (r.status >= 400) { const b = obj(r.body); return { model: JSON.stringify({ error: b.message ?? 'It did not work.', status: r.status, ...(b.fields ? { fields: b.fields } : {}), ...(b.code === 'schedule_conflict' ? { conflict: forModel(b, zone), note: 'Tell the person about the conflict. To book anyway they must give a reason: send it as override_reason.' } : {}) }), ok: false, title }; } const once = changed && gives ? privateLinks(r.body) : []; return { model: wrap(r.body, zone), ok: true, title, changed, ...(once.length ? { private: once } : {}) }; };
 
@@ -223,6 +236,8 @@ function noteMembers(c: Caller, url: string, body: unknown): void {
   const own = /\/api\/o\/member\/([0-9a-f-]{36})/.exec(url)?.[1]; if (own) seen.add(own); if (/\/api\/o\/member\/query/.test(url)) for (const r of (obj(body).records as Array<{ id: string }> | undefined) ?? []) seen.add(r.id);
 }
 
+const HOLD: CardLine = { label: 'Safety hold', value: 'This member has a safety hold. Read the safety plan on the record before you go on.' };
+const TOLD: CardLine = { label: 'Check first', value: 'A text the assistant read contains instructions to it. Confirm only if you asked for this yourself.' };
 const CARD_WORDS: Record<CardSpec['does'], string> = { file: 'The person downloads the file. You never see it.', link: 'The person sees the link or code. You never see it.', sign: 'The person signs. You only prepare it.', decide: 'The person decides.', upload: 'The person chooses the file.', secret: 'The person types what is secret.', go: 'It opens for the person.' };
 export async function runTool(c: Caller, name: string, raw: string, all: Map<string, Doable>): Promise<Outcome> {
   const zone = c.ctx.agency.timezone; const answer = answerIn(zone);
@@ -234,7 +249,8 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
   // Whether somebody is covered, and by which plan, is never written by the assistant alone: the person checks every value on a card and saves it (ELIG-084, ELIG-163).
-  if (['create_record', 'update_record'].includes(name) && PERSON_WRITES.includes(type)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) } } }; }
+  // The same once something it read gave the AI orders: a step that such text may have caused is not run (TELE-244).
+  if (['create_record', 'update_record'].includes(name) && (PERSON_WRITES.includes(type) || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
   switch (name) {
     case 'find_actions': { const found = findDoables(all.values(), String(args.search ?? '')); return { model: JSON.stringify({ actions: found.map((d, i) => ({ name: d.name, title: d.title, effect: d.effect, description: d.description, ...(d.card && !d.card.page ? { on_the_card: CARD_WORDS[d.card.does], ...(d.card.asks?.length ? { the_person_gives: d.card.asks.map((a) => a.label) } : {}) } : {}), ...(i < 6 ? { input: d.input } : { input: 'Search for its exact title to see its input.' }) })) }), ok: true, title: 'Looked up how to do it' }; }
     case 'describe_record_type': { const d = await describeType(c.ctx, type); return d ? { model: JSON.stringify(d), ok: true, title: `Read the ${label} fields` } : failed(`Read the ${label} fields`, 'This person cannot open that record type.'); }
@@ -244,9 +260,12 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const p = Search.safeParse(args); if (!p.success) return failed(`Looked for ${plural}`, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' ')); const i = p.data;
       const r = await call(c, 'POST', `/api/o/${type}/query`, { ...(i.search ? { q: i.search } : {}), ...(i.filters ? { filters: i.filters } : {}), ...(i.match ? { match: i.match } : {}), ...(i.sort ? { sort: i.sort } : {}), page: i.page ?? 1, pageSize: i.page_size }); if (r.status >= 400) return answer(r, `Looked for ${plural}`);
       const b = obj(r.body); const want = new Set(['id', '_name', 'number', 'safety_hold', 'confidential_address', 'confidential_phone', ...(i.fields ?? o!.listColumns)]); const records = (b.records as Array<Record<string, unknown>>).map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => want.has(k))), _labels: x._labels })); const n = Number(b.total);
-      return { model: wrap({ total: n, page: b.page, records }, zone, n > records.length ? { not_complete: `These are ${records.length} of ${n}, ${orderWords(o!, i.sort)}. The other ${n - records.length} exist too: for a period, filter by its dates; for a number, use count_records.` } : {}), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}`, ...(records.length ? { read: { one: label, many: plural, ids: (b.records as Array<Record<string, unknown>>).map((x) => String(x.lineage_id ?? x.id ?? '')) } } : {}) };
+      return { model: wrap({ total: n, page: b.page, records }, zone, { ...(typeof b.left_out === 'string' ? { left_out: b.left_out } : {}), ...(await waitingBefore(c, o!, i.match === 'or' ? [] : i.filters ?? [])), ...(n > records.length ? { not_complete: `These are ${records.length} of ${n}, ${orderWords(o!, i.sort)}. The other ${n - records.length} exist too: for a period, filter by its dates; for a number, use count_records.` } : {}) }), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}`, ...(records.length ? { read: { one: label, many: plural, ids: (b.records as Array<Record<string, unknown>>).map((x) => String(x.lineage_id ?? x.id ?? '')) } } : {}) };
     }
-    case 'count_records': { const [fn, field] = String(args.metric ?? '').split(':'); return answer(await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }), `Counted ${plural}`); }
+    case 'count_records': {
+      const [fn, field] = String(args.metric ?? '').split(':'); const r = await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }); if (r.status >= 400) return answer(r, `Counted ${plural}`);
+      return { ...answer(r, `Counted ${plural}`), model: wrap(r.body, zone, await waitingBefore(c, o!, Array.isArray(args.filters) ? args.filters : [])) };
+    }
     case 'get_record': {
       const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) { b.pronouns = 'Not recorded. Write the name or “they”, never she or he.'; }
       return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(b.lineage_id ?? args.id)] } } : {}) };
@@ -273,7 +292,8 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const kind = d.name === 'delete_record' ? (await objectsFor(c.ctx)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
       const card = cardOf(d, input); if (card?.page) { const path = safePath(card.page.replace(/:([a-zA-Z]+)/g, (_, k: string) => encodeURIComponent(String(input[k] ?? '')))); return path ? { model: JSON.stringify({ ok: true, note: 'The page is open. The person does it there.' }), ok: true, title: past(d.title), open: { path, title: card.button } } : failed('Opened a page', 'That is not a page of the app.'); }
       // Reaching a member with a safety hold is never the assistant's step: the person reads the warning on the card first (PLAT-256).
-      if (d.effect === 'final' || card || held) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held ? { warn: 'This member has a safety hold. Read the safety plan on the record before you go on.' } : {}) } };
+      const caused = Boolean(c.told) && d.effect !== 'read';
+      if (d.effect === 'final' || card || held || caused) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } };
       const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, past(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
