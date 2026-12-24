@@ -113,10 +113,11 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   const at = now().toISOString();
   const entry = { at, by: ctx.user.id, by_name: ctx.user.name, action: 'sent' };
   let item: RecordRow;
-  if (earlier[0] && ['pending', 'returned'].includes(earlier[0].status)) {
-    item = await keep(() => sysUpdate(ctx, 'review_item', earlier[0]!.id, {
+  const again = earlier[0];
+  if (again && ['pending', 'returned'].includes(again.status)) {
+    item = await keep(() => sysUpdate(ctx, 'review_item', again.id, {
       status: 'pending', reviewer_id: reviewer, requested_by: ctx.user.id, requested_at: at, decided_at: null, decided_by: null, summary: input.summary,
-      round: earlier[0].status === 'returned' ? Number(earlier[0].round ?? 1) + 1 : Number(earlier[0].round ?? 1), history: [...(earlier[0].history ?? []), entry], checklist: input.checklist ?? null,
+      round: again.status === 'returned' ? Number(again.round ?? 1) + 1 : Number(again.round ?? 1), history: [...(again.history ?? []), entry], checklist: input.checklist ?? null,
     }));
   } else {
     item = await keep(() => sysCreate(ctx, 'review_item', {
