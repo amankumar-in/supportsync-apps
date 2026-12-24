@@ -103,6 +103,12 @@ function DaySheet() {
   });
   const waitingRoom = all.filter((e) => e.status === 'checked_in').sort((a, b) => (a.checked_in_at ?? '').localeCompare(b.checked_in_at ?? ''));
 
+  const byStaff = useMemo(() => {
+    const map = new Map<string, CalEvent[]>();
+    for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
+    return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
+  }, [shown, staffById]);
+
   const columns = [
     { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
     { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
@@ -114,12 +120,6 @@ function DaySheet() {
     { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
-
-  const byStaff = useMemo(() => {
-    const map = new Map<string, CalEvent[]>();
-    for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
-    return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
-  }, [shown, staffById]);
 
   return (
     <CalPage

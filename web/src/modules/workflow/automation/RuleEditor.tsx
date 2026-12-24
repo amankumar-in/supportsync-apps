@@ -1,7 +1,7 @@
 // The rule builder: when (trigger), only if (conditions), then (actions), with a test against a real record,
 // versions and restore. Nothing takes effect until the rule is saved and turned on.
 import { CheckCircleFilled, CloseCircleFilled, CopyOutlined, DeleteOutlined, ExperimentOutlined, HistoryOutlined, MinusCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Switch, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
@@ -265,7 +265,6 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
     <Drawer
       open={open} onClose={close} size={wide ? 880 : 'large'} className="au-rule-drawer" destroyOnHidden mask={{ closable: !dirty }}
       title={ruleId ? 'Edit rule' : 'New rule'}
-      extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={loading || Boolean(failed)} onClick={() => void save()}>Save</Button></Space>}
       footer={(
         <div className="au-rule-footer">
           {ruleId ? <Button danger type="text" icon={<DeleteOutlined />} onClick={remove}>Delete</Button> : <span />}

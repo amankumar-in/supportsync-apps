@@ -13,7 +13,7 @@ import { Head, Nothing, Page } from '../../ui/Page';
 import '../../styles/crm.css';
 
 interface Entry { id: string; object: string; record_id: string; record: string; type: string; subject: string | null; text: string | null; outcome: string | null; occurred_at: string; by: string | null }
-const KINDS = [{ value: 'all', label: 'All' }, { value: 'call', label: 'Calls' }, { value: 'email', label: 'Emails' }, { value: 'meeting', label: 'Meetings' }, { value: 'note', label: 'Notes' }];
+const KINDS = [{ value: 'all', label: 'All kinds' }, { value: 'call', label: 'Calls' }, { value: 'email', label: 'Emails' }, { value: 'meeting', label: 'Meetings' }, { value: 'note', label: 'Notes' }];
 const ONE: Record<string, string> = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note', sms: 'Text', visit: 'Visit', letter: 'Letter', fax: 'Fax', presentation: 'Presentation' };
 
 export function ActivitiesPage() {
@@ -26,7 +26,7 @@ export function ActivitiesPage() {
   return (
     <Page>
       <Head title="Activities" tab="Activities" />
-      <div className="crm-rule">
+      <div className="crm-rule ss-gap-bottom">
         <Choose label="Kind" value={kind} onChange={(v) => set('tab', v === 'all' ? null : v)} options={KINDS} />
         <Choose label="Whose" value={mine ? 'me' : 'all'} onChange={(v) => set('who', v === 'me' ? 'me' : null)} options={[{ value: 'all', label: 'Everyone' }, { value: 'me', label: 'Mine' }]} />
         <Input.Search allowClear placeholder="Search" aria-label="Search activities" onSearch={(v) => { setQ(v); setPage(1); }} />

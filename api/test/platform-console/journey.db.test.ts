@@ -40,6 +40,8 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     sales = { ...(await (await import('../../src/modules/workflow/store.js')).systemCtx(companyId)), agency, user: operator.user } as Ctx;
     // An earlier run of this test may have left a page that points at another operator.
     await db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, JSON.stringify([userId])]).catch(() => db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, [userId]]));
+    // This journey is about the sale. The code that an instant page asks for is covered in scheduling/booking.db.test.ts.
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [companyId]);
   }, 180_000);
   afterAll(async () => {
     clock?.setClockOffset(0);

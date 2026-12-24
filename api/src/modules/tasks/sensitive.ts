@@ -33,7 +33,7 @@ end $ss$`);
 export function taskSeenSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string {
   if (assistantScope()) return `coalesce(cardinality(${alias}.episode_tags), 0) = 0`;
   const decided = (column: string, value: unknown) => `(select a.approved from tag_approval a where a.agency_id = ${alias}.agency_id and a.ended_at is null and (a.ends_on is null or a.ends_on >= ${p(agencyToday(ctx))}::date) and a.tag = x.tag and a.${column} = ${p(value)})`;
-  return `not exists (select 1 from unnest(${alias}.episode_tags) x(tag) where coalesce(${decided('user_id', ctx.user.id)}, ${decided('role_id', ctx.role.id)}, false) is false)`;
+  return `not exists (select 1 from unnest(${alias}.episode_tags) x(tag) where coalesce(${decided('user_id', ctx.user.id)}, ${decided('role_id', ctx.role.id || null)}, false) is false)`;
 }
 
 /** Gives work on a tagged case only to somebody approved for it. */
