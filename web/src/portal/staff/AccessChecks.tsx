@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Segmented, Typography } from 'antd';
 import { useState } from 'react';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../../modules/cards/data';
 import { Nothing, Status } from '../../ui/Page';
@@ -17,9 +17,11 @@ export function AccessChecks({ memberId, parts }: { memberId: string; parts: Rec
       <header className="ps-head"><Typography.Title level={5}>What was shown</Typography.Title><Button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide' : 'Show'}</Button></header>
       {open && (q.error ? <Nothing title="The list could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : <>
         <Segmented className="ss-gap-bottom" value={show} onChange={(v) => setShow(v as 'all' | 'refused')} options={[{ value: 'all', label: 'All' }, { value: 'refused', label: 'Refused' }]} aria-label="Which checks" />
-        <DataTable<Entry> opens={null} size="small" loading={q.isLoading} rowKey={(e) => `${e.day}${e.person_name}${e.door}${e.part}${e.why}`} dataSource={rows} cards={['Person', 'Result', 'Where']} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: show === 'all' ? 'Nothing was opened yet' : 'Nothing was refused' }} columns={[
-          { title: 'Person', dataIndex: 'person_name', render: (v: string | null) => <strong>{v ?? 'Not recorded'}</strong> }, { title: 'Day', dataIndex: 'day', render: (v: string) => formatDate(v) }, { title: 'Where', dataIndex: 'door' }, { title: 'Part', dataIndex: 'part', render: (v: string) => parts[v] ?? v },
-          { title: 'Result', dataIndex: 'allowed', render: (v: boolean) => <Status tone={v ? 'good' : 'warn'}>{v ? 'Shown' : 'Refused'}</Status> }, { title: 'Reason', dataIndex: 'why' }, { title: 'Checks', dataIndex: 'n', align: 'right' }, { title: 'Last', dataIndex: 'last_at', render: (v: string) => formatDateTime(v) },
+        <DataTable<Entry> opens={null} size="small" loading={q.isLoading} rowKey={(e) => `${e.day}${e.person_name}${e.door}${e.part}${e.why}`} dataSource={rows} cards={['What', 'Result']} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: show === 'all' ? 'Nothing was opened yet' : 'Nothing was refused' }} columns={[
+          { title: 'What', dataIndex: 'part', render: (v: string, e) => <div><strong>{parts[v] ?? v}</strong><Typography.Text type="secondary" className="ps-block">{e.door}</Typography.Text></div> },
+          { title: 'Person', dataIndex: 'person_name', render: (v: string | null) => v ?? 'Not recorded' },
+          { title: 'Result', dataIndex: 'allowed', render: (v: boolean, e) => <div><Status tone={v ? 'good' : 'warn'}>{v ? 'Shown' : 'Refused'}</Status><Typography.Text type="secondary" className="ps-block">{e.why}</Typography.Text></div> },
+          { title: 'Last time', dataIndex: 'last_at', render: (v: string, e) => <div>{formatDateTime(v)}<Typography.Text type="secondary" className="ps-block">{e.n === 1 ? 'Once that day' : `${e.n} times that day`}</Typography.Text></div> },
         ]} />
       </>)}
     </section>

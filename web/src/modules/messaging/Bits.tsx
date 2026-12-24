@@ -53,7 +53,7 @@ export function PersonPicker({ value, onChange, placeholder, id, autoFocus }: { 
   const { data, isFetching } = useQuery({ queryKey: ['messaging', 'people', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/messaging/people?q=${encodeURIComponent(term)}`), staleTime: 15_000 });
   const options = (data?.groups ?? []).map((g) => ({ label: g.label, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: r.name })) }));
   return (
-    <Select id={id} autoFocus={autoFocus} className="ss-full" showSearch={{ filterOption: false, onSearch: setTerm }} allowClear placeholder={placeholder ?? 'Search by name'}
+    <Select id={id} aria-label="Person" autoFocus={autoFocus} className="ss-full" showSearch={{ filterOption: false, onSearch: setTerm }} allowClear placeholder={placeholder ?? 'Search by name'}
       value={value ? { value: `${value.object}:${value.id}`, label: `${value.name} (${OBJECT_WORD[value.object] ?? 'Person'})` } : undefined} labelInValue options={options}
       notFoundContent={isFetching ? <Spin size="small" /> : 'No results'}
       onChange={(next: { value: string; label: ReactNode } | undefined) => {

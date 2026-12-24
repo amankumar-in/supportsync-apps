@@ -76,6 +76,7 @@ async function checkCharge(ctx: Ctx, c: ReturnType<typeof charge>): Promise<void
   if (!c.member_id || !c.service_date || !code) throw badRequest(`${!c.member_id ? 'Member' : !c.service_date ? 'Date of service' : 'Procedure code'} is required.`);
   if (c.service_date > agencyToday(ctx)) throw badRequest('Date of service cannot be in the future.');
   const status = codeStatus(await loadCodes(ctx), code, mods); if (status === 'unknown_code') throw badRequest(`Procedure code ${code} is not in the code library.`); if (status === 'unlisted_modifiers') throw badRequest(`${code} with ${mods.length ? `modifiers ${mods.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
+  const { refuseOutside } = await import('../billing/code-dates.js'); await refuseOutside(ctx, c.service_date, { code, modifiers: mods, place: ((c as Data).place_of_service as string | undefined) ?? null, diagnoses: c.diagnoses });
 }
 function charge(d: Data) { const list = (p: string) => [1, 2, 3, 4].map((n) => d[`${p}_${n}`]).filter((v): v is string => typeof v === 'string' && v !== ''); const { member_id, service_date } = d as { member_id: string; service_date: string }; return { ...Object.fromEntries(CHARGE.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])), member_id, service_date, modifiers: list('modifier'), diagnoses: list('diagnosis') }; }
 

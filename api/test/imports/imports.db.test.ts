@@ -106,9 +106,9 @@ describe.skipIf(!url)('imports', () => {
 
   it('checks an imported charge like one that is typed, and makes no claim', async () => {
     const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin = '91234567A'`, [agencyId]); const claims = await n('claim');
-    const id = await ready(admin, 'service_line', `Member,Date of service,Procedure code,Modifier 1,Units\n${m!.number},01/15/2024,G9012,U2,1\n${m!.number},01/15/2024,ZZ999,,1\n${m!.number},01/15/2094,G9012,U2,1`); const r = await rows(admin, id);
-    expect(r.map((x) => x.state)).toEqual(['create', 'error', 'error']); expect(r[1].issues[0].message).toContain('not in the code library'); expect(r[2].issues[0].message).toContain('future');
-    expect((await run(admin, id)).counts).toEqual({ created: 1, error: 2 }); const [line] = await db.query<{ status: string; claim_id: string | null; check_results: unknown }>(`select status, claim_id, check_results from o_service_line where agency_id = $1 and deleted_at is null`, [agencyId]);
+    const id = await ready(admin, 'service_line', `Member,Date of service,Procedure code,Modifier 1,Units\n${m!.number},01/15/2026,G9012,U2,1\n${m!.number},01/15/2026,ZZ999,,1\n${m!.number},01/15/2094,G9012,U2,1\n${m!.number},01/15/2024,G9012,U2,1`); const r = await rows(admin, id);
+    expect(r.map((x) => x.state)).toEqual(['create', 'error', 'error', 'error']); expect(r[1].issues[0].message).toContain('not in the code library'); expect(r[2].issues[0].message).toContain('future'); expect(r[3].issues[0].message).toContain('after the date of service');
+    expect((await run(admin, id)).counts).toEqual({ created: 1, error: 3 }); const [line] = await db.query<{ status: string; claim_id: string | null; check_results: unknown }>(`select status, claim_id, check_results from o_service_line where agency_id = $1 and deleted_at is null`, [agencyId]);
     expect(line!.claim_id).toBeNull(); expect(line!.check_results).toBeTruthy(); expect(['held', 'ready', 'encounter_only']).toContain(line!.status); expect(await n('claim')).toBe(claims);
   });
 

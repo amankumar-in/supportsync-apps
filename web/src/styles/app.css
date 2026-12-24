@@ -126,7 +126,6 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
 .ss-notice { cursor: pointer; }
-.ss-notice-unread { background: var(--ss-coral-tint); }
 
 /* Pages. The title starts at the same place on every screen and the content ends at the same right edge. */
 .ss-page { box-sizing: border-box; max-width: var(--ss-page); margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-48); }
