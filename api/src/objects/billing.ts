@@ -587,7 +587,7 @@ defineObject({
     pick('stage', 'Step', 'route_stage', { default: 'research', readOnly: true }), json('stage_log', 'Steps so far', { readOnly: true }),
     pick('enrollment_state', 'Medicare enrollment', 'enrollment_state'), text('registered_npis', 'NPIs registered for Medicare', { maxLength: 500, help: 'Ten digits each, separated by commas. A Medicare check for any other NPI is not sent.' }),
     date('agreement_renews_on', 'Agreement renews on'), bool('data_use_accepted', 'Medicare data-use rule accepted'),
-    json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
+    json('onboarding', 'Onboarding checklist', { readOnly: true }), json('approved_ways', 'Kinds of eligibility check approved', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Route', columns: 2, fields: ['payer_id', 'transaction', 'route_type', 'status', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'] }],

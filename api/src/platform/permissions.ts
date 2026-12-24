@@ -60,6 +60,7 @@ export const specialPermissions = [
   { key: 'plan_files.manage', group: 'Billing', label: 'Approve other destinations, server fingerprints and automated sending of plan files' },
   { key: 'eligibility.run', group: 'Billing', label: 'Run eligibility checks' },
   { key: 'eligibility.evidence', group: 'Billing', label: 'Record coverage checked by hand, with its evidence' },
+  { key: 'eligibility.medicare_number', group: 'Billing', label: 'Look up a Medicare number with a Social Security number' },
   { key: 'eligibility.messages', group: 'Billing', label: 'See the eligibility messages exchanged with payers' },
   { key: 'authorization.link', group: 'Billing', label: 'Link services given without an authorization' },
   { key: 'billing.release_held', group: 'Billing', label: 'Release a held charge that has no authorization' },

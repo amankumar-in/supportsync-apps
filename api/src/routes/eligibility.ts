@@ -1,6 +1,7 @@
 // Insurance eligibility: run a check for one member, run many as a batch, record a check made by
 // hand, and read the history. The contract for screens is in docs/api/eligibility.md.
 import '../modules/eligibility/settings.js';
+import { finderPayer } from '../modules/eligibility/medicare-number.js';
 import '../modules/eligibility/coverage.js';
 import '../modules/eligibility/questions.js';
 import { now } from '../lib/clock.js';
@@ -42,7 +43,7 @@ const present = (result: RunResult) => ({
 /** The columns a history list needs; the raw messages and full answer are left for the single-check view. */
 const LIST_COLUMNS = `c.id, c.number, c.member_id, c.payer_id, c.coverage_id, c.service_date, c.service_date_to, c.service_type, c.status, c.method, c.active, c.headline, c.plan_name, c.managed_care_plan,
   c.coverage_start, c.coverage_end, c.aid_code, c.county_code, c.share_of_cost, c.pcp, c.other_coverage, c.medicare, c.trace_number, c.reject_reason, c.reject_fix, c.reject_code,
-  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.evidence_document_id, c.corrects_id, c.correction_reason, c.replaced_by_id, c.created_at`;
+  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.scheduled_by, c.route_approved_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.evidence_document_id, c.corrects_id, c.correction_reason, c.replaced_by_id, c.created_at`;
 
 async function history(ctx: Ctx, memberId: string, limit: number, payerId?: string) {
   const params: unknown[] = [ctx.agency.id, memberId, limit];
@@ -69,7 +70,9 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
-      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
+      /** Shown only where it is on, the connection offers it and this person may. */
+      findsMedicareNumber: ctx.can('eligibility.medicare_number') && ctx.can('eligibility.run') && Boolean(await finderPayer(ctx)),
+      settings: { medicareNumberLookup: settings.medicareNumberLookup, recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
       programs: ctx.can('setup.agency') ? programs : [], rules: ctx.can('setup.agency') ? settings.rules : [],
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),

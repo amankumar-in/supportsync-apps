@@ -40,8 +40,19 @@ const STATE_STEPS: typeof ONBOARDING = [
   { key: 'submitter_registered', label: 'Submitter registered with the state', help: 'The state’s confirmation of the submitter registration.', required: true },
   { key: 'providers_linked', label: 'Each provider linked to the submitter', help: 'The record that links every provider number to the submitter.', required: true },
   { key: 'network_agreement', label: 'State network agreement signed', help: 'The signed agreement and its date.', required: true },
-  { key: 'state_test', label: 'State testing passed, real-time and batch', help: 'The state’s approval for each way that will be used.', required: true },
+  // The state approves software only for the kinds of transaction that passed: one is enough to start, and each is approved by itself.
+  { key: 'state_test_real_time', label: 'State testing passed, real-time', help: 'The state’s approval of real-time checks.', required: false },
+  { key: 'state_test_batch', label: 'State testing passed, batch', help: 'The state’s approval of batch files.', required: false },
 ];
+export type EligibilityWay = 'real_time' | 'batch'; const WAYS: EligibilityWay[] = ['real_time', 'batch'];
+const stateRoute = (route: RecordRow, payerType: string) => route.transaction === 'eligibility' && payerType === 'medi_cal_ffs' && ELECTRONIC.includes(route.route_type as RouteType);
+/** The kinds of check that passed the state's testing, whether or not they are approved here yet. */
+const testedWays = (route: RecordRow): EligibilityWay[] => WAYS.filter((w) => ((route.onboarding ?? {}) as Onboarding)[`state_test_${w}`]?.done);
+const approvedWays = (route: RecordRow): EligibilityWay[] => WAYS.filter((w) => Array.isArray(route.approved_ways) && (route.approved_ways as unknown[]).includes(w));
+/** Whether an approved eligibility route may be used for this kind of check. Only the state's own route tells them apart (ELIG-133). */
+export const routeTakes = (route: RecordRow, way: EligibilityWay, payerType: string): boolean => !stateRoute(route, payerType) || approvedWays(route).includes(way);
+/** Kinds of check that passed testing after the route was approved: they wait for an approval of their own. */
+export const waitingWays = (route: RecordRow, payerType: string): EligibilityWay[] => (route.status === 'approved' && stateRoute(route, payerType) ? testedWays(route).filter((w) => !approvedWays(route).includes(w)) : []);
 export const onboardingFor = (route: RecordRow, payerType: string) => (route.transaction === 'eligibility' && payerType === 'medi_cal_ffs' ? [...ONBOARDING, ...STATE_STEPS] : ONBOARDING);
 type Onboarding = Record<string, { done: boolean; on?: string | null; reference?: string | null; by?: string | null }>;
 
@@ -72,6 +83,7 @@ export function approvalGaps(route: RecordRow, medicare = false, payerType = '')
     if (type === 'clearinghouse' && !String(route.clearinghouse_name ?? '').trim()) gaps.push('Name the clearinghouse.');
     const done = (route.onboarding ?? {}) as Onboarding;
     for (const item of onboardingFor(route, payerType)) if (item.required && !done[item.key]?.done) gaps.push(`Onboarding step not done: ${item.label}.`);
+    if (stateRoute(route, payerType) && !testedWays(route).length) gaps.push('Onboarding step not done: State testing passed, real-time or batch.');
   }
   return gaps;
 }
@@ -105,7 +117,7 @@ async function renewalTask(ctx: Ctx, route: RecordRow): Promise<void> {
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: 'Renew the Medicare trading partner agreement', assignee_id: String(route.owner_user_id), due_date: on, source: 'Billing setup', source_key: `billing_route:${route.id}:renew:${on}`, description: `Route ${route.number}.` });
 }
-const view = (route: RecordRow, payerType = '') => ({ ...route, stage: stageOf(route, payerType), stages: stagesOf(route.route_type), medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
+const view = (route: RecordRow, payerType = '') => ({ ...route, stage: stageOf(route, payerType), stages: stagesOf(route.route_type), medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType), electronic: ELECTRONIC.includes(route.route_type as RouteType), ...(stateRoute(route, payerType) ? { ways: approvedWays(route), waiting_ways: waitingWays(route, payerType) } : {}) });
 const seen = async (ctx: Ctx, route: RecordRow) => view(route, await typeOfPayer(ctx, route.payer_id));
 
 /** Every payer gets an entry for each kind of transaction, not approved, from what the payer record already says. Nothing is approved for anyone. */
@@ -167,23 +179,26 @@ export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: stri
   if (input.done && !String(input.reference ?? '').trim()) throw badRequest('Enter where the proof is filed (document, email or portal page, and date).');
   if (input.reference && SECRET.test(input.reference)) throw badRequest('Do not put a password here.');
   const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? agencyToday(ctx) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
-  const undone = !input.done && route.status === 'approved' && step.required;
+  const payerType = await typeOfPayer(ctx, route.payer_id); const way = WAYS.find((w) => step.key === `state_test_${w}`); const left = way && !input.done ? approvedWays(route).filter((w) => w !== way) : approvedWays(route);
+  // Taking back one kind of testing ends that kind only. The route itself falls back when nothing is left.
+  const undone = !input.done && route.status === 'approved' && (step.required || Boolean(way && stateRoute(route, payerType) && !left.length));
   if (undone) await rememberRoute(ctx, route);
-  return seen(ctx, await put(ctx, route, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was undone.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
+  return seen(ctx, await put(ctx, route, { onboarding, prepared_by: ctx.user.id, ...(way ? { approved_ways: left } : {}), ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was undone.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
 }
 
 /** Approves a route. An electronic route needs its evidence and every required onboarding step; where the agency asks for two people, the approver did not prepare it. */
 export async function approveRoute(ctx: Ctx, id: string) {
   if (!(ctx.can('setup.agency') || ctx.can('billing.submit'))) throw forbidden('Approving a route needs an administrator or someone allowed to submit claims.');
   const route = await get(ctx, 'billing_route', id);
-  if (route.status === 'approved') throw conflict('This route is already approved.');
+  const type = await typeOfPayer(ctx, route.payer_id); const added = waitingWays(route, type);
+  if (route.status === 'approved' && !added.length) throw conflict('This route is already approved.');
   if (route.status === 'retired') throw conflict('This route is retired.');
-  const payerType = await typeOfPayer(ctx, route.payer_id); const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType);
+  const payerType = type; const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType);
   if (gaps.length) throw badRequest(`This route cannot be approved yet. ${gaps.join(' ')}`);
   if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You added this route’s evidence, so someone else must approve it.');
   const [clash] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved' and t.id <> $4`, [route.payer_id, route.transaction, id], 'limit 1');
   if (clash) throw conflict(`${clash.number} is already the approved route for this payer and transaction. Suspend or retire it first.`);
-  return seen(ctx, await put(ctx, route, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), status_reason: null }, 'Route approved'));
+  return seen(ctx, await put(ctx, route, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), status_reason: null, ...(stateRoute(route, payerType) ? { approved_ways: testedWays(route) } : {}) }, added.length ? 'Another kind of eligibility check approved' : 'Route approved'));
 }
 
 export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' | 'retired' | 'draft', reason: string) {

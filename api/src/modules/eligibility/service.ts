@@ -28,6 +28,7 @@ import { build270, validate270, type Build270Input } from './build270.js';
 import { cinWarning } from '../../lib/cin.js';
 import { eligibilityAsker } from '../billing/claim-identity.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
+import { serviceTypeLabel } from './codes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
 import { every, once, type Job } from '../../lib/jobs.js';
@@ -57,6 +58,8 @@ export interface EligibilitySettings {
   scheduleApprovedBy: string | null;
   /** Re-check rules per payer and program. */
   rules: RecheckRule[];
+  /** Permitted staff may look up a Medicare number with a Social Security number. Off until an administrator turns it on. */
+  medicareNumberLookup: boolean;
   /** Hours a batch file may wait for its answer before someone is told. */
   answerHours: number;
   /** Check members this many days before an appointment, every morning. Empty: never. */
@@ -92,6 +95,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     transport: isTransportName(raw?.transport) ? raw!.transport as TransportName : isTransportName(envTransport) ? envTransport : 'simulator',
     recheckDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : 30,
     monthlyRecheck: raw?.monthlyRecheck !== false,
+    medicareNumberLookup: raw?.medicareNumberLookup === true,
     answerHours: whole(raw?.answerHours, 1, 240, 24),
     scheduleApprovedBy: typeof raw?.scheduleApprovedBy === 'string' ? raw.scheduleApprovedBy : null,
     rules: readRules(raw?.recheckRules),
@@ -117,6 +121,8 @@ export function transportFor(payer: Row, settings: EligibilitySettings): Transpo
 // ---------- One check ----------
 
 export interface RunInput {
+  /** The question is what the member’s number is, so none is asked for first. */
+  findsNumber?: boolean;
   /** A check that waited for the payer's system, asked now. */
   resume?: RecordRow | null;
   memberId: string;
@@ -256,7 +262,7 @@ export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   // The member's own name and birth date as subscriber (“Copy from member”) is the member, not a dependent.
   const ownName = subscriberName.toLowerCase() === `${str(member.first_name)} ${str(member.last_name)}`.toLowerCase() && dateOnly(coverage?.subscriber_date_of_birth) === dateOnly(member.date_of_birth);
   const isDependent = Boolean(subscriberName) && !ownName && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare && payer.eligibility_no_dependents !== true;
-  const lookup = str(payer.eligibility_search) || 'any'; if (transport !== 'manual' && lookup !== 'any') { const lacks = [!subscriberId && 'member ID', lookup.includes('name') && !(patient.firstName && patient.lastName) && 'full name', lookup.includes('dob') && !patient.dateOfBirth && 'date of birth'].filter(Boolean); if (lacks.length) throw badRequest(`${payerLabel} needs the member’s ${lacks.join(' and ')} to find them.`); }
+  const lookup = str(payer.eligibility_search) || 'any'; if (transport !== 'manual' && lookup !== 'any' && !input.findsNumber) { const lacks = [!subscriberId && 'member ID', lookup.includes('name') && !(patient.firstName && patient.lastName) && 'full name', lookup.includes('dob') && !patient.dateOfBirth && 'date of birth'].filter(Boolean); if (lacks.length) throw badRequest(`${payerLabel} needs the member’s ${lacks.join(' and ')} to find them.`); }
   const ownTypes = str(payer.eligibility_service_types).toUpperCase().split(/[\s,;]+/).filter((x) => /^[A-Z0-9]{1,2}$/.test(x));
   const serviceTypes = (input.serviceTypes?.length ? input.serviceTypes : ownTypes.length ? ownTypes : settings.defaultServiceTypes).map((c) => String(c).toUpperCase());
 
@@ -347,22 +353,32 @@ async function turn(key: string, perMinute: number, sleep: (ms: number) => Promi
   const gap = 60_000 / perMinute; const at = now().getTime(); const mine = Math.max(at, (turns.get(key) ?? 0) + gap); turns.set(key, mine); if (mine > at) await sleep(mine - at);
 }
 
-export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}): Promise<RunResult> {
-  const prepared = await prepare(ctx, input);
-  const { member, coverage, payer, transport, serviceDate, serviceTypes, settings } = prepared;
-  const payerName = str(payer.short_name) || str(payer.name);
-
+/** Everything that must be true before a payer is asked on the line about this person. Gives back the approved route, or null where the built-in stand-in answers. */
+export async function mayAsk(ctx: Ctx, payer: Row, transport: TransportName, settings: EligibilitySettings, memberId: string): Promise<RecordRow | null> {
+  const payerName = str(payer.short_name) || str(payer.name); let route: RecordRow | null = null;
   if (transport === 'manual') {
     throw new HttpError(409, 'manual_check', `${payerName} has no electronic check. Check eligibility on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record the result.`);
   }
   // A real agency asks a payer electronically only over a route that was approved with its evidence (ELIG-020, ELIG-021).
   if (transport !== 'simulator' && !settings.simulatorAllowed) {
-    const { approvedRoute } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
+    const { approvedRoute, routeTakes } = await import('../billing/route-register.js'); route = await approvedRoute(ctx, String(payer.id), 'eligibility');
     if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`);
+    if (!routeTakes(route, 'real_time', str(payer.type))) throw new HttpError(409, 'manual_check', `Route ${str(route.number)} is approved for batch files only. Run a batch, or check with the payer and record the result.`);
   }
   if (transport !== 'simulator') { const gate = await sendGate(ctx.agency, { what: 'eligibility', payerId: String(payer.id) }); if (gate.go !== 'real') throw new HttpError(409, 'manual_check', gate.message ?? 'Nothing was sent.'); }
   if (transport !== 'simulator') await beforeLeaving(ctx.agency.id, 'eligibility', transport === 'stedi' ? { service: 'clearinghouse', provider: 'stedi' } : undefined);
-  if (transport !== 'simulator' && !(await served(ctx.agency.id, String(member.id)))) throw badRequest('Eligibility can be checked only for people with a referral, case, appointment, or service at your agency.');
+  if (transport !== 'simulator' && !(await served(ctx.agency.id, memberId))) throw badRequest('Eligibility can be checked only for people with a referral, case, appointment, or service at your agency.');
+  return route;
+}
+
+/** Waits for this payer's turn, so that no more questions leave in a minute than the agency allows. */
+export const waitTurn = (ctx: Ctx, payer: Row, settings: EligibilitySettings, deps: ServiceDeps) => turn(`${ctx.agency.id}:${String(payer.id)}`, settings.perMinute, deps.sleep ?? ((ms) => new Promise((go) => { setTimeout(go, ms); })));
+
+export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}): Promise<RunResult> {
+  const prepared = await prepare(ctx, input);
+  const { member, coverage, payer, transport, serviceDate, serviceTypes, settings } = prepared;
+  const payerName = str(payer.short_name) || str(payer.name);
+  const route = await mayAsk(ctx, payer, transport, settings, String(member.id));
   const practice = prepared.request.usage === 'T' && transport !== 'simulator';
   const startedAt = now();
   const problems = validate270({ ...prepared.request, controlNumber: 1, referenceId: 'CHECK', at: startedAt });
@@ -371,7 +387,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const typesKey = [...serviceTypes].sort().join(',');
   // The same question was answered a moment ago, for anybody here: that answer is shown, and the person may ask again on purpose.
   if (!input.force && !input.system && !input.serviceDateTo && settings.duplicateMinutes > 0) {
-    const [recent] = await query<{ id: string }>(`select id from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and service_date = $4 and service_type = $5 and deleted_at is null and test_check is not true and replaced_by_id is null and status = any($6::text[]) and run_at >= $7 and method = $8 order by run_at desc limit 1`,
+    const [recent] = await query<{ id: string }>(`select id from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and service_date = $4 and service_type = $5 and deleted_at is null and test_check is not true and replaced_by_id is null and run_reason is distinct from 'medicare_number' and status = any($6::text[]) and run_at >= $7 and method = $8 order by run_at desc limit 1`,
       [ctx.agency.id, member.id, payer.id, serviceDate, serviceTypes.join(','), DEFINITIVE, new Date(now().getTime() - settings.duplicateMinutes * 60_000), transport]);
     if (recent) { const c = await getRecord(ctx, 'eligibility_check', recent.id, { system: true, audit: false }); return { check: c, summary: (c.summary as EligibilitySummary | null) ?? null, changes: (c.changes as EligibilityChange[] | null) ?? [], duplicate: true, taskId: str(c.task_id) || null }; }
   }
@@ -379,7 +395,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const key = clientKey ? `k:${String(input.idempotencyKey).slice(0, 120)}` : `a:${ctx.user.id}:${String(member.id)}:${String(payer.id)}:${serviceDate}:${typesKey}`;
   const base = {
     ...(input.leadId ? { lead_id: member.id } : { member_id: member.id }), payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_date_to: input.serviceDateTo && dateOnly(input.serviceDateTo) !== serviceDate ? dateOnly(input.serviceDateTo) : null, service_type: serviceTypes.join(','),
-    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.scheduledBy !== undefined ? { scheduled_by: input.scheduledBy ?? '' } : input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
+    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.scheduledBy !== undefined ? { scheduled_by: input.scheduledBy ?? '', route_approved_by: route?.approved_by ?? null } : input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
   const claimed = input.resume ? { check: input.resume, duplicate: false } : await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
@@ -398,11 +414,14 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const finish = async (patch: Row): Promise<RecordRow> => updateRecord(ctx, 'eligibility_check', check.id, { ...patch, duration_ms: now().getTime() - startedAt.getTime() }, { system: true });
 
   try {
-    const built = build270({ ...prepared.request, controlNumber: await nextControlNumber(ctx.agency.id), referenceId: str(check.number) || check.id.slice(0, 20), at: startedAt });
-    if (transport !== 'simulator') await turn(`${ctx.agency.id}:${String(payer.id)}`, settings.perMinute, deps.sleep ?? ((ms) => new Promise((go) => { setTimeout(go, ms); })));
-    const ask = (way: Exclude<TransportName, 'manual'>) => sendWithRetry(
+    // A payer that takes one service type in an inquiry is asked once for each, the plan as a whole first (ELIG-045).
+    const groups = payer.eligibility_one_type === true && serviceTypes.length > 1 ? [...new Set(serviceTypes)].sort((a, b) => Number(b === '30') - Number(a === '30')).map((c) => [c]) : [serviceTypes]; const reference = str(check.number) || check.id.slice(0, 20);
+    const question = async (types: string[], n: number) => build270({ ...prepared.request, serviceTypeCodes: types, controlNumber: await nextControlNumber(ctx.agency.id), referenceId: n ? `${reference}-${n + 1}` : reference, at: startedAt });
+    const built = await question(groups[0]!, 0);
+    if (transport !== 'simulator') await waitTurn(ctx, payer, settings, deps);
+    const ask = (way: Exclude<TransportName, 'manual'>, x12 = built.x12) => sendWithRetry(
       getTransport(way, deps),
-      { x12: built.x12, senderId: prepared.request.sender.id, receiverId: prepared.request.receiver.id, endpoint: str(payer.eligibility_endpoint) || null, credentialKey: str(payer.eligibility_credential_key) || null, externalPatientId: String(member.id), coreForm: str(payer.eligibility_core_form) === 'mime' ? 'mime' : 'soap', at: startedAt },
+      { x12, senderId: prepared.request.sender.id, receiverId: prepared.request.receiver.id, endpoint: str(payer.eligibility_endpoint) || null, credentialKey: str(payer.eligibility_credential_key) || null, externalPatientId: String(member.id), coreForm: str(payer.eligibility_core_form) === 'mime' ? 'mime' : 'soap', at: startedAt },
       {
         attempts: numberEnv('ELIGIBILITY_ATTEMPTS', input.background ? 4 : 3), baseDelayMs: numberEnv('ELIGIBILITY_RETRY_MS', input.background ? 2_000 : 1_000), maxDelayMs: input.background ? 30_000 : 8_000,
         timeoutMs: numberEnv('ELIGIBILITY_TIMEOUT_MS', settings.timeoutSeconds * 1000), sleep: deps.sleep,
@@ -421,7 +440,14 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
 
-    return await settle(ctx, check, { member, coverage, payer, serviceDate, settings, subscriberId: prepared.subscriberId, practice, traceNumber: built.traceNumber, leadId: input.leadId ?? null }, { x12: outcome.response.x12, reference: outcome.response.reference ?? null }, sent, finish);
+    // The other service types follow only when the payer knows the person. One without an answer is named on the check, and the answers that came stay.
+    const more: MoreAnswer[] = [];
+    if (groups.length > 1 && knowsPerson(outcome.response.x12)) for (const [i, types] of groups.slice(1).entries()) {
+      const next = await question(types, i + 1); if (used !== 'simulator') await waitTurn(ctx, payer, settings, deps);
+      const reply = await ask(used as Exclude<TransportName, 'manual'>, next.x12); sent.attempts += reply.attempts; sent.request_x12 += `\n${next.x12}`;
+      more.push({ code: types[0]!, traceNumber: next.traceNumber, x12: reply.response?.x12 ?? null, why: reply.response ? '' : reply.error?.userMessage ?? 'The payer did not answer.' });
+    }
+    return await settle(ctx, check, { member, coverage, payer, serviceDate, settings, subscriberId: prepared.subscriberId, practice, traceNumber: built.traceNumber, leadId: input.leadId ?? null, more }, { x12: outcome.response.x12, reference: outcome.response.reference ?? null }, sent, finish);
   } catch (error) {
     // Never leave a check stuck on "Checking…".
     await finish({ status: 'error', headline: 'The check could not be completed.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking. Please try again.' }).catch(() => undefined);
@@ -431,13 +457,32 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
 
 
 /** What an answer belongs to: everything read before the question was asked. */
-export interface Asked { member: Row; coverage: Row | null; payer: Row; serviceDate: string; settings: EligibilitySettings; subscriberId: string; practice: boolean; traceNumber: string; leadId: string | null }
+export interface Asked { member: Row; coverage: Row | null; payer: Row; serviceDate: string; settings: EligibilitySettings; subscriberId: string; practice: boolean; traceNumber: string; leadId: string | null; more?: MoreAnswer[] }
+/** The answer about one more service type, from a payer that takes one in an inquiry. Without an answer, `why` says so. */
+export interface MoreAnswer { code: string; traceNumber: string; x12: string | null; why: string }
+const knowsPerson = (x12: string): boolean => { try { const p = parseResponse(x12); return p.kind === '271' && ['active', 'inactive', 'unknown'].includes(summarize271(p).status); } catch { return false; } };
+
+/** Puts the answers about single service types into the first one, and names the types nobody answered. Each must be about the same question and the same person. */
+function joinAnswers(first: Extract<ReturnType<typeof parseResponse>, { kind: '271' }>, asked: Asked): Array<{ code: string; label: string; why: string }> {
+  const person = first.patient === 'dependent' && first.dependent ? first.dependent : first.subscriber; const missing: Array<{ code: string; label: string; why: string }> = []; if (!person) return missing;
+  const have = new Set(person.benefits.map((b) => JSON.stringify(b)));
+  for (const m of asked.more ?? []) {
+    const no = (why: string) => { missing.push({ code: m.code, label: serviceTypeLabel(m.code), why }); }; if (m.x12 === null) { no(m.why); continue; }
+    let p: ReturnType<typeof parseResponse>; try { p = parseResponse(m.x12); } catch { no('The payer’s reply could not be read.'); continue; }
+    if (p.kind !== '271') { no('The payer rejected the request.'); continue; }
+    const who = p.patient === 'dependent' && p.dependent ? p.dependent : p.subscriber; const traces = [...(p.subscriber?.traces ?? []), ...(p.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
+    if (!who || !belongsTo(m.traceNumber, traces, identityDifferences(asked.member, asked.coverage, asked.subscriberId, p))) { no('The answer could not be matched to this member.'); continue; }
+    if (!who.benefits.length) { no(p.rejections[0]?.meaning ?? 'The payer gave no details.'); continue; }
+    for (const b of who.benefits) { const key = JSON.stringify(b); if (!have.has(key)) { have.add(key); person.benefits.push(b); } }
+  }
+  return missing;
+}
 
 /** Reads what came back, matches it to the question, records it and applies it. The same for an answer on the line and one in a file. */
 export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { x12: string; reference: string | null }, sent: Row, finish: (patch: Row) => Promise<RecordRow> = (patch) => updateRecord(ctx, 'eligibility_check', check.id, patch, { system: true })): Promise<RunResult> {
   const { member, coverage, payer, serviceDate, settings, practice } = asked;
   const payerName = str(payer.short_name) || str(payer.name);
-  const raw = { ...sent, response_x12: reply.x12, transport_reference: reply.reference };
+  const raw = { ...sent, response_x12: [reply.x12, ...(asked.more ?? []).flatMap((m) => (m.x12 ? [m.x12] : []))].join('\n'), transport_reference: reply.reference };
   let parsed;
   try { parsed = parseResponse(reply.x12); } catch (error) {
     const saved = await finish({ ...raw, status: 'error', headline: 'The payer’s reply could not be read.', reject_reason: (error as Error).message, reject_fix: 'The reply is saved with this check. Check on the payer’s portal and tell SupportSync support.' });
@@ -449,7 +494,8 @@ export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { 
     return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
   }
 
-  const summary = summarize271(parsed);
+  const unanswered = joinAnswers(parsed, asked);
+  const summary: EligibilitySummary = { ...summarize271(parsed), ...(unanswered.length ? { unanswered } : {}) };
   // A payer that says it is unavailable counts as no answer; any other answer proves the connection works again.
   if (summary.status === 'payer_unavailable') await countFailures(ctx, payer, payerName); else { const { closeTask } = await import('../clinical/common.js'); await closeTask(ctx, `eligibility_connection:${String(payer.id)}`); }
   const differences = identityDifferences(member, coverage, asked.subscriberId, parsed);

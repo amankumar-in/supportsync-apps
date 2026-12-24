@@ -1,5 +1,7 @@
 // Assistant catalog: Insurance eligibility checks (/api/eligibility).
-import { card, route, skip } from '../catalog.js';
+import { actionCard, card, route, skip } from '../catalog.js';
+
+actionCard('find_medicare_number', { does: 'secret', button: 'Look up number', asks: [{ key: 'ssn', label: 'Social Security number', kind: 'secret' }], show: [{ key: 'message', label: 'Result', kind: 'text' }, { key: 'mbi', label: 'Medicare number', kind: 'text' }], tell: ['check_id', 'found'] });
 
 route('GET /api/eligibility/options', 'get_eligibility_options', 'Get eligibility options', 'read', 'Returns health plans, service types, statuses and settings used to run checks.');
 route('GET /api/eligibility/overview', 'get_eligibility_overview', 'Get eligibility overview', 'read', 'Returns counts of verified, unverified and problem coverages.');

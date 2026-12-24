@@ -104,7 +104,7 @@ export const locksOf = (role: { key: string; based_on?: string | null }, permiss
 /** Tasks and the calendar stay, with their own entries only. */
 const EVERYONES = new Set(['task', 'calendar_event']);
 const ABOUT_MEMBERS = new Set(['phi.sensitive', 'phi.break_glass', 'messaging.members', 'portal.content', 'intake.mailbox', 'document.purge', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'lead.export_health', 'data.merge_members', 'data.restore', 'forms.assign',
-  'scheduling.override_conflicts', 'scheduling.override_authorization', 'eligibility.run', 'compliance.manage', 'compliance.review_withheld', 'safety.lift_hold', 'dv.roster', 'foster.manage', 'foster.pay', 'billing.submit', 'billing.correct', 'billing.post', 'billing.request_write_off', 'billing.write_off', 'billing.write_off_large']);
+  'scheduling.override_conflicts', 'scheduling.override_authorization', 'eligibility.run', 'eligibility.medicare_number', 'compliance.manage', 'compliance.review_withheld', 'safety.lift_hold', 'dv.roster', 'foster.manage', 'foster.pay', 'billing.submit', 'billing.correct', 'billing.post', 'billing.request_write_off', 'billing.write_off', 'billing.write_off_large']);
 /** True when this permission opens or changes something about a member. */
 export function aboutMembers(permission: string): boolean {
   if (ABOUT_MEMBERS.has(permission) || /^(notes|meds|rx|orders|recordings|transcripts)\./.test(permission)) return true;
