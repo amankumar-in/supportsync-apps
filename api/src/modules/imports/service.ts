@@ -7,7 +7,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
+import { An, an, count } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { deleteRecord, updateRecord } from '../../platform/engine.js';
@@ -222,7 +222,7 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
     const own = found.length ? new Set((await query<{ id: string }>(`select record_id as id from import_row where batch_id = $1 and state in ('created', 'updated') and record_id = any($2::uuid[])`, [b.id, found.map((x) => x.id)])).map((x) => x.id)) : new Set<string>();
     // A record this person may not open is told only when the row already says who it is, and never by name (the same rule as for a referral or a scanned card).
     const { visibleIds } = await import('../../platform/engine.js'); const open = await visibleIds(ctx, type.key, found.map((x) => x.id));
-    candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `A ${type.label.toLowerCase()} you cannot open`, reasons }));
+    candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `${An(type.label.toLowerCase())} you cannot open`, reasons }));
   }
   try {
     const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes); for (const x of (await type.notes?.(ctx, data)) ?? []) issues.push({ ...x, column: b.mapping.find((m) => m.field === x.field)?.column ?? null, level: 'warning' });
@@ -354,7 +354,7 @@ async function keptBecause(b: Batch, r: Row): Promise<string | null> {
   const who = await changedBy(b.agency_id, key, r.record_id!, r.done_at!, reason); if (who) return `Changed by ${who} after the import.`;
   if (r.state !== 'created') return null;
   for (const o of allObjects()) for (const x of o.fields) if (x.type === 'lookup' && x.ref === key) {
-    const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by a ${o.label.toLowerCase()} added after the import.`;
+    const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by ${an(o.label.toLowerCase())} added after the import.`;
   }
   return null;
 }

@@ -3,6 +3,7 @@
 // Workflows follow docs/requirements/17-compliance.md. The leading products are RLDatix and Symplr for incidents and
 // grievances, and MRO and Epic Release of Information for records requests.
 // Nothing here appears on the member's chart or timeline: a complaint must not change how a member is treated.
+import { An } from '../lib/words.js';
 import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
@@ -99,7 +100,7 @@ const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, check
       if (found) throw badRequest(`Remove the ${found}. People without member access can see this register. Link the member instead.`);
     }
   },
-  beforeDelete: () => { throw badRequest(`You can’t delete ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}. Close it instead.`); },
+  beforeDelete: () => { throw badRequest(`${An(label)} is kept for the record and cannot be deleted. Close it instead.`); },
 });
 
 /** The legal clocks count from the day of discovery, which follows from the moment in the agency's time zone. */

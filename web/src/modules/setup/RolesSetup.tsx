@@ -27,7 +27,7 @@ function Roles() {
           { title: 'Role', key: 'name', width: '24%', render: (_, r) => <><b>{r.name}</b>{r.retired && <> <Status tone="none">Retired</Status></>}</> },
           { title: 'Description', key: 'about', width: '38%', render: (_, r) => r.description },
           { title: 'Record access', key: 'reach', render: (_, r) => REACH[r.record_access] },
-          ...(origin.length ? origin : [{ title: 'Kind', key: 'kind', render: (_: unknown, r: Role) => (r.system ? 'Standard' : 'Custom') }]),
+          ...(origin.length ? origin : [{ title: 'Type', key: 'kind', render: (_: unknown, r: Role) => (r.system ? 'Standard' : 'Custom') }]),
           { title: 'People', key: 'people', align: 'right', render: (_, r) => r.people },
           { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => (r.retired ? null : <Dropdown trigger={['click']} menu={{ items: [{ key: 'copy', label: 'Copy', onClick: () => navigate(`/setup/roles/new?from=${r.id}`) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown>) },
         ]} />

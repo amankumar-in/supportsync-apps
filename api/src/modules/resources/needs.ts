@@ -7,9 +7,11 @@ import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, objectFor, updateRecord } from '../../platform/engine.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { allFields, type FormDefinition } from '../clinical/forms-eval.js';
 import { systemCtx } from '../workflow/store.js';
+
+registerSetupItem({ kind: 'need_category', label: 'Need category', permission: 'resources.manage' });
 
 const STARTER: Array<{ code: string; name: string; name_es: string; services: string[] }> = [
   { code: 'food', name: 'Food', name_es: 'Comida', services: ['food_assistance', 'medically_tailored_meals'] },

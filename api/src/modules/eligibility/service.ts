@@ -236,12 +236,13 @@ export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   );
   const provider = providers[0];
   const providerNpi = str(payer.eligibility_provider_npi) || str(provider?.npi) || str(ctx.agency.npi);
+  const asker = await eligibilityAsker(ctx, payerId, member.care_manager_id, serviceDate);
+  const askingNpi = asker?.npi || providerNpi;
   // A Medicare check goes out only for an NPI registered for it on the approved route (ELIG-139).
   if (medicare && transport !== 'manual' && transport !== 'simulator') {
     const { approvedRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
-    if (!route || !registeredNpis(route).includes(providerNpi)) throw badRequest(`NPI ${providerNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
+    if (!route || !registeredNpis(route).includes(askingNpi)) throw badRequest(`NPI ${askingNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
   }
-  const asker = await eligibilityAsker(ctx, payerId, member.care_manager_id, serviceDate);
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
 
   const sex = str(member.sex_at_birth).toLowerCase();

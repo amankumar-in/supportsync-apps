@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { detailsAllowed } from './text-details.js';
@@ -1148,7 +1149,7 @@ export async function unlinkThread(ctx: Ctx, id: string, object: string, recordI
   await query(`delete from msg_thread_link where thread_id = $1 and object = $2 and record_id = $3`, [id, object, recordId]);
   if (object === 'episode') await copyLinks(id);
   if (thread.linked_object === object && thread.linked_id === recordId) await query(`update ${T} set linked_object = null, linked_id = null, linked_name = null where id = $1`, [id]);
-  await addEvent(ctx.agency.id, id, `${ctx.user.name} removed a link to a ${getObject(object)?.label.toLowerCase() ?? 'record'}.`, { id: ctx.user.id, name: ctx.user.name });
+  await addEvent(ctx.agency.id, id, `${ctx.user.name} removed a link to ${an(getObject(object)?.label.toLowerCase() ?? 'record')}.`, { id: ctx.user.id, name: ctx.user.name });
 }
 
 /** Moves every message, person and link from the other conversations into the target; the others close and point to it. */

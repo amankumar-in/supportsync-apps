@@ -40,9 +40,9 @@ function Editor({ place, id, data, reload }: { place: 'site' | 'program'; id: st
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Columns side={<Letter place={place} id={id} values={on ? values : null} />}>
       <Section title="Letterhead" extra={changed && <Button type="primary" htmlType="submit" loading={busy}>Save letterhead</Button>}>
-        <Form.Item label="Own letterhead" extra={on ? 'What is left empty comes from the agency’s letterhead.' : undefined}><Switch checked={on} onChange={setOn} aria-label="Own letterhead" /></Form.Item>
+        <Form.Item label={`Use a separate letterhead for this ${place}`} extra={on ? 'Blank fields use the agency’s letterhead.' : undefined}><Switch checked={on} onChange={setOn} aria-label={`Use a separate letterhead for this ${place}`} /></Form.Item>
         {on && <>
-          <Form.Item name="name" label="Name on paper"><Input maxLength={120} /></Form.Item>
+          <Form.Item name="name" label="Letterhead name"><Input maxLength={120} /></Form.Item>
           <Form.Item name="logo_url" label="Logo"><div className="ap-logo">{logo && <span className="ss-own-logo"><img src={logo} alt="" /></span>}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={busy} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button loading={busy}>{logo ? 'Replace logo' : 'Upload logo'}</Button></Upload>{logo && <Button type="text" onClick={() => { form.setFieldValue('logo_url', null); setDirty(true); }}>Remove</Button>}</div></Form.Item>
           {place === 'program' && <Form.Item name="site_id" label="Address of"><LookupInput object="site" placeholder="The agency" /></Form.Item>}
           <Form.Item name="line" label="Line under the name"><Input maxLength={200} placeholder="Address, phone and fax" /></Form.Item>
@@ -69,7 +69,7 @@ export function PaperAddresses() {
   const papers = q.data?.papers ?? [];
   return <Section title="Addresses on documents" extra={can('setup.agency') && <Button size="small" aria-label="Edit addresses on documents" disabled={!q.data} onClick={() => setEdit(true)}>Edit</Button>}>
     <Facts items={papers.map((p) => [p.label, WHICH.find((w) => w.value === p.address)!.label])} />
-    {(q.data?.places.length ?? 0) > 0 && <p className="ap-note">Own letterhead: {q.data!.places.map((p) => p.name).join(', ')}</p>}
+    {(q.data?.places.length ?? 0) > 0 && <p className="ap-note">Separate letterheads: {q.data!.places.map((p) => p.name).join(', ')}</p>}
     {edit && <Ask title="Addresses on documents" ok="Save addresses" done="Addresses saved" initial={Object.fromEntries(papers.map((p) => [p.key, p.address]))} onClose={() => setEdit(false)} run={(v) => act('save_paper_addresses', { addresses: v })}>
       {papers.map((p) => <Form.Item key={p.key} name={p.key} label={p.label}><Choose options={WHICH} label={p.label} /></Form.Item>)}
     </Ask>}

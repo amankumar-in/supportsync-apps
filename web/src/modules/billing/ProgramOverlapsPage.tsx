@@ -32,10 +32,10 @@ export function ProgramOverlapsPage() {
     <Page className="ss-list">
       <Head title="Program overlaps" actions={<DatePicker inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} />} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load program overlaps" /> : (
-        <DataTable<Overlap> opens={{ run: (r) => setAsked(r) }} rowKey={(r) => `${r.first.id}${r.second.id}`} loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Date', 'Overlap', 'Clinical', 'Billing']} locale={{ emptyText: <Nothing title="No services in two programs at the same time" /> }}
+        <DataTable<Overlap> opens={{ run: (r) => setAsked(r) }} rowKey={(r) => `${r.first.id}${r.second.id}`} loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Date', 'Overlap', 'Clinical review', 'Billing review']} locale={{ emptyText: <Nothing title="No services in two programs at the same time" /> }}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'overlap') }} columns={[
             { title: 'Member', key: 'm', render: (_, r) => <b>{r.member}</b> }, { title: 'Date', key: 'd', render: (_, r) => formatDate(r.first.on) }, { title: 'First service', key: 'a', render: (_, r) => service(r.first) }, { title: 'Second service', key: 'b', render: (_, r) => service(r.second) },
-            { title: 'Overlap', key: 'k', render: (_, r) => <>{KIND[r.kind]}{r.same_staff && <span className="bl-under">Same staff member</span>}</> }, { title: 'Clinical', key: 'c', render: (_, r) => said(r.clinical) }, { title: 'Billing', key: 'l', render: (_, r) => said(r.billing) },
+            { title: 'Overlap', key: 'k', render: (_, r) => <>{KIND[r.kind]}{r.same_staff && <span className="bl-under">Same staff member</span>}</> }, { title: 'Clinical review', key: 'c', render: (_, r) => said(r.clinical) }, { title: 'Billing review', key: 'l', render: (_, r) => said(r.billing) },
           ]} />
       )}
       {asked && <Review of={asked} may={may} onClose={() => setAsked(null)} onSaved={() => { setAsked(null); void client.invalidateQueries({ queryKey: ['program-overlaps'] }); }} />}

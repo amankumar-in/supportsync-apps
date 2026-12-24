@@ -20,6 +20,7 @@ export function lockReason(key: string): string {
 
 /** Screens that offer a list outside the fields of a record. Their values cannot be counted, so a value there is deactivated and never deleted. */
 export const LIST_PLACES: Record<string, { name: string; to?: string }> = {
+  billing_rule_category: { name: 'Billing rules', to: '/billing/setup/rules' },
   action_duration: { name: 'Care plan actions' }, action_frequency: { name: 'Care plan actions' }, appointment_staff_role: { name: 'Staff on an appointment' },
   clinical_finding: { name: 'Notes' }, clinical_history_item: { name: 'Notes' }, clinical_intervention: { name: 'Notes' }, clinical_reason: { name: 'Notes' }, clinical_symptom: { name: 'Notes' }, member_response_type: { name: 'Notes' },
   containment_action: { name: 'Privacy incidents' }, crm_relationship_role: { name: 'Relationships of contacts and organizations' }, emergency_access_reason: { name: 'Emergency access' }, group_attendance: { name: 'Group attendance' }, schedule_override_reason: { name: 'Scheduling conflicts' },
