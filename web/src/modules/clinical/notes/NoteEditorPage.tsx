@@ -68,6 +68,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
     if (template) for (const e of evaluation?.errors ?? []) { const inWords = document.querySelector(`[data-part="${partKey(id, `content.${e.field}`)}"]`); add(e.message, () => (inWords ? toPart(core, partKey(id, `content.${e.field}`)) : focusFormField('note', e.field))); }
     const wrote = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
     if (!wrote && !(template && evaluation?.errors.length)) add('Narrative is required.', () => (template ? undefined : toPart(core, partKey(id, 'narrative'))));
+    if ([note.narrative, note.member_response, note.plan, ...Object.values(content)].some((v) => typeof v === 'string' && v.includes('***'))) add('Fill in or delete every *** in the text.', () => core?.commands.focus());
     const status = note.encounter_status ?? 'completed'; const minutes = Number(note.duration_minutes ?? 0); const span = note.start_time && note.end_time;
     if (status === 'completed' && note.billable && !(minutes > 0) && !span) add('A billable service needs its time.', () => press('nt-time'));
     // An attempt that reached no one can be billed as outreach; the server decides from the agency's outreach note types.

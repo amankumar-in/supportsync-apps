@@ -68,7 +68,7 @@ defineAction({
   input: z.object({ object: z.string().regex(/^[a-z_]+$/).max(60).describe('Record type, for example member.'), record_id: z.uuid().describe('The record.'), what: z.enum(['face_sheet', 'activity', 'notes']).describe('What was printed.') }),
   run: async (ctx, i) => {
     const record = await getRecord(ctx, i.object, i.record_id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.record_id, recordLabel: String(record._name ?? ''), summary: i.what === 'face_sheet' ? 'Printed the face sheet' : 'Printed the activity', ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.record_id, recordLabel: String(record._name ?? ''), summary: { face_sheet: 'Printed the face sheet', activity: 'Printed the activity', notes: 'Printed the notes report' }[i.what], ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true };
   },
 });

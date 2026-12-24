@@ -152,7 +152,7 @@ export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
   const templateSkipped = started.template_form_id ? await templateRefusal(ctx, String(started.template_form_id), { noteType: started.type as string, programId: (started.program_id as string | undefined) ?? undefined }) : null;
   if (templateSkipped) delete started.template_form_id;
-  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
+  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true, input.member_id) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
   const { template_version, ...rest } = patch;
   let note = await createRecord(ctx, 'note', rest);
   if (template_version) note = await sysUpdate(ctx, 'note', note.id, { template_version });
@@ -174,7 +174,7 @@ export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unkn
   if (existing.status !== 'draft') throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
   refuseFrozen(await freezeIfDue(ctx, existing));
   const patch = wordsToFields(existing, given, options.parts ?? []); const restricted = (patch.sensitive ?? existing.sensitive) === true;
-  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted);
+  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted, existing.member_id);
   if (patch.attached !== undefined || (patch.sensitive === true && existing.attached)) patch.attached = await checkAttached(ctx, existing.member_id, patch.attached ?? existing.attached, restricted);
   const moved = await intoTemplate(ctx, existing, patch); if (moved) patch.content = moved.content;
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);

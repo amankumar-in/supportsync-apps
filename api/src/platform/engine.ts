@@ -420,7 +420,11 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 }
 
 function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (ctx.role.record_access === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+  if (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+  if (ctx.role.record_access === 'all') {
+    // A trainee stays away from a member with a safety hold also where the agency lets trainees open every member.
+    return ctx.role.key === 'trainee' && def && careTeamClause(def, 't', '$0', 'select null') !== null ? traineeHoldClause(def, 't', sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
+  }
   const me = sql.p(ctx.user.id);
   const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
@@ -435,7 +439,7 @@ function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<
     : `t.owner_id = ${me} or t.created_by = ${me}`;
   const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-  const held = ctx.role.key === 'trainee' && def && linked ? traineeHoldClause(def, 't', agency, me) : null; 
+  const held = ctx.role.key === 'trainee' && def && linked ? traineeHoldClause(def, 't', agency, me) : null;
   const limits = [held, def?.key === 'referral' ? programOfReferralSql('t', me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 

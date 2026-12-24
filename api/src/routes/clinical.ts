@@ -31,6 +31,7 @@ import { assertCan, requireMember } from '../lib/context.js';
 import { audit } from '../platform/audit.js';
 import * as careplans from '../modules/clinical/careplans.js';
 import { settingsOf } from '../modules/clinical/common.js';
+import { CHART_PARTS, chartPaper } from '../modules/clinical/chart-paper.js';
 import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
 import '../modules/clinical/measures.js';
@@ -283,6 +284,13 @@ export async function clinicalRoutes(app: FastifyInstance) {
     return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', 'inline; filename="Notice to the recipient.pdf"').send(await part2Page(ctx, memberId, d.consent_id));
   });
   app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/members/:id/disclosures', async (request) => consents.disclosureAccounting(await requireMember(request), id.parse(request.params).id, request.query.from ? day.parse(request.query.from) : undefined, request.query.to ? day.parse(request.query.to) : undefined));
+
+  // The chosen parts of a chart as one PDF, for use inside the agency.
+  app.post<{ Params: { id: string } }>('/api/clinical/members/:id/chart-paper', async (request, reply) => {
+    const body = z.object({ parts: z.array(z.enum(CHART_PARTS)).min(1, 'Choose at least one part of the chart.').max(CHART_PARTS.length), from: day.nullish(), to: day.nullish() }).parse(request.body);
+    const made = await chartPaper(await requireMember(request), id.parse(request.params).id, body);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${made.name.replace(/[^\w .-]/g, '')}"`).send(Buffer.from(made.bytes));
+  });
 
   // ----- Referrals out -----
   app.post('/api/clinical/referrals-out', async (request, reply) => {

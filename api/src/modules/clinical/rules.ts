@@ -263,6 +263,10 @@ export function cosignRequirement(input: { roleKey: string; noteType: string | n
 
 export const noteIsLocked = (status: unknown) => ['pending_cosign', 'signed', 'amended'].includes(String(status));
 
+/** Three asterisks in a text phrase are a place the writer still has to fill in. */
+export const BLANK = '***';
+const blanksIn = (texts: unknown[]): boolean => texts.some((t) => typeof t === 'string' && t.includes(BLANK));
+
 /** What must be true before a note can be signed. Returns plain-language problems; empty means ready. */
 export function signingProblems(note: Record<string, unknown>, options: { requireNarrative?: boolean; billableAttempt?: boolean } = {}): string[] {
   const problems: string[] = [];
@@ -270,6 +274,8 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   if (!note.member_id) problems.push('Choose the member.');
   if (!note.type) problems.push('Choose the type of note.');
   if (!toDay(note.service_date)) problems.push('Enter the date of service.');
+  if (!note.contact_method) problems.push('Contact method is required.');
+  if (blanksIn([note.narrative, note.member_response, note.plan, note.shared_section, ...Object.values((note.content ?? {}) as object)])) problems.push('Fill in or delete every *** in the text.');
   const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim() !== '') || (note.content && typeof note.content === 'object' && Object.values(note.content as object).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
   if (options.requireNarrative !== false && !hasText) problems.push('Write what happened before signing.');
   // Place of service 02 and 10 mean telehealth (outside or in the member's home); they cannot describe an in-person contact.
