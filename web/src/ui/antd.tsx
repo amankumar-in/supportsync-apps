@@ -3,21 +3,93 @@
 // 1. Every form has a name of its own. The library builds the id of a field from the form's name and the field's name; without one, a label in a dialog
 //    points at the field of the same name on the page behind it, for a click and for a screen reader (WCAG 1.3.1, 3.3.2).
 // 2. A message the server gave about a field (`form.setFields`) goes when that field changes. The library clears only the messages of its own rules.
-import { Form as Library, type FormInstance, type FormProps } from 'antd';
-import { useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 3. A save that is refused for two or more fields lists them above the form, each a way to its field (WCAG 3.3.1; precedent: the error summary of GOV.UK).
+// 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
+// 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
+// 6. A message about an error stays until it is closed.
+// 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
+import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
 
 let made = 0;
 const changedAt = (changed: unknown, path: ReadonlyArray<string | number>) => { let at: unknown = changed; for (const key of path) { if (typeof at !== 'object' || at === null || !(key in at)) return false; at = (at as Record<string | number, unknown>)[key]; } return true; };
 
-function OneForm<Values = unknown>({ name, form: given, onValuesChange, ...rest }: FormProps<Values> & { ref?: Ref<FormInstance<Values>> }): ReactElement {
-  const [own] = useState(() => `form-${++made}`); const [form] = Library.useForm<Values>(given);
+type Name = Array<string | number>; interface Wrong { name: Name; text: string }
+const TRIGGERS = ['onChange', 'onBlur'];
+const wrongIn = (form: FormInstance): Wrong[] => form.getFieldsError().flatMap((f) => (f.errors[0] ? [{ name: f.name as Name, text: String(f.errors[0]) }] : []));
+/** Who listens to a form. Checking all of it, or the server naming its fields, happens through the form itself, wherever the button stands. */
+const listeners = new WeakMap<object, Set<() => void>>();
+function listenTo(form: FormInstance, refused: () => void): () => void {
+  let set = listeners.get(form);
+  if (!set) {
+    listeners.set(form, set = new Set()); const all = set; const tell = () => window.setTimeout(() => all.forEach((l) => l()), 0); const { validateFields, setFields } = form;
+    form.validateFields = ((...ask: unknown[]) => { const answer = (validateFields as (...a: unknown[]) => Promise<unknown>)(...ask); if (!Array.isArray(ask[0]) && typeof ask[0] !== 'string') answer.catch(tell); return answer; }) as typeof validateFields;
+    form.setFields = (fields) => { setFields(fields); if (fields.filter((f) => f.errors?.length).length > 1) tell(); };
+  }
+  set.add(refused); return () => { set.delete(refused); };
+}
+
+function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
+  const box = useRef<HTMLElement>(null); const spanish = document.documentElement.lang === 'es';
+  useEffect(() => { const t = window.setTimeout(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, 60); return () => window.clearTimeout(t); }, []);
+  return (
+    <section ref={box} className="ss-wrong" role="alert" tabIndex={-1}>
+      <b>{spanish ? `Revise ${wrong.length} respuestas` : `${wrong.length} fields need attention`}</b>
+      <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => form.scrollToField(w.name as never, { block: 'center', focus: true } as never)}>{w.text}</button></li>)}</ul>
+    </section>
+  );
+}
+
+function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFieldsChange, onFinishFailed, ...rest }: FormProps<Values> & { ref?: Ref<FormInstance<Values>> }): ReactElement {
+  const [own] = useState(() => `form-${++made}`); const [form] = Library.useForm<Values>(given); const [wrong, setWrong] = useState<Wrong[]>([]); const shown = useRef(wrong); const [told, setTold] = useState(0);
+  const put = (next: Wrong[]) => { if (JSON.stringify(next) !== JSON.stringify(shown.current)) { shown.current = next; setWrong(next); } };
+  const refused = () => { const all = wrongIn(form as FormInstance); put(all.length > 1 ? all : []); if (all.length > 1) setTold((n) => n + 1); }; const hear = useRef(refused); useEffect(() => { hear.current = refused; });
+  useEffect(() => listenTo(form as FormInstance, () => hear.current()), [form]);
   const changed: FormProps<Values>['onValuesChange'] = (values, all) => {
     // A field with rules of its own is checked right after this, and says again what is still wrong.
     const said = form.getFieldsError().filter((f) => f.errors.length && changedAt(values, f.name)); if (said.length) form.setFields(said.map((f) => ({ name: f.name as never, errors: [] })));
     onValuesChange?.(values, all);
   };
-  return <Library<Values> {...(rest as Omit<FormProps<Values>, 'children'>)} name={name ?? own} form={form} onValuesChange={changed}>{rest.children as ReactNode}</Library>;
+  const { children, ...props } = rest as Omit<FormProps<Values>, 'children'> & { children?: ReactNode };
+  return (
+    <Library<Values> validateTrigger={TRIGGERS} {...props} name={name ?? own} form={form} onValuesChange={changed}
+      onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
+      onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
+      {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} />}
+      {children}
+    </Library>
+  );
 }
-export const Form = Object.assign(OneForm, { Item: Library.Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
+/** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left. */
+function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
+  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? { ...r, validateTrigger: 'onChange' } : r))} />;
+}
+const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
+export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
+
+/** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
+function useOneApp(): ReturnType<typeof Whole.useApp> {
+  const app = Whole.useApp(); const { message, notification } = app;
+  return useMemo(() => {
+    const error = ((said: unknown, ...rest: unknown[]) => {
+      const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
+      const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
+      notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
+    }) as unknown as typeof message.error;
+    return { ...app, message: { ...message, error } };
+  }, [app, message, notification]);
+}
+export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
+
+/** Money is any number box with a dollar sign. */
+function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {
+  const plain = (text: string | undefined) => (text ?? '').replace(/[$,%\s]/g, '') as T;
+  if (props.formatter || props.parser) return <Numbers<T> {...(props as object)} />;
+  return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
+}
+export const InputNumber = OneNumber as unknown as typeof Numbers;
+
+const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;

@@ -1,5 +1,6 @@
 // What every charge screen shares: the words, what stands in the way of a charge and where it is fixed, and the dialogs that act on one charge or many.
 // Follows the charge review queues of the leading practice systems: the reason stands beside the charge and leads to its place.
+import { WhyHeld } from './WhyHeld';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -28,11 +29,11 @@ export const chargeWords = (c: Charge) => `${codeText(c) || 'No code'}, ${format
 
 const UNITS = ['units_changed', 'unit_rule_missing'];
 /** One finding as a line of the page's notice: what is wrong, who fixes it, and the place where it is fixed. */
-export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: boolean; onCorrect: (field: string) => void; onAccept?: (f: Finding) => void; other?: ReactNode }): Situation {
+export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: boolean; onCorrect: (field: string) => void; onAccept?: (f: Finding) => void; other?: ReactNode; /** The agency's own words for a hold reason (Billing setup, Lists). */ tells?: (reason: string) => string | undefined }): Situation {
   const fix = fixFor(f, charge, { canCorrect: o.canCorrect });
   return {
-    tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: f.owner ? `To fix: ${f.owner}` : undefined,
-    action: <>{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
+    tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: [f.level === 'hold' && f.reason && o.tells?.(f.reason), f.owner && `To fix: ${f.owner}`].filter(Boolean).join(' ') || undefined,
+    action: <>{f.level !== 'warning' && <WhyHeld charge={charge} finding={f} next={fix?.label ?? null} />}{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
   };
 }
 export type { Fix };
@@ -70,20 +71,22 @@ export function ChargeStepDialog({ step, charges, finding, onClose, onDone }: { 
         <Form.Item noStyle dependencies={['why']}>{() => <Form.Item name="note" label="Comments" rules={/^other$/i.test(String(form.getFieldValue('why') ?? '')) ? [required('Comments')] : undefined}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={200} /></Form.Item>}</Form.Item></>}
     </FormDialog>
   );
-  if (step === 'accept') return <AcceptDialog charges={charges} finding={finding ?? null} onClose={onClose} onSave={(code, reason) => go('accept_charge_checks', { code, reason }, 'accepted')} />;
+  if (step === 'accept') return <AcceptDialog charges={charges} finding={finding ?? null} onClose={onClose} onSave={(code, reason, basis) => go('accept_charge_checks', { code, reason, ...(basis ? { basis } : {}) }, 'accepted')} />;
   return <ChangeDialog n={n} onClose={onClose} onSave={(v) => go('correct_charges', v, 'corrected')} />;
 }
 
-function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]; finding: Finding | null; onClose: () => void; onSave: (code: string, reason: string) => Promise<void> }) {
+function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]; finding: Finding | null; onClose: () => void; onSave: (code: string, reason: string, basis?: string) => Promise<void> }) {
   // The checks that a person may accept, with how many of the chosen charges each one holds.
   const found = new Map<string, { message: string; n: number }>();
   for (const c of charges) for (const f of blocking(c)) if (f.overridable) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
   const list = [...found].map(([value, x]) => ({ value, label: x.message, note: charges.length > 1 ? count(x.n, 'charge') : undefined }));
   return (
-    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
-      initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim())}>
+    <FormDialog<{ code: string; reason: string; basis?: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the selected charges has a check you can accept.')} disabled={!finding && !list.length}
+      initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim(), v.basis?.trim())}>
       {!finding && list.length > 0 && <Form.Item name="code" label="Check"><Choose options={list} /></Form.Item>}
-      {(finding || list.length > 0) && <ReasonField label="Why it is right" />}
+      {(finding || list.length > 0) && <Form.Item noStyle dependencies={['code']}>{(form) => (finding?.code ?? form.getFieldValue('code')) === 'no_authorization'
+        ? <Form.Item name="basis" label="Payer rule or answer" rules={[{ required: true, min: 10, message: 'Enter the payer rule or answer.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item> : null}</Form.Item>}
+      {(finding || list.length > 0) && <ReasonField label="Reason for accepting" />}
     </FormDialog>
   );
 }
@@ -120,7 +123,7 @@ export function BillMemberDialog({ charge, onClose }: { charge: Charge; onClose:
 }
 export function BillPayerDialog({ charge, onClose }: { charge: Charge; onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh();
-  return <FormDialog<{ reason: string }> title="Bill payer" ok="Bill payer" about="The member no longer owes this charge. It goes back to the checks for a claim." onClose={onClose} onSave={async (v) => { await billingPost(`/charges/${charge.id}/self-pay/undo`, { reason: v.reason.trim() }); message.success('Charge goes to the payer'); refresh(); }}><ReasonField /></FormDialog>;
+  return <FormDialog<{ reason: string }> title="Bill payer" ok="Bill payer" about="The member no longer owes this charge. It will be rechecked for a claim." onClose={onClose} onSave={async (v) => { await billingPost(`/charges/${charge.id}/self-pay/undo`, { reason: v.reason.trim() }); message.success('Charge goes to the payer'); refresh(); }}><ReasonField /></FormDialog>;
 }
 export function CopayDialog({ charge, onClose }: { charge: Charge; onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const on = Number(charge.copay_due) > 0;

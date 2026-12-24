@@ -23,9 +23,9 @@ import { notifyUsers } from '../scheduling/notify.js';
 import { checkIdentity } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
-import { authorityFor, basisOf, helperProblem, type Authority } from './who-signs.js';
+import { authorityFor, basisOf, emancipatedOf, helperProblem, type Authority } from './who-signs.js';
 import { childSignsToo, mayPermitOwnSud, underOwnAge } from './minor-rules.js';
-import { basisFor, emancipatedOf, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
+import { basisFor, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
 import { releaseProblem, signableProblem } from './signable.js';
@@ -51,6 +51,7 @@ import {
   type RequestStatus, type SignerStatus, type SignerTurn, type TokenProblem,
 } from './signing.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
+import { assertOffered } from '../setup/offered.js';
 import { getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
@@ -98,7 +99,7 @@ export const SIGNER_ROLES = ['signer', 'in_person', 'approver', 'copy', 'viewer'
 export type SignerRole = (typeof SIGNER_ROLES)[number];
 /** The roles that put a signature on the pages. */
 export const signs = (role: SignerRole) => role === 'signer' || role === 'in_person' || role === 'witness';
-export const ROLE_LABEL: Record<SignerRole, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Needs to view', witness: 'Witness' };
+export const ROLE_LABEL: Record<SignerRole, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Must view', witness: 'Witness' };
 export const MEANINGS = ['author', 'reviewer', 'approver'] as const;
 export interface Wanted { key: string; label: string; required: boolean }
 export interface Attached { key: string; name: string; sha256: string; document_id: string }
@@ -172,7 +173,7 @@ export const signingUrl = (token: string) => `${env.WEB_ORIGINS[0] ?? ''}/sign/$
 
 // ---------- Paper only ----------
 
-export const PAPER_ONLY = 'This member takes documents on paper: they took back their agreement to electronic documents. Print it and record the paper signature.';
+export const PAPER_ONLY = 'This member chose paper documents (they withdrew their electronic-documents agreement). Print it and record the paper signature.';
 export const paperError = () => new HttpError(409, 'paper_only', PAPER_ONLY);
 /** Whether this signer is a member who took the agreement back. It holds until the member agrees again, and every door asks here. */
 export async function paperOnly(agency: Pick<AgencyRow, 'id' | 'timezone'>, signer: { kind: string; member_id: string | null }): Promise<boolean> {
@@ -189,7 +190,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
     if (member) {
       safetyHold = Boolean(member.safety_hold);
       const today = todayIn(ctx.agency.timezone); authority = authorityFor(member, today);
-      const own = basisOf(member, null, today, emancipatedOf(member));
+      const own = basisOf(member, null, today);
       // A minor signs alone only for a service they may consent to, or once emancipated.
       const childOnly = own.key === 'none';
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly || authority.held ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && !authority.held && underOwnAge(ageOn(day(member.date_of_birth), today)), /* Signs alone for their own permission about substance use information. */ own_part2: childOnly && !authority.memberOnly && !authority.held && mayPermitOwnSud(ageOn(day(member.date_of_birth), today)) });
@@ -215,7 +216,7 @@ export function needsBoth(request: { payload?: unknown }, member: Record<string,
   const form = String((request.payload as { form_key?: string } | null)?.form_key ?? '');
   const age = ageOn(day(member?.date_of_birth), today);
   const treatment = (request.payload as { child_signs?: boolean } | null)?.child_signs === true;
-  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member)) });
+  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member, today)) });
 }
 
 
@@ -230,7 +231,7 @@ export async function signerProblem(ctx: Ctx, memberId: string | null, signer: {
   const today = todayIn(ctx.agency.timezone); const authority = authorityFor(member, today);
   // `both`: a child under 12 signs beside a parent when the state’s form releases Part 2 records (PORT-116).
   if (signer.kind === 'member') {
-    const own = basisOf(member, null, today, emancipatedOf(member));
+    const own = basisOf(member, null, today);
     return !both && own.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? (authority.memberOnly || authority.held ? own.words : authority.why) : null;
   }
   // Under a hold, only the child's court or county person can get past this, and helperProblem decides.
@@ -256,7 +257,7 @@ export interface RequestText {
 }
 export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
-async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
+export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
   if (doc.mime === 'application/pdf') return doc;
   if (doc.mime === 'image/png' || doc.mime === 'image/jpeg') {
     // A photo or scan becomes a PDF copy for signing; the picture itself stays as it was uploaded.
@@ -293,17 +294,17 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
-    await templateGate(ctx, template, subject.memberId);
+    await templateGate(ctx, template, subject.memberId); await assertOffered(ctx, template, subject);
     const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));
       explanation = { ...explain, template_body_sha256: document.sha256 };
     } else {
-      const data = await buildMergeData(ctx, subject);
+      const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);
-      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
+      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
       document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? 'consent', kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
@@ -314,7 +315,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const page = input.text;
     const relation = await relationWords(ctx.agency.id);
     const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship, page.language === 'spanish')}` : ''})`);
-    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
+    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
@@ -329,7 +330,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const files: DocumentRow[] = [];
     for (const id of ids) {
       const original = await getDocument(ctx, id);
-      if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
+      if (original.kind === 'form_draft') throw badRequest('This is a draft no one has checked yet. Finish the form before sending it for signature.');
       if (original.kind === 'signed') throw badRequest('This is already a signed copy.');
       if ([subject.memberId, ...files.map((f) => f.member_id)].some((m) => m && original.member_id && m !== original.member_id)) throw badRequest(`“${original.name}” belongs to another member.`);
       files.push(await signablePdf(ctx, original));
@@ -446,9 +447,9 @@ export function checkFields(pages: number, fields: FieldInput[], roleOf: (signer
     if ([f.x, f.y, f.w, f.h].some((n) => typeof n !== 'number' || Number.isNaN(n) || n < 0 || n > 1) || f.x + f.w > 1.001 || f.y + f.h > 1.001 || f.w < 0.005 || f.h < 0.005) throw badRequest('A field is outside the page. Move it back onto the page.');
     checkField(f);
     const name = f.name?.trim();
-    if (name) { if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) throw badRequest(`Field name “${name}” may hold letters, numbers and underscores, and starts with a letter.`); if (names.has(name)) throw badRequest(`Two fields are named “${name}”.`); names.add(name); }
+    if (name) { if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) throw badRequest(`Field name “${name}” can use letters, numbers, and underscores, and must start with a letter.`); if (names.has(name)) throw badRequest(`Two fields are named “${name}”.`); names.add(name); }
   }
-  for (const f of fields) if (f.props?.showWhen?.field && !names.has(f.props.showWhen.field)) throw badRequest(`A field is shown by “${f.props.showWhen.field}”, and no field has that name.`);
+  for (const f of fields) if (f.props?.showWhen?.field && !names.has(f.props.showWhen.field)) throw badRequest(`A field’s display depends on “${f.props.showWhen.field}”, but no field has that name.`);
 }
 
 async function replaceFields(ctx: Ctx, request: RequestRow, fields: FieldInput[], idByKey: Map<string, string>): Promise<void> {
@@ -560,7 +561,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
     ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
-    : `${ctx.agency.name} asks you to sign a document. Open: ${url}\nThe link is only for you. It ends ${until}.`;
+    : `${ctx.agency.name} asks you to sign a document. Open: ${url} The link is only for you. It expires ${until}.`;
   const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
@@ -646,7 +647,7 @@ export async function presetFields(ctx: Ctx, request: RequestRow, fields: FieldR
 export async function issueLink(ctx: Ctx, id: string, signerId: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
-  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
+  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox.');
   const result = await notifySigner(ctx, request, signer);
   if (result.refused) throw badRequest(result.refused);
   await record(ctx.agency.id, id, signerId, 'link_issued', { by: ctx.user.id, by_name: ctx.user.name, sent: result.delivered });
@@ -674,10 +675,10 @@ export async function startInPerson(ctx: Ctx, id: string, signerId: string, visi
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
-  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
+  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox.');
   if (await paperOnly(ctx.agency, signer)) throw paperError();
   if (visitId) {
-    if (signer.kind !== 'member' && signer.kind !== 'helper') throw badRequest('Only the member, or who signs for them, can sign during their video visit.');
+    if (signer.kind !== 'member' && signer.kind !== 'helper') throw badRequest('Only the member or their authorized signer can sign during the video visit.');
     const [visit] = await query<{ member_id: string | null; started_at: Date | null; ended_at: Date | null }>(`select member_id, started_at, ended_at from video_visit where id = $1 and agency_id = $2`, [visitId, ctx.agency.id]);
     if (!visit || !request.member_id || visit.member_id !== request.member_id) throw badRequest('This video visit is not with this member.');
     if (!visit.started_at || visit.ended_at) throw badRequest('The video visit is not under way. Start it, or send a link instead.');
@@ -695,7 +696,7 @@ export async function myLink(ctx: Ctx, id: string) {
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status)) throw badRequest('This request is not waiting for signatures.');
   const signers = await loadSigners(ctx.agency.id, id);
   const signer = signers.find((s) => s.kind === 'staff' && s.user_id === ctx.user.id && s.status !== 'signed');
-  if (!signer) throw forbidden('You are not a signer on this request. Nobody can sign in another person’s place.');
+  if (!signer) throw forbidden('You are not a signer on this request. No one can sign in another person’s place.');
   if (!activeSigners(turns(signers), request.order_mode).includes(signer.id)) throw badRequest('It is not your turn yet. The people before you sign first.');
   const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000));
   await query(`update sig_signer set identity_verified_at = $2, status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id, now()]);
@@ -705,7 +706,7 @@ export async function myLink(ctx: Ctx, id: string) {
 
 export async function staffExplained(ctx: Ctx, id: string, signerId: string, note: string, way: 'in_person' | 'phone' = 'in_person') {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  if (!note.trim()) throw badRequest('Say how you explained the document.');
+  if (!note.trim()) throw badRequest('Enter how you explained the document.');
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (signer.status === 'signed') throw badRequest(`${signer.name} already signed.`);
@@ -714,7 +715,7 @@ export async function staffExplained(ctx: Ctx, id: string, signerId: string, not
   await record(ctx.agency.id, id, signerId, 'staff_explained', { by: ctx.user.id, by_name: ctx.user.name, way, how: `${way === 'phone' ? 'By phone' : 'In person'}: ${note.trim()}` });
 }
 
-export interface VerbalInput { witness?: string | null; recording_reference?: string | null; answer?: string | null; script_read: boolean; note?: string | null; /** The boxes the person answered by voice. */ ticked?: string[] }
+export interface VerbalInput { witness?: string | null; recording_reference?: string | null; recording_agreed?: boolean; answer?: string | null; script_read: boolean; note?: string | null; /** The boxes the person answered by voice. */ ticked?: string[] }
 
 /** Verbal consent given on a call, recorded by the staff member who heard it. Recorded as verbal consent, never as a signature. */
 export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input: VerbalInput) {
@@ -725,11 +726,11 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   if (!request.verbal_allowed) throw badRequest('This document does not allow verbal consent. Use a signature or sign on paper.');
   if (signer.kind === 'staff') throw badRequest('Staff sign for themselves.');
   if (!input.script_read) throw badRequest('Confirm that you read the script to the person before recording their answer.');
-  const witness = await staffWitness(ctx.agency.id, input.witness, input.recording_reference, ctx.user.name);
+  const witness = await staffWitness(ctx.agency.id, input.witness, input.recording_reference, ctx.user.name, input.recording_agreed);
   const boxes = (await loadFields(ctx.agency.id, id)).filter((f) => f.signer_id === signerId && f.type === 'checkbox'); const ticked = new Set(input.ticked ?? []);
   for (const choice of new Set(boxes.flatMap((f) => (f.choice ? [f.choice] : [])))) if (boxes.filter((f) => f.choice === choice && ticked.has(f.id)).length !== 1) throw badRequest(`Record the answer given for “${choice}”.`);
   const at = now();
-  const verbal = { by: ctx.user.id, by_name: ctx.user.name, witness: witness ?? '', recording_reference: input.recording_reference?.trim() || null, note: input.note?.trim() || null };
+  const verbal = { by: ctx.user.id, by_name: ctx.user.name, witness: witness ?? '', recording_reference: input.recording_reference?.trim() || null, recording_agreed: Boolean(input.recording_reference?.trim()), note: input.note?.trim() || null };
   const basis = await basisFor(ctx.agency, request.member_id, signer, todayIn(ctx.agency.timezone), await loadSigners(ctx.agency.id, id));
   await transaction(async (q) => {
     await q(`update sig_signer set status = 'signed', signed_at = $2, method = 'verbal', verbal = $3, ip = $4, token_hash = null, basis = $5 where id = $1`, [signerId, at, JSON.stringify(verbal), ctx.ip, basis && JSON.stringify(basis)]);
@@ -747,7 +748,7 @@ export async function remind(ctx: Ctx, id: string) {
   const waiting = await loadSigners(ctx.agency.id, id);
   for (const signer of waiting) if (activeSigners(turns(waiting), request.order_mode).includes(signer.id) && await paperOnly(ctx.agency, signer)) throw paperError();
   const count = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
-  if (!count) throw badRequest('Nobody could be reminded: the people whose turn it is have no address on file, have not agreed to messages, or are under a safety hold. They can sign on the member website, in person or on paper.');
+  if (!count) throw badRequest('No one could be reminded: the current signers have no address on file, haven’t agreed to messages, or have a safety hold. They can sign on the member website, in person, or on paper.');
   return { reminded: count };
 }
 
@@ -810,12 +811,12 @@ export async function verifyRequest(ctx: Ctx, id: string) {
   const chain = await verifyAgencyChain(query, ctx.agency.id);
   const events = await requestEvents(query, ctx.agency.id, id);
   const checks: Array<{ label: string; ok: boolean; detail: string }> = [
-    { label: 'The trail of events is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
+    { label: 'The audit trail is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
   ];
   const anchors = await query<{ hash: string; found: boolean }>(`select a.hash, exists (select 1 from sig_event e where e.agency_id = a.agency_id and e.hash = a.hash) as found from sig_anchor a where a.agency_id = $1`, [ctx.agency.id]);
   if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
-  checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file does not match its fingerprint.' });
+  checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file has changed since it was saved.' });
   if (request.signed_sha256) {
     const sealed = await readBlob(ctx.agency.id, request.signed_sha256).then(() => true, () => false);
     const recorded = events.some((e) => e.kind === 'completed' && e.body.signed_sha256 === request.signed_sha256);
@@ -1328,7 +1329,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const signedDoc = await createDocument(system, {
     ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? 'consent', kind: 'signed', source: 'esign',
-    locked: true, lockReason: 'This is a signed copy. It is kept exactly as it was signed and cannot be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
+    locked: true, lockReason: 'This signed copy is locked. It can’t be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
     links: links.map((l) => ({ object: l.object, recordId: l.record_id })), signatureStatus: 'completed', ownerId: request.owner_id, documentDate: todayIn(tz, completedAt),
     description: `Signed copy of ${request.number}, with its certificate of completion.`,
   });
@@ -1342,7 +1343,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   // Whoever asked for this signature hears that it is complete (for example the consent it records).
   for (const listener of completedListeners) {
     try { await listener(system, { ...request, status: 'completed', completed_at: completedAt, signed_sha256: kept.sha256, signed_document_id: signedDoc.id } as unknown as RequestRow); }
-    catch (error) { console.error('A step after signing failed', request.id, error); if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'warning',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signed document could not be recorded automatically', error instanceof Error ? error.message.slice(0, 300) : 'Open the request and record it by hand.', `/documents/signing/${request.id}`, now()]); }
+    catch (error) { console.error('A step after signing failed', request.id, error); if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'warning',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signed document could not be recorded automatically', error instanceof Error ? error.message.slice(0, 300) : 'Open the request and record it manually.', `/documents/signing/${request.id}`, now()]); }
   }
   await tellSender(request, 'A document you sent is fully signed', 'The signed copy is filed in Documents.');
   for (const signer of signers) {
@@ -1368,7 +1369,7 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
     // The links are kept, so that a signer who opens one is told it has expired (and not that it never worked). Nothing can be done with it.
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
-    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'Nobody finished signing in time. Send a new request if it is still needed.', link: `/documents/signing/${row.id}` });
+    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'The signing deadline passed before everyone signed. Send a new request if it’s still needed.', link: `/documents/signing/${row.id}` });
   });
   const soon = await query<{ id: string; agency_id: string; owner_id: string | null; number: string }>(`update o_signature_request set expiry_warned_at = $1 where deleted_at is null and status in ('sent','viewed','partly_signed') and expiry_warned_at is null and coalesce(expiry_warning_days, 0) > 0 and expires_at - make_interval(days => expiry_warning_days::int) <= $1::timestamptz returning id, agency_id, owner_id, number`, [at]);
   for (const row of soon) await inAgency(row.agency_id, async () => { await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` }); });

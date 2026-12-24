@@ -69,4 +69,4 @@ export function defineAction<S extends z.ZodObject>(def: ActionDef<S> & { names?
 }
 
 /** A payer's file holds everyone who is in it, so it is not for a person who sees a part of the members. */
-export function wholeFile(ctx: Ctx): void { if (!seesAll(ctx)) throw forbidden('This file holds members outside your caseload. Someone who sees every member can open it.'); }
+export function wholeFile(ctx: Ctx): void { if (!seesAll(ctx)) throw forbidden('This file includes members outside your caseload. Ask someone with access to all members to open it.'); }

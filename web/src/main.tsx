@@ -1,5 +1,6 @@
 import { installCrashHandlers } from './lib/crash';
 import { keepChoicesOnTab } from './lib/multi-select-tab';
+import { submitByKey } from './lib/submit-key';
 import { watchTyping } from './lib/typing';
 import '@fontsource-variable/hanken-grotesk';
 import 'antd/dist/reset.css';
@@ -28,8 +29,11 @@ refreshOnChange(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();
+// Back never brings a page out of the browser's memory: after signing out there is nothing to go back to.
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 watchTyping();
 keepChoicesOnTab();
+submitByKey();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

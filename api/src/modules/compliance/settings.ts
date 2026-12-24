@@ -16,7 +16,7 @@ export async function saveSettings(ctx: Ctx, patch: Partial<ComplianceSettings>)
   const before = await settingsFor(ctx.agency.id);
   const next = { ...before, ...patch };
   const problem = settingsProblem(next); if (problem) throw badRequest(problem);
-  for (const id of [next.privacy_officer_id, next.backup_officer_id]) if (id && !(await active(ctx.agency.id, id))) throw badRequest('Choose a person who works at the agency.');
+  for (const id of [next.privacy_officer_id, next.backup_officer_id]) if (id && !(await active(ctx.agency.id, id))) throw badRequest('Choose a staff member.');
   if (next.privacy_officer_id && next.privacy_officer_id === next.backup_officer_id) throw badRequest('Choose a different person as backup.');
   const [held] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [ctx.agency.id]); await checkPart2Mode(ctx.agency.id, held?.settings, { ...held?.settings, compliance: next });
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{compliance}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(next)]);
@@ -34,7 +34,7 @@ export async function officerFor(agencyId: string, notThese: Array<string | null
   const no = new Set(notThese.filter(Boolean));
   for (const id of [s.privacy_officer_id, s.backup_officer_id]) if (id && !no.has(id) && (await active(agencyId, id))) return id;
   const people = await query<{ user_id: string }>(
-    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'compliance.manage' = any(r.permissions)
+    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'compliance.manage' = any(held_permissions(m.agency_id, m.user_id))
       order by (r.key = 'privacy_officer') desc, m.created_at`, [agencyId]);
   return people.find((p) => !no.has(p.user_id))?.user_id ?? null;
 }

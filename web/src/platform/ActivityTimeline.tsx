@@ -7,17 +7,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
 import { formatDate, formatDateTime, fromNow } from '../lib/format';
 import { useMeta } from '../lib/meta';
-import { htmlToText, RichTextView, textToHtml } from '../lib/richtext';
+import { htmlToText, textToHtml } from '../lib/richtext';
 import { LogContact } from '../modules/crm/LogContact';
 import { Meet } from '../modules/crm/Meet';
 import { ContactDialog } from '../modules/members/ContactDialog';
 import { DateInput } from './FieldInput';
 import { NoteEditor } from './NoteEditor';
+import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Notice, Status } from '../ui/Page';
 
-interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; meta: Record<string, unknown> }
+interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; edited_at?: string | null; resolved_at?: string | null; resolved_by_name?: string | null; replies?: Said[]; meta: Record<string, unknown> }
 interface Data { entries: Entry[]; upcoming?: Planned[]; more?: boolean; draft?: string | null }
 interface Planned { kind: 'task' | 'meeting'; id: string; subject: string; at: string | null; all_day: boolean; overdue: boolean; person: string | null; link: string }
 
@@ -36,7 +37,7 @@ const TYPES: Array<{ value: string; label: string; many: string; icon: IconName;
 const CRM = ['lead', 'contact', 'organization', 'opportunity'];
 /** One icon per kind of related record, so the list can be scanned. */
 const RELATED_ICON: Record<string, IconName> = {
-  task: 'tasks', consent: 'shield', note: 'note', eligibility_check: 'shield', outreach_attempt: 'phone', assignment: 'person', authorization: 'assessment', referral_out: 'referrals', signature_request: 'signature',
+  task: 'tasks', consent: 'shield', note: 'note', eligibility_check: 'shield', outreach_attempt: 'phone', assignment: 'person', authorization: 'assessment', referral_out: 'referrals', resource_share: 'referrals', signature_request: 'signature',
   form_response: 'assessment', care_plan: 'assessment', transition_event: 'swap', calendar_event: 'calendar', service_line: 'billing', claim: 'billing', document: 'file', message: 'chat',
 };
 /** How many stand in the column before "Show all". */
@@ -46,13 +47,6 @@ const plain = (text: unknown) => String(text ?? '').replace(/\b\d{4}-\d{2}-\d{2}
 /** What the filter counts an entry as. */
 const kindOf = (e: Entry) => (e.type !== 'related' ? e.type : e.meta.kind === 'message' ? (String(e.meta.verb).includes('text') ? 'sms' : 'email') : e.meta.kind === 'calendar_event' ? 'meeting' : String(e.meta.kind));
 
-/** The words of an entry, with the colleagues it names standing out. */
-function Words({ entry }: { entry: Entry }) {
-  const { meta } = useMeta(); const ids = (entry.meta?.mentions as string[] | undefined) ?? [];
-  let html = typeof entry.meta?.rich === 'string' ? entry.meta.rich : textToHtml(entry.body ?? '');
-  for (const p of meta.people.filter((x) => ids.includes(x.id))) { const name = `@${textToHtml(p.name)}`; html = html.split(name).join(`<strong>${name}</strong>`); }
-  return <RichTextView html={html} className="at-words" />;
-}
 /** One conversation by email stands once: what was written first, and the answers under it. */
 function Thread({ of }: { of: Entry[] }) {
   const [open, setOpen] = useState(false); const [first, ...rest] = of; const newest = rest.at(-1);
@@ -86,7 +80,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const client = useQueryClient();
   const [type, setType] = useState('note'); const [writing, setWriting] = useState(false); const [all, setAll] = useState(false); const [copies, setCopies] = useState(false);
   const [narrow, setNarrow] = useState<Narrow>({}); const [find, setFind] = useState(''); const [editing, setEditing] = useState<Entry | null>(null); const [problem, setProblem] = useState<{ text: string; hold: boolean } | null>(null);
-  const [form] = Form.useForm();
+  const [form] = Form.useForm(); const notTold = useNotTold(); const [versions, setVersions] = useState<string | null>(null);
   const key = ['activity', object, id];
   const set = Object.values(narrow).filter(Boolean).length; const words = find.trim().toLowerCase();
   // Somebody who searches looks through everything, not only through the newest part of a busy record.
@@ -100,8 +94,9 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
     onError: failed,
   });
   const change = async (entry: Entry, json: object) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
-  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note kept' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
-  const remove = (entry: Entry) => modal.confirm({ title: 'Delete this entry?', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
+  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note saved' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const failedTo = (e: unknown) => void message.error(e instanceof Error ? e.message : 'Could not save.');
+  const remove = (entry: Entry) => modal.confirm({ title: entry.subject ? `Delete “${entry.subject}”?` : 'Delete this entry?', content: 'Its words, replies and reactions leave this record for everybody.', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');
   // The copies the software files of finished records are one line, at the day of the newest, so that they never push out what people did.
   const got = useMemo(() => data?.entries ?? [], [data]); const kinds = [...new Set(got.map(kindOf))]; const writers = [...new Set(got.map((e) => e.user_name).filter((n): n is string => Boolean(n)))].sort((a, b) => a.localeCompare(b));
@@ -109,12 +104,12 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const day = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: meta.agency.timezone }).format(new Date(at));
   const kindLabel = (k: string) => (k === 'stage_change' ? 'Stage changes' : TYPES.find((t) => t.value === k)?.many ?? getObject(k)?.plural ?? (k === 'form' ? 'Forms' : k));
   const hit = got.filter((e) => (!narrow.kind || kindOf(e) === narrow.kind) && (!narrow.who || e.user_name === narrow.who) && (!narrow.from || day(e.occurred_at) >= narrow.from) && (!narrow.to || day(e.occurred_at) <= narrow.to)
-    && (!words || [e.subject, e.body, e.user_name, e.meta?.text, e.meta?.from, e.meta?.body, ...((e.meta?.files as Array<{ name: string }> | undefined) ?? []).map((f) => f.name)].some((x) => String(x ?? '').toLowerCase().includes(words))));
+    && (!words || [e.subject, e.body, e.user_name, e.meta?.text, e.meta?.from, e.meta?.body, ...((e.meta?.files as Array<{ name: string }> | undefined) ?? []).map((f) => f.name), ...(e.replies ?? []).flatMap((r) => [r.body, r.user_name])].some((x) => String(x ?? '').toLowerCase().includes(words))));
   // An email conversation stands at the place of its newest message that fits.
   const placed = new Set<string>(); const every = hit.filter((e) => { const t = String(e.meta?.thread ?? ''); if (!threads.has(t) || e.meta.channel !== 'email') return true; if (placed.has(t)) return false; placed.add(t); return true; });
   const filed = every.filter((e) => e.meta?.auto && !e.pinned); const entries = filed.length > 1 ? every.filter((e) => !filed.includes(e) || e === filed[0]) : every; const shown = all ? entries : entries.slice(0, FIRST);
-  const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { await api(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } }); } catch (e) { failed(e); throw null; } setWriting(false); void refresh(); };
-  const amend = async (entry: Entry, note: object) => { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json: note }); setEditing(null); message.success('Entry saved'); void refresh(); };
+  const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { failed(e); throw null; } setWriting(false); void refresh(); };
+  const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
   const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : 'Log a note, call or text';
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
@@ -123,6 +118,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   return (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
+      {versions && <Versions id={versions} noun="note" onClose={() => setVersions(null)} />}
       {logging && <LogContact object={object} id={id} dialed={logging === 'dialed'} onClose={(saved) => { setLogging(null); if (saved) void refresh(); }} />}
       {canAdd && !writing && (crm
         ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
@@ -200,15 +196,17 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                   {Boolean(m.thread) && threads.has(String(m.thread)) && <Thread of={threads.get(String(m.thread))!} />}
                   {editing?.id === entry.id
                     ? <NoteEditor object={object} id={id} start={typeof m.rich === 'string' ? m.rich : textToHtml(entry.body ?? '')} okText="Save entry" onSave={(note) => amend(entry, note)} onCancel={() => setEditing(null)} />
-                    : entry.body && <Words entry={entry} />}
-                  {Array.isArray(m.files) && m.files.length > 0 && <ul className="at-files">{(m.files as Array<{ id: string; name: string }>).map((f) => <li key={f.id}><Icon name="file" size={16} /><Link to={`/o/document/${f.id}`}>{f.name}</Link></li>)}</ul>}
+                    : entry.body && <Words of={entry} />}
+                  <Files of={entry} />
                   {held && <div className="at-held"><Status tone="warn">With the privacy officer</Status>{Boolean(m.may_clear) && <><Button size="small" onClick={() => void decide(entry, 'keep')}>Keep note</Button><Button size="small" danger onClick={() => void decide(entry, 'remove')}>Remove note</Button></>}</div>}
-                  <div className="at-by"><span>{!related || entry.user_name ? `${entry.user_name ?? 'System'} ` : ''}{verb}, <Tooltip title={formatDateTime(entry.occurred_at)}><time dateTime={entry.occurred_at}>{fromNow(entry.occurred_at)}</time></Tooltip></span>{Boolean(m.elsewhere && m.from) && <> · <Link to={String(m.from_link)}>{String(m.from)}</Link></>}</div>
+                  <div className="at-by"><span>{!related || entry.user_name ? `${entry.user_name ?? 'System'} ` : ''}{verb}, <Tooltip title={formatDateTime(entry.occurred_at)}><time dateTime={entry.occurred_at}>{fromNow(entry.occurred_at)}</time></Tooltip></span>{Boolean(m.elsewhere && m.from) && <> on <Link to={String(m.from_link)}>{String(m.from)}</Link></>}<Edited of={entry} onOpen={() => setVersions(entry.id)} /></div>
+                  {free && !held && <Talk entry={entry} object={object} recordId={id} canAdd={canAdd} post={(note) => api(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note } })} onChanged={() => void refresh()} />}
                 </div>
                 {free && canAdd && (
                   <span className="ss-activity-actions">
                     <Dropdown trigger={['click']} menu={{ items: [
                       { key: 'pin', label: entry.pinned ? 'Unpin' : 'Pin to top', onClick: () => void change(entry, { pinned: !entry.pinned }) },
+                      { key: 'resolve', label: entry.resolved_at ? 'Reopen' : 'Resolve', onClick: () => void resolveNote(entry.id, !entry.resolved_at).then(() => refresh(), failedTo) },
                       ...(mine && entry.body && !held ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(entry) }] : []),
                       ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(entry) }] : []),
                     ] }}><Button type="text" size="small" aria-label="More about this entry" icon={<Icon name="more" />} /></Dropdown>

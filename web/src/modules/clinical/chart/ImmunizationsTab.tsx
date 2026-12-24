@@ -12,15 +12,17 @@ import { STATE, useReports } from '../../immunizations/data';
 import { ImmunizationDrawer } from '../../immunizations/ImmunizationDrawer';
 import { SharingDialog } from '../../immunizations/Sharing';
 import '../../../styles/immunizations.css';
+import type { ChartView } from '../api';
 import { PickTag } from '../shared';
+import { EmptyPart } from './HealthEntry';
 
-export function ImmunizationsTab({ rows, member, onChanged }: { rows: RecordRow[]; member: RecordRow; onChanged: () => void }) {
+export function ImmunizationsTab({ none, rows, member, onChanged }: { none: ChartView['none']; rows: RecordRow[]; member: RecordRow; onChanged: () => void }) {
   const { can, option } = useMeta(); const { data } = useReports({ member_id: String(member.id) }, can('immunization.view')); const [editing, setEditing] = useState<{ record?: RecordRow } | null>(null); const [asking, setAsking] = useState(false); const by = new Map((data?.reports ?? []).map((r) => [r.id, r]));
   return (
     <Section title="Immunizations" extra={can('immunization.create') && <Button icon={<Icon name="plus" />} onClick={() => setEditing({})}>Add immunization</Button>}>
       {data?.on && <p className="ir-share">Registry sharing: {member.registry_sharing ? <>{option('registry_sharing', member.registry_sharing)?.label}, told {formatDate(member.registry_asked_on)}</> : <Status tone="warn">Not recorded</Status>}{can('member.edit') && <Button type="link" size="small" onClick={() => setAsking(true)}>{member.registry_sharing ? 'Change' : 'Record'}</Button>}</p>}
-      {!rows.length ? <p className="hr-none">No immunizations</p> : <DataTable<RecordRow> rowKey="id" dataSource={rows} opens={{ run: (r) => setEditing({ record: r }) }} pagination={{ pageSize: 20, hideOnSinglePage: true }} columns={[
-        { title: 'Vaccine', render: (_, r) => <b>{String(r.vaccine)}</b> }, { title: 'Given', render: (_, r) => formatDate(r.given_on) }, { title: 'Status', render: (_, r) => <PickTag list="immunization_status" value={r.status} /> }, { title: 'Dose', dataIndex: 'dose_number' }, { title: 'Lot', dataIndex: 'lot_number' }, { title: 'Next due', render: (_, r) => formatDate(r.next_due) },
+      {!rows.length ? <EmptyPart part="immunizations" none={none} memberId={String(member.id)} may={can('immunization.create')} onChanged={onChanged} /> : <DataTable<RecordRow> rowKey="id" dataSource={rows} opens={{ run: (r) => setEditing({ record: r }) }} pagination={{ pageSize: 20, hideOnSinglePage: true }} columns={[
+        { title: 'Vaccine', render: (_, r) => <b>{String(r.vaccine)}</b> }, { title: 'Date given', render: (_, r) => formatDate(r.given_on) }, { title: 'Status', render: (_, r) => <PickTag list="immunization_status" value={r.status} /> }, { title: 'Dose', dataIndex: 'dose_number' }, { title: 'Lot', dataIndex: 'lot_number' }, { title: 'Next due', render: (_, r) => formatDate(r.next_due) },
         ...(data?.on ? [{ title: 'Registry', key: 'r', render: (_: unknown, r: RecordRow) => { const x = by.get(r.id); return x ? <Link to={`/clinical/immunization-registry?tab=${x.state}`}><Tag color={STATE[x.state][1]}>{STATE[x.state][0]}</Tag></Link> : ''; } }] : []),
       ]} />}
       {editing && <ImmunizationDrawer member={member} record={editing.record} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}

@@ -75,7 +75,7 @@ function saveToCalendar(a: Appointment, title: string) {
 }
 
 
-function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
+function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinutes: number; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
@@ -104,7 +104,7 @@ function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds th
       {a.video_link && !a.past && !a.join_soon && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
       {a.sign_first && <><p>{t.signFirst}</p><VisitConsent a={a} back="/my/appointments" /></>}
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
-      {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
+      {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon(joinMinutes)}</p>}
       {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
       {a.prep && <div><strong>{t.prepare}</strong><p className="pt-words">{a.prep}</p>{a.prep_in_english && <Typed />}</div>}
       {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
@@ -169,7 +169,7 @@ function OfferCard({ offer, onDone }: { offer: { id: string; start: string; time
 export function AppointmentsPage() {
   const { t, lang } = usePortal();
   const [all, setAll] = useState(false);
-  const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
+  const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; join_minutes?: number; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
   const choices = useChoices();
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
@@ -183,11 +183,11 @@ export function AppointmentsPage() {
       {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
       <h2 className="pt-section">{t.upcoming}</h2>
       {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
+      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} main={!q.data.offers?.length} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />}
       {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
         key: a.id,
         label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
-        children: <VisitCard a={a} main={false} onDone={() => void q.refetch()} />,
+        children: <VisitCard a={a} main={false} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />,
       }))} />}
       {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
       {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
@@ -251,12 +251,13 @@ export function CarePlanPage() {
       <h1 className="pt-hello">{t.carePlan}</h1>
       {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Card><p className="pt-quiet">{t.planOff}</p></Card> : !p.shared ? <Card><p className="pt-quiet">{t.planNone}</p></Card> : (
         <>
+          {/* What the team typed stays as written; said once for the whole page. */}
+          <Typed />
           {(p.summary || p.in_your_words || p.strengths) && (
             <Card>
               {p.summary && <p className="pt-detail">{p.summary}</p>}
               {p.in_your_words && <><h3 className="pt-sub">{t.inYourWords}</h3><p className="pt-detail">{p.in_your_words}</p></>}
               {p.strengths && <><h3 className="pt-sub">{t.strengths}</h3><p className="pt-detail">{p.strengths}</p></>}
-              {(p.summary || p.in_your_words || p.strengths) && <Typed />}
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
@@ -264,7 +265,6 @@ export function CarePlanPage() {
           {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
-              <Typed />
               {Boolean(g.progress) && typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
               {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
@@ -272,7 +272,6 @@ export function CarePlanPage() {
           {oncePerPlan(p.goals ?? []).shared.length > 0 && (
             <Card title={t.wholePlan}>
               <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
-              <Typed />
             </Card>
           )}
         </>
@@ -417,7 +416,7 @@ export function SettingsPage({ me }: { me: Me }) {
           <Card>
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
-          <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
+          <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: (l.own ? null : LANGUAGE_NAMES[l.value]) ?? l.label }))} />
           <span className="pt-label" id="pt-quiet-label">{t.quiet}</span>
           <div className="pt-quiet-hours" role="group" aria-labelledby="pt-quiet-label">
             {(['quiet_start', 'quiet_end'] as const).map((key, i) => <Select key={key} size="large" allowClear placeholder={t.quietNone} aria-label={`${t.quiet} ${i + 1}`} value={p[key] ?? undefined} onChange={(v?: string) => void save(v ? { [key]: v } : { quiet_start: null, quiet_end: null })} options={HALF_HOURS.map((h) => ({ value: h, label: clockTime(`2020-01-01T${h}:00`, lang) }))} />)}

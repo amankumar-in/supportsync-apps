@@ -10,7 +10,7 @@ import { badRequest, conflict, notFound, logFailure } from '../../lib/errors.js'
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
-import { refusal, type Subject } from './facts.js';
+import { noAgreement, refusal, type Subject } from './facts.js';
 import type { RuleFinding } from './form-rules.js';
 import type { FormDef } from './maps.js';
 
@@ -33,10 +33,11 @@ export interface HoldRow {
 export function holdReasons(subject: Subject, form: FormDef, conflicts: Array<{ label: string; message: string }>, rules: RuleFinding[] = []): HoldReason[] {
   const out: HoldReason[] = [];
   for (const r of rules) if (r.level === 'hold') out.push({ code: 'form_rule', reason: r.message, clears: 'Correct it on the form.' });
-  if (conflicts.length) out.push({ code: 'conflicting_facts', reason: `Records disagree about: ${conflicts.map((c) => c.label || c.message).join(', ')}.`, clears: 'Correct the record that is wrong, so both say the same.' });
+  if (conflicts.length) out.push({ code: 'conflicting_facts', reason: `Records disagree about: ${conflicts.map((c) => c.label || c.message).join(', ')}.`, clears: 'Correct the wrong record so they match.' });
   const no = refusal(subject, form);
   if (no && subject.age === null && form.age) out.push({ code: 'unknown_age', reason: 'The date of birth is not recorded, so the adult and child forms cannot be told apart.', clears: 'Record the member’s date of birth.' });
   else if (no) out.push({ code: 'missing_fact', reason: no, clears: 'Record what is missing on the case, then come back to this form.' });
+  const agreed = noAgreement(subject, form); if (agreed && !no) out.push({ code: 'missing_fact', reason: agreed, clears: 'Record the member’s answer on the referral.' });
   if (subject.member && !subject.identity.ok) out.push({ code: 'unverified_plan', reason: `Coverage with this plan is not verified: ${subject.identity.why}`, clears: 'Run an eligibility check that shows active coverage with this plan, or confirm the member’s identity on the referral.' });
   return out;
 }
@@ -50,7 +51,7 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     if (open.some((h) => h.code === r.code)) continue;
     const owner = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id);
     const task = await createTask(ctx, {
-      subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason}\nWhat will clear it: ${r.clears}\nOnly this form is held. Notes, tasks, outreach and other forms carry on.`,
+      subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason} To clear it: ${r.clears} Only this form is on hold. Other work continues.`,
       assignee_id: owner, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
     }).catch(logFailure('Task for a form hold'));
     if (r.code === 'unverified_plan') {
@@ -76,8 +77,8 @@ export async function clearHold(ctx: Ctx, holdId: string, how: string, stillTher
   if (!hold) throw notFound('Hold');
   if (hold.cleared_at) return hold;
   const text = how.trim().slice(0, 1000);
-  if (!text) throw badRequest('Say how the cause was resolved.');
-  if (await stillThere(hold)) throw conflict(`The cause is still there: ${hold.reason} ${hold.clears_when}`);
+  if (!text) throw badRequest('Resolution is required.');
+  if (await stillThere(hold)) throw conflict(`The cause isn’t resolved: ${hold.reason} ${hold.clears_when}`);
   const [done] = await query<HoldRow>(`update form_hold set cleared_at = $2, cleared_by = $3, cleared_by_name = $4, cleared_how = $5 where id = $1 and cleared_at is null returning *`, [hold.id, now(), ctx.user.id, ctx.user.name, text]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: 'plan_form', recordId: String(hold.plan_form_id), recordLabel: '', summary: `Hold cleared: ${text}` });
   await closeTask(ctx, `form_hold:${hold.plan_form_id}:${hold.code}`).catch(logFailure('Closing the task of a form hold'));

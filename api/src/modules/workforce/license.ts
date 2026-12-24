@@ -38,9 +38,9 @@ export async function licenseOf(ctx: Pick<Ctx, 'agency'>, userId: string, accept
   // Checks run in this order, so the reason given is about the license that came closest.
   const checks: Array<[(l: License) => boolean, (l: License) => string]> = [
     [(l) => l.type !== null, (l) => `The license type of ${l.name} is not on file.`],
-    [(l) => !accepts.types || accepts.types.includes(l.type!), (l) => `${l.type_label} is not a license type that counts here.`],
+    [(l) => !accepts.types || accepts.types.includes(l.type!), (l) => `${l.type_label} isn’t an accepted license type for this.`],
     [(l) => l.standing !== null, (l) => `The standing of ${l.name} is not on file.`],
-    [(l) => standings.includes(l.standing!), (l) => (l.full ? 'A full license does not count here.' : `${l.standing_label} is not a full license.`)],
+    [(l) => standings.includes(l.standing!), (l) => (l.full ? 'A fully licensed standing isn’t accepted for this.' : `${l.standing_label} is not a full license.`)],
     [(l) => l.in_force !== null, (l) => licenseProblem(l, on)!], [(l) => l.in_force === true, (l) => licenseProblem(l, on)!], [(l) => l.verified, (l) => licenseProblem(l, on)!],
   ];
   let best = { passed: -1, problem: '' };

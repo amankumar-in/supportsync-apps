@@ -15,7 +15,9 @@ import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
-import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal, TranslatorModal } from './Extras';
+import { OpenToAll } from './OpenToAll';
+import { PdfPanel } from './PdfPanel';
+import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal } from './Extras';
 import { ImportModal } from './Import';
 import { checkDefinition, pendingWording, type FormDefinition } from '../forms-eval';
 import { LoadError } from '../shared';
@@ -25,6 +27,7 @@ import type { Mutate } from './FieldProperties';
 import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
 import { PreviewPanel } from './PreviewPanel';
 import { LogicPanel, ScoringPanel } from './RulesPanels';
+import { TranslationsPanel } from './TranslationsPanel';
 import { SettingsPanel, VersionsPanel } from './SettingsVersions';
 import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/clinical.css';
@@ -51,7 +54,6 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const [wordingOpen, setWordingOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [translatorOpen, setTranslatorOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const phone = useSize() === 'phone';
   const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ requireApproval: boolean }>('/api/forms/settings') });
@@ -199,7 +201,6 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
     { key: 'csv', label: 'Download questions (CSV)', onClick: () => file(`/api/forms/${formId}/questions-file?format=csv`) },
     { key: 'xlsx', label: 'Download questions (Excel)', onClick: () => file(`/api/forms/${formId}/questions-file?format=xlsx`) },
     ...(form.published_version ? [{ key: 'blank', label: 'Download blank PDF', onClick: () => file(`/api/forms/${formId}/blank-pdf`) }] : []),
-    ...(mayPublish && def.languages.includes('es') ? [{ type: 'divider' as const }, { key: 'translator', label: 'Record translator review', onClick: () => void save().then((ok) => { if (ok) setTranslatorOpen(true); }) }] : []),
     ...(mayPublish && unlicensed ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicenseOpen(true) }] : []),
     ...(manage && locked && form.wording_pending ? [{ key: 'wording', label: 'Load wording', onClick: () => setWordingOpen(true) }] : []),
     ...(mayPublish && form.status === 'published' ? [{ type: 'divider' as const }, { key: 'retire', danger: true, label: 'Retire', onClick: () => modal.confirm({ title: 'Retire form?', content: 'Staff can no longer start this form. Completed forms are kept.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => act('Retired', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: true })) }) }] : []),
@@ -228,8 +229,8 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         problems.length > 0 && !readOnly && { tone: 'bad', title: `${problems.length} problem${problems.length === 1 ? ' stops' : 's stop'} saving`, why: <ul className="clb-list">{problems.slice(0, 6).map((p) => { const key = /"([a-z][a-z0-9_]*)"/.exec(p)?.[1]; return <li key={p}>{key && findField(def, key) ? <button type="button" className="clb-map-name" onClick={() => { setTab('build'); setSelection({ kind: 'field', key }); }}>{p}</button> : p}</li>; })}</ul> },
         state === 'error' && { tone: 'bad', title: saveError, action: <Button onClick={() => void save()}>Retry</Button> },
         pending.length > 0 && { tone: 'warn', title: `Wording is not loaded for ${pending.length} question${pending.length === 1 ? '' : 's'}`, action: manage ? <Button onClick={() => (unlicensed ? setLicenseOpen(true) : setWordingOpen(true))}>{unlicensed ? 'Confirm license' : 'Load wording'}</Button> : undefined },
-        !pending.length && unlicensed && { tone: 'warn', title: 'License not confirmed', why: 'Staff can’t start or publish this form until it is.', action: mayPublish ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined },
-        Boolean(asked) && { tone: 'info', title: `Waiting for approval. Sent by ${asked!.byName}.` },
+        !pending.length && unlicensed && { tone: 'warn', title: 'License not confirmed', why: 'Staff can’t start or publish this form until the wording is loaded.', action: mayPublish ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined },
+        Boolean(asked) && { tone: 'info', title: `Pending approval. Submitted by ${asked!.byName}.` },
         locked && manage && { tone: 'info', title: 'The wording and scoring of this standard form can’t be changed', action: <Button onClick={() => setCopyOpen(true)}>Clone form</Button> },
       ]} />
       <Tabs
@@ -239,14 +240,15 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
           { key: 'logic', label: `Logic${ruleCount ? ` (${ruleCount})` : ''}`, children: <><LogicMap def={def} onSelect={(key) => { setTab('build'); setSelection({ kind: 'field', key }); }} /><LogicPanel def={def} mutate={mutate} disabled={readOnly} onSelect={(s) => { setTab('build'); setSelection(s); }} /></> },
           { key: 'scoring', label: `Scoring and alerts${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0) ? ` (${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0)})` : ''}`, children: <ScoringPanel def={def} mutate={mutate} disabled={readOnly} /> },
           { key: 'preview', label: 'Preview', children: <PreviewPanel def={def} formId={formId} canUseServer={manage} /> },
-          { key: 'settings', label: 'Settings', children: <><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} def={def} disabled={!manage} onSaved={accept} /></> },
+          { key: 'translations', label: `Translations${def.languages.length > 1 ? ` (${def.languages.length - 1})` : ''}`, children: <TranslationsPanel detail={detail} def={def} mutate={mutate} disabled={readOnly} mayReview={mayPublish && !writer.reading} saveNow={save} onDone={accept} /> },
+          { key: 'pdf', label: 'PDF', children: <PdfPanel form={form} def={def} disabled={!manage || writer.reading} onSaved={accept} /> },
+          { key: 'settings', label: 'Settings', children: <><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} def={def} disabled={!manage} onSaved={accept} /><OpenToAll form={form} disabled={!mayPublish} /></> },
           { key: 'versions', label: `Versions (${detail.versions.length})`, children: <VersionsPanel detail={detail} def={def} saveNow={save} disabled={readOnly} onRestore={(definition) => mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...definition, key: form.key }); })} /> },
         ]}
       />
       <NewFormModal open={copyOpen} copyFrom={form} onClose={() => setCopyOpen(false)} onCreated={(created) => { setCopyOpen(false); navigate(`/setup/forms/${created.form.id}`); }} />
       <LicenseModal form={licenseOpen ? form : null} onClose={() => setLicenseOpen(false)} onDone={(next) => { setLicenseOpen(false); accept(next); }} />
       <PublishModal open={publishOpen} version={(form.published_version ?? 0) + 1} needsApproval={Boolean(settings.data?.requireApproval) && !approving} onClose={() => setPublishOpen(false)} onPublish={doPublish} />
-      <TranslatorModal open={translatorOpen} formId={formId} onClose={() => setTranslatorOpen(false)} onDone={accept} />
       <LibraryDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} def={def} mutate={mutate} selected={{ field: selection?.kind === 'field' ? selection.key : undefined, section: selection?.kind === 'section' ? { page: selection.page, key: selection.key } : undefined }} />
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} formId={formId} def={def} mutate={mutate} onSaved={accept} />
       <LoadWordingModal form={wordingOpen ? form : null} onClose={() => setWordingOpen(false)} onDone={(next) => { setWordingOpen(false); accept(next); if (next.form.draft) { saved.current = next.form.draft; defRef.current = next.form.draft; setDef(next.form.draft); } }} />

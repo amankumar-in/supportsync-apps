@@ -1,5 +1,6 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
+import { htmlWords } from '../../lib/safe-html.js';
 import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
@@ -25,6 +26,7 @@ import { renderContent } from '../clinical/notes.js';
 import type { Answers } from '../clinical/forms-eval.js';
 import { imageToPdf, textToPdf } from '../documents/pdf.js';
 import { readBlob } from '../documents/storage.js';
+import { fileBytes, filesById } from '../messaging/files.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 import { letterheadOf } from '../setup/brand.js';
 
@@ -165,7 +167,7 @@ function show(ctx: Ctx, f: FieldDef, r: RecordRow, labels: Labels): string | nul
     case 'date': return day(v);
     case 'datetime': return moment(ctx, v);
     case 'currency': return `$${Number(v).toFixed(2)}`;
-    default: return String(v);
+    default: return f.type === 'richtext' && f.custom ? htmlWords(String(v)) : String(v);
   }
 }
 /** A line that starts like a heading or list mark in the record's own text must not change the layout. */
@@ -193,6 +195,10 @@ export async function addGrievances(ctx: Ctx, r: RecordRow, ids: string[], reaso
   for (const g of chosen) await query(`insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, state_reason, decided_at) values ($1,$2,'grievance',$3,'document',$4,$5,true,'included',$6,$7) on conflict do nothing`, [ctx.agency.id, r.id, g.id, `${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, g.received_on, reason, now()]);
   return chosen.map((g) => g.number);
 }
+/** What a conversation holds for a packet: the messages that were sent or received, with their files. Staff notes to each other stay out. */
+const packetMessages = (agencyId: string, threadId: string) => query<{ at: Date; author_name: string | null; on_behalf_of: string | null; direction: string; body: string; attachments: Array<{ id: string; name: string }> | null }>(
+  `select created_at as at, author_name, on_behalf_of, direction, body, attachments from msg_message where agency_id = $1 and thread_id = $2 and deleted_at is null and direction <> 'internal' and status <> 'blocked' order by created_at`, [agencyId, threadId]);
+
 async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, member: RecordRow, episodes: string[]): Promise<string> {
   const source = SOURCES.find((s) => s.object === item.object); const { from, to, own } = windowOf(request);
   if (source?.rolled) {
@@ -236,8 +242,8 @@ async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, 
   }
   for (const a of (Array.isArray(r.amendments) ? r.amendments : []) as Array<{ at: string; by_name: string; reason: string; text: string }>) lines.push('## Amendment', `${moment(ctx, a.at)} · ${a.by_name} · ${a.reason}`, plain(a.text));
   if (item.object === 'conversation') {
-    const messages = await query<{ at: Date; author_name: string | null; direction: string; body: string }>(`select created_at as at, author_name, direction, body from msg_message where agency_id = $1 and thread_id = $2 and deleted_at is null and direction <> 'internal' and status <> 'blocked' order by created_at`, [ctx.agency.id, item.record_id]);
-    lines.push('## Messages', ...messages.map((m) => `**${moment(ctx, m.at)} · ${m.author_name ?? (m.direction === 'in' ? 'Member' : ctx.agency.name)}**\n${plain(m.body)}`));
+    const messages = await packetMessages(ctx.agency.id, item.record_id);
+    lines.push('## Messages', ...messages.map((m) => `**${moment(ctx, m.at)} · ${m.author_name ?? (m.direction === 'in' ? 'Member' : ctx.agency.name)}${m.on_behalf_of ? ` for ${plain(m.on_behalf_of)}` : ''}**\n${plain(m.body)}${m.attachments?.length ? `\nFiles, sent along as they are: ${m.attachments.map((a) => plain(a.name)).join(', ')}` : ''}`));
   }
   return lines.join('\n');
 }
@@ -278,6 +284,11 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   const bodies: Array<{ item: Item; bytes?: Uint8Array | Buffer }> = [];
   for (const item of items) {
     const old = item.object === 'legacy_record' ? await getRecord(ctx, 'legacy_record', item.record_id, { system: true }) : null;
+    // The files of its messages go along as the original files (COMM-012).
+    if (item.object === 'conversation') {
+      const kept = await filesById(ctx.agency.id, (await packetMessages(ctx.agency.id, item.record_id)).flatMap((m) => (m.attachments ?? []).map((a) => a.id)));
+      for (const file of kept) files.push({ name: file.name, data: await fileBytes(file) });
+    }
     if (item.object !== 'document' && !old?.sha256) { bodies.push({ item, bytes: await textToPdf({ title: item.label, body: `# ${item.label}\n${guarded(await textOf(ctx, item, labels, r, member, episodes))}`, agencyName: ctx.agency.name, noFooter: true }) }); continue; }
     const d = old ? { ...old, name: old.file_name ?? old.title } : await getRecord(ctx, 'document', item.record_id, { system: true }); const raw = await readBlob(ctx.agency.id, String(d.sha256));
     let bytes: Uint8Array | Buffer | undefined;
@@ -288,7 +299,7 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   }
   const withheld = all.some((i) => i.state === 'withheld') && r.requester === 'member';
   const listed = [...new Set(items.map((i) => i.section))].map((s) => `## ${sections.get(s) ?? s}\n${items.filter((i) => i.section === s).map((i) => `- ${plain(i.label)}${i.item_date ? `, ${day(i.item_date)}` : ''}${separate.includes(i.label) ? ' (separate file)' : ''}`).join('\n')}`).join('\n');
-  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, letterhead: { ...await letterheadOf(ctx.agency), footer: null }, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
+  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, letterhead: { ...await letterheadOf(ctx.agency, { paper: 'records' }), footer: null }, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
   marks.push({ title: 'Contents', page: 0, level: 0 });
   // Substance use treatment records leave with the federal notice and the scope of the consent (42 CFR 2.32).
   if (part2ConsentId) { marks.push({ title: 'Notice to the recipient', page: doc.getPageCount(), level: 0 }); await append(await part2Page(ctx, String(r.member_id), part2ConsentId)); }

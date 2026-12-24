@@ -3,6 +3,7 @@
 // Precedent: the note type and encounter setup of behavioral health records, and Epic's sign-time checks.
 import { caseNameSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
+import { heldIds } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -81,7 +82,9 @@ export function templateFits(ctx: Ctx, form: Row, q: TemplateQuery): boolean {
   const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
   const types = list(form.note_types); const visits = list(form.appointment_type_ids); const credentials = list(form.credentials);
   if (types.length && q.noteType && !types.includes(q.noteType)) return false;
-  if (form.program_id && q.programId !== undefined && form.program_id !== q.programId) return false;
+  const programs = [...list(form.program_ids), ...(form.program_id ? [String(form.program_id)] : [])]; const roles = list(form.role_ids);
+  if (programs.length && q.programId !== undefined && !programs.includes(String(q.programId))) return false;
+  if (roles.length && ctx.membership.id && !heldIds(ctx).some((r) => roles.includes(r))) return false;
   if (visits.length && q.appointmentTypeId !== undefined && !visits.includes(String(q.appointmentTypeId))) return false;
   if (credentials.length) {
     // Credentials are free text such as "LCSW, PPS": any one of them that the template names is enough.
@@ -132,6 +135,7 @@ const ELEMENTS: Record<string, { label: string; path: string; message: string; h
   funding: { label: 'Funding source', path: 'funding_source_id', message: 'Funding source is required.', has: (n) => present(n, 'funding_source_id') },
 };
 
+const FAMILY_WORK = ['dyadic', 'family_therapy'];
 /** The elements this note needs, from the agency's settings, the note type's rule and the ECM rule. */
 export async function requiredElements(ctx: Ctx, note: Row): Promise<Array<{ key: string; label: string; missing: boolean }>> {
   if (!note.member_id || NOT_A_CONTACT.includes(String(note.type ?? ''))) return [];
@@ -142,6 +146,8 @@ export async function requiredElements(ctx: Ctx, note: Row): Promise<Array<{ key
   if (!settings.logNoteTimes) keys.delete('start_end');
   // DHCS: every ECM contact, and every attempt, is tagged with one of the seven core service components (CLIN-024).
   if (['completed', 'attempted'].includes(status) && isEcmType((await episodeFacts(ctx, note)).program_type)) keys.add('core_service');
+  // A dyadic service and family therapy name who took part: neither is a visit with the member alone (PROG-231).
+  if (status === 'completed' && FAMILY_WORK.includes(String(note.type))) keys.add('participants');
   return [...keys].filter((k) => ELEMENTS[k]).map((key) => ({ key, label: ELEMENTS[key]!.label, missing: !ELEMENTS[key]!.has(note) }));
 }
 
@@ -194,6 +200,8 @@ export async function ruleProblems(ctx: Ctx, note: Row): Promise<Problem[]> {
   const out: Problem[] = [];
   for (const e of await requiredElements(ctx, note)) if (e.missing) out.push({ path: ELEMENTS[e.key]!.path, message: ELEMENTS[e.key]!.message });
   for (const s of copiedSections(note)) if (!s.confirmed) out.push({ path: `copied.${s.key}`, message: `Confirm your review of the copied text in ${s.label}.` });
+  // Dyadic services belong to a child: a Medi-Cal member under 21 (DHCS, Dyadic Services as a Medi-Cal Benefit).
+  if (note.type === 'dyadic' && note.member_id) { const [m] = await query<{ child: boolean | null }>(`select date_of_birth > ($3::date - interval '21 years') as child from o_member where id = $1 and agency_id = $2`, [note.member_id, ctx.agency.id, toDay(note.service_date) ?? todayOf(ctx)]); if (!m?.child) out.push({ path: 'type', message: m?.child === null ? 'The member’s date of birth is not recorded. A dyadic service is for a member under 21.' : 'A dyadic service is for a member under 21. Write the note on the child’s record, or choose another note type.' }); }
   if (note.billable === true && note.service_code && note.member_id) {
     const codes = await codesFor(ctx, note);
     if (codes.confirmed && !codes.options.some((o) => o.code === note.service_code)) out.push({ path: 'service_code', message: `${String(note.service_code)} has no contract rate for this payer, program, and staff type. Choose another code.` });
@@ -234,7 +242,7 @@ export function freezeDue(ctx: Ctx, note: Row): boolean {
 export async function freezeIfDue<T extends RecordRow>(ctx: Ctx, note: T): Promise<T> {
   if (!freezeDue(ctx, note)) return note;
   const at = now().toISOString();
-  await sysUpdate(ctx, 'note', note.id, { frozen_at: at }, 'Not signed within the agency’s days');
+  await sysUpdate(ctx, 'note', note.id, { frozen_at: at }, 'Not signed by the agency’s deadline');
   await createTask(ctx, {
     subject: `Unsigned note ${String(note.number)} is frozen`, priority: 'high', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null)) ?? String(note.author_id),
     member_id: note.member_id as string, episode_id: note.episode_id as string | null, type: 'review', source: 'Notes', source_key: `note:${note.id}:frozen`, description: 'Ask the author to sign it, or reopen it so that it can be finished.',

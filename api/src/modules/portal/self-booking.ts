@@ -28,13 +28,13 @@ export async function bookingChoices(view: View): Promise<{ on: boolean; pages: 
   const pages: Choice[] = [];
   for (const raw of await pagesFor(view)) {
     const page = memberPage(raw);
-    const types = page.appointment_type_ids?.length ? await query<{ id: string; name: string; description: string | null; minutes: number }>(`select id, name, description, default_duration::int as minutes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [view.agency.id, page.appointment_type_ids]) : [];
+    const types = page.appointment_type_ids?.length ? await query<{ id: string; name: string; description: string | null; minutes: number; name_es: string | null }>(`select id, name, name_es, description, default_duration::int as minutes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [view.agency.id, page.appointment_type_ids]) : [];
     if (!types.length || !page.staff_ids?.length) continue;
     const staff = page.show_staff_names ? await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
     const [site] = page.site_id ? await query<{ name: string }>(`select name from o_site where id = $1`, [page.site_id]) : [];
     const words = view.lang === 'es' ? (page.translations as { es?: { title?: string; description?: string; types?: Record<string, string>; type_descriptions?: Record<string, string> } } | null)?.es : undefined;
     pages.push({ page_id: page.id, slug: page.slug, title: words?.title || page.name, description: words?.description || page.description, site: site?.name ?? null,
-      types: types.map((t) => ({ ...t, name: words?.types?.[t.id] || t.name, description: words?.type_descriptions?.[t.id] || t.description })), staff: staff.map((s) => ({ ...s, favorite: favorites.has(s.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)) });
+      types: types.map(({ name_es, ...t }) => ({ ...t, name: words?.types?.[t.id] || (view.lang === 'es' && name_es) || t.name, description: words?.type_descriptions?.[t.id] || t.description })), staff: staff.map((s) => ({ ...s, favorite: favorites.has(s.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)) });
   }
   return { on: pages.length > 0, pages, groups: await openGroups(view) };
 }
@@ -45,7 +45,7 @@ export async function startBooking(view: View, input: { page_id: string; appoint
   if (portalSettings(view.agency).hidden.includes('booking')) throw notFound('Booking page');
   const page = (await pagesFor(view)).map(memberPage).find((p) => p.id === input.page_id);
   if (!page || !page.appointment_type_ids?.includes(input.appointment_type_id)) throw notFound('Booking page');
-  if (input.staff_id && !page.staff_ids?.includes(input.staff_id)) throw conflict('This person cannot be booked here. Choose another.');
+  if (input.staff_id && !page.staff_ids?.includes(input.staff_id)) throw conflict('This person can’t be booked online. Choose someone else.');
   const token = randomBytes(18).toString('base64url'); const at = now();
   await query(`insert into calendar_booking_link (token, agency_id, booking_page_id, member_id, preset, expires_at, created_by, created_at) values ($1,$2,$3,$4,$5,$6,null,$7)`,
     [token, view.agency.id, page.id, view.member.id, JSON.stringify({ appointment_type_id: input.appointment_type_id, ...(input.staff_id ? { staff_id: input.staff_id } : {}), portal: true }), new Date(at.getTime() + 3_600_000), at]);
@@ -57,7 +57,7 @@ export async function startBooking(view: View, input: { page_id: string; appoint
 export async function bookAgain(view: View, id: string) {
   const { row } = await appointmentFor(view, id);
   const page = (await pagesFor(view)).map(memberPage).find((p) => row.appointment_type_id && p.appointment_type_ids?.includes(row.appointment_type_id));
-  if (!page) throw conflict('This visit cannot be booked here. Request an appointment instead.');
+  if (!page) throw conflict('This visit can’t be booked online. Request an appointment instead.');
   return startBooking(view, { page_id: page.id, appointment_type_id: row.appointment_type_id!, staff_id: row.staff_id && page.staff_ids?.includes(row.staff_id) ? row.staff_id : null });
 }
 /** Which past visits offer "Book again". */

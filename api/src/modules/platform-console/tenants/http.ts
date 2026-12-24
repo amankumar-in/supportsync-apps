@@ -1,5 +1,8 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { endOperator } from '../end-operator.js';
+import { secondStepLacks, twoStepRule } from '../two-step.js';
+import { worksHere } from '../../../auth/devices.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -23,7 +26,7 @@ import { PLANS, PROGRAMS } from '../registry.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from '../sales/company.js';
 import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
-import { changeTenant, listTenants, provisionAgency, resendInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
+import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
 
 type P = { Params: Record<string, string> };
@@ -38,9 +41,10 @@ export async function tenantRoutes(app: FastifyInstance) {
   const acting = (o: Operator): Actor & { operator: Operator } => ({ name: o.user.name, side: 'supportsync', operator: o });
 
   app.get('/api/console/me', async (request) => {
-    const o = await requireOperator(request);
+    const o = await requireOperator(request, undefined, { beforeTwoStep: true });
+    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off, /** A passkey is offered to somebody with a place in an agency. */ passkeys: await worksHere(o.user.id) };
     const company = await companyAgency();
-    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, company: company ? { id: company.id, slug: company.slug } : null };
+    return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });
   app.get('/api/console/options', async (request) => {
     const o = await requireOperator(request);
@@ -69,7 +73,9 @@ export async function tenantRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
-  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => ({ url: await resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
+  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
+  app.delete<P>('/api/console/agencies/:id/invitations/:user', async (request) => { await revokeInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')); return { ok: true }; });
+  app.post<P>('/api/console/agencies/:id/password-links/:user', async (request) => passwordLink(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
   app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----
@@ -179,7 +185,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
     await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
+    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
   const saveOperator = async (userId: string, b: z.infer<typeof operatorBody>) => {
@@ -213,14 +219,23 @@ export async function tenantRoutes(app: FastifyInstance) {
     await consoleAudit(o, { action: 'operator.change', area: 'operators', target: request.params.user, summary: `The access of ${before.name} was changed.`, before: { role: before.role }, after: { role: b.role, keys: b.keys } });
     return { ok: true };
   });
+  // A lost device: another Operator takes its passkeys away, and the person signs in with password and code and adds a new one.
+  app.post<P>('/api/console/operators/:user/passkeys/remove', async (request) => {
+    const o = await requireOperator(request, 'operators.manage'); await requireConfirmed(request, o);
+    if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own passkeys.');
+    const [them] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]); if (!them) throw notFound('Operator');
+    if (them.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
+    await query(`delete from passkey where user_id = $1`, [request.params.user]);
+    await consoleAudit(o, { action: 'operator.passkeys.remove', area: 'operators', target: request.params.user, summary: `The passkeys of ${them.name} were removed.` });
+    return { ok: true };
+  });
   app.delete<P>('/api/console/operators/:user', async (request) => {
     const o = await requireOperator(request, 'operators.manage');
     const [before] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]);
     if (!before) throw notFound('Operator');
     if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own access.');
     if (before.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can remove an administrator.');
-    await query(`delete from platform_admin where user_id = $1`, [request.params.user]);
-    await query(`delete from pc_operator where user_id = $1`, [request.params.user]);
+    await endOperator(request.params.user!, { id: o.user.id, name: o.user.name, ip: request.ip });
     await consoleAudit(o, { action: 'operator.remove', area: 'operators', target: request.params.user, summary: `${before.name} is no longer an Operator.` });
     return { ok: true };
   });
@@ -243,7 +258,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
+        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings(); await (await import('./deletion.js')).runDeletions();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }

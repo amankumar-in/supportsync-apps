@@ -13,16 +13,17 @@ import { ObjectListPage } from '../../platform/ObjectListPage';
 import { Icon } from '../../ui/Icon';
 import { Head, Notice, Page, Status } from '../../ui/Page';
 import { NewDisclosureDrawer } from '../clinical/consents/DisclosureLog';
+import { TestData } from './CaseFacts';
 import { useReload } from './ProgramActions';
 import { StepDialog, type Dialog } from './StepDialog';
 import type { Ask } from './types';
 
 export function DisclosuresPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false);
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false);
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
     <Page>
-      <Head title="Disclosure log" tab="Disclosure log" actions={can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>} />
+      <Head title="Disclosure log" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/approvals?tab=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       {refused && <Tabs activeKey={tab} onChange={(t) => setParams(t === 'log' ? {} : { tab: t }, { replace: true })} items={[{ key: 'log', label: 'Disclosures' }, { key: 'refused', label: 'Refused' }]} />}
       {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
@@ -32,8 +33,14 @@ export function DisclosuresPage() {
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 export function DisclosureActions({ record: r }: { record: RecordRow }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const reload = useReload(); const navigate = useNavigate(); const [dialog, setDialog] = useState<Dialog | null>(null); const newer = useNewer(r);
-  if (!can('compliance.manage') || r.voided || newer.data) return null;
+  const { can, meta } = useMeta(); const { message } = App.useApp(); const reload = useReload(); const navigate = useNavigate(); const [dialog, setDialog] = useState<Dialog | null>(null); const newer = useNewer(r);
+  const manages = can('compliance.manage'); if (r.voided || newer.data) return null;
+  const delivery: Ask[] = [
+    { key: 'outcome', label: 'Delivery', type: 'text', required: true, initial: r.delivery === 'failed' ? 'failed' : 'received', options: [{ value: 'received', label: 'Received' }, { value: 'failed', label: 'Failed' }] }, { key: 'on', label: 'Date', type: 'date', required: true, initial: agencyToday() }, { key: 'note', label: 'Comments', type: 'textarea', required: true, help: 'Who confirmed it, or why it failed.' },
+  ];
+  const mayDeliver = Boolean(r.delivery) && r.delivery !== 'received' && can('disclosure.create') && (manages || r.disclosed_by === meta.user.id);
+  const deliver = mayDeliver && <Button onClick={() => setDialog({ label: 'Record delivery', asks: delivery, run: async (v) => { await act('record_disclosure_delivery', { disclosure_id: r.id, ...v }); await reload(); void message.success('Delivery recorded'); } })}>Record delivery</Button>;
+  if (!manages) return deliver ? <>{deliver}{dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}</> : null;
   const correct: Ask[] = [
     { key: 'kind', label: 'Correction', type: 'text', required: true, initial: 'details', options: [{ value: 'details', label: 'Change details' }, { value: 'error', label: 'Entered in error' }] }, { key: 'reason', label: 'Reason', type: 'textarea', required: true },
     ...([
@@ -44,11 +51,12 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   ];
   const suspend: Ask[] = [
     { key: 'asked_by', label: 'Agency and official', type: 'text', required: true }, { key: 'form', label: 'Request', type: 'picklist', picklist: 'delay_form', required: true, initial: 'written' }, { key: 'stated_on', label: 'Request date', type: 'date', required: true, initial: agencyToday() },
-    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A spoken request holds for 30 days at most.' },
+    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A verbal request is valid for up to 30 days.' },
   ];
   const changed = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== 'kind' && (k === 'reason' || JSON.stringify(x ?? null) !== JSON.stringify(r[k] ?? null))));
   return (
     <>
+      {deliver}
       {r.legal_basis === 'required_by_law' && (day(r.suspended_until) ?? '') < agencyToday() && <Button onClick={() => setDialog({ label: 'Leave out of accounting', asks: suspend, warning: 'Only when a law enforcement or oversight agency says that telling the member would impede its work (45 CFR 164.528).', run: async (v) => { await act('suspend_disclosure_accounting', { id: r.id, ...v }); await reload(); void message.success('Left out of the member’s accounting'); } })}>Leave out of accounting</Button>}
       <Button onClick={() => setDialog({ label: 'Correct entry', asks: correct, warning: 'This entry stays in the log. The correction is a new entry.', run: async (v) => { const made = await act<{ id: string }>('correct_disclosure', { id: r.id, ...(v.kind === 'error' ? { reason: v.reason, entered_in_error: true } : changed(v)) }); await reload(); void message.success('Entry corrected'); void navigate(`/o/disclosure/${made.id}`); } })}>Correct entry</Button>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}

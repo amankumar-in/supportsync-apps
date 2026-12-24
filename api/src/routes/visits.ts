@@ -1,4 +1,8 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
+import { validTwilioSignature } from '../modules/messaging/adapters.js';
+import { publicApiUrl } from '../modules/messaging/service.js';
+import { callClosed, callDone, connectCall } from '../modules/visits/phone-line.js';
 import '../modules/visits/actions.js';
 import * as rec from '../modules/visits/recordings.js';
 import * as care from '../modules/visits/care.js';
@@ -29,6 +33,30 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
   if (recent.length >= max) throw new HttpError(429, 'too_many_requests', 'Too many tries. Please wait a minute and try again.');
   recent.push(at); hits.set(key, recent);
   if (hits.size > 20000) for (const [k, v] of hits) if (!v.some((t) => at - t < windowMs)) hits.delete(k);
+}
+
+/** The phone service posts here about a call it is carrying. Bodies stay text so their signatures can be checked. */
+async function callHooks(app: FastifyInstance) {
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
+  // A call to the agency's number, to join a video visit by phone (TELE-012).
+  for (const step of ['answer', 'pin', 'agree/:id'] as const) {
+    app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {
+      const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
+      if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', params.Digits ?? '') : await phoneAgreed(request.params.id ?? '', params.Digits ?? '');
+      return reply.header('content-type', 'text/xml').send(answer);
+    });
+  }
+  for (const step of ['connect', 'done', 'status'] as const) {
+    app.post<{ Params: { id: string } }>(`/api/public/visit-call/:id/${step}`, async (request, reply) => {
+      const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
+      if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+      const { id } = request.params;
+      const answer = step === 'connect' ? await connectCall(id, params.Digits ?? '') : step === 'done' ? await callDone(id, params.DialCallStatus ?? '', Number(params.DialCallDuration ?? 0)) : (await callClosed(id), '<?xml version="1.0" encoding="UTF-8"?><Response/>');
+      return reply.header('content-type', 'text/xml').send(answer);
+    });
+  }
 }
 
 export async function visitRoutes(app: FastifyInstance) {
@@ -133,6 +161,9 @@ export async function visitRoutes(app: FastifyInstance) {
       identifiersByProgram: z.record(z.uuid(), z.number().int().min(0).max(20)), waiting: z.array(z.object({ for: z.enum(['agency', 'program', 'staff']), id: z.string().max(80).nullable(), en: z.string().max(1000), es: z.string().max(1000), mediaId: z.uuid().nullable(), alt: z.string().max(200) })).max(200),
       personalRooms: z.boolean(), saveChat: z.boolean(), showNext: z.boolean(), visitName: z.object({ en: z.string().trim().min(1, 'Name in English is required.').max(60), es: z.string().trim().min(1, 'Name in Spanish is required.').max(60) }),
       interpreter: z.object({ name: z.string().trim().min(1, 'Name of the service is required.').max(120), phone: z.string().max(40).nullable(), email: z.email('Enter an email address.').nullable(), instructions: z.string().max(500).nullable() }).nullable(),
+      backgrounds: z.array(z.object({ mediaId: z.uuid(), name: z.string().trim().min(1, 'Name is required.').max(60) })).max(8, 'At most 8 backgrounds.'),
+      phoneLine: z.string().trim().max(40).refine((v) => !v || v.replace(/\D/g, '').length >= 10, 'Enter a number with its area code.').nullable(),
+      group: z.object({ firstNames: z.boolean(), hideList: z.boolean() }),
       features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), files: z.boolean().optional(), snapshots: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
       consentText: two, consentApprovedBy: z.string().max(200).nullable(), consentApprovedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     }).partial().strict().parse(request.body);
@@ -141,6 +172,7 @@ export async function visitRoutes(app: FastifyInstance) {
       if (w.mediaId && !w.alt.trim()) throw badRequest('Describe the picture or video for people who cannot see it.');
       if (w.mediaId && !(await query(`select 1 from visit_media where id = $1 and agency_id = $2`, [w.mediaId, ctx.agency.id])).length) throw badRequest('That picture or video is no longer there. Add it again.');
     }
+    for (const b of body.backgrounds ?? []) if (!(await query(`select 1 from visit_media where id = $1 and agency_id = $2 and mime like 'image/%'`, [b.mediaId, ctx.agency.id])).length) throw badRequest('A background is a picture. Upload it again.');
     const current = ((ctx.agency.settings.visits ?? {}) as Record<string, unknown>);
     // Recording has rules of its own (save_recording_rules), so this route never changes it.
     const next: Record<string, unknown> = { ...current, ...body, ...(body.features ? { features: { ...body.features, recording: visitSettings(ctx.agency).features.recording } } : {}) };
@@ -165,4 +197,5 @@ export async function visitRoutes(app: FastifyInstance) {
     if (!ticket.success) { socket.close(); return; }
     attach(socket, ticket.data);
   });
+  await app.register(callHooks);
 }

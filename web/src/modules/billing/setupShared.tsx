@@ -47,7 +47,7 @@ export function useSetupSave() {
 
 /** Where the change comes from, asked with every change that a second person approves. */
 export const SourceField = ({ label = 'Source document and page', name = '_source' }: { label?: string; name?: string }) => <Form.Item name={name} label={label} rules={[required(label)]}><Input maxLength={300} placeholder="Amendment 3, section 4.2, page 6" /></Form.Item>;
-export const ChangeSource = () => <div className="bl-change-source"><h3>What the change is based on</h3><SourceField /><Form.Item name="_effective_date" label="In effect from" extra="Left empty, from today."><DateInput /></Form.Item></div>;
+export const ChangeSource = () => <div className="bl-change-source"><h3>Source for this change</h3><SourceField /><Form.Item name="_effective_date" label="Effective from" extra="If blank, starts today."><DateInput /></Form.Item></div>;
 
 /** Facts under a heading, with one Edit button for all of them. */
 export function EditableFacts({ title, items, status, onEdit, editLabel = 'Edit', children }: { title: string; items: Array<[ReactNode, ReactNode] | null | false | undefined | ''>; status?: ReactNode; onEdit?: (() => void) | false; editLabel?: string; children?: ReactNode }) {

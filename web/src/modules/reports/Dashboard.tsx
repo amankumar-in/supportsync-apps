@@ -1,6 +1,6 @@
 // A dashboard: a grid of widgets, one bar of filters that applies to every widget, auto refresh, full screen, and an edit mode with drag and resize. Used for
 // the home page and /dashboards/:id. Precedent: Looker dashboards and Salesforce Lightning dashboards.
-import { App, Button, Drawer, Grid, Skeleton } from 'antd';
+import { App, Button, Drawer, Grid, Select, Skeleton } from 'antd';
 import type { MenuProps } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,11 +15,13 @@ import { useRecords } from '../../lib/records';
 import { recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Section, Status } from '../../ui/Page';
-import { useReportRun, useSavedReport, type ChartType, type DashboardDefinition, type DashboardFilters, type ReportDefinition, type SavedDashboard, type WidgetSpec } from './api';
-import { BoardSettingsDrawer, WidgetDrawer } from './DashboardForms';
+import { askAgain, useWidgetRun, type ChartType, type DashboardDefinition, type DashboardFilters, type ReportDefinition, type MeasureMeta, type SavedDashboard, type WidgetAnswer, type WidgetSpec } from './api';
+import { BoardSettingsDrawer, ReaderDrawer, WidgetDrawer } from './DashboardForms';
 import { DashboardFilterBar } from './FilterBar';
+import { formatMeasure } from './format';
+import { DashboardVersions } from './VersionHistory';
 import { HowCounted } from './HowCounted';
-import { DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { QueueLink, useQueue, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 
 const ROW_HEIGHT = 56; const MARGIN = 16; const GUTTER = 40;
 const contentHeight = (h: number) => Math.max(60, h * ROW_HEIGHT + (h - 1) * MARGIN - 48);
@@ -33,7 +35,7 @@ const scopeNote = (notApplied: string[]) => [notApplied.includes('date range') ?
 function TasksWidget() {
   const { can, object: getObject } = useMeta(); const allowed = can('task.view') && Boolean(getObject('task')); const today = agencyToday();
   const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, allowed);
-  if (!allowed) return <p className="ss-chart-empty">Your role does not open tasks</p>;
+  if (!allowed) return <p className="ss-chart-empty">Your role can’t open tasks</p>;
   if (tasks.error) return <WidgetFailed retry={() => void tasks.refetch()} />;
   if (tasks.isLoading) return <Skeleton active />;
   if (!tasks.data?.records.length) return <p className="ss-chart-empty">No open tasks</p>;
@@ -42,25 +44,32 @@ function TasksWidget() {
 
 const WidgetFailed = ({ retry, why }: { retry: () => void; why?: string }) => <div className="rp-failed"><p>{why ?? 'Could not load'}</p><Button size="small" onClick={retry}>Try again</Button></div>;
 
-function useWidget(widget: WidgetSpec, filters: DashboardFilters, table = false) {
-  const saved = useSavedReport(widget.reportId); const definition = widget.reportId ? saved.data?.definition : widget.definition;
-  const run = useReportRun(sourceOf(widget), { dashboard: filters, details: false, compare: widget.compare && widget.kind === 'metric' }, { enabled: widget.reportId ? Boolean(saved.data) : Boolean(widget.definition) });
-  const wanted: ChartType = widget.kind === 'metric' ? 'metric' : widget.chart ?? definition?.chart.type ?? 'table';
+interface Reading { filters: DashboardFilters; board: SavedDashboard | null; compare?: 'previous' | 'year' | null }
+function useWidget(widget: WidgetSpec, { filters, board, compare }: Reading, table = false) {
+  const run = useWidgetRun(widget, board, { filters, compare: compare ?? undefined }); const definition = run.data?.definition; const result = run.data?.result;
+  const wanted: ChartType = widget.kind === 'metric' ? 'metric' : definition?.chart.type ?? 'table';
   // A list of records without groups has only its total to show in a tile.
-  const type: ChartType = !table && wanted === 'table' && run.data && !run.data.rowGroups.length && !run.data.colGroups.length ? 'metric' : wanted;
-  return { saved, definition, run, type, error: (saved.error ?? run.error) as Error | null };
+  const type: ChartType = !table && wanted === 'table' && result && !result.rowGroups.length && !result.colGroups.length ? 'metric' : wanted;
+  return { definition, run, result, type, error: run.error as Error | null };
 }
 
-function WidgetBody({ widget, filters, onDrill }: { widget: WidgetSpec; filters: DashboardFilters; onDrill: (target: DrillTarget, source: Source) => void }) {
-  const { definition, run, type, error } = useWidget(widget, filters);
+/** How the figure went: the line alone, with its first and last period in words. */
+function Trend({ of, measure }: { of: NonNullable<WidgetAnswer['trend']>; measure: MeasureMeta | undefined }) {
+  const values = of.map((p) => p.value); const low = Math.min(...values); const span = Math.max(...values) - low || 1; const W = 120; const H = 28; const at = (v: number, i: number): [number, number] => [(i / Math.max(of.length - 1, 1)) * W, H - 3 - ((v - low) / span) * (H - 6)]; const line = values.map((v, i) => at(v, i).join(',')).join(' '); const [x, y] = at(values.at(-1)!, values.length - 1);
+  return <span className="rp-trend"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={of.map((p) => `${p.label}: ${formatMeasure(p.value, measure)}`).join(', ')}><polyline points={line} /><circle cx={x} cy={y} r="2.5" /></svg><small>{of[0]!.label} to {of.at(-1)!.label}</small></span>;
+}
+
+function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void }) {
+  const { definition, run, result, type, error } = useWidget(widget, reading);
   if (error) return <WidgetFailed why={error.message} retry={() => void run.refetch()} />;
-  if (!definition || !run.data) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
-  if (run.data.missing) return <p className="ss-chart-empty">{run.data.missing.message}</p>;
-  const note = scopeNote(run.data.notApplied); const target = run.data.totalsOnly || run.data.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
+  if (!definition || !result) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
+  if (result.missing) return <p className="ss-chart-empty">{result.missing.message}</p>;
+  const note = scopeNote(result.notApplied); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
   return (
     <div className={`ss-widget-body${run.isFetching ? ' ss-widget-loading' : ''}`}>
       <div className={isChart(type) || type === 'gauge' || type === 'metric' ? 'ss-widget-visual' : 'ss-widget-scroll'}>
-        <ReportVisual result={run.data} definition={definition} type={type} height={contentHeight(widget.h) - (note ? 22 : 0)} onDrill={target} />
+        <ReportVisual result={result} definition={definition} type={type} height={contentHeight(widget.h) - (note ? 22 : 0)} onDrill={target} />
+        {widget.kind === 'metric' && run.data!.trend && run.data!.trend.length > 1 && <Trend of={run.data!.trend} measure={result.measures[0]} />}
       </div>
       {note && <p className="ss-widget-note">{note}</p>}
     </div>
@@ -68,10 +77,10 @@ function WidgetBody({ widget, filters, onDrill }: { widget: WidgetSpec; filters:
 }
 
 /** A widget opened large: the chart, the figures under it, and the way to its report. */
-function LargeWidget({ widget, title, filters, onClose, onDrill }: { widget: WidgetSpec; title: ReactNode; filters: DashboardFilters; onClose: () => void; onDrill: (target: DrillTarget, source: Source) => void }) {
-  const { definition, run, type, error } = useWidget(widget, filters, true); const r = run.data; const drill = r?.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? scopeNote(r.notApplied) : '';
+function LargeWidget({ widget, title, reading, onClose, onDrill }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onClose: () => void; onDrill: (target: DrillTarget, source: Source) => void }) {
+  const { definition, run, result: r, type, error } = useWidget(widget, reading, true); const drill = r?.suppressed || r?.totalsOnly ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget)); const note = r ? scopeNote(r.notApplied) : '';
   return (
-    <Drawer open onClose={onClose} size={960} title={title} extra={widget.reportId && <Link to={`/reports/${widget.reportId}`}>Open report</Link>}>
+    <Drawer open onClose={onClose} size={960} title={title} extra={<span className="rp-ways"><QueueLink object={definition?.object} />{widget.reportId && !reading.board?.run_as && <Link to={`/reports/${widget.reportId}`}>Open report</Link>}</span>}>
       {error ? <Nothing title="Could not load" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{error.message}</Nothing> : !r || !definition ? <Skeleton active /> : r.missing ? <MissingModule result={r} /> : (
         <>
           {type !== 'table' && type !== 'pivot' && type !== 'heatmap' && <ReportVisual result={r} definition={definition} type={type} height={360} onDrill={drill} />}
@@ -83,9 +92,9 @@ function LargeWidget({ widget, title, filters, onClose, onDrill }: { widget: Wid
   );
 }
 
-function WidgetTitle({ widget }: { widget: WidgetSpec }) {
-  const saved = useSavedReport(widget.reportId);
-  return <>{widget.title ?? saved.data?.full_name ?? (widget.kind === 'tasks' ? 'My tasks' : widget.kind === 'text' ? '' : 'Report')}</>;
+function WidgetTitle({ widget, reading }: { widget: WidgetSpec; reading: Reading }) {
+  const run = useWidgetRun(widget, reading.board, { filters: reading.filters, compare: reading.compare ?? undefined }, !widget.title);
+  return <>{widget.title ?? run.data?.title ?? (widget.kind === 'tasks' ? 'My tasks' : widget.reportId ? 'Report' : '')}</>;
 }
 
 // ---------- The dashboard ----------
@@ -94,11 +103,12 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
   const { message, modal } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const phone = !Grid.useBreakpoint().md; const { width, containerRef, mounted } = useContainerWidth(); const frame = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useState<DashboardFilters>(dashboard.definition.filters ?? {}); const [editing, setEditing] = useState(false); const [draft, setDraft] = useState<DashboardDefinition>(dashboard.definition);
   const [adding, setAdding] = useState<{ widget: WidgetSpec | null } | null>(null); const [settings, setSettings] = useState(false); const [saving, setSaving] = useState(false); const [full, setFull] = useState(false); const [refreshed, setRefreshed] = useState(() => new Date());
-  const [drill, setDrill] = useState<{ target: DrillTarget; source: Source } | null>(null); const [large, setLarge] = useState<WidgetSpec | null>(null); const [how, setHow] = useState<WidgetSpec | null>(null);
+  const [drill, setDrill] = useState<{ target: DrillTarget; source: Source } | null>(null); const [large, setLarge] = useState<WidgetSpec | null>(null); const [how, setHow] = useState<WidgetSpec | null>(null); const [compare, setCompare] = useState<'previous' | 'year' | null>(dashboard.definition.compare ?? null); const [panel, setPanel] = useState<'versions' | 'reader' | null>(null); const queueOf = useQueue(); 
+  const reading: Reading = { filters, compare, board: editing ? null : dashboard };
 
-  useEffect(() => { setDraft(dashboard.definition); setFilters(dashboard.definition.filters ?? {}); setEditing(false); }, [dashboard.id, dashboard.definition]);
+  useEffect(() => { setDraft(dashboard.definition); setFilters(dashboard.definition.filters ?? {}); setCompare(dashboard.definition.compare ?? null); setEditing(false); }, [dashboard.id, dashboard.definition]);
   useEffect(() => { const onChange = () => setFull(document.fullscreenElement === frame.current); document.addEventListener('fullscreenchange', onChange); return () => document.removeEventListener('fullscreenchange', onChange); }, []);
-  const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: ['reports', 'run'] }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); setRefreshed(new Date()); }, [client]);
+  const refresh = useCallback(() => { askAgain(); void client.invalidateQueries({ queryKey: ['reports', 'run'] }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); setRefreshed(new Date()); }, [client]);
   const refreshSeconds = dashboard.definition.refreshSeconds ?? (full ? 300 : null);
   useEffect(() => { if (!refreshSeconds) return undefined; const timer = setInterval(refresh, refreshSeconds * 1000); return () => clearInterval(timer); }, [refreshSeconds, refresh]);
 
@@ -109,12 +119,12 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     try { await api(`/api/dashboards/${dashboard.id}`, { method: 'PATCH', json: patch }); void message.success('Dashboard saved'); await client.invalidateQueries({ queryKey: ['reports'] }); onChanged?.(); return true; }
     catch (error) { void message.error((error as Error).message); return false; } finally { setSaving(false); }
   }, [dashboard.id, client, message, onChanged]);
-  const changed = JSON.stringify(draft) !== JSON.stringify(dashboard.definition) || JSON.stringify(filters) !== JSON.stringify(dashboard.definition.filters ?? {});
-  const stop = () => { const leave = () => { setDraft(dashboard.definition); setEditing(false); }; if (changed) void modal.confirm({ title: 'Discard changes?', content: 'What you changed on this dashboard is lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: leave }); else leave(); };
+  const changed = JSON.stringify(draft) !== JSON.stringify(dashboard.definition) || JSON.stringify(filters) !== JSON.stringify(dashboard.definition.filters ?? {}) || compare !== (dashboard.definition.compare ?? null);
+  const stop = () => { const leave = () => { setDraft(dashboard.definition); setEditing(false); }; if (changed) void modal.confirm({ title: 'Discard changes?', content: 'Your changes to this dashboard will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: leave }); else leave(); };
   const place = (widget: Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> & Partial<Pick<WidgetSpec, 'w' | 'h'>>) => {
     setDraft((now) => {
-      const old = now.widgets.find((w) => w.id === widget.id); if (old) return { ...now, widgets: now.widgets.map((w) => (w.id === widget.id ? { ...old, title: undefined, chart: undefined, ...widget, w: old.w, h: old.h } : w)) };
-      const size = widget.kind === 'metric' ? { w: 3, h: 2 } : widget.kind === 'text' ? { w: 6, h: 2 } : { w: 6, h: 5 }; return { ...now, widgets: [...now.widgets, { ...size, ...widget, x: 0, y: Math.max(0, ...now.widgets.map((w) => w.y + w.h)) } as WidgetSpec] };
+      const old = now.widgets.find((w) => w.id === widget.id); if (old) return { ...now, widgets: now.widgets.map((w) => (w.id === widget.id ? { ...widget, x: old.x, y: old.y, w: old.w, h: old.h } as WidgetSpec : w)) };
+      const size = widget.kind === 'metric' ? { w: 3, h: 2 } : widget.kind === 'text' ? { w: 6, h: 2 } : widget.kind === 'image' ? { w: 4, h: 4 } : { w: 6, h: 5 }; return { ...now, widgets: [...now.widgets, { ...size, ...widget, x: 0, y: Math.max(0, ...now.widgets.map((w) => w.y + w.h)) } as WidgetSpec] };
     });
     setAdding(null);
   };
@@ -134,15 +144,15 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     { type: 'divider' as const }, { key: 'remove', label: 'Remove', danger: true, onClick: () => remove(w.id) },
   ] : counted(w) ? [
     { key: 'large', label: 'Show large', onClick: () => setLarge(w) }, { key: 'how', label: 'How this is counted', onClick: () => setHow(w) },
-    ...(w.reportId ? [{ key: 'open', label: <Link to={`/reports/${w.reportId}`}>Open report</Link> }] : []),
-    ...(can('data.export') ? [{ key: 'xlsx', label: 'Download Excel', onClick: () => void download(w.reportId ? `/api/reports/${w.reportId}/export` : '/api/reports/export', { format: 'xlsx', dashboard: filters, ...(w.reportId ? {} : { definition: w.definition, name: w.title ?? 'Report' }) }).catch((e: Error) => void message.error(e.message)) }] : []),
+    ...(((q) => (q ? [{ key: 'queue', label: <Link to={q.to}>{q.label}</Link> }] : []))(queueOf(w.definition?.object))), ...(w.reportId && !dashboard.run_as ? [{ key: 'open', label: <Link to={`/reports/${w.reportId}`}>Open report</Link> }] : []),
+    ...(can('data.export') && !dashboard.run_as ? [{ key: 'xlsx', label: 'Download Excel', onClick: () => void download(w.reportId ? `/api/reports/${w.reportId}/export` : '/api/reports/export', { format: 'xlsx', dashboard: filters, ...(w.reportId ? {} : { definition: w.definition, name: w.title ?? 'Report' }) }).catch((e: Error) => void message.error(e.message)) }] : []),
   ] : []);
   const tile = (w: WidgetSpec) => {
-    const title = <WidgetTitle widget={w} />; const items = menuOf(w);
+    const title = <WidgetTitle widget={w} reading={reading} />; const items = menuOf(w);
     return (
       <section className={`ss-widget ss-widget-${w.kind}${editing ? ' is-editing' : ''}`}>
-        <header className="ss-widget-head"><h3>{w.reportId && !editing && !full ? <Link to={`/reports/${w.reportId}`}>{title}</Link> : title}</h3>{items.length > 0 && !full && <MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={items} />}</header>
-        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : <WidgetBody widget={w} filters={filters} onDrill={(target, source) => setDrill({ target, source })} />}
+        <header className="ss-widget-head"><h3>{w.reportId && !editing && !full && !dashboard.run_as ? <Link to={`/reports/${w.reportId}`}>{title}</Link> : title}</h3>{items.length > 0 && !full && <MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={items} />}</header>
+        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : w.kind === 'image' ? <img className="rp-image" src={`/api/dashboards/images/${w.image}`} alt={w.alt ?? ''} /> : <WidgetBody widget={w} reading={reading} onDrill={(target, source) => setDrill({ target, source })} />}
       </section>
     );
   };
@@ -151,16 +161,17 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
   const edit = () => { setDraft(dashboard.definition); setEditing(true); };
   const everyday: NonNullable<MenuProps['items']> = [{ key: 'refresh', label: `Refresh (from ${formatClock(refreshed)})`, onClick: refresh }, { key: 'full', label: 'Full screen', onClick: toggleFull }];
   const actions = editing ? (
-    <><MoreActions items={[{ key: 'settings', label: 'Dashboard settings', onClick: () => setSettings(true) }]}><Button onClick={stop}>Cancel</Button><Button icon={<Icon name="plus" />} onClick={() => setAdding({ widget: null })}>Add widget</Button></MoreActions><Button type="primary" loading={saving} onClick={() => void save({ definition: { ...draft, filters } }).then((ok) => { if (ok) setEditing(false); })}>Save dashboard</Button></>
+    <><MoreActions items={[{ key: 'settings', label: 'Dashboard settings', onClick: () => setSettings(true) }]}><Button onClick={stop}>Cancel</Button><Button icon={<Icon name="plus" />} onClick={() => setAdding({ widget: null })}>Add widget</Button></MoreActions><Button type="primary" loading={saving} onClick={() => void save({ definition: { ...draft, filters, compare } }).then((ok) => { if (ok) setEditing(false); })}>Save dashboard</Button></>
   ) : full ? <Button onClick={toggleFull}>Exit full screen</Button> : (
-    <><MoreActions items={[...everyday, ...(embedded && can('data.export') ? [{ key: 'pdf', label: 'Download PDF', onClick: pdf }] : []), ...(menu ?? [])]}>{dashboard.canChange && <Button icon={<Icon name="edit" />} onClick={edit}>Edit</Button>}{extraActions}</MoreActions>{!embedded && can('data.export') && widgets.length > 0 && <Button type="primary" icon={<Icon name="download" />} onClick={pdf}>Download PDF</Button>}</>
+    <><MoreActions items={[...everyday, ...(embedded && can('data.export') ? [{ key: 'pdf', label: 'Download PDF', onClick: pdf }] : []), ...(dashboard.canChange && !embedded ? [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }, ...(can('reports.run_as') && dashboard.visibility === 'shared' ? [{ key: 'reader', label: 'Whose numbers', onClick: () => setPanel('reader') }] : [])] : []), ...(menu ?? [])]}>{dashboard.canChange && <Button icon={<Icon name="edit" />} onClick={edit}>Edit</Button>}{extraActions}</MoreActions>{!embedded && can('data.export') && widgets.length > 0 && <Button type="primary" icon={<Icon name="download" />} onClick={pdf}>Download PDF</Button>}</>
   );
   const status = editing ? <Status tone="warn">Editing</Status> : dashboard.archived_at ? <Status tone="none">Archived</Status> : dashboard.official_at ? <Status tone="good">Official</Status> : dashboard.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
   return (
     <div ref={frame} className={`ss-dash${full ? ' ss-dash-full' : ''}${embedded ? ' ss-dash-embedded' : ''}`}>
       {embedded ? <header className="rp-board-head"><h2>{dashboard.name}{status}</h2><div className="pg-actions">{actions}</div></header> : <Head title={dashboard.name} back={full ? undefined : back} tab="Dashboard" status={status} about={dashboard.description} actions={actions} />}
-      <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} /></div>
+      {dashboard.run_as && <p className="rp-one">Everybody sees the numbers of {dashboard.run_as_name ?? 'one person'}.</p>}
+      <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>
       {!widgets.length ? <Nothing title="No widgets yet" action={dashboard.canChange && !editing && <Button onClick={() => { edit(); setAdding({ widget: null }); }}>Add widget</Button>} />
         : phone ? <div className="ss-dash-stack">{widgets.map((w) => <div key={w.id} className={`ss-dash-stack-item ss-dash-h-${Math.min(w.h, 8)}${w.kind === 'metric' ? ' is-figure' : ''}`}>{tile(w)}</div>)}</div> : (
           <div ref={containerRef} className="ss-dash-grid">
@@ -173,9 +184,11 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
           </div>
         )}
       <WidgetDrawer open={Boolean(adding)} initial={adding?.widget ?? null} onClose={() => setAdding(null)} onSave={place} />
-      {settings && <BoardSettingsDrawer open dashboard={dashboard} definition={draft} saving={saving} onClose={() => setSettings(false)} onSave={(values) => { const { refreshSeconds: seconds, ...rest } = values; void save({ ...rest, definition: { ...draft, filters, refreshSeconds: seconds } }).then((ok) => { if (ok) { setSettings(false); setEditing(false); } }); }} />}
-      {large && <LargeWidget widget={large} title={<WidgetTitle widget={large} />} filters={filters} onClose={() => setLarge(null)} onDrill={(target, source) => { setLarge(null); setDrill({ target, source }); }} />}
+      {settings && <BoardSettingsDrawer open dashboard={dashboard} definition={draft} saving={saving} onClose={() => setSettings(false)} onSave={(values) => { const { refreshSeconds: seconds, ...rest } = values; void save({ ...rest, definition: { ...draft, filters, compare, refreshSeconds: seconds } }).then((ok) => { if (ok) { setSettings(false); setEditing(false); } }); }} />}
+      {large && <LargeWidget widget={large} title={<WidgetTitle widget={large} reading={reading} />} reading={reading} onClose={() => setLarge(null)} onDrill={(target, source) => { setLarge(null); setDrill({ target, source }); }} />}
       {how && <HowCounted open onClose={() => setHow(null)} {...(how.reportId ? { reportId: how.reportId } : { definition: how.definition })} title={how.title ?? ''} />}
+      {panel === 'versions' && <DashboardVersions dashboard={dashboard} onClose={() => setPanel(null)} />}
+      {panel === 'reader' && <ReaderDrawer open dashboard={dashboard} onClose={() => setPanel(null)} />}
       <DrillDrawer source={{ ...(drill?.source ?? {}), dashboard: filters }} target={drill?.target ?? null} onClose={() => setDrill(null)} />
     </div>
   );

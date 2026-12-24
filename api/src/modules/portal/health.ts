@@ -1,6 +1,7 @@
 // The Health page of the member app: medications, shared test results, allergies and vaccines.
 // Precedent: MyChart (Medications with a refill request, Test Results, Allergies, Immunizations).
 // A refill request goes to the care team as a task. Nothing is sent to a pharmacy from here.
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
@@ -32,10 +33,11 @@ async function lastOpened(view: View): Promise<number> {
 }
 
 /** How many shared results this person has not opened yet, for the home screen. */
-export async function newResults(view: View): Promise<number> {
-  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return 0;
+export async function newResults(view: View): Promise<{ n: number; at: Date | null }> {
+  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return { n: 0, at: null };
   const since = await lastOpened(view);
-  return seen(view, await results(view)).filter((r) => new Date(r.released_at).getTime() > since).length;
+  const times = seen(view, await results(view)).map((r) => new Date(r.released_at).getTime()).filter((t) => t > since);
+  return { n: times.length, at: times.length ? new Date(Math.max(...times)) : null };
 }
 
 /** What the member is asked to look over before a visit: the medicine and allergy lists, without marking anything as read. */
@@ -57,13 +59,13 @@ export async function health(view: View) {
     query<{ id: string; allergen: string; reaction: string | null; no_known_allergies: boolean | null }>(`select id, allergen, reaction, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by lower(allergen)`, A),
     query<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }>(`select id, vaccine, given_on::text as given_on, next_due::text as next_due from o_immunization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('given','reported') order by given_on desc nulls last, lower(vaccine)`, A),
   ]);
-  const routes = new Map((await picklistOptions(view.agency.id, 'med_route')).map((o) => [o.value, o.label]));
+  const routes = new Map((await optionsIn(view.agency.id, 'med_route', screenLanguage(view.lang))).map((o) => [o.value, o]));
   const shared = seen(view, tests).map((r) => ({ id: r.id, test: r.test_name, value: r.value, unit: r.unit, range: r.reference_range, flag: r.flag ?? 'unknown', corrected: r.result_status === 'corrected', day: r.day, comment: r.comment, is_new: new Date(r.released_at).getTime() > since }));
   if (!view.preview && (!since || shared.some((r) => r.is_new))) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'health_opened' });
   const scores = await releasedScores(view, rules);
   return {
     available: true as const, scores,
-    medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route) ?? null : null, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
+    medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route)?.label ?? null : null, own_words: m.route ? routes.get(m.route)?.own : undefined, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
     results: shared, allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => ({ id: a.id, name: a.allergen, reaction: a.reaction })),
     conditions: problems?.map((d) => ({ id: d.id, name: d.description })) ?? null,
     no_known_allergies: allergies.length > 0 && allergies.every((a) => a.no_known_allergies), vaccines,
@@ -94,7 +96,7 @@ async function releasedScores(view: View, rules: Awaited<ReturnType<typeof episo
 export async function askRefill(view: View, id: string, input: { left?: string | null; note?: string | null }) {
   if (view.preview) throw badRequest('The preview is read-only.');
   if (!agencyHas(view.agency, 'clinical') || !isUuid(id)) throw neutral();
-  await assertAllowed(view, { scope }, 'health'); if (!view.settings.refills) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de cuidado para pedir su medicina.' : 'Please call your care team to ask for a refill.');
+  await assertAllowed(view, { scope }, 'health'); if (!view.settings.refills) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de atención para pedir su medicina.' : 'Please call your care team to ask for a refill.');
   const med = seen(view, await meds(view)).find((m) => m.id === id); if (!med) throw neutral();
   if (med.status === 'on_hold') throw badRequest('This medication is on hold. Please call your care team.');
   if (med.asked_at) throw conflict('You already requested this refill. Your care team is working on it.');

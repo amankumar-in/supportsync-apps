@@ -2,7 +2,7 @@
 // the agency that is set for the transaction. New tables get the rule at start-up without anyone asking (platform/ddl.ts), and the application
 // account is let in only after the rule stands, so a table that was forgotten is closed, not open.
 // Precedents: PostgreSQL row-level security as AWS and Supabase describe it for shared tables, and Salesforce's organization ID on every row.
-import { CHILDREN, COMMON_ROWS, SHARED } from './shared-tables.js';
+import { APPEND_ONLY, CHILDREN, COMMON_ROWS, SHARED } from './shared-tables.js';
 import pg from 'pg';
 import { TAG_FUNCTIONS } from './tags.js';
 import { APP_ROLE, SYSTEM_ROLE, appPassword, appUrl, appUrlGiven } from './accounts.js';
@@ -79,6 +79,8 @@ export async function protectTables(): Promise<void> {
         grant select, insert, update, delete on ${table} to ${both};
       end $$`);
     }
+    // What is only added to: the right to change and delete goes, for both accounts, at every start.
+    for (const [name, columns] of Object.entries(APPEND_ONLY)) if ((await q(`select 1 where to_regclass($1) is not null`, [`public.${name}`])).length) await q(`revoke update, delete, truncate on public.${id(name)} from ${both}; ${columns.length ? `grant update (${columns.map(id).join(', ')}) on public.${id(name)} to ${both}` : ''}`);
     for (const s of await q<{ name: string }>(`select c.relname as name from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and case when c.relkind = 'S' then not has_sequence_privilege($1, c.oid, 'usage') end`, [APP_ROLE])) await q(`grant usage, select on sequence public.${id(s.name)} to ${both}`);
     // A view reads with the rights of whoever made it unless it is told not to: then the rule of the tables under it counts.
     for (const v of await q<{ name: string; asks: boolean; app: boolean }>(VIEWS, [APP_ROLE])) { if (!v.asks) await q(`alter view public.${id(v.name)} set (security_invoker = true)`); if (!v.app) await q(`grant select on public.${id(v.name)} to ${both}`); }
@@ -136,6 +138,10 @@ export async function isolationProblems(): Promise<string[]> {
   for (const t of await tables()) {
     if (!t.key) { if (!SHARED[t.name]) out.push(`Table ${t.name} has no agency_id. Add "agency_id uuid not null references agency(id) on delete cascade", or, when its rows belong to no agency, name it with the reason in src/db/shared-tables.ts.`); else if (SHARED[t.name]![0] === 'ways' && t.app) out.push(`Table ${t.name} is open to work inside an agency, and should not be.`); }
     else { if (SHARED[t.name]) out.push(`Table ${t.name} has an agency_id and is also named as shared.`); if (!t.secured || !ruleStands(t)) out.push(`Table ${t.name} does not have the agency rule.`); }
+  }
+  for (const name of Object.keys(APPEND_ONLY)) for (const role of [APP_ROLE, SYSTEM_ROLE]) {
+    const [r] = await q<{ bad: boolean }>(`select has_table_privilege($1, c.oid, 'update') or has_table_privilege($1, c.oid, 'delete') as bad from pg_class c where c.oid = to_regclass($2)`, [role, `public.${name}`]);
+    if (r?.bad) out.push(`Table ${name} is only added to, but the application account may change or delete its rows.`);
   }
   for (const v of await q<{ name: string; asks: boolean }>(VIEWS, [APP_ROLE])) if (!v.asks) out.push(`View ${v.name} would read past the agency rule. Make it "with (security_invoker = true)".`);
   for (const r of await q<{ name: string; kind: string }>(`select c.relname as name, 'Materialized view' as kind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'm'

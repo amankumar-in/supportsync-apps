@@ -12,23 +12,24 @@ import { Icon } from '../../ui/Icon';
 import { Facts, Lead, Section } from '../../ui/Page';
 import { act } from '../cards/data';
 import { CallNumber } from './CallNumber';
+import { LineCall, LineCalls } from './LineCall';
 import { Ask, needed, neededText } from './Ask';
 import { clock, isConsentStop, type Here, type Person, type Recs, type VisitView } from './api';
 import { canRecord, openMicrophone, sayAloud, useSound } from './sound';
 import type { Tools } from './tools';
 
 /** Why nothing is recorded, with what to do instead, said once. */
-const byHand = (why: string) => (/write the note/i.test(why) ? why : `${why} Write the note by hand.`);
+const byHand = (why: string) => (/write the note/i.test(why) ? why : `${why} Write the note yourself.`);
 const ROLES = ['Member', 'Parent or guardian', 'Family member', 'Caregiver', 'Interpreter', 'Representative', 'Staff', 'Other'];
 /** Who is expected: the member, unless somebody was entered. */
 export const expected = (v: VisitView): Person[] => (v.people.length ? v.people : v.member ? [{ name: v.member.name, role: 'Member' }] : []);
 /** The words that are read aloud before a recording. */
-const NOTICE = { en: 'We would like to record the sound of this session, to write the note from it. Do you agree? Saying no will not change your services.', es: 'Queremos grabar el sonido de esta sesión para escribir la nota. ¿Está de acuerdo? Decir que no no cambiará sus servicios.' };
+const NOTICE = { en: 'We would like to record the sound of this session, to write the note from it. Do you agree? Saying no will not change your services.', es: 'Queremos grabar el sonido de esta sesión para escribir la nota. ¿Está de acuerdo? Si dice que no, sus servicios no cambiarán.' };
 
 /** The names and roles of the people, one line each. */
 export function PeopleFields({ name = 'people' }: { name?: string }) {
   return (
-    <Form.List name={name} rules={[{ validator: (_, x: unknown[] | undefined) => (x?.length ? Promise.resolve() : Promise.reject(new Error('Add who takes part.'))) }]}>{(rows, { add, remove }, { errors }) => (
+    <Form.List name={name} rules={[{ validator: (_, x: unknown[] | undefined) => (x?.length ? Promise.resolve() : Promise.reject(new Error('Add participants.'))) }]}>{(rows, { add, remove }, { errors }) => (
       <div className="vv-people-fields">
         {rows.map((r) => <div key={r.key}><Form.Item name={[r.name, 'name']} rules={neededText('Name')}><Input maxLength={80} placeholder="Name" aria-label="Name" /></Form.Item><Form.Item name={[r.name, 'role']} rules={needed('Role')}><Choose label="Role" placeholder="Role" options={ROLES.map((x) => ({ value: x, label: x }))} /></Form.Item><Button type="text" icon={<Icon name="close" />} aria-label="Remove person" onClick={() => remove(r.name)} /></div>)}
         <div><Button icon={<Icon name="plus" />} onClick={() => add({ name: '', role: undefined })}>Add person</Button></div><Form.ErrorList errors={errors} />
@@ -41,7 +42,7 @@ export function StartSession({ v, set, onClose, onConsent }: Pick<Tools, 'v' | '
   return (
     <Ask title={v.place === 'phone' ? 'Start phone visit' : 'Start session'} ok={v.place === 'phone' ? 'Start phone visit' : 'Start session'} wide start={{ people: expected(v) }} onClose={onClose}
       onOk={async (x: { people?: Person[] }) => { try { set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people })); } catch (e) { if (isConsentStop(e)) { window.setTimeout(() => onConsent(async () => set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people, ask_consent: true }))), 0); return; } throw e; } }}>
-      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>Use your own phone. Agency phone line: Not connected.</p></>}
+      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>{v.line && v.line.mode !== 'off' ? 'Use Call member to call from the agency line, or your own phone.' : 'Use your own phone. Agency phone line: Not connected.'}</p></>}
       <Form.Item label="Participants" required><PeopleFields /></Form.Item>
     </Ask>
   );
@@ -68,7 +69,7 @@ function RecordAsk({ v, names, resume, onClose, onDone }: { v: VisitView; names:
   return (
     <Ask form={form} title={resume ? 'Resume recording' : 'Record session'} ok={no ? 'Save without recording' : resume ? 'Resume recording' : 'Record session'} wide onClose={onClose} onOk={async (x: { said?: string[] }) => { await onDone(await act(resume ? 'resume_session_recording' : 'start_session_recording', { visit_id: v.id, people: names.map((p, i) => ({ ...p, agreed: x.said?.[i] === 'yes' })) })); }}>
       <div className="vv-script"><header><b>Read aloud</b><Radio.Group size="small" optionType="button" value={lang} onChange={(e) => setLang(e.target.value as 'en')} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></header><p lang={lang}>{NOTICE[lang]}</p><Button size="small" icon={<Icon name="speaker" />} onClick={() => sayAloud(NOTICE[lang], lang)}>Play aloud</Button></div>
-      {names.map((p, i) => <Form.Item key={p.name} name={['said', i]} label={`${p.name} (${p.role}) said`} rules={needed('An answer')}><Choose label={`Answer of ${p.name}`} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>)}
+      {names.map((p, i) => <Form.Item key={p.name} name={['said', i]} label={`${p.name} (${p.role}) said`} rules={needed('An answer')}><Choose label={`${p.name}’s answer`} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>)}
       <p className="vv-quiet">If anyone declines, the session is not recorded and you write the note manually.</p>
     </Ask>
   );
@@ -90,7 +91,8 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
   const end = async () => { const next = await run(() => act<VisitView>('end_session', { visit_id: v.id })); if (next) { set(next); onEnded(); } };
   return (
     <>
-      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <>{v.place === 'phone' && <LineCall v={v} set={set} />}<Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button></>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      {v.place === 'phone' && <LineCalls v={v} />}
       {checks}
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
@@ -99,7 +101,7 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
         {here && (
           <div className="vv-recording" role="status">
             <span className={`vv-mark is-${here.state}`}><Icon name={here.state === 'on' ? 'record' : 'pause'} on />{here.state === 'on' ? 'Recording' : 'Recording paused'}</span>
-            {mine && here.state === 'on' && <Progress className="vv-meter" percent={sound.level} showInfo={false} size="small" aria-label="Loudness" />}
+            {mine && here.state === 'on' && <Progress className="vv-meter" percent={sound.level} showInfo={false} size="small" aria-label="Microphone level" />}
             <span className="vv-row">
               {!mine && <Button onClick={() => void listen()}>Record on this device</Button>}
               {here.state === 'on' ? <Button icon={<Icon name="pause" />} disabled={busy} onClick={() => void run(() => act('pause_session_recording', { visit_id: v.id })).then(refresh)}>Pause</Button> : <Button icon={<Icon name="record" />} disabled={busy} onClick={() => (waiting.length ? setAsk('resume') : void run(() => act('resume_session_recording', { visit_id: v.id, people: [] })).then(refresh))}>Resume</Button>}

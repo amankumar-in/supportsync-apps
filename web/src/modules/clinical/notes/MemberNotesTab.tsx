@@ -14,6 +14,7 @@ import { Fold, MoreActions, Nothing } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { act } from '../../cards/data';
 import { useMemberEpisodes } from '../api';
+import { ChartPaper } from '../ChartPaper';
 import { NOT_IN_CHART, type NoteRow } from './data';
 import { NoteList, PersonFilter, PickFilter, rowFromNote } from './NoteList';
 import { AskAdmin } from '../../../platform/denied';
@@ -44,7 +45,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const { can } = useMeta(); const navigate = useNavigate(); const phone = useSize() === 'phone';
   const memberId = member?.id ?? '';
   const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [authorId, setAuthorId] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null); const [page, setPage] = useState(1);
+  const [printing, setPrinting] = useState(false); const [status, setStatus] = useState<string | null>(null); const [page, setPage] = useState(1);
   const filters = useMemo<Filter[]>(() => [
     { field: 'member_id', op: 'eq', value: memberId },
     ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
@@ -72,10 +73,11 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
           <Badge count={authorId ? 1 : 0}><Button>Filter</Button></Badge>
         </Popover>
         <span className="cl-grow" />
-        <MoreActions items={can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : []}>
+        <MoreActions items={[...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setPrinting(true) }] : []), ...(can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : [])]}>
           <Link to={`/o/member/${memberId}/notes-report`}><Button>Notes report</Button></Link>
         </MoreActions>
       </div>
+      {printing && <ChartPaper memberId={memberId} parts={['notes']} onClose={() => setPrinting(false)} />}
       {ecm && <CoreServices episodeId={ecm.id} />}
       {notes.error
         ? <Nothing title="Could not load notes" action={<Button onClick={() => void notes.refetch()}>Try again</Button>} />

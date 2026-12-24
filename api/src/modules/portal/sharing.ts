@@ -24,7 +24,7 @@ export async function staffDocuments(ctx: Ctx, memberId: string) {
 export async function shareDocument(ctx: Ctx, memberId: string, documentId: string) {
   const doc = await getDocument(ctx, documentId);
   if (doc.member_id !== memberId) throw notFound('Document');
-  if (!SHAREABLE.includes(doc.kind as string)) throw badRequest('This is not a finished file. Finish it first, then share it.');
+  if (!SHAREABLE.includes(doc.kind as string)) throw badRequest('This file isn’t final. Finalize it first, then share it.');
   const added = await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) values ($1,$2,'document',$3,$4,$5,$6) on conflict (agency_id, member_id, kind, ref_id) do nothing returning id`,
     [ctx.agency.id, memberId, documentId, ctx.user.id, ctx.user.name, now()]);
   if (!added.length) return { shared: true, told: false, reasons: [] as string[] };

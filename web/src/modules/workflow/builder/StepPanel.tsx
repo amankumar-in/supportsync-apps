@@ -16,8 +16,8 @@ import type { ApprovalProcess, Branch, Completion, DeadlineDef, EvidenceDef, Ste
 import { DaysInput, LengthFields, lengthProblem, Lines, NotConfirmed, SourceFields, sourceWords, useStepChoices } from './fields';
 import { blankStep, completionWords, KIND_WORDS, makeKey, ruleWords, useEditor } from './model';
 
-const EVIDENCE: Array<{ value: EvidenceDef['type']; label: string }> = [{ value: 'text', label: 'Text' }, { value: 'date', label: 'Date' }, { value: 'yes_no', label: 'Yes or no' }, { value: 'choices', label: 'Choice from a list' }, { value: 'attachment', label: 'File' }, { value: 'record', label: 'Record' }, { value: 'checkbox', label: 'Tick box' }];
-const BRANCHES: Array<{ value: Branch['kind']; label: string }> = [{ value: 'flow', label: 'Goes on to' }, { value: 'loop_back', label: 'Goes back to' }, { value: 'reference', label: 'Only refers to' }];
+const EVIDENCE: Array<{ value: EvidenceDef['type']; label: string }> = [{ value: 'text', label: 'Text' }, { value: 'date', label: 'Date' }, { value: 'yes_no', label: 'Yes or no' }, { value: 'choices', label: 'Choice from a list' }, { value: 'attachment', label: 'File' }, { value: 'record', label: 'Record' }, { value: 'checkbox', label: 'Checkbox' }];
+const BRANCHES: Array<{ value: Branch['kind']; label: string }> = [{ value: 'flow', label: 'Next step' }, { value: 'loop_back', label: 'Goes back to' }, { value: 'reference', label: 'Only refers to' }];
 const NOBODY = { match: 'all' as const, conditions: [] };
 type Part = 'finish' | 'deadline' | 'next' | 'actions' | 'task' | 'source' | 'more';
 
@@ -30,7 +30,7 @@ export function BranchFields({ branch, onChange, from, decision, check }: { bran
         <Form.Item label="Step" required validateStatus={check && !branch.to ? 'error' : undefined} help={check && !branch.to ? 'Step is required.' : undefined}><Select placeholder="Step" value={branch.to || undefined} onChange={(to: string) => onChange({ ...branch, to })} options={steps} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
       </div>
       <Form.Item label={decision ? 'Answer' : 'Name'} required={decision} validateStatus={check && decision && !branch.label?.trim() ? 'error' : undefined} help={check && decision && !branch.label?.trim() ? 'Answer is required.' : undefined}><Input maxLength={120} value={branch.label ?? ''} onChange={(e) => onChange({ ...branch, label: e.target.value || undefined })} /></Form.Item>
-      {branch.kind !== 'reference' && <Form.Item label="When" className="wfb-last"><ConditionEditor object={subject} aliases={aliases} value={branch.when} disabled={readOnly} check={check} allowChanged={false} onChange={(when) => onChange({ ...branch, when })} emptyText={decision ? 'A person chooses this answer' : 'Always'} /></Form.Item>}
+      {branch.kind !== 'reference' && <Form.Item label="When" className="wfb-last"><ConditionEditor object={subject} aliases={aliases} value={branch.when} disabled={readOnly} check={check} allowChanged={false} onChange={(when) => onChange({ ...branch, when })} emptyText={decision ? 'Staff choose this answer' : 'Always'} /></Form.Item>}
       {decision && branch.kind !== 'reference' && <Checkbox checked={Boolean(branch.default)} onChange={(e) => onChange({ ...branch, default: e.target.checked || undefined })}>Taken when no other answer fits</Checkbox>}
     </div>
   );
@@ -92,11 +92,11 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   const way: 'none' | 'clock' | 'own' = !deadline ? 'none' : deadline.clock !== undefined ? 'clock' : 'own'; const clock = deadline?.clock ? body.clocks.find((c) => c.key === deadline.clock) : undefined;
   const people = body.responsibilities.map((r) => ({ value: r.key, label: r.label })); const clocks = body.clocks.map((c) => ({ value: c.key, label: `${c.name}${c.confirmed ? '' : ' (not confirmed)'}` })); const problem = check ? stepProblem(step) : null;
   const guidance = step.guidance as unknown as Record<string, unknown> | string | undefined; const note = typeof guidance === 'string' ? guidance : typeof guidance?.note === 'string' ? guidance.note : '';
-  const told = typeof guidance === 'object' && guidance ? ([['who', 'Who'], ['personDoes', 'A person does'], ['platformDoes', 'The software does'], ['inputs', 'Needs'], ['outputs', 'Gives']] as const).flatMap(([key, label]): Array<[string, string]> => { const v = guidance[key]; const text = Array.isArray(v) ? v.join(' ') : typeof v === 'string' ? v : ''; return text ? [[label, text]] : []; }) : [];
+  const told = typeof guidance === 'object' && guidance ? ([['who', 'Who'], ['personDoes', 'Done by a person'], ['platformDoes', 'Done by SupportSync'], ['inputs', 'Inputs'], ['outputs', 'Gives']] as const).flatMap(([key, label]): Array<[string, string]> => { const v = guidance[key]; const text = Array.isArray(v) ? v.join(' ') : typeof v === 'string' ? v : ''; return text ? [[label, text]] : []; }) : [];
   const makesTask = !step.informational && !step.routine && Boolean(step.role) && !['auto', 'timer'].includes(completion.mode); const automatic = (step.onEnter?.length ?? 0) + (step.onComplete?.length ?? 0);
   const linkFields = (options?.objects.find((o) => o.key === event?.object)?.fields ?? []).filter((f) => f.type === 'lookup'); const documents = Object.entries((body.sources ?? {}) as Record<string, { publisher?: string; title?: string }>).map(([value, d]) => ({ value, label: [d.publisher, d.title].filter(Boolean).join(': ') || 'A document without a title' }));
 
-  const close = () => { if (!dirty || readOnly) return onClose(); modal.confirm({ title: 'Discard changes?', content: 'What you changed in this step is lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }); };
+  const close = () => { if (!dirty || readOnly) return onClose(); modal.confirm({ title: 'Discard changes?', content: 'Your changes to this step will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', onOk: onClose }); };
   const clean = (input: StepDef): StepDef => {
     const out: StepDef = { ...input, title: input.title.trim(), next: input.next.map(cleanBranch), onEnter: cleanActions(input.onEnter ?? []), onComplete: cleanActions(input.onComplete ?? []), entryConditions: cleanConditions(input.entryConditions) };
     for (const key of ['evidence', 'reminders', 'onEnter', 'onComplete', 'alsoInvolves'] as const) if (!out[key]?.length) delete out[key];
@@ -118,7 +118,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   };
   const remove = () => modal.confirm({
     title: `Delete “${step.title}”?`, okText: 'Delete step', okButtonProps: { danger: true },
-    content: <>{usedBy.length > 0 && <p>{count(usedBy.length, 'step')} {usedBy.length === 1 ? 'leads' : 'lead'} here and will not any more: {usedBy.slice(0, 4).map((s) => `“${s.title}”`).join(', ')}{usedBy.length > 4 ? ' and others' : ''}.</p>}<p>{definition.running > 0 ? 'Cases on their way keep the version they started on.' : 'It is removed from the draft only.'}</p></>,
+    content: <>{usedBy.length > 0 && <p>{count(usedBy.length, 'step')} {usedBy.length === 1 ? 'leads' : 'lead'} here now and won’t anymore: {usedBy.slice(0, 4).map((s) => `“${s.title}”`).join(', ')}{usedBy.length > 4 ? ' and others' : ''}.</p>}<p>{definition.running > 0 ? 'Active cases keep the version they started on.' : 'It is removed from the draft only.'}</p></>,
     onOk: async () => { if (await editor.removePart('steps', step.key)) { message.success('Step deleted'); onClose(); } },
   });
   const part = (key: Part, title: string, summary: ReactNode, children: ReactNode) => <PartFold title={title} summary={summary} wrong={problem?.part === key} open={open.includes(key)} onOpen={(yes) => setOpen((o) => (yes ? [...o, key] : o.filter((k) => k !== key)))}>{children}</PartFold>;
@@ -129,14 +129,14 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     {completion.mode === 'record_event' && <>
       <div className="au-two">
         <Form.Item label="Record type" required {...bad(!event?.object, 'Record type is required.')}><Select placeholder="Record type" value={event?.object || undefined} onChange={(object: string) => setCompletion({ event: { on: event?.on ?? 'any', object } })} options={(options?.objects ?? []).map((o) => ({ value: o.key, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
-        <Form.Item label="What happens to it" required><Select value={event?.on ?? 'any'} onChange={(on) => setEvent({ on })} options={[{ value: 'created', label: 'It is added' }, { value: 'updated', label: 'It is changed' }, { value: 'any', label: 'It is added or changed' }]} /></Form.Item>
+        <Form.Item label="Trigger" required><Select value={event?.on ?? 'any'} onChange={(on) => setEvent({ on })} options={[{ value: 'created', label: 'It is added' }, { value: 'updated', label: 'It is changed' }, { value: 'any', label: 'It is added or changed' }]} /></Form.Item>
       </div>
-      {linkFields.length > 0 && <Form.Item label="Tied to the case by" required><Select value={event?.link ?? ''} onChange={(link: string) => setEvent({ link: link || undefined })} showSearch={searchBox(linkFields.length + 2)} options={[{ value: '', label: `The ${words.typeName(subject).toLowerCase()} it belongs to` }, { value: 'member', label: 'The same member' }, ...linkFields.map((f) => ({ value: f.key, label: `Its field “${f.label}”` }))]} /></Form.Item>}
-      {event?.object && <Form.Item label="Only if"><ConditionEditor own object={event.object} value={event.conditions} disabled={readOnly} check={check} onChange={(conditions) => setEvent({ conditions })} emptyText="Any such record" /></Form.Item>}
+      {linkFields.length > 0 && <Form.Item label="Linked to the case by" required><Select value={event?.link ?? ''} onChange={(link: string) => setEvent({ link: link || undefined })} showSearch={searchBox(linkFields.length + 2)} options={[{ value: '', label: `The ${words.typeName(subject).toLowerCase()} it belongs to` }, { value: 'member', label: 'The same member' }, ...linkFields.map((f) => ({ value: f.key, label: `Its field “${f.label}”` }))]} /></Form.Item>}
+      {event?.object && <Form.Item label="Only if"><ConditionEditor own object={event.object} value={event.conditions} disabled={readOnly} check={check} onChange={(conditions) => setEvent({ conditions })} emptyText="Any matching record" /></Form.Item>}
     </>}
     {completion.mode === 'field_value' && <Form.Item label="Condition" required {...bad(!completion.field?.conditions.length, 'At least one condition is required.')}><ConditionEditor object={subject} aliases={aliases} value={completion.field} disabled={readOnly} check={check} allowChanged={false} onChange={(field) => setCompletion({ field })} emptyText="No condition" /></Form.Item>}
     {completion.mode === 'form_signed' && <Form.Item label="Form" required {...bad(!completion.form, 'Form is required.')} extra="A person signs it. The software never signs."><FormSelect value={completion.form} onChange={(form) => setCompletion({ form })} /></Form.Item>}
-    {!['manual', 'auto'].includes(completion.mode) && <Form.Item className="wfb-tick"><Checkbox checked={Boolean(completion.allowManual)} onChange={(e) => setCompletion({ allowManual: e.target.checked || undefined })}>A person may also mark it as done</Checkbox></Form.Item>}
+    {!['manual', 'auto'].includes(completion.mode) && <Form.Item className="wfb-tick"><Checkbox checked={Boolean(completion.allowManual)} onChange={(e) => setCompletion({ allowManual: e.target.checked || undefined })}>Staff can also mark it done</Checkbox></Form.Item>}
     {decision && Boolean(approvals.data?.processes.length || completion.approval) && <Form.Item label="Approval"><Select allowClear placeholder="None" value={completion.approval} onChange={(approval?: string) => setCompletion({ approval })} options={(approvals.data?.processes ?? []).map((p) => ({ value: p.key, label: p.name }))} /></Form.Item>}
     <Form.Item label="Proof asked for" className="wfb-last"><Lines<EvidenceDef> name="proof" readOnly={readOnly} items={step.evidence ?? []} onChange={(evidence) => set({ evidence })} addLabel="Add proof" empty="None" add={() => ({ key: '', label: '', type: 'text', required: true })} render={(item, update) => (
       <div className="au-two">
@@ -148,10 +148,10 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   </>;
 
   const due = <>
-    <Form.Item label="Deadline" required><Choose label="Deadline" value={way} onChange={(v) => set({ deadline: v === 'none' ? undefined : v === 'clock' ? { clock: '', variants: deadline?.variants } : { amount: 1, unit: 'business_days', direction: 'after', anchor: { type: 'step_available' }, label: 'AGENCY', text: '', confirmed: true } })} options={[{ value: 'none', label: 'None' }, { value: 'clock', label: 'One from the list' }, { value: 'own', label: 'Its own' }]} /></Form.Item>
+    <Form.Item label="Deadline" required><Choose label="Deadline" value={way} onChange={(v) => set({ deadline: v === 'none' ? undefined : v === 'clock' ? { clock: '', variants: deadline?.variants } : { amount: 1, unit: 'business_days', direction: 'after', anchor: { type: 'step_available' }, label: 'AGENCY', text: '', confirmed: true } })} options={[{ value: 'none', label: 'None' }, { value: 'clock', label: 'One from the list' }, { value: 'own', label: 'Custom' }]} /></Form.Item>
     {way === 'clock' && <>
       <Form.Item label="Which deadline" required {...bad(!deadline?.clock, 'Deadline is required.')} extra={clock && `${ruleWords(clock, editor)}. Source: ${sourceWords([clock.label])}.${clock.party === 'plan' ? ' The health plan keeps it.' : clock.party === 'state' ? ' The state keeps it.' : ''}${clock.confirmed ? '' : ' Not confirmed, so staff get a reminder in place of a due date.'}`}><Select placeholder="Deadline" value={deadline?.clock || undefined} onChange={(c: string) => setDeadline({ clock: c })} options={clocks} showSearch={searchBox(clocks.length)} /></Form.Item>
-      <Form.Item label="Another deadline when"><Lines<NonNullable<DeadlineDef['variants']>[number]> name="exception" readOnly={readOnly} items={deadline?.variants ?? []} onChange={(variants) => setDeadline({ variants })} addLabel="Add exception" empty="No exceptions" add={() => ({ when: NOBODY, clock: '' })} render={(item, update) => <>
+      <Form.Item label="Alternate deadline when"><Lines<NonNullable<DeadlineDef['variants']>[number]> name="exception" readOnly={readOnly} items={deadline?.variants ?? []} onChange={(variants) => setDeadline({ variants })} addLabel="Add exception" empty="No exceptions" add={() => ({ when: NOBODY, clock: '' })} render={(item, update) => <>
         <Form.Item label="When" required {...bad(!item.when.conditions.length, 'At least one condition is required.')}><ConditionEditor object={subject} aliases={aliases} value={item.when} disabled={readOnly} check={check} allowChanged={false} onChange={(when) => update({ ...item, when: when ?? NOBODY })} emptyText="No condition" /></Form.Item>
         <Form.Item label="Deadline" required {...bad(!item.clock, 'Deadline is required.')}><Select placeholder="Deadline" value={item.clock || undefined} onChange={(c: string) => update({ ...item, clock: c })} options={clocks} showSearch={searchBox(clocks.length)} /></Form.Item>
       </>} /></Form.Item>
@@ -159,13 +159,13 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     {way === 'own' && deadline && <>
       <LengthFields value={deadline} onChange={(patch) => setDeadline(patch as Partial<DeadlineDef>)} skipStep={step.key} check={check} />
       <SourceFields single labels={[deadline.label ?? 'AGENCY']} onLabels={([label]) => setDeadline({ label })} confirmed={deadline.confirmed !== false} onConfirmed={(confirmed) => setDeadline({ confirmed })} />
-      <Form.Item label="Rule in the source’s words"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} value={deadline.text ?? ''} onChange={(e) => setDeadline({ text: e.target.value })} /></Form.Item>
+      <Form.Item label="Rule text from the source"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} value={deadline.text ?? ''} onChange={(e) => setDeadline({ text: e.target.value })} /></Form.Item>
     </>}
     {way !== 'none' && <>
-      <Form.Item label="Remind this many days before" extra="Empty uses the agency’s usual reminders."><DaysInput label="Remind this many days before" value={step.reminders} onChange={(reminders) => set({ reminders })} /></Form.Item>
-      <Form.Item className={step.escalation ? 'wfb-tick' : 'wfb-last'}><Checkbox checked={Boolean(step.escalation)} onChange={(e) => set({ escalation: e.target.checked ? { afterDays: 1, to: body.responsibilities.find((r) => r.key === 'supervisor')?.key ?? '' } : undefined })}>Tell somebody when it is late</Checkbox></Form.Item>
+      <Form.Item label="Remind this many days before" extra="If blank, the agency’s usual reminders are used."><DaysInput label="Remind this many days before" value={step.reminders} onChange={(reminders) => set({ reminders })} /></Form.Item>
+      <Form.Item className={step.escalation ? 'wfb-tick' : 'wfb-last'}><Checkbox checked={Boolean(step.escalation)} onChange={(e) => set({ escalation: e.target.checked ? { afterDays: 1, to: body.responsibilities.find((r) => r.key === 'supervisor')?.key ?? '' } : undefined })}>Tell someone when it is late</Checkbox></Form.Item>
       {step.escalation && <div className="au-two">
-        <Form.Item label="Who is told" required {...bad(!step.escalation.to, 'Who is told is required.')}><Select placeholder="Responsibility" value={step.escalation.to || undefined} onChange={(to: string) => set({ escalation: { ...step.escalation!, to } })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
+        <Form.Item label="Notify" required {...bad(!step.escalation.to, 'Choose who to notify.')}><Select placeholder="Responsibility" value={step.escalation.to || undefined} onChange={(to: string) => set({ escalation: { ...step.escalation!, to } })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
         <Form.Item label="Days after the due date" required><InputNumber min={0} max={365} precision={0} value={step.escalation.afterDays} onChange={(n) => set({ escalation: { ...step.escalation!, afterDays: n ?? 0 } })} /></Form.Item>
       </div>}
     </>}
@@ -173,9 +173,9 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
 
   const next = <>
     <Lines<Branch> name={decision ? 'answer' : 'arrow'} readOnly={readOnly} items={step.next} onChange={(n) => set({ next: n })} addLabel={decision ? 'Add answer' : 'Add next step'} empty={step.ends ? 'Nothing: it ends here' : 'Nothing yet'} add={() => ({ to: '', kind: 'flow' })} render={(b, update) => <BranchFields branch={b} onChange={update} from={step.key} decision={decision} check={check} />} />
-    <Form.Item label="At the end of this step" required className="wfb-gap"><Choose label="At the end of this step" value={step.ends ?? 'on'} onChange={(v) => set({ ends: v === 'on' ? undefined : v as StepDef['ends'] })} options={[{ value: 'on', label: 'The case goes on' }, { value: 'phase', label: 'The phase ends' }, { value: 'instance', label: 'The workflow ends' }]} /></Form.Item>
+    <Form.Item label="At the end of this step" required className="wfb-gap"><Choose label="At the end of this step" value={step.ends ?? 'on'} onChange={(v) => set({ ends: v === 'on' ? undefined : v as StepDef['ends'] })} options={[{ value: 'on', label: 'Continue the case' }, { value: 'phase', label: 'The phase ends' }, { value: 'instance', label: 'The workflow ends' }]} /></Form.Item>
     {!decision && <Checkbox checked={Boolean(step.exclusive)} onChange={(e) => set({ exclusive: e.target.checked || undefined })}>Only one of the next steps is taken</Checkbox>}
-    {usedBy.length > 0 && <Form.Item label="Leads here" className="wfb-gap wfb-last"><ul className="wfb-links">{usedBy.map((s) => <li key={s.key}><button type="button" className="au-link-button" onClick={() => { if (dirty) message.info('Save this step first.'); else editor.openStep(s.key); }}>{s.title}</button></li>)}</ul></Form.Item>}
+    {usedBy.length > 0 && <Form.Item label="Previous steps" className="wfb-gap wfb-last"><ul className="wfb-links">{usedBy.map((s) => <li key={s.key}><button type="button" className="au-link-button" onClick={() => { if (dirty) message.info('Save this step first.'); else editor.openStep(s.key); }}>{s.title}</button></li>)}</ul></Form.Item>}
   </>;
 
   const actions = <>
@@ -183,11 +183,11 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     <Form.Item label="When the step is finished" className="wfb-last"><ActionsEditor object={subject} aliases={aliases} value={step.onComplete ?? []} onChange={(onComplete) => set({ onComplete })} context="step" responsibilities={body.responsibilities} disabled={readOnly} check={check} /></Form.Item>
   </>;
 
-  const whyNoTask = !step.role ? 'None, because nobody is responsible' : 'None for a step that passes by itself or is only shown'; const taskOn = step.task?.create !== false;
+  const whyNoTask = !step.role ? 'None, because no one is responsible' : 'None for a step that completes automatically or is only shown'; const taskOn = step.task?.create !== false;
   const task = !makesTask ? <p className="au-note">{whyNoTask}</p> : <>
     <Form.Item className="wfb-tick"><Checkbox checked={taskOn} onChange={(e) => setTask({ create: e.target.checked })}>Create a task when the step is ready</Checkbox></Form.Item>
     {taskOn && <>
-      <Form.Item label="Subject" extra={step.task?.subject ? undefined : `Empty uses “${step.kind === 'decision' ? 'Decide: ' : ''}${step.title || 'the title of the step'}”.`}><FieldText object={subject} aliases={aliases} label="Subject" value={step.task?.subject} onChange={(v) => setTask({ subject: v || undefined })} disabled={readOnly} /></Form.Item>
+      <Form.Item label="Subject" extra={step.task?.subject ? undefined : `If blank, uses “${step.kind === 'decision' ? 'Decide: ' : ''}${step.title || 'the title of the step'}”.`}><FieldText object={subject} aliases={aliases} label="Subject" value={step.task?.subject} onChange={(v) => setTask({ subject: v || undefined })} disabled={readOnly} /></Form.Item>
       <div className="au-two">
         <Form.Item label="Type"><PicklistInput picklist="task_type" value={step.task?.taskType} onChange={(v) => setTask({ taskType: (v as string | null) ?? undefined })} /></Form.Item>
         <Form.Item label="Priority"><PicklistInput picklist="priority" value={step.task?.priority} onChange={(v) => setTask({ priority: (v as string | null) ?? undefined })} /></Form.Item>
@@ -198,7 +198,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   const from = <>
     <SourceFields labels={source.labels} onLabels={(labels) => setSource({ labels })} confirmed={source.confirmed} onConfirmed={(confirmed) => setSource({ confirmed, ...(confirmed ? { labels: source.labels.filter((l) => l !== 'TV') } : {}) })} />
     <Form.Item label="Quotes"><Lines<StepDef['source']['citations'][number]> name="quote" readOnly={readOnly} items={source.citations} onChange={(citations) => setSource({ citations })} addLabel="Add quote" empty="None" add={() => ({ label: source.labels.find((l) => l !== 'TV') ?? 'AGENCY', text: '' })} render={(item, update) => <>
-      <Form.Item label="Who says it"><Input maxLength={200} value={item.by ?? ''} onChange={(e) => update({ ...item, by: e.target.value || undefined })} /></Form.Item>
+      <Form.Item label="Source"><Input maxLength={200} value={item.by ?? ''} onChange={(e) => update({ ...item, by: e.target.value || undefined })} /></Form.Item>
       <Form.Item label="Text" required {...bad(!item.text.trim(), 'Text is required.')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} value={item.text} onChange={(e) => update({ ...item, text: e.target.value })} /></Form.Item>
     </>} /></Form.Item>
     {(documents.length > 0 || source.sources.length > 0) && <Form.Item label="Documents"><Select mode="multiple" placeholder="Documents" value={source.sources} onChange={(sources: string[]) => setSource({ sources })} options={[...documents, ...source.sources.filter((s) => !documents.some((d) => d.value === s)).map((s) => ({ value: s, label: 'A document that is not on the list' }))]} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>}
@@ -208,18 +208,18 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   const more = <>
     <Form.Item label="The step waits until"><ConditionEditor object={subject} aliases={aliases} value={step.entryConditions} disabled={readOnly} check={check} allowChanged={false} onChange={(entryConditions) => set({ entryConditions })} emptyText="It never waits" /></Form.Item>
     <Form.Item label="Also involved"><Select mode="multiple" placeholder="Responsibilities" value={step.alsoInvolves ?? []} onChange={(alsoInvolves: string[]) => set({ alsoInvolves })} options={people.filter((r) => r.value !== step.role)} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
-    <Form.Item label="Name shown for the responsible person" extra="Empty uses the name of the responsibility."><Input maxLength={200} value={step.roleLabel ?? ''} onChange={(e) => set({ roleLabel: e.target.value || undefined })} /></Form.Item>
+    <Form.Item label="Name shown for the responsible person" extra="If blank, uses the responsibility’s name."><Input maxLength={200} value={step.roleLabel ?? ''} onChange={(e) => set({ roleLabel: e.target.value || undefined })} /></Form.Item>
     <Form.Item label="Help for staff"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} value={note} onChange={(e) => set({ guidance: { ...(typeof guidance === 'object' ? guidance : {}), note: e.target.value } as unknown as StepDef['guidance'] })} /></Form.Item>
     {told.length > 0 && <Facts items={told} />}
     <Form.Item label="Good practice" className="wfb-gap"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} value={source.bestPractice ?? ''} onChange={(e) => setSource({ bestPractice: e.target.value || undefined })} /></Form.Item>
     <div className="wfb-ticks">
       <Checkbox checked={Boolean(source.humanSignature)} onChange={(e) => setSource({ humanSignature: e.target.checked || undefined })}>A person must sign here</Checkbox>
-      <Checkbox checked={Boolean(step.informational)} onChange={(e) => set({ informational: e.target.checked || undefined })}>Only shown on the chart, never work</Checkbox>
-      <Checkbox checked={Boolean(step.routine)} onChange={(e) => set({ routine: e.target.checked || undefined })}>Standing work that is listed and not marked as done</Checkbox>
+      <Checkbox checked={Boolean(step.informational)} onChange={(e) => set({ informational: e.target.checked || undefined })}>Informational only, never a task</Checkbox>
+      <Checkbox checked={Boolean(step.routine)} onChange={(e) => set({ routine: e.target.checked || undefined })}>Ongoing work that is listed and not marked done</Checkbox>
     </div>
   </>;
 
-  const evidence = step.evidence?.length ?? 0; const extras = [step.entryConditions?.conditions.length && 'Waits for a condition', step.alsoInvolves?.length && `${count(step.alsoInvolves.length, 'other')} involved`, source.humanSignature && 'A person signs', step.informational && 'Only shown', step.routine && 'Standing work', (note || told.length) && 'Help for staff'].filter(Boolean).join(', ');
+  const evidence = step.evidence?.length ?? 0; const extras = [step.entryConditions?.conditions.length && 'Waits for a condition', step.alsoInvolves?.length && `${count(step.alsoInvolves.length, 'other')} involved`, source.humanSignature && 'A person signs', step.informational && 'Informational only', step.routine && 'Ongoing work', (note || told.length) && 'Help for staff'].filter(Boolean).join(', ');
   const dueSummary = way === 'none' ? 'None' : <>{way === 'clock' ? clock?.name ?? 'Not chosen' : ruleWords(deadline!, editor)}{((clock && !clock.confirmed) || (way === 'own' && deadline!.confirmed === false)) && <> <NotConfirmed /></>}</>;
   const titles = new Map(body.steps.map((s) => [s.key, s.title]));
   return (
@@ -234,7 +234,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
             <Form.Item label="Type" required><Select value={step.kind} onChange={(kind) => set({ kind })} options={(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((k) => ({ value: k, label: KIND_WORDS[k] }))} /></Form.Item>
             <Form.Item label="Phase" required {...bad(!step.phase, 'Phase is required.')}><Select value={step.phase || undefined} onChange={(phase: string) => set({ phase })} options={[...body.phases].sort((a, b) => a.n - b.n).map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))} showSearch={searchBox(body.phases.length)} /></Form.Item>
             <Form.Item label="Lane" required {...bad(!step.lane, 'Lane is required.')}><Select value={step.lane || undefined} onChange={(lane: string) => set({ lane })} options={body.lanes.map((l) => ({ value: l.key, label: l.name }))} showSearch={searchBox(body.lanes.length)} /></Form.Item>
-            <Form.Item label="Responsible" extra={!step.role && !step.informational && completion.mode === 'manual' ? 'Without one, the step makes no task.' : undefined}><Select allowClear placeholder="Nobody" value={step.role} onChange={(role?: string) => set({ role })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
+            <Form.Item label="Responsible" extra={!step.role && !step.informational && completion.mode === 'manual' ? 'Without one, the step makes no task.' : undefined}><Select allowClear placeholder="No one" value={step.role} onChange={(role?: string) => set({ role })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
           </div>
           <div className="pg-folds">
             {part('finish', 'Finished when', `${completionWords(step, editor)}${evidence ? `, with ${count(evidence, 'proof')}` : ''}`, finish)}

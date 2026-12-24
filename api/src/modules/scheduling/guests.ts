@@ -1,5 +1,6 @@
 // Messages to a person who booked online and is not a member: a prospect, a partner, someone asking for help. They get a
 // reminder before the visit, a follow-up after it, and a way to rebook when they missed it. Each goes out once.
+import { demoOf, withHost, yours } from './demo-words.js';
 import { bookingWords } from '../../lib/booking-language.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -23,6 +24,7 @@ export function normalizeGuestReminders(raw: unknown): GuestReminder[] {
 }
 
 interface GuestRow {
+  staff_id: string | null;
   id: string; status: string; start_at: Date; end_at: Date; created_at: Date; confirm_token: string; time_zone: string | null; telehealth_url: string | null; telehealth_room: string | null; location_type: string | null; type_name: string | null;
   booking_answers: { contact?: { first_name?: string; email?: string; phone?: string } | null; ok_text?: boolean; time_zone?: string | null; language?: string | null } | null;
   page_slug: string; guest_reminders: GuestReminder[] | null; follow_up_message: string | null; follow_up_hours: number | null; no_show_message: string | null; ask_feedback: boolean | null; translations: unknown; appointment_type_id: string | null;
@@ -35,7 +37,7 @@ async function claim(agencyId: string, row: GuestRow, what: string): Promise<boo
 
 export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): Promise<number> {
   const rows = await query<GuestRow>(
-    `select e.id, e.status, e.start_at, e.end_at, e.created_at, e.confirm_token, e.time_zone, e.telehealth_url, e.telehealth_room, e.location_type, t.name as type_name, e.booking_answers,
+    `select e.id, e.status, e.start_at, e.end_at, e.created_at, e.confirm_token, e.time_zone, e.telehealth_url, e.telehealth_room, e.location_type, e.staff_id, t.name as type_name, e.booking_answers,
             p.slug as page_slug, p.guest_reminders, p.follow_up_message, p.follow_up_hours, p.no_show_message, p.ask_feedback, p.translations, e.appointment_type_id
        from o_calendar_event e join o_booking_page p on p.id = e.booking_page_id left join o_appointment_type t on t.id = e.appointment_type_id
       where e.agency_id = $1 and e.deleted_at is null and e.booked_online and e.member_id is null and e.start_at < $2 and e.end_at > $3
@@ -49,7 +51,10 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     const tz = isValidTimeZone(row.booking_answers?.time_zone) ? row.booking_answers!.time_zone! : row.time_zone || agency.timezone;
     const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true);
     const said = bookingWords(row.translations, es ? 'es' : 'en');
-    const what = said.types?.[row.appointment_type_id ?? ''] || row.type_name || (es ? 'su cita' : 'your appointment');
+    // A kind of appointment can tell what care it is, so it never stands in a message that leaves.
+    // Except our own demo, which says so and with whom.
+    const demo = await demoOf(agency, row.page_slug, row);
+    const what = demo ? yours(demo, es) : es ? 'su cita' : 'your appointment';
     const hello = es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`;
     const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
     const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {
@@ -68,9 +73,9 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
         if (due > at.getTime() || row.created_at.getTime() > due) continue;
         if (!(await claim(agency.id, row, `guest:${r.minutes}:${r.channel}`))) continue;
         await send(r.channel, 'guest_reminder', es ? `Recordatorio: ${what}, ${when.text}` : `Reminder: ${what}, ${when.text}`,
-          [hello, '', es ? `Le recordamos: ${what} con ${agency.name}, ${when.text}.` : `This is a reminder of ${what} with ${agency.name} on ${when.text}.`,
+          [hello, '', es ? `Le recordamos: ${what}${demo ? withHost(demo, es) : ` con ${agency.name}`}, ${when.text}.` : `This is a reminder of ${what}${demo ? withHost(demo, es) : ` with ${agency.name}`} on ${when.text}.`,
             ...(join ? ['', es ? `Para entrar a la videollamada: ${join}` : `To join by video: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`],
-          es ? `${agency.name}: le recordamos su cita, ${when.text}. ${manage}` : `${agency.name}: reminder of your appointment, ${when.text}. ${manage}`);
+          es ? `${agency.name}: le recordamos ${what}, ${when.text}. ${manage}` : `${agency.name}: reminder of ${what}, ${when.text}. ${manage}`);
       }
     } else {
       const missed = row.status === 'no_show';

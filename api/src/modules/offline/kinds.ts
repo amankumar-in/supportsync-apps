@@ -24,8 +24,8 @@ const anyWindow = (ctx: Ctx): Ctx => ({ ...ctx, window: undefined });
 /** The draft that these words belong to: one that was open, or one that an earlier item of the same outbox began. */
 async function draftOf(ctx: Ctx, d: { record_id?: string | null; after_item?: string | null; version?: string | null }): Promise<{ id: string; version?: string } | null> {
   if (d.record_id) return { id: d.record_id, version: d.version ?? undefined }; if (!d.after_item) return null;
-  const first = await madeBy(ctx, d.after_item); if (!first) throw badRequest('The beginning of this draft was not received yet.');
-  if (!first.record_id) throw conflict('The beginning of this draft is not saved yet. Decide about it first.'); return { id: first.record_id, version: first.version?.toISOString() };
+  const first = await madeBy(ctx, d.after_item); if (!first) throw badRequest('The start of this draft hasn’t synced yet.');
+  if (!first.record_id) throw conflict('The start of this draft isn’t saved yet. Review it first.'); return { id: first.record_id, version: first.version?.toISOString() };
 }
 const draft = { record_id: z.uuid().nullish(), after_item: z.uuid().nullish(), version: z.iso.datetime({ offset: true }).nullish() };
 const versionOf = (r: Record<string, unknown>) => new Date(r.updated_at as string).toISOString();
@@ -43,7 +43,7 @@ registerOfflineKind({
 });
 
 /** The words of a note and what the writing page keeps beside them. A tag, a restriction and everything that finishes the note need a connection. */
-const NOTE_FIELDS = ['narrative', 'member_response', 'plan', 'content', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'participants', 'goal_links', 'next_steps'] as const;
+const NOTE_FIELDS = ['narrative', 'member_response', 'plan', 'content', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'mobile_team', 'participants', 'goal_links', 'next_steps'] as const;
 registerOfflineKind({
   key: 'note', label: 'note draft',
   input: z.object({ ...draft, member_id: z.uuid(), event_id: z.uuid().nullish(), occurrence: z.string().max(40).nullish(), patch: z.partialRecord(z.enum(NOTE_FIELDS), z.unknown()), parts: z.array(NotePart).max(80).optional() }),

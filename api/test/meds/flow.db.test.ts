@@ -40,7 +40,7 @@ describe.skipIf(!url)('medications and orders', () => {
   afterAll(async () => { clock?.setClockOffset(0); if (agencyId) await db.query(`delete from agency where id = $1`, [agencyId]).catch(() => undefined); await db?.pool.end(); });
 
   it('stays off until an administrator sets the times', async () => {
-    await expect(med.createMedOrder(nurse, base())).rejects.toThrow(/off/); await expect(settings.saveMeds(boss, { on: true })).rejects.toThrow(/administrator/); await expect(settings.saveMeds(admin, { on: true, programs: [program] })).rejects.toThrow(/on time/);
+    await expect(med.createMedOrder(nurse, base())).rejects.toThrow(/off/); await expect(settings.saveMeds(boss, { on: true })).rejects.toThrow(/administrator/); await expect(settings.saveMeds(admin, { on: true, programs: [program] })).rejects.toThrow(/Dose on-time window \(before and after\) is required/);
     expect(await settings.saveMeds(admin, { on: true, programs: [program], before_minutes: 60, after_minutes: 60, follow_up_minutes: 60, phone_sign_days: 5 })).toMatchObject({ on: true });
     expect(admin.can('orders.sign')).toBe(false); expect(nurse.can('meds.inject')).toBe(true); expect(nurse.can('orders.sign')).toBe(false);
   });
@@ -52,7 +52,7 @@ describe.skipIf(!url)('medications and orders', () => {
     await expect(give(nurse, { due_at: '2026-10-05T15:00:00.000Z' })).rejects.toThrow(/not been confirmed/); await expect(step(nurse, daily, 'check', { matches: true })).rejects.toThrow(/not open/); await expect(step(nurse2, daily, 'check', {})).rejects.toThrow(/required/);
     expect(await step(nurse2, daily, 'check', { matches: true })).toMatchObject({ status: 'active', checked_by: nurse2.user.id });
     const active = await get('med_order', daily); expect(await get('medication', String(active.medication_id))).toMatchObject({ name: 'Zztestolol', status: 'active', frequency: 'every day at 8:00 AM and 8:00 PM' });
-    await expect(engine.updateRecord(admin, 'med_order', daily, { dose_amount: 5 })).rejects.toThrow(/cannot be changed/); await expect(engine.deleteRecord(admin, 'med_order', daily)).rejects.toThrow(/cannot be deleted/);
+    await expect(engine.updateRecord(admin, 'med_order', daily, { dose_amount: 5 })).rejects.toThrow(/cannot be changed/); await expect(engine.deleteRecord(admin, 'med_order', daily)).rejects.toThrow(/can’t be deleted/);
   });
 
   it('records a dose once, on time or with a reason', async () => {

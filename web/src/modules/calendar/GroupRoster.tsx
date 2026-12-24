@@ -46,7 +46,7 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
   return (
     <Drawer open onClose={onClose} title={event.title} size={720} destroyOnHidden extra={<Tag>{enrolled.length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled</Tag>}>
       {asClass ? (
-        <Segmented block className="ss-gap-bottom" value={tab} onChange={(k) => setTab(k as 'class' | 'roll')} options={[{ value: 'class', label: 'Class plan and invitations' }, { value: 'roll', label: 'Roll call' }]} />
+        <Segmented block className="ss-gap-bottom" value={tab} onChange={(k) => setTab(k as 'class' | 'roll')} options={[{ value: 'class', label: 'Class plan and invitations' }, { value: 'roll', label: 'Take attendance' }]} />
       ) : event.can_edit ? (
         <Button className="ss-gap-bottom" onClick={() => { setAsClass(true); setTab('class'); }}>Convert to class</Button>
       ) : null}

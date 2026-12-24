@@ -45,10 +45,10 @@ export async function checkEntry(ctx: Ctx, object: string, record: RecordRow, in
   if (input.next_on) meta.next_on = input.next_on;
   if (isPartner(object, record)) {
     const found = await memberDetailsIn(ctx.agency.id, input.subject, input.body);
-    if (found.length && !input.hold) throw fieldError('body', `This seems to hold ${found.join(' and ')}. Remove it, or ask the privacy officer.`);
+    if (found.length && !input.hold) throw fieldError('body', `This may contain ${found.join(' and ')}. Remove it, or ask the privacy officer.`);
     if (found.length) meta.held = found;
   }
-  for (const other of input.also ?? []) { if (!CRM_OBJECTS.includes(other.object)) throw badRequest('An entry can belong to a lead, contact, organization or opportunity.'); await getRecord(ctx, other.object, other.id); }
+  for (const other of input.also ?? []) { if (!CRM_OBJECTS.includes(other.object)) throw badRequest('An entry must belong to a lead, contact, organization, or opportunity.'); await getRecord(ctx, other.object, other.id); }
   return meta;
 }
 
@@ -86,7 +86,7 @@ defineAction({
     const holds = i.decision === 'remove' ? await heldAbout(ctx.agency.id, { memberId: null }) : []; if (holds.length) throw conflict(sayHeld(ctx, holds));
     if (i.decision === 'keep') await query(`update activity set meta = meta - 'held', updated_at = $2 where id = $1`, [entry.id, now()]);
     else await query(`update activity set deleted_at = $2, body = null, subject = null, meta = meta - 'rich' where id = $1`, [entry.id, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: entry.object, recordId: entry.record_id, summary: i.decision === 'keep' ? 'Cleared a note held for review' : 'Removed a note that held member details', ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: entry.object, recordId: entry.record_id, summary: i.decision === 'keep' ? 'Released a note held for review' : 'Removed a note that contained member details', ip: ctx.ip });
     await closeTask(ctx, noteKey(entry.id));
     return { ok: true };
   },

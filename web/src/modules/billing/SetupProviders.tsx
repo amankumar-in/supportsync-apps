@@ -36,7 +36,7 @@ export function SetupProviders() {
       <Notice of={[rows.length > 0 && !rows.some((r) => r.is_default) && { tone: 'warn', title: 'No provider is the default', why: 'A contract without its own billing provider uses the default. Open one and choose Default.' }]} />
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load billing providers" /> : (
         <DataTable<RecordRow> opens={{ run: (r) => setForm(r), to: (r) => paths.record('billing_provider', r.id), when: () => canEdit }} rowKey="id" loading={query.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['NPI', 'Tax ID', 'Address', 'In effect', 'Status']}
-          locale={{ emptyText: <Nothing title="No billing providers">{canAdd ? 'Claims need the legal name, NPI and address of who bills.' : undefined}</Nothing> }}
+          locale={{ emptyText: <Nothing title="No billing providers">{canAdd ? 'Claims need the billing provider’s legal name, NPI, and address.' : undefined}</Nothing> }}
           columns={[
             { title: 'Legal name', key: 'n', render: (_, r) => <span className="bl-needs"><b>{text(r.legal_name)}</b>{r.display_name && r.display_name !== r.legal_name ? <span className="bl-under">Known as {text(r.display_name)}</span> : null}</span> },
             { title: 'NPI', key: 'npi', render: (_, r) => <span className="bl-code">{text(r.npi)}</span> },

@@ -37,7 +37,7 @@ export function OutsideSummary({ memberId, onClose, onSent }: { memberId: string
           <Select mode="multiple" placeholder="Select" options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
         <Form.Item name="purpose" label="Purpose" rules={[{ required: true, message: 'Purpose is required.' }]}><PicklistInput picklist="disclosure_purpose" /></Form.Item>
-        <Form.Item name="subject" label="Subject" extra="Readable before the email is opened: no name and no condition." rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}><Input maxLength={200} /></Form.Item>
+        <Form.Item name="subject" label="Subject" extra="Visible before the email is opened. Don’t include a name or condition." rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}><Input maxLength={200} /></Form.Item>
         <Form.Item name="message" label="Summary" rules={[{ required: true, whitespace: true, message: 'The summary is empty.' }]}><Input.TextArea autoSize={{ minRows: 5, maxRows: 14 }} maxLength={20000} /></Form.Item>
         <Form.Item name="days" label="Link ends after" rules={[{ required: true, message: 'Choose how long the link lasts.' }]}><Select options={[1, 7, 30, 90].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))} /></Form.Item>
         <Form.Item name="password" label="Password for the reader" extra="Tell it to them by phone." rules={[{ required: true, min: 6, message: 'Use at least 6 characters.' }]}><Input autoComplete="off" maxLength={100} /></Form.Item>

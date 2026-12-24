@@ -14,6 +14,7 @@ import { recordSignIn } from '../../auth/events.js';
 import { lockedUntil, lockMessage } from '../../auth/passwords.js';
 import { fromServerClock } from '../../auth/sessions.js';
 import { queryAs } from '../../db/client.js';
+import { enterWay, scopeNow } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
@@ -23,6 +24,8 @@ import type { View } from './service.js';
 async function sessionOf(request: FastifyRequest) {
   const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!found) throw new HttpError(401, 'unauthenticated', 'Please sign in.');
+  // Proving who is there is about the sign-in, not about one agency: the request counts as recognized (app.ts).
+  if (!scopeNow()?.agency) enterWay('member-website');
   return found;
 }
 

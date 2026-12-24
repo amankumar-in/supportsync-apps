@@ -47,8 +47,8 @@ export function RemitRoster({ onSaved, onCancel }: { onSaved: (r: { id: string; 
       <FormError>{error}</FormError>
       {file && !payer && <p className="bl-under">Choose the payer to compare the roster with the caseload.</p>}
       {read && <div className="bl-rem-read">
-        <Notice of={[read.problems.length > 0 && { tone: 'bad', title: `${count(read.problems.length, 'row')} can’t be read`, why: 'Correct the file, and then select it again.', details: <ul className="bl-plain">{read.problems.map((p) => <li key={p}>{p}</li>)}</ul> }, read.other_amount.length > 0 && { tone: 'warn', title: `${count(read.other_amount.length, 'month')} paid at another amount than the contract`, why: 'A month paid short goes to follow-up as an underpayment.' }]} />
-        <Facts items={[['Rows', count(read.rows, 'row')], ['Months', read.months.map(monthWords).join(', ')], ['Adds up to', money(read.total)], ['Matched to charges', `${count(read.matched, 'row')}, ${money(read.matched_total)}`]]} />
+        <Notice of={[read.problems.length > 0 && { tone: 'bad', title: `${count(read.problems.length, 'row')} can’t be read`, why: 'Correct the file, and then select it again.', details: <ul className="bl-plain">{read.problems.map((p) => <li key={p}>{p}</li>)}</ul> }, read.other_amount.length > 0 && { tone: 'warn', title: `${count(read.other_amount.length, 'month')} paid at an amount different from the contract`, why: 'An underpaid month goes to follow-up.' }]} />
+        <Facts items={[['Rows', count(read.rows, 'row')], ['Months', read.months.map(monthWords).join(', ')], ['Total', money(read.total)], ['Matched to charges', `${count(read.matched, 'row')}, ${money(read.matched_total)}`]]} />
         {read.open.length > 0 && <Section title="Paid, without a charge" count={read.open.length}>
           <DataTable opens={{ to: (r) => (r.member_id ? paths.record('member', r.member_id) : null) }} rowKey="row" dataSource={read.open} pagination={PAGE} scroll={{ x: 'max-content' }} cards={['Month', 'Why', 'Paid']} columns={[{ title: 'Member', key: 'm', render: (_, r) => <><b className="ss-keep">{r.name ?? r.id}</b>{r.name && <span className="bl-under">{r.id}</span>}</> }, { title: 'Month', key: 'o', render: (_, r) => monthWords(r.month) }, { title: 'Why', key: 'w', render: (_, r) => <span className="bl-needs">{r.why}</span> }, { title: 'Row', key: 'r', render: (_, r) => r.row }, { title: 'Paid', key: 'p', align: 'right', render: (_, r) => <Money value={r.paid} strong /> }]} />
         </Section>}
@@ -57,7 +57,7 @@ export function RemitRoster({ onSaved, onCancel }: { onSaved: (r: { id: string; 
           <DataTable opens={{ to: (r) => paths.record('member', r.member_id) }} rowKey={(r) => `${r.member_id}|${r.month}`} dataSource={read.other_amount} pagination={PAGE} scroll={{ x: 'max-content' }} cards={['Month', 'Paid', 'Contract']} columns={[{ title: 'Member', key: 'm', render: (_, r) => <b className="ss-keep">{r.member}</b> }, { title: 'Month', key: 'o', render: (_, r) => monthWords(r.month) }, { title: 'Contract', key: 'e', align: 'right', render: (_, r) => <Money value={r.expected} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, r) => <Money value={r.paid} strong /> }]} />
         </Section>}
       </div>}
-      <footer className="bl-rem-foot"><span>{read && read.open.length > 0 && `${count(read.open.length, 'row')} without a charge will wait on the remittance.`}</span><Button onClick={onCancel}>Cancel</Button><Button type="primary" loading={busy} disabled={!read || read.problems.length > 0} onClick={() => void save()}>Add roster</Button></footer>
+      <footer className="bl-rem-foot"><span>{read && read.open.length > 0 && `${count(read.open.length, 'row')} without a charge will stay on the remittance.`}</span><Button onClick={onCancel}>Cancel</Button><Button type="primary" loading={busy} disabled={!read || read.problems.length > 0} onClick={() => void save()}>Add roster</Button></footer>
     </>
   );
 }

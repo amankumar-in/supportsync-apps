@@ -17,7 +17,7 @@ import { errorText } from './Ask';
 import { NewDictation, useMyDictations } from './Dictations';
 import { Brief } from './Brief';
 import { Checks, ConsentFirst, openChecks, SpokenConsent } from './Checks';
-import { Invite } from './Invite';
+import { Invite, SendLinkAgain } from './Invite';
 import { GroupAttendance } from './GroupVisit';
 import { MemberLanguage } from './CallNumber';
 import { LiveVisit, MemberSafety, Notes } from './LiveVisit';
@@ -30,6 +30,7 @@ import { EnterByHand, lengthOf, RunningSession, StartSession } from './Session';
 import { getDraft, getVisit, isConsentStop, kindOf, logFallback, noteStatusLabel, setModality, startVisitNote, takeSeat, type DraftPassage, type NoteDraft as Draft, type Seat, type VisitView } from './api';
 import { useLocalMedia } from './devices';
 import { Precall } from './parts';
+import { LineCall } from './LineCall';
 import { sendLeftOver } from './sound';
 import { visitStrings } from './strings';
 import type { Tools } from './tools';
@@ -80,7 +81,7 @@ function Visit({ id }: { id: string }) {
     ...(v.can.host && v.place === 'phone' && v.status === 'not_started' ? [{ key: 'hand', label: 'Log phone visit', icon: <Icon name="edit" />, onClick: () => setAsk('byHand') }] : []), ...(v.can.host && (v.outcome || !ended) ? [{ key: 'outcome', label: v.outcome ? 'Change outcome' : 'Set outcome', icon: <Icon name="flag" />, onClick: () => setAsk('outcome') }] : []),
   ];
   const noteReady = status === 'ready' || status === 'making' || status === 'failed';
-  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered by hand'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
+  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered manually'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
 
   // The one next step of a visit that is over. A draft that waits brings its own.
   const next = !ended ? null : !v.outcome ? (v.can.host ? <Lead icon="flag" tone="warn" title="Set outcome" actions={<Button type="primary" onClick={() => setAsk('outcome')}>Set outcome</Button>}>The visit ended without an outcome.</Lead> : null)
@@ -119,11 +120,11 @@ function Visit({ id }: { id: string }) {
   return (
     <Page>{head}{hold}
       <Columns side={side}>
-        {v.late && v.place !== 'phone' && v.status === 'not_started' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<><Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
-        {video ? <Section title="Camera and audio"><Precall quiet media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
+        {video ? <Section title="Camera and audio"><Precall quiet backgrounds={v.settings.backgrounds} media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
-          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <Button type="primary" onClick={() => setAsk('start')}>{v.place === 'phone' ? 'Start phone visit' : 'Start session'}</Button>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
+          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <>{v.place === 'phone' && <Button type={v.line && v.line.mode !== 'off' ? 'default' : 'primary'} onClick={() => setAsk('start')}>Start phone visit</Button>}{v.place === 'phone' ? <LineCall primary v={v} set={set} onConsent={(again) => setFirst({ again })} /> : <Button type="primary" onClick={() => setAsk('start')}>Start session</Button>}</>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
         {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>Open member</Link>}><Brief memberId={v.member.id} /></Section>}
         {v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}
         {live && <Folds><Fold title="Visit log" summary={logSummary(v)}><VisitLog {...tools} /></Fold></Folds>}

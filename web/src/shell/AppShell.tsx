@@ -1,115 +1,57 @@
+import { choosePlace, usePlaces } from '../lib/sign-in';
+import { useUnsavedNotice } from '../lib/unsaved';
+import { lockScreen } from '../lib/lock';
+import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
-import { fromNow, initials } from '../lib/format';
-import { useRecent } from '../lib/recent';
+import { initials } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
+import { LockedPage } from './Locked';
 import '../modules';
-import { moduleRoutes } from '../modules/registry';
+import { moduleRoutes, areaOf } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
 import { HelpButton } from '../modules/help/Help';
 import { RecordForm } from '../platform/RecordForm';
 import { useRecord } from '../lib/records';
-import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { SupportBar } from '../modules/security/SupportAccess';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
-import { Nothing, Page } from '../ui/Page';
+import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { useAskAdmin } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
-import { useCalendarAlerts } from './CalendarAlerts';
+import { Bell } from './Bell';
+import { Viewers } from './Viewers';
+import { useLive, useServiceNotice } from '../lib/live';
+import { BulkBar } from './BulkBar';
+import { ServiceLines } from './Service';
+import { FavoriteLinks, Star } from './Favorites';
+import { GlobalSearch } from './Search';
 import '../styles/nav.css';
+import '../styles/supervision.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
 const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').then((m) => ({ default: m.ReportConcern })));
+const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.SearchPage })));
+const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m.BulkChangesPage })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
-
-interface Notice { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
-
-function GlobalSearch() {
-  const navigate = useNavigate();
-  const [text, setText] = useState('');
-  const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const recent = useRecent(undefined, open);
-  const ref = useRef<{ focus: () => void } | null>(null);
-  useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !['INPUT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName) && !(event.target as HTMLElement).isContentEditable)) {
-        event.preventDefault();
-        ref.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  const { data, isFetching } = useQuery({ queryKey: ['search', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/search?q=${encodeURIComponent(term)}`), enabled: term.length >= 2 });
-  // Before anything is typed: the records this person opened last.
-  const options = term.length >= 2 ? (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name as ReactNode })) }))
-    : !text && recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: <span className="fr-recent"><span>{r.name}</span><small>{r.label}</small></span> as ReactNode })) }] : [];
-  return (
-    <AutoComplete
-      className="ss-global-search"
-      value={text}
-      options={options}
-      onSearch={setText} onOpenChange={setOpen}
-      onSelect={(value: string) => { const [object, id] = value.split(':'); setText(''); navigate(`/o/${object}/${id}`); }}
-      notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
-      popupMatchSelectWidth={360}
-    >
-      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} />
-    </AutoComplete>
-  );
-}
-
-function Notifications() {
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const rowOpens = useRowOpens<Notice>();
-  const [open, setOpen] = useState(false);
-  const { data } = useQuery({ queryKey: ['notifications'], queryFn: () => api<{ items: Notice[]; unread: number }>('/api/notifications'), refetchInterval: 60_000 });
-  useCalendarAlerts(data?.items);
-  const markAll = async () => { await api('/api/notifications/read', { json: {} }); void client.invalidateQueries({ queryKey: ['notifications'] }); };
-  const openItem = async (item: Notice) => {
-    if (!item.read_at) { await api('/api/notifications/read', { json: { ids: [item.id] } }); void client.invalidateQueries({ queryKey: ['notifications'] }); }
-    if (item.link) { setOpen(false); navigate(item.link); }
-  };
-  const content = (
-    <div className="ss-notifications">
-      {!data?.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notifications" /> : (
-        <List
-          size="small" dataSource={data.items}
-          renderItem={(item) => (
-            <List.Item {...rowOpens(item, { run: (i) => void openItem(i), to: (i) => i.link })} className={item.read_at ? 'ss-opens' : 'ss-opens ss-notice-unread'}>
-              <List.Item.Meta title={item.title} description={<>{item.body && <div>{item.body}</div>}<Typography.Text type="secondary">{fromNow(item.created_at)}</Typography.Text></>} />
-            </List.Item>
-          )}
-        />
-      )}
-    </div>
-  );
-  return (
-    <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen} content={content}
-      title={<div className="ss-notifications-head"><span>Notifications</span>{data?.unread ? <Button type="link" size="small" icon={<Icon name="check" />} onClick={() => void markAll()}>Mark all read</Button> : null}</div>}>
-      <Badge dot={Boolean(data?.unread)} offset={[-9, 9]} className="ss-new-dot"><Button type="text" icon={<Icon name="bell" size={20} />} aria-label={`Notifications${data?.unread ? `, ${data.unread} unread` : ''}`} /></Badge>
-    </Popover>
-  );
-}
 
 /** An icon that leads somewhere: one link with a name, not a button inside a link. */
 function IconLink({ to, label, icon, on }: { to: string; label: string; icon: IconName; on: boolean }) {
@@ -118,7 +60,9 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
-  const { meta, can } = useMeta();
+  useUnsavedNotice();
+  const { meta, can } = useMeta(); const paper = can('feature.print');
+  useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -128,6 +72,16 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '.' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault(); showAssistant(true);
+      let tries = 0; const find = () => { const box = document.querySelector<HTMLTextAreaElement>('[aria-label="Message to the assistant"]'); if (box) box.focus(); else if (++tries < 40) setTimeout(find, 100); }; find();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Q opens a new task from any screen (Asana's quick add). A record on screen is linked to it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -178,9 +132,14 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   } : where.kind === 'settings' ? {
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: SETTINGS_SECTIONS.map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
-  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas };
+  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
+  // A star stands beside the title of every page that can be a favorite.
+  const starred = useMemo(() => new Set([...areas, ...adminGroups].flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!))), [areas, adminGroups]); const mark = useCallback((title: string) => <><Star title={title} pages={starred} /><Viewers /></>, [starred]); useLive(); const service = useServiceNotice();
 
-  const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
+  // The seven that are made all day stand in front; every other kind this person may add follows by area. One with a page of its own is started there.
+  const DAILY = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity']; const mayMake = meta.objects.filter((o) => can(`${o.key}.create`) && !o.kept && !o.hidden && !o.addOnly);
+  const make = (o: (typeof meta.objects)[number]) => ({ key: o.key, label: o.label, onClick: () => (o.route && !DAILY.includes(o.key) ? navigate(o.route) : setCreateObject(o.key)) });
+  const quickCreate = [...DAILY.flatMap((k) => mayMake.find((o) => o.key === k) ?? []).map(make), ...GROUPS.map((g) => ({ key: `g-${g.key}`, label: g.label, children: mayMake.filter((o) => o.group === g.key && !DAILY.includes(o.key) && !o.route).sort((a, b) => a.label.localeCompare(b.label)).map(make) })).filter((g) => g.children.length)];
 
   const signOut = async () => {
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
@@ -195,6 +154,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const mine = usePlaces();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
@@ -205,11 +165,13 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
+      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
     ],
   };
@@ -223,7 +185,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -235,11 +197,12 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
+          {!phone && where.kind === 'app' && shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
           {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
-          <Notifications />
+          <Bell />
           <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
           </Dropdown>
@@ -248,17 +211,25 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}
     >
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
+          <TitleMark value={mark}>
+          {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
+          <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
+          <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>{askAdmin}</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>{askAdmin}</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
-              {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
+              {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
+              <Route path="search" element={<SearchPage />} />
+              {can('data.bulk_edit') && <Route path="bulk-changes" element={<BulkChangesPage />} />}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />
             </Routes>}
           </Suspense>
           </RouteBoundary>
+          </TraineeMark>
+          </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
@@ -268,4 +239,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Frame>
   );
+}
+
+function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
+  return name ? <Watermark content={[name, 'Trainee']}>{children}</Watermark> : <>{children}</>;
 }

@@ -11,7 +11,7 @@ import { badRequest } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
-import { noMedications, sectionsFor, vitalsView } from './health-record.js';
+import { noMedications, noneReported, sectionsFor, vitalsView } from './health-record.js';
 import './transitions.js';
 import { clocksOf, eventDay, qualifies } from './tcs.js';
 import type { Clock } from './tcs-rules.js';
@@ -27,7 +27,8 @@ export async function icd10Status(_ctx: Ctx) {
 }
 export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
   if (q.trim().length < 2) return { results: [] };
-  return { results: await searchCodes(q, todayOf(ctx), Math.min(limit, 100)) };
+  const { hiddenCodes, DIAGNOSES } = await import('../billing/code-dates.js'); const hidden = await hiddenCodes(ctx.agency.id, DIAGNOSES);
+  return { results: (await searchCodes(q, todayOf(ctx), Math.min(limit, 100) + hidden.size)).filter((c) => !hidden.has(c.code)).slice(0, Math.min(limit, 100)) };
 }
 /** Looks a code up as of today: whether it exists, may be billed, and if not, why. */
 export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean; billable: boolean; description: string | null; problem: string | null }> {
@@ -48,7 +49,7 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     list('vital_sign', { field: 'taken_at', dir: 'desc' }, 60), list('immunization', { field: 'given_on', dir: 'desc' }), list('transition_event', { field: 'admit_date', dir: 'desc' }, 20),
     list('lab_result', { field: 'collected_on', dir: 'desc' }, 20), list('consent', { field: 'signed_on', dir: 'desc' }), list('form_response', { field: 'administered_on', dir: 'desc' }, 30), list('health_history', { field: 'happened_on', dir: 'desc' }),
   ]);
-  const [none, sections, readings] = await Promise.all([can('medication') ? noMedications(ctx, memberId) : null, sectionsFor(ctx, memberId), vitalsView(ctx, member, vitals)]);
+  const [asked, none, sections, readings] = await Promise.all([noneReported(ctx, memberId), can('medication') ? noMedications(ctx, memberId) : null, sectionsFor(ctx, memberId), vitalsView(ctx, member, vitals)]);
   const dob = toDay(member.date_of_birth); const nka = allergies.find((a) => a.no_known_allergies && a.status === 'active');
   const age = dob ? ageOn(dob, today) : null;
   const latest = vitals[0] ?? null;
@@ -60,7 +61,7 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))), stopped: medications.filter((m) => m.status === 'stopped'), none: medications.some((m) => ['active', 'on_hold'].includes(String(m.status))) ? null : none },
     allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: Boolean(nka), reviewed: nka ? { by: (nka.reviewed_by ?? nka.created_by ?? null) as string | null, on: nka.reviewed_on ? toDay(nka.reviewed_on) : dayIn(ctx.agency.timezone, new Date(nka.created_at as string)) } : null, recorded: allergies.length > 0 },
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals, ...readings }, sections,
-    immunizations, histories,
+    none: asked, immunizations, histories,
     transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
     labs: labs.filter((l) => !l.replaced_by_id),
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),
@@ -92,7 +93,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   const memberId = String(rec.member_id);
   for (const item of input.items) {
     if (item.action === 'new') {
-      if (!item.name?.trim()) throw badRequest('Name the new medication.');
+      if (!item.name?.trim()) throw badRequest('Enter the new medication’s name.');
       const created = await createRecord(ctx, 'medication', { member_id: memberId, name: item.name.trim(), dose: item.new_dose ?? item.dose ?? null, route: item.route ?? null, frequency: item.new_frequency ?? item.frequency ?? null, prescriber: item.prescriber ?? null, start_date: today, source: rec.transition_event_id ? 'discharge_summary' : 'member', last_verified_on: today, notes: item.note ?? null });
       item.medication_id = created.id;
     } else if (item.medication_id) {

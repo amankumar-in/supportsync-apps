@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
 import { useWayBack } from '../../../lib/way-back';
+import { OwnFields } from '../OwnFields';
 import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
@@ -24,13 +25,14 @@ import { tr, type Answers } from '../forms-eval';
 import { NewReferralDrawer } from '../referrals/NewReferral';
 import { LoadError, MemberLink, memberPath, useAsk, usePickLabel } from '../shared';
 import { useCorrections } from './Corrections';
-import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView, type SignatureCheck } from './data';
+import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView, type SignatureCheck, type NoteRow } from './data';
 import { AmendModal, ReferenceDrawer, SignDialog, VersionsDrawer } from './EditorParts';
 import { AttachAssessment, BillingModal, PrivacyModal } from './NoteDialogs';
 import { NewNote } from './NewNote';
 import { noteTone } from './NoteParts';
 import { fieldOf, noteDoc, partKey, templateHas } from './note-doc';
 import { NoteAmendments, NotePaperHead, NoteSignatures } from './NotePaper';
+import { AskSignature, useMemberSignature } from '../MemberSignature';
 import { CopiedText, SafetyPlan, Sharing } from './NoteRules';
 import { NoteBilling, NoteNext, NoteRest, type Problem } from './NoteSide';
 import { NoteSlot, NoteToolsContext, type Idea, type NoteTools } from './NoteSlots';
@@ -51,7 +53,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const { meta, can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const today = useToday(); const label = usePickLabel(); const ask = useAsk(); const kept = useKeptWords(); const settings = useClinicalSettings(); const aiOn = useAiButtons();
   const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
   const [core, setCore] = useState<Core | null>(null); const [asked, setAsked] = useState(false); const [plan, setPlan] = useState(false); const [ideas, setIdeas] = useState<Idea[]>([]); const [suggesting, setSuggesting] = useState(false); const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<'sign' | 'history' | 'refer' | 'reference' | 'billing' | 'privacy' | 'assessment' | 'amend' | null>(null); const shut = () => setOpen(null); const picker = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState<'sign' | 'history' | 'refer' | 'reference' | 'billing' | 'privacy' | 'assessment' | 'amend' | 'member-sign' | null>(null); const shut = () => setOpen(null); const picker = useRef<HTMLInputElement>(null);
   const template = view.template && view.note.template_form_id === note.template_form_id ? view.template.definition : null; const content = useMemo<Answers>(() => note.content ?? {}, [note.content]); const evaluation = useFormEvaluation(template ?? undefined, content, { today });
   const goals = useMemberGoals(note.member_id, Boolean(note.member_id)); const templates = useNoteTemplates(); const chart = useChart(edit && note.member_id ? note.member_id : undefined); const phrases = usePhraseKit(note.member_id, core); const corrections = useCorrections(note, () => { refresh(); reload(); }, view.can);
   const signature = useClinical<SignatureCheck>(['note-signature', id, view.note.updated_at], view.note.content_hash ? `/notes/${id}/signature` : null);
@@ -68,8 +70,9 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
     if (template) for (const e of evaluation?.errors ?? []) { const inWords = document.querySelector(`[data-part="${partKey(id, `content.${e.field}`)}"]`); add(e.message, () => (inWords ? toPart(core, partKey(id, `content.${e.field}`)) : focusFormField('note', e.field))); }
     const wrote = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
     if (!wrote && !(template && evaluation?.errors.length)) add('Narrative is required.', () => (template ? undefined : toPart(core, partKey(id, 'narrative'))));
+    if ([note.narrative, note.member_response, note.plan, ...Object.values(content)].some((v) => typeof v === 'string' && v.includes('***'))) add('Fill in or delete every *** in the text.', () => core?.commands.focus());
     const status = note.encounter_status ?? 'completed'; const minutes = Number(note.duration_minutes ?? 0); const span = note.start_time && note.end_time;
-    if (status === 'completed' && note.billable && !(minutes > 0) && !span) add('A billable service needs its time.', () => press('nt-time'));
+    if (status === 'completed' && note.billable && !(minutes > 0) && !span) add('A billable service needs start and end times.', () => press('nt-time'));
     // An attempt that reached no one can be billed as outreach; the server decides from the agency's outreach note types.
     if (!['completed', 'attempted'].includes(status) && note.billable === true) add('A visit that did not happen cannot be billed.', () => setOpen('billing'));
     if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) add('The contact was in person, but the place of service is telehealth.', () => press('nt-place'));
@@ -89,7 +92,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const comments = view.words.comments; const looks = { edit, template, evaluation, plan, comments: new Set(comments.map((c) => c.id)) };
   const page = noteDoc(note, view.words, looks, edit ? work.typedDoc : () => undefined); const shape = JSON.stringify([(page.content ?? []).map((n) => n.attrs), edit ? work.composed : page]); const value = useMemo(() => page, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openSign = useCallback(() => { setAsked(true); if (problems.length) { window.setTimeout(() => (see(document.querySelector('.pl-next')) as HTMLElement | null)?.focus({ preventScroll: true }), 0); return; } void save().then((ok) => { if (ok) setOpen('sign'); else void message.error('The note is not saved yet. See the notice over the page.'); }); }, [problems, save, message]);
+  const openSign = useCallback(() => { setAsked(true); if (problems.length) { window.setTimeout(() => (see(document.querySelector('.pl-next')) as HTMLElement | null)?.focus({ preventScroll: true }), 0); return; } void save().then((ok) => { if (ok) setOpen('sign'); else void message.error('The note isn’t saved yet. See the notice at the top of the page.'); }); }, [problems, save, message]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || !edit) return;
@@ -106,7 +109,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
     const go = async () => { if (await save(false, { template_form_id: templateId, ...(templateId ? {} : { content: null }) })) reload(); else message.error('The template could not be changed.'); };
     if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'Sections that the new template does not have are hidden.', okText: 'Change template', onOk: go }); else if (templateId && !template && work.textOf('narrative')) modal.confirm({ title: 'Change template?', content: 'Your narrative moves to the first section of the template.', okText: 'Change template', onOk: go }); else void go();
   };
-  const discard = async () => { const reason = await ask({ title: 'Delete draft', label: 'Reason', okText: 'Delete draft', required: true, intro: <p>The draft leaves your list. It stays in the audit trail with this reason.</p> }); if (!reason) return; try { work.forget(); await act('delete_draft_note', { note_id: id, reason }); message.success('Draft deleted'); refresh(); void navigate('/notes'); } catch (e) { message.error(errorText(e)); } };
+  const discard = async () => { const reason = await ask({ title: 'Delete draft', label: 'Reason', okText: 'Delete draft', required: true, intro: <p>The draft is removed from your list. It stays in the audit trail with this reason.</p> }); if (!reason) return; try { work.forget(); await act('delete_draft_note', { note_id: id, reason }); message.success('Draft deleted'); refresh(); void navigate('/notes'); } catch (e) { message.error(errorText(e)); } };
   const reopen = async () => { const reason = await ask({ title: 'Reopen note', label: 'Reason', okText: 'Reopen note', required: true }); if (!reason) return; try { await act('reopen_frozen_note', { note_id: id, reason }); message.success('Note reopened'); done(); } catch (e) { message.error(errorText(e)); } };
   const files = async (list: FileList | null) => {
     for (const file of list ?? []) try { const r = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: 'note', record_id: id, member_id: note.member_id, description: `Attached to note ${note.number}` }, () => undefined).done; const d = (r.results ?? [])[0] as { document?: { id: string; name: string }; message?: string } | undefined; if (!d?.document) throw new Error(d?.message ?? 'The file could not be saved.'); set({ attached: [...(attached.current ?? []), { object: 'document', id: d.document.id, label: d.document.name }] }); } catch (e) { message.error(errorText(e)); }
@@ -120,7 +123,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const ticked = () => (note.goal_links ?? []).map((l) => ({ goal_id: l.goal_id, progress_note: l.progress_note ?? null, status: l.status ?? null, progress_pct: l.progress_pct ?? null }));
   const suggest = async () => { setSuggesting(true); try { const r = await act<{ steps: Array<Omit<Idea, 'key'>> }>('suggest_next_steps', { record_id: id, field: 'next_steps', label: 'Next steps', words: (note.next_steps ?? []).map((s) => s.text).join('\n') || null, around: around(), goals: ticked() }); if (r.steps.length) setIdeas(r.steps.map((s) => ({ ...s, key: crypto.randomUUID() }))); else void message.info('No next steps to suggest from this note.'); } catch (e) { message.error(errorText(e)); } finally { setSuggesting(false); } };
   const take = (list: Idea[]) => { set({ next_steps: [...(note.next_steps ?? []), ...list.map((s) => ({ id: crypto.randomUUID(), text: s.text, kind: 'staff' as const, assignee_id: note.author_id, due_date: null }))] }); setIdeas((was) => was.filter((x) => !list.includes(x))); };
-  const cards: NoteCard[] = ideas.map((s) => ({ key: s.key, part: 'Next steps', node: <><header><Icon name="ai" /><b>Suggested by AI</b><span>Next steps</span></header><p>{s.from === 'goal' ? 'Follows from a care plan goal.' : 'Follows from what you wrote.'}</p><p className="dc-quote">“{s.source}” {s.from === 'goal' ? 'Care plan' : 'This note'}</p><div className="dc-do"><Button size="small" onClick={() => take([s])}>Accept</Button><Button size="small" type="text" onClick={() => setIdeas((was) => was.filter((x) => x !== s))}>Reject</Button></div></> }));
+  const cards: NoteCard[] = ideas.map((s) => ({ key: s.key, part: 'Next steps', node: <><header><Icon name="ai" /><b>Suggested by AI</b><span>Next steps</span></header><p>{s.from === 'goal' ? 'From a care plan goal' : 'From your note'}</p><p className="dc-quote">“{s.source}” {s.from === 'goal' ? 'Care plan' : 'This note'}</p><div className="dc-do"><Button size="small" onClick={() => take([s])}>Accept</Button><Button size="small" type="text" onClick={() => setIdeas((was) => was.filter((x) => x !== s))}>Reject</Button></div></> }));
   const bar = ideas.length > 0 ? <div className="dc-count pl-bar"><Icon name="ai" /><b>{ideas.length === 1 ? '1 suggestion' : `${ideas.length} suggestions`}</b><span className="pl-bar-from">for the next steps</span><span className="dc-do"><Button size="small" type="text" onClick={() => setIdeas([])}>Reject all</Button><Button size="small" onClick={() => take(ideas)}>Accept all</Button></span></div> : null;
 
   // Facts from the chart go into the text with the day they were read. They are ordinary words from then on.
@@ -146,16 +149,17 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const situations: Array<Situation | null | false | undefined | ''> = [
     failed && { tone: 'warn', title: 'Your last changes are not saved', why: `${(saving.error ?? 'Check your connection').replace(/\.$/, '')}. Your words are still on this page.`, action: <Button size="small" onClick={retry}>{saving.state === 'conflict' ? 'Show saved version' : 'Try again'}</Button> },
     signature.data?.signed && signature.data.intact === false && { tone: 'bad', title: 'This note differs from its signed copy', why: 'Tell your privacy officer. The audit trail shows what changed.' },
-    draft && note.returned_at && note.return_comment && { tone: 'warn', title: `Returned ${formatDateTime(note.returned_at)}`, why: note.return_comment }, corrections.situation, frozen && { tone: 'warn', title: 'This note is frozen', why: frozen.message, action: frozen.canReopen ? <Button size="small" onClick={() => void reopen()}>Reopen</Button> : undefined }, mayEdit && others, mayEdit || !draft || frozen ? null : { tone: 'info', title: 'You can read this draft', why: 'Your role cannot change it.' },
+    draft && note.returned_at && note.return_comment && { tone: 'warn', title: `Returned ${formatDateTime(note.returned_at)}`, why: note.return_comment }, corrections.situation, frozen && { tone: 'warn', title: 'This note is locked', why: frozen.message, action: frozen.canReopen ? <Button size="small" onClick={() => void reopen()}>Reopen</Button> : undefined }, mayEdit && others, mayEdit || !draft || frozen ? null : { tone: 'info', title: 'You can read this draft', why: 'Your role cannot change it.' },
   ];
   const lock = note.status === 'pending_cosign' ? 'Locked when the author signed it.' : ['signed', 'amended'].includes(note.status) ? `Locked when it was signed on ${formatDateTime(note.signed_at)}. Changes are added below the note.` : null; const title = label('note_type', note.type) || 'Note';
   const signTip = stopped ?? (failed ? 'Save the note first' : !view.can.sign ? 'Only the author can sign this note' : !can('notes.sign') && !cosign.required ? 'Your role cannot sign notes' : undefined);
   const sensitive = useSensitiveTags('note', { id, memberId: note.member_id, tags: (note as { sensitive_tags?: string[] | null }).sensitive_tags }, !draft);
+  const signatureOf = useMemberSignature('note', id, !draft && Boolean(note.member_id));
   const actions = (
     <>
       {sensitive.dialog}<MoreActions items={[
-        ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), { key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }, ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
-        ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
+        ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }] : []), ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
+        ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...(signatureOf.mayAsk ? [{ key: 'member-sign', label: 'Ask for member signature', onClick: () => setOpen('member-sign') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
       ]}>{draft ? <Button onClick={() => setOpen('reference')}>Reference</Button> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {draft ? (mayEdit || view.can.sign) && <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}
@@ -177,9 +181,9 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
           parts={{ slot: [NoteSlot, phrases.extension], mine: (key) => edit && !work.isTheirs(fieldOf(key)), brought: work.start, ready: setCore, insert: inserts }}
           comments={comments.map((x) => ({ id: x.id, by: x.by, at: formatDateTime(x.at), text: x.words, mayResolve: x.mayResolve, replies: x.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) }))} onReply={async (cid, words) => { await act('comment_on_document', { ...root, words, reply_to: cid }); refresh(); }} onResolve={async (cid) => { await act('resolve_comment', { ...root, id: cid }); refresh(); }}
           onComment={comment ? async (words, quote, _id, part) => { try { if (edit) await save(); await act('comment_on_document', { ...root, words, quote, part: { object: 'note', id, field: fieldOf(part!.key), doc: part!.doc } }); refresh(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
-          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} /><NoteAmendments list={note.amendments} /></div>}
+          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
           about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} /><SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
-          rest={<><Sharing view={view} onDone={done} /><NoteRest view={view} note={note} edit={edit} assistant={written.filter((f) => HEADER_LABELS[f])} formatName={formatName} onFormat={formatPick} onRestrict={edit && can('phi.sensitive') ? () => setOpen('privacy') : undefined} /></>}
+          rest={<><Sharing view={view} onDone={done} /><OwnFields object="note" record={note} onSave={edit ? (patch) => set(patch as Partial<NoteRow>) : undefined} /><NoteRest view={view} note={note} edit={edit} assistant={written.filter((f) => HEADER_LABELS[f])} formatName={formatName} onFormat={formatPick} onRestrict={edit && can('phi.sensitive') ? () => setOpen('privacy') : undefined} /></>}
         />
       </NoteToolsContext>
       {phrases.list}{corrections.dialog}
@@ -189,6 +193,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
       <VersionsDrawer noteId={id} open={open === 'history'} onClose={shut} canRestore={edit} template={template} onRestored={done} />
       {note.member_id && <ReferenceDrawer open={open === 'reference'} onClose={shut} memberId={note.member_id} noteId={id} />}
       {open === 'billing' && <BillingModal view={view} note={note} set={set} onClose={shut} />}{open === 'privacy' && <PrivacyModal note={note} set={set} onClose={shut} />}{open === 'assessment' && <AttachAssessment note={note} onPick={(a) => set({ attached: [...(note.attached ?? []), a] })} onClose={shut} />}
+      {open === 'member-sign' && <AskSignature object="note" recordId={id} signers={signatureOf.state?.signers ?? []} onClose={shut} />}
       <AmendModal open={open === 'amend'} onClose={shut} note={note} onDone={done} />
     </div>
   );

@@ -40,10 +40,10 @@ export function PrivacySignals() {
     <>
       <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_review', label: 'To review' }, { value: 'all', label: 'All' }]} /></div>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The signals could not be loaded. Try again." />}
-      {q.data?.country_known === false && <Alert type="warning" showIcon className="ss-gap-bottom" title="Country not available" description="The country of a sign-in is not passed on to SupportSync, so a sign-in from a new country is not noticed." />}
+      {q.data?.country_known === false && <Alert type="warning" showIcon className="ss-gap-bottom" title="Country not available" description="SupportSync doesn’t receive the sign-in country, so sign-ins from a new country aren’t flagged." />}
       <DataTable<Signal> rowKey="id" loading={q.isLoading} dataSource={q.data?.signals ?? []} cards={['title', 'user']} opens={{ run: (s) => setPicked(s) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No signals' }} columns={[
         { title: 'Signal', key: 'title', render: (_, s) => <strong>{s.title}</strong> }, { title: 'Staff', key: 'user', render: (_, s) => s.user_name },
-        { title: 'What was noticed', key: 'facts', render: (_, s) => s.facts.map((f) => `${f.name}: ${f.value}`).join('. ') }, { title: 'Last noticed', key: 'last', render: (_, s) => formatDateTime(s.last_at) },
+        { title: 'Activity', key: 'facts', render: (_, s) => s.facts.map((f) => `${f.name}: ${f.value}`).join('. ') }, { title: 'Last detected', key: 'last', render: (_, s) => formatDateTime(s.last_at) },
         { title: 'Review', key: 'review', render: (_, s) => { const o = s.outcome ? OUTCOME[s.outcome] : null; return o ? <Tag color={o[1]}>{o[0]}</Tag> : 'To review'; } },
       ]} />
       {picked && <Modal open title={picked.title} okText={open ? 'Save review' : 'Close'} okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={close} width={560} destroyOnHidden cancelButtonProps={{ hidden: !open }}>
@@ -51,7 +51,7 @@ export function PrivacySignals() {
         <dl className="sec-facts">
           <dt>Staff</dt><dd>{picked.user_name}</dd>
           {picked.facts.map((f) => [<dt key={f.name}>{f.name}</dt>, <dd key={`${f.name}-value`}>{f.value}</dd>])}
-          <dt>First noticed</dt><dd>{formatDateTime(picked.first_at)}</dd><dt>Last noticed</dt><dd>{formatDateTime(picked.last_at)}</dd>
+          <dt>First detected</dt><dd>{formatDateTime(picked.first_at)}</dd><dt>Last detected</dt><dd>{formatDateTime(picked.last_at)}</dd>
           {picked.reviewed_at && <><dt>Review</dt><dd>{picked.outcome ? OUTCOME[picked.outcome]?.[0] : ''}, {picked.reviewed_by_name}, {formatDateTime(picked.reviewed_at)}. {picked.note}</dd></>}
           {picked.incident_id && <><dt>Incident</dt><dd><Link to={`/o/privacy_incident/${picked.incident_id}`}>{picked.incident_number}</Link></dd></>}
         </dl>

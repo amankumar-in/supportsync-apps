@@ -57,15 +57,15 @@ function GroupPanel({ group: g, onClose }: { group: RejectionGroup; onClose: () 
     <Drawer open size={960} rootClassName="bl-phone-drawer" onClose={close} title={results ? `${count(results.filter((r) => r.ok).length, 'claim')} corrected` : `${count(g.claims.length, 'rejected claim')}`}
       footer={<div className="bl-dialog-foot"><span />{results ? <><Button onClick={onClose}>Close</Button>{passed.length > 0 && can('billing.submit') && <Button type="primary" loading={busy} onClick={() => void approve()}>Approve {count(passed.length, 'claim')}</Button>}</> : <><Button onClick={close}>Cancel</Button>{canCorrect && <Button type="primary" loading={busy} disabled={!chosen.length} onClick={() => void run()}>{g.field ? 'Correct' : 'Return'} {count(chosen.length, 'claim')}{g.field ? '' : ' to draft'}</Button>}</>}</div>}>
       {results ? (
-        <DataTable<Result> scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={results} opens={{ to: (r) => paths.claim(r.id) }} cards={['Result', 'What is left']} columns={[
-          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Result', key: 'r', render: (_, r) => (r.ok ? 'Ready to approve' : <Status tone="bad">Needs work</Status>) }, { title: 'What is left', key: 'm', render: (_, r) => (r.ok ? (r.warnings ? count(r.warnings, 'warning') : 'Nothing') : r.message) },
+        <DataTable<Result> scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={results} opens={{ to: (r) => paths.claim(r.id) }} cards={['Result', 'Remaining']} columns={[
+          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Result', key: 'r', render: (_, r) => (r.ok ? 'Ready to approve' : <Status tone="bad">Needs work</Status>) }, { title: 'Remaining', key: 'm', render: (_, r) => (r.ok ? (r.warnings ? count(r.warnings, 'warning') : 'Nothing') : r.message) },
         ]} />
       ) : (
         <div className="bl-stack">
           <Notice of={g.reasons.map((r, i) => ({ tone: 'bad' as const, title: r.text, why: i === 0 ? `${g.payer}. ${g.record ? 'Correct the record first, then return the claims to draft.' : g.field ? 'The value you enter goes on the charges the payer named.' : each ? 'The value differs by member. Correct each record first, then return the claims to draft.' : 'The payer named no field. Return the claims to draft to correct them.'}` : undefined, details: r.detail || undefined, action: i === 0 && g.record ? <Link className={small} to={placeOf(g.record.object, g.record.id, g.record.field)}>{placeName(g.record.object)}</Link> : undefined }))} />
           {canCorrect && <Form form={form} layout="vertical" className="bl-two-fields">
             {g.field && <Form.Item name="value" label={g.field.label} rules={[required(g.field.label)]}>{g.field.key === 'place_of_service' ? <PicklistInput picklist="place_of_service" /> : <Input maxLength={10} />}</Form.Item>}
-            <ReasonField label="What was wrong" />
+            <ReasonField label="Rejection reason" />
           </Form>}
           <FormError>{error}</FormError>
           <DataTable<Rejected> scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={{ pageSize: 50, hideOnSinglePage: true }} dataSource={g.claims} opens={{ to: (c) => paths.claim(c.id) }} cards={['Member', 'Amount', 'Filing deadline', 'Last sent']}

@@ -37,15 +37,15 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
           { title: 'In the plan’s file', key: 'p', render: (_, r) => (r.fresh ? <><strong>{word('status', r.proposal.status)}</strong>{r.proposal.plan_reference ? ` · ${r.proposal.plan_reference}` : ''}<div><Typography.Text type="secondary">{r.proposal.start_date ? formatDate(r.proposal.start_date) : 'No start date'} to {r.proposal.end_date ? formatDate(r.proposal.end_date) : 'no end date'}</Typography.Text></div></>
             : <>{r.changed.map((k) => <div key={k}>{NAME[k]}: <Typography.Text delete type="secondary">{word(k, r.now![k])}</Typography.Text> <strong>{word(k, r.proposal[k])}</strong></div>)}</>) },
           { title: 'Type', key: 't', render: (_, r) => <>{option('auth_type', r.type)?.label ?? ''}{!r.fresh && <> <Status tone="warn">Differs from {r.number}</Status></>}</> },
-          { title: 'Plan', dataIndex: 'payer' }, { title: 'File', key: 'f', render: (_, r) => <><Link to={`/exchange?tab=receive&file=${r.proposal.file_id}`}>{r.proposal.file}</Link>, row {r.proposal.row}</> },
+          { title: 'Plan', dataIndex: 'payer' }, { title: 'File', key: 'f', render: (_, r) => <><Link to={`/exchange/files/${r.proposal.file_id}`}>{r.proposal.file}</Link>, row {r.proposal.row}</> },
           ...(q.data?.may_edit ? [{ title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_: unknown, r: Proposed) => <Button size="small" onClick={() => { form.resetFields(); setWrong(r); }}>Dismiss</Button> }] : []),
         ]} />
       <Modal open={confirming} title={`Confirm ${picked.length} ${picked.length === 1 ? 'authorization' : 'authorizations'}`} okText="Confirm" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setConfirming(false)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void confirm(v as { decision_on?: string })}>
-          {noDate ? <Form.Item name="decision_on" label="Date of the plan’s decision" extra="The file does not give it. Assessment and care plan deadlines count from this date."><DateInput /></Form.Item> : <p>What the plan’s file says becomes the agency’s record.</p>}
+          {noDate ? <Form.Item name="decision_on" label="Date of the plan’s decision" extra="The file does not give it. Assessment and care plan deadlines count from this date."><DateInput /></Form.Item> : <p>Confirming saves the plan file’s details to the agency’s record.</p>}
         </Form>
       </Modal>
-      <Modal open={Boolean(wrong)} title="Dismiss what the file says" okText="Dismiss" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setWrong(null)} destroyOnHidden>
+      <Modal open={Boolean(wrong)} title="Dismiss the file entry" okText="Dismiss" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setWrong(null)} destroyOnHidden>
         {wrong && <p>{wrong.member}, {wrong.payer}. {wrong.fresh ? 'The authorization is canceled.' : `${wrong.number} stays as it is.`}</p>}
         <Form form={form} layout="vertical" onFinish={(v) => void dismiss(v as { reason: string })}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>

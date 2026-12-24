@@ -11,7 +11,7 @@ import { aiSettings } from './settings.js';
 import { closedToAi, generate, readerOf, type Material } from './generate.js';
 
 type Row = Record<string, any>;
-export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'task';
+export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template' | 'task' | 'billing' | 'month';
 export { ownWords };
 
 export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
@@ -30,15 +30,44 @@ export async function planOf(ctx: Ctx, memberId: unknown, ticked: TickedGoal[] =
   return goals.map((g) => { const t = ticked.find((x) => x.goal_id === g.id); return { goal: g.goal, area: g.domain, status: g.status, progress_percent: g.progress_pct, target_date: g.target_date, objectives: Array.isArray(g.objectives) ? (g.objectives as unknown[]).map((o) => (typeof o === 'string' ? o : (o as Row)?.text ?? (o as Row)?.label ?? o)) : [], open_actions: actions.filter((a) => a.goal_id === g.id).map(({ goal_id: _g, ...a }) => a), ...(t ? { ticked_on_this_note: true, progress_written_on_this_note: t.progress_note ?? null } : {}) }; });
 }
 
+/** What each billing field is for. A field that is not named here gets no text: the AI never writes an amount, a code, a payer or a status. */
+const BILLING: Record<string, string> = {
+  write_off_note: 'Write the note to the person who approves a write-off: what was tried and why it stops here. One to four sentences.', payer_reason: 'Write the reason given to a payer for returning an overpayment: what was paid too much and how it was found. One to four neutral sentences.',
+  item_note: 'Write a note on a claim follow-up item: who was reached, what they said, the reference number and what comes next. One to four sentences in the past tense.', amendment: 'Write to the author of a signed note what billing found missing or unclear in it, so that they can amend it if it is true. Never tell them what to write. One to three sentences.',
+};
+const amount = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const PARTS = [['delivered_amount', 'Services delivered'], ['billed', 'Billed'], ['paid', 'Paid'], ['contractual', 'Contractual adjustments'], ['other', 'Other adjustments'], ['written_off', 'Written off'], ['outstanding', 'Outstanding at the end of the month']] as const;
+/** The month beside the one before, worked out here: the AI only puts it into words. Totals of the agency and of each payer, with no program and no member. */
+export async function monthChanges(ctx: Ctx, period: string): Promise<Row> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw badRequest('Choose the month first.'); const { monthFigures } = await import('../billing/month-figures.js'); const [y, m] = period.split('-').map(Number); const before = m === 1 ? `${y! - 1}-12` : `${y}-${String(m! - 1).padStart(2, '0')}`;
+  const here = await monthFigures(ctx, period); const was = await monthFigures(ctx, before); type Rows = typeof here.totals; const sum = (rows: Rows, k: (typeof PARTS)[number][0]) => Math.round(rows.reduce((s, r) => s + Number(r[k] ?? 0), 0) * 100) / 100;
+  const line = (what: string, a: number, b: number) => ({ what, this_month: amount(a), month_before: amount(b), change: a === b ? 'the same' : `${amount(Math.abs(a - b))} ${a > b ? 'more' : 'less'}` });
+  const payers = [...new Set([...here.totals, ...was.totals].map((r) => r.payer))].flatMap((p) => (['billed', 'paid'] as const).map((k) => ({ payer: p, k, a: sum(here.totals.filter((r) => r.payer === p), k), b: sum(was.totals.filter((r) => r.payer === p), k) }))).filter((x) => x.a !== x.b).sort((x, z) => Math.abs(z.a - z.b) - Math.abs(x.a - x.b)).slice(0, 6);
+  return { month: period, month_before: before, totals: PARTS.map(([k, what]) => line(what, sum(here.totals, k), sum(was.totals, k))), largest_changes_by_payer: payers.map((x) => ({ payer: x.payer, ...line(x.k === 'paid' ? 'Paid' : 'Billed', x.a, x.b) })), services_not_billed: { this_month: here.unbilled.count, amount: amount(here.unbilled.amount), month_before: was.unbilled.count } };
+}
+
 interface Input { goals?: TickedGoal[] | null; place: Place; record_id?: string | null; member_id?: string | null; field: string; label: string; words: string; around: Record<string, string> }
 /** What each place gives the AI, and what it asks for. Read with the person's own access. */
 async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string }> {
   const need = (p: string) => { if (!ctx.can(p)) throw forbidden(); };
+  // Reusable wording is about no member: only the person's own words go, and the merge fields come back as they were.
+  if (i.place === 'template') {
+    need('conversation.edit'); if (!i.words) throw fieldError('words', 'Write or say a few words first.');
+    return { m: { pronouns: true, data: { agency: ctx.agency.name, words_of_the_staff_member: i.words, kind_of_message: i.around } }, ask: 'Write reusable message wording in plain language from the staff member’s words, in the language of those words, warm and direct, at most five short sentences. Keep every {{field}} exactly as written and add none. No health details, no advertising, promise nothing that the words do not say.' };
+  }
   if (i.place === 'note') {
     need('note.edit'); const n = await getRecord(ctx, 'note', i.record_id!); if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const { member, pronouns } = await memberFor(ctx, n.member_id); const plan = await planOf(ctx, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[]));
     return { m: { pronouns, data: { member, note: { type: (n._labels as Row)?.type ?? n.type, service_date: n.service_date, contact_method: (n._labels as Row)?.contact_method ?? n.contact_method, participants: n.participants, duration_minutes: n.duration_minutes }, care_plan: plan, other_sections_of_this_note: i.around, words_of_the_staff_member: i.words } }, ask: `Write the section "${i.label}" of a service note. Use care_plan to name goals, objectives and open actions correctly and to say what comes next. Goals ticked on this note come first. Never say that something in the plan was done or discussed unless the staff member’s words or another section say so. ${i.words ? 'Turn the staff member’s own words into clear sentences and keep every fact in them.' : 'They wrote no words for it. Draw it only from the other sections of this note.'} Write only what belongs in this section, from the staff member's side. Name the member by first name. What happened is in the past tense and in simple sentences. ${/plan|next/i.test(i.label) ? 'This section says what will be done next: who does what, and by when if a date is given. ' : ''} If the note says nothing for this section, return an empty text.` };
   }
   if (i.place === 'form') { const { member, pronouns } = await memberFor(ctx, i.member_id); if (!i.words) throw fieldError('words', 'Write or say a few words first.'); return { m: { pronouns, data: { member, words_of_the_staff_member: i.words, other_answers: i.around } }, ask: `Write the answer to "${i.label}" on a form, from the staff member's own words. Keep every fact in them.` }; }
+  // Comments on a referral that was sent: what happened, for whoever follows it up. The person's own words are all it knows.
+  if (i.place === 'referral' && i.field !== 'reason') { need('referral_out.edit'); if (!i.words) throw fieldError('words', 'Write or say a few words first.'); return { m: { pronouns: false, data: { words_of_the_staff_member: i.words, referral: i.around } }, ask: 'Write a short comment for the record of an outgoing referral, from the staff member’s own words: what was done or said, by whom and when if the words say so. One to three sentences in the past tense.' }; }
+  if (i.place === 'billing') {
+    need('service_line.view'); if (!i.words) throw fieldError('words', 'Write or say a few words first.');
+    const about = BILLING[i.field]; if (!about) throw badRequest('This field has no help from the AI.');
+    return { m: { pronouns: false, data: { words_of_the_staff_member: i.words, item: i.around } }, ask: `${about} Write it from the staff member’s own words and keep every fact in them. Amounts, codes, dates and payer names stand exactly as given. Do not judge whether the payer is right, promise nothing, and name no member.` };
+  }
+  if (i.place === 'month') { need('billing.close_period'); return { m: { pronouns: true, data: { ...(await monthChanges(ctx, i.around.period ?? '')), ...(i.words ? { words_of_the_staff_member: i.words } : {}) } }, ask: 'Write the comment that goes with a closed billing month, for the person who reads the packet: what changed against the month before, the largest changes first, in two to five sentences. Say more or less, never why, unless the staff member’s words say why. Amounts stand exactly as given. Work out no new number.' }; }
   if (i.place === 'referral') {
     need('referral_out.create'); if (!i.member_id) throw badRequest('Choose the member first.'); const { member, pronouns } = await memberFor(ctx, i.member_id); const notes = await notesOf(ctx, i.member_id, { limit: 4 });
     const goals = await planOf(ctx, i.member_id);
@@ -66,7 +95,7 @@ const LONG = 8000;
 defineAction({
   name: 'write_with_ai', title: 'Write with AI', effect: 'read', permission: [], description: 'Writes one long text field from the person’s own words and what the record holds. Nothing is saved.',
   input: z.object({
-    place: z.enum(['note', 'form', 'referral', 'message', 'compliance', 'letter', 'task']).describe('Where the field is.'), record_id: z.uuid().nullish().describe('The record that is open.'), member_id: z.uuid().nullish().describe('The member it is about.'),
+    place: z.enum(['note', 'form', 'referral', 'message', 'compliance', 'letter', 'template', 'task', 'billing', 'month']).describe('Where the field is.'), record_id: z.uuid().nullish().describe('The record that is open.'), member_id: z.uuid().nullish().describe('The member it is about.'),
     field: z.string().max(120).describe('Key of the field.'), label: z.string().max(200).describe('Name of the field on the screen.'), words: z.string().max(LONG, 'This is too long to rewrite. Use at most 8,000 characters.').describe('What the person typed or said.'), goals: z.array(z.object({ goal_id: z.uuid(), progress_note: z.string().max(4000).nullish(), status: z.string().max(60).nullish(), progress_pct: z.number().nullish() })).max(30).nullish().describe('Care plan goals ticked on the note, as they stand on the screen.'), around: z.record(z.string().max(120), z.string().max(LONG)).nullish().describe('Other fields on the screen as they stand.'),
     how: z.enum(['write', 'shorter', 'again']).describe('Write it, write it shorter, or write it another way.'), before: z.string().max(LONG).nullish().describe('The text it wrote before.'),
   }),

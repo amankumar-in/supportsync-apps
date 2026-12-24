@@ -134,12 +134,12 @@ export function useAfterSend(onTakenBack?: (threadId: string) => void) {
       message.destroy(`sent-${id}`);
       try {
         const r = await act<{ threadId: string; content: Words & { attachments?: Attachment[] } }>('take_back_message', { message_id: id }); const { attachments, ...rest } = r.content;
-        await act('save_message_draft', { thread_id: r.threadId, content: { ...rest, files: attachments ?? [] } }); await refresh(); void message.success('Taken back. The words are in your draft.'); onTakenBack?.(r.threadId);
+        await act('save_message_draft', { thread_id: r.threadId, content: { ...rest, files: attachments ?? [] } }); await refresh(); void message.success('Send canceled. Your message is back in the draft.'); onTakenBack?.(r.threadId);
       } catch (e) { void message.error(errorText(e)); }
     };
     return (r: SendResult, channel: Channel) => {
       const id = r.message?.id; const seconds = r.undoUntil ? Math.max(1, Math.round((new Date(r.undoUntil).getTime() - Date.now()) / 1000)) : 0;
-      if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}.${r.reasons[0] ? ` ${r.reasons[0]}` : ''}` : r.reasons[0] });
+      if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will be sent at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}.${r.reasons[0] ? ` ${r.reasons[0]}` : ''}` : r.reasons[0] });
       else if (id && seconds) void message.open({ key: `sent-${id}`, type: 'success', duration: Math.min(30, seconds), content: <>{r.simulated ? 'Simulated · Nothing sent' : 'Sent'}<Button type="link" size="small" onClick={() => void undo(id)}>Undo</Button></> });
       else void message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
       if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
@@ -156,7 +156,7 @@ export function SecureFields({ value, onChange }: { value: NonNullable<SecureCho
       <Select aria-label="Link ends after" value={value.days} onChange={(days) => onChange({ ...value, days })} popupMatchSelectWidth={false} options={[1, 7, 30, 90].map((d) => ({ value: d, label: d === 1 ? 'Ends in 1 day' : `Ends in ${d} days` }))} />
       <Input aria-label="Password for the reader" placeholder="Password for the reader" value={value.password} maxLength={100} autoComplete="off" onChange={(e) => onChange({ ...value, password: e.target.value })} />
       <Button type="link" size="small" onClick={() => onChange(null)}>Not secure</Button>
-      <p>The email only carries a link. Tell the reader the password by phone.</p>
+      <p>The email contains only a link. Tell the reader the password by phone.</p>
     </div>
   );
 }

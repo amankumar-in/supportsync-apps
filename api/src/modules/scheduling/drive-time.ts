@@ -36,6 +36,21 @@ export async function pointOf(agencyId: string, address: string, fetchImpl: Fetc
   return point;
 }
 
+export interface Suggested { street: string; city: string; state: string; zip: string }
+/** Whole street addresses that match what is being typed, nearest match first. Empty when no address finder is set or it does not answer: the person types on. */
+export async function suggestAddresses(typed: string, fetchImpl: Fetch = fetch): Promise<Suggested[]> {
+  const words = typed.trim(); if (!base(process.env.GEOCODE_URL) || words.length < 5 || !/\d/.test(words) || !/[a-z]{2}/i.test(words)) return [];
+  const params = new URLSearchParams({ q: words, format: 'jsonv2', limit: '6', countrycodes: 'us', addressdetails: '1', layer: 'address' });
+  const res = await fetchImpl(`${base(process.env.GEOCODE_URL)}/search?${params}`, { signal: AbortSignal.timeout(3000), headers: { Accept: 'application/json' } }).catch(() => null);
+  if (!res?.ok) return [];
+  const hits = (await res.json().catch(() => [])) as Array<{ address?: Record<string, string> }>;
+  const found = (Array.isArray(hits) ? hits : []).flatMap(({ address: a }) => {
+    const city = a?.city ?? a?.town ?? a?.village ?? a?.hamlet; const state = /^US-([A-Z]{2})$/.exec(a?.['ISO3166-2-lvl4'] ?? '')?.[1];
+    return a?.house_number && a.road && city && state ? [{ street: `${a.house_number} ${a.road}`, city, state, zip: a.postcode?.slice(0, 5) ?? '' }] : [];
+  });
+  return [...new Map(found.map((x) => [`${x.street}|${x.zip}`.toLowerCase(), x])).values()].slice(0, 5);
+}
+
 export interface Leg { minutes: number; miles: number }
 /** The drive from each address to the next. A leg is null when an end has no address or cannot be placed. */
 export async function driveLegs(agencyId: string, addresses: Array<string | null>, fetchImpl: Fetch = fetch): Promise<Array<Leg | null>> {
@@ -52,25 +67,4 @@ export async function driveLegs(agencyId: string, addresses: Array<string | null
     legs.push(route ? { minutes: Math.max(1, Math.round(route.duration / 60)), miles: Math.round(route.distance / 160.9344) / 10 } : null);
   }
   return legs;
-}
-
-// Address suggestions while typing (SCRM-166), from the same address finder. Only the typed address is sent: no name, no record.
-export interface Suggestion { label: string; street: string; city: string; state: string; zip: string }
-export const addressFinderConnected = () => Boolean(base(process.env.GEOCODE_URL));
-type Found = { address?: Record<string, string | undefined> };
-export async function suggestAddresses(typed: string, fetchImpl: Fetch = fetch): Promise<Suggestion[]> {
-  const params = new URLSearchParams({ q: typed, format: 'jsonv2', addressdetails: '1', limit: '5', countrycodes: 'us' });
-  const res = await fetchImpl(`${base(process.env.GEOCODE_URL)}/search?${params}`, { signal: AbortSignal.timeout(6000), headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`The address finder answered ${res.status}`);
-  const out: Suggestion[] = [];
-  for (const { address: a } of (await res.json()) as Found[]) {
-    const street = [a?.house_number, a?.road].filter(Boolean).join(' ');
-    const city = a?.city ?? a?.town ?? a?.village ?? a?.hamlet ?? '';
-    const state = a?.['ISO3166-2-lvl4']?.split('-')[1] ?? '';
-    if (!a?.house_number || !street || !city) continue;
-    const zip = /^\d{5}/.exec(a.postcode ?? '')?.[0] ?? '';
-    const label = `${street}, ${city}, ${[state, zip].filter(Boolean).join(' ')}`;
-    if (!out.some((s) => s.label === label)) out.push({ label, street, city, state, zip });
-  }
-  return out;
 }

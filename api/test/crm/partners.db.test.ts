@@ -102,7 +102,7 @@ describe.skipIf(!url)('partners, stages and scores', () => {
   it('asks an agency admin to review a gift', async () => {
     const gift = await engine.createRecord(outreach, 'crm_gift', { description: 'ZZTEST lunch', organization_id: org.id, value: 40, status: 'reviewed' }); expect(gift.status).toBe('to_review');
     await expect(engine.updateRecord(outreach, 'crm_gift', gift.id, { status: 'reviewed' })).rejects.toThrow('admin'); await engine.updateRecord(admin, 'crm_gift', gift.id, { status: 'reviewed' });
-    await expect(engine.updateRecord(outreach, 'crm_gift', gift.id, { value: 4 })).rejects.toThrow('reviewed'); await expect(engine.deleteRecord(admin, 'crm_gift', gift.id)).rejects.toThrow('stays');
+    await expect(engine.updateRecord(outreach, 'crm_gift', gift.id, { value: 4 })).rejects.toThrow('reviewed'); await expect(engine.deleteRecord(admin, 'crm_gift', gift.id)).rejects.toThrow('You can’t delete a gift');
   });
 
   it('refuses a stage until its fields, roles and direction are right', async () => {
@@ -130,7 +130,7 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     expect((await send('PUT', 'opportunity_stage', { options: own.map((o) => (o.value === 'won' ? { ...o, active: false } : o)) })).statusCode).toBe(400);
     expect((await send('DELETE', 'opportunity_stage')).statusCode).toBe(204); expect((await engine.picklistOptions(admin.agency.id, 'opportunity_stage')).find((o) => o.value === 'signed')).toMatchObject({ label: 'Signed', active: false });
     const statuses = (await engine.picklistOptions(admin.agency.id, 'lead_status')).map((o) => ({ ...o }));
-    expect((await send('PUT', 'lead_status', { options: statuses.map((o) => (o.value === 'qualified' ? { ...o, closed: true, outcome: 'won' } : o)) })).json().message ?? '').toContain('Only Converted');
+    expect((await send('PUT', 'lead_status', { options: statuses.map((o) => (o.value === 'qualified' ? { ...o, closed: true, outcome: 'won' } : o)) })).json().message ?? '').toContain('Converted is the only converted status, and it’s always on');
     expect((await send('PUT', 'lead_status', { options: [...statuses, { value: 'moved', label: 'Moved away', closed: true, outcome: 'lost' }] })).statusCode).toBe(200);
     const gone = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Kit', last_name: 'Away', source: 'phone_call' }); await expect(engine.updateRecord(admin, 'lead', gone.id, { status: 'moved' })).rejects.toThrow('Closed reason');
     const closed = await engine.updateRecord(admin, 'lead', gone.id, { status: 'moved', lost_reason: 'timing' }); expect(closed.result).toBe('lost'); expect(closed.closed_on).toBeTruthy(); await send('DELETE', 'lead_status');

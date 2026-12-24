@@ -7,6 +7,7 @@
 //   3. a member under a safety hold is refused to every helper;
 //   4. otherwise an active grant that has not ended must cover the item's scope.
 // A refusal never tells the helper why: the caller shows the same neutral "nothing to show right now" for every reason.
+import { emancipatedOf } from '../documents/who-signs.js';
 
 export const SCOPES = ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'health', 'billing', 'coverage', 'notes'] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -24,6 +25,8 @@ export interface MemberFacts {
   safety_hold: boolean;
   /** The member consents to their own care as a minor: the whole record stays out of a parent's or guardian's view. */
   is_minor_consent: boolean;
+  emancipated_basis?: string | null;
+  emancipated_on?: string | null;
 }
 
 /** The family-or-helper record staff keep on the member (record type member_contact). It is the ceiling for any grant. */
@@ -136,7 +139,7 @@ export function mayDiscussCare(contact: ContactFacts & { relationship?: string |
   if (released) return { yes: true, basis: 'consent', why: 'the member signed a release' };
   if (!contact.is_guardian && !contact.may_sign) return no('no signed release or legal authority is on file');
   if (!contact.authority_verified_on) return no('their legal authority has not been checked yet');
-  if (contact.authority_covers === 'money') return no('their document covers money only, not care');
+  if (contact.authority_covers === 'money') return no('their document covers finances only, not care');
   const forCare = contact.authority_covers === 'health_care' || contact.authority_covers === 'both';
   if (member.adult && !contact.is_guardian && !forCare && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(contact.relationship ?? '')) return no('the member is an adult, so they need documented legal authority');
   // A signing authority can be for money only. Care is told on it only where what it covers is known: a guardian, or the parent of a child.
@@ -158,7 +161,7 @@ export function grantProblem(grant: GrantFacts | null, member: MemberFacts, toda
   // A parent's or guardian's grant ends at the start of the member's 18th birthday (PORT-006).
   if (grant.basis === 'parent_guardian_of_minor') {
     const age = ageOn(member.date_of_birth, today);
-    if (age === null || age >= 18) return 'turned_18';
+    if (age === null || age >= 18 || emancipatedOf(member, today)) return 'turned_18';
   }
   return null;
 }
@@ -250,7 +253,7 @@ export function responseProblem(kind: string, input: { text?: string | null; cho
   if (kind === 'upload') return input.hasFile ? null : 'Choose a file or take a photo first.';
   if (kind === 'confirm') return input.choice === 'correct' || (input.choice === 'needs_change' && Boolean(input.text?.trim())) ? null : input.choice === 'needs_change' ? 'Tell us what needs to change.' : 'Choose “Correct” or “Needs change”.';
   if (kind === 'rsvp') return input.choice === 'yes' || input.choice === 'no' || (input.choice === 'change' && Boolean(input.text?.trim())) ? null : input.choice === 'change' ? 'Tell us what you would like to change.' : 'Choose “Yes”, “No” or “Ask to change”.';
-  if (kind === 'review') return input.choice === 'read' ? null : 'Say that you have read it.';
+  if (kind === 'review') return input.choice === 'read' ? null : 'Confirm that you read it.';
   return input.text?.trim() ? null : 'Write your answer first.';
 }
 

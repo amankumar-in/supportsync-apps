@@ -7,6 +7,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   account: ['ways', 'Password of a person'],
   session: ['ways', 'Sign-in of a person'],
   session_activity: ['ways', 'Last use of a sign-in'],
+  session_fact: ['ways', 'How a sign-in was made and on which device'],
+  staff_device: ['ways', 'Devices a staff member signed in on'],
   two_factor: ['ways', 'Second step of a person'],
   verification: ['ways', 'Links to set a password'],
   passkey: ['ways', 'Passkeys of a person'],
@@ -25,10 +27,13 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   guidance_source: ['everyone', 'Public guidance documents'],
   guidance_passage: ['everyone', 'Pages of public guidance documents'],
   plan_form_edition_check: ['everyone', 'Whether a plan has a newer edition of its form'],
+  pf_rule: ['everyone', 'Which form each health plan asks for, and when'],
   pf_template: ['everyone', 'Library of plan and state forms'],
   pf_map: ['everyone', 'What each box of a form is filled from'],
   pf_memory: ['everyone', 'Labels a plan uses on its forms'],
   pf_log: ['ways', 'Changes to the library of forms'],
+  exchange_layout_edition: ['everyone', 'Editions of the state’s layouts for plan files'],
+  exchange_value_list: ['everyone', 'Code lists the state names in its layouts for plan files'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
   platform_admin: ['ways', 'Operators'],
@@ -36,9 +41,15 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_confirm: ['ways', 'Password checks of Operators'],
   pc_request: ['ways', 'Requests for a new agency, before it exists'],
   pc_catalog_key: ['ways', 'Modules that packages were already told about'],
+  request_key: ['ways', 'Which change was already made, for a request that arrives twice; the answer is sealed'],
   pc_flag: ['ways', 'Feature flags'],
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],
+  pc_backup: ['ways', 'When the backups of the whole service last ran'],
+  pc_maintenance: ['ways', 'Planned maintenance of the service'],
+  pc_latency: ['ways', 'How fast the server answers, in counts'],
+  pc_minute: ['ways', 'Minutes in which the service answered'],
+  pc_drill: ['ways', 'Restore drills'],
   pc_incident: ['ways', 'Incidents of the service'],
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],
@@ -73,8 +84,19 @@ export const CHILDREN: Record<string, { parent: string; by: string }> = {
   ob_task: { parent: 'ob_project', by: 'project_id' },
   ob_note: { parent: 'ob_project', by: 'project_id' },
   ob_reminder: { parent: 'ob_task', by: 'task_id' },
+  pc_golive_assign: { parent: 'pc_cell', by: 'cell_id' },
   pc_golive_chain: { parent: 'pc_cell', by: 'cell_id' },
   pc_golive_check: { parent: 'pc_cell', by: 'cell_id' },
   portal_upload_part: { parent: 'portal_upload', by: 'upload_id' },
   sig_code: { parent: 'sig_signer', by: 'signer_id' },
+};
+
+/** Tables that the application only adds to: its account may not change or delete a row. The columns named may be written again, and a rule on the table says how
+ *  (platform/audit-chain.ts: words can be hidden, never replaced). */
+export const APPEND_ONLY: Record<string, string[]> = {
+  audit_log: ['changes', 'record_label'],
+  audit_link: [],
+  audit_check: [],
+  audit_reading: [],
+  pc_audit: [],
 };

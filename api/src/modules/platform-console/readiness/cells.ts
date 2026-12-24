@@ -65,7 +65,7 @@ export async function statewideState(): Promise<Record<string, ComponentState & 
   return Object.fromEntries(Object.entries(STATEWIDE_COMPONENTS).map(([key, label]) => [key, { label, built: stored[key]?.built ?? false, by: stored[key]?.by ?? null, at: stored[key]?.at ?? null, note: stored[key]?.note ?? null }]));
 }
 export async function setStatewideBuilt(key: string, built: boolean, note: string | null, operator: Operator): Promise<void> {
-  if (!STATEWIDE_COMPONENTS[key]) throw badRequest('That is not a statewide part in the list.');
+  if (!STATEWIDE_COMPONENTS[key]) throw badRequest('That statewide part isn’t in the list.');
   const stored = await getSetting<Record<string, ComponentState>>('statewide_built', {});
   const before = stored[key]?.built ?? false;
   stored[key] = { built, by: operator.user.name, at: now().toISOString(), note };
@@ -175,7 +175,7 @@ export async function syncLevels(rows: CellRow[], actor: Actor = null, reason?: 
     await consoleAudit(actor, { action: 'cell.level', area: 'readiness', agencyId: row.agency_id, target: row.id, summary: `${row.agency_name}: ${summary}`, before: { level: row.level }, after: { level: result.level }, reason: why, agencySummary: `${summary} ${why}` });
     await query(
       `insert into notification (agency_id, user_id, kind, title, body, link, created_at)
-       select m.agency_id, m.user_id, $2, $3, $4, '/readiness', $5 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.agency' = any(r.permissions)`,
+       select m.agency_id, m.user_id, $2, $3, $4, '/readiness', $5 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.agency' = any(held_permissions(m.agency_id, m.user_id))`,
       [row.agency_id, result.level > row.level ? 'info' : 'warning', summary, why, now()]).catch(() => undefined);
     row.level = result.level;
   }
@@ -204,21 +204,22 @@ export async function getCell(id: string, agencyId?: string): Promise<CellView> 
  * Opens a cell for an agency. Idempotent. A new cell always starts at level 0, whatever was bought.
  * "All plans", "all programs", wildcards and IDs that are not in the plan or program list are refused.
  */
-export async function openCell(input: { agencyId: string; planId: string; program: string; operator: Operator | null }): Promise<{ id: string; created: boolean }> {
+export async function openCell(input: { agencyId: string; planId: string; program: string; operator: Operator | null; /** The administrator who added it, when the agency did. */ member?: { user: SessionUser; ip: string } | null }): Promise<{ id: string; created: boolean }> {
+  const who = input.operator ?? input.member ?? null;
   const refusal = cellRefusal(input.planId, input.program, PLANS, PROGRAMS);
   if (refusal) throw badRequest(refusal);
   const [made] = await query<{ id: string }>(
     `insert into pc_cell (agency_id, plan_id, program, level, facts, created_at, created_by, created_by_name) values ($1,$2,$3,0,$4,$5,$6,$7) on conflict (agency_id, plan_id, program) do nothing returning id`,
-    [input.agencyId, input.planId, input.program, JSON.stringify(emptyFacts()), now(), input.operator?.user.id ?? null, input.operator?.user.name ?? 'System']);
+    [input.agencyId, input.planId, input.program, JSON.stringify(emptyFacts()), now(), who?.user.id ?? null, who?.user.name ?? 'System']);
   if (!made) {
     const [existing] = await query<{ id: string }>(`select id from pc_cell where agency_id = $1 and plan_id = $2 and program = $3`, [input.agencyId, input.planId, input.program]);
     return { id: existing!.id, created: false };
   }
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
-  await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Added at level 0.', input.operator?.user.id ?? null, input.operator?.user.name ?? 'System']);
-  await consoleAudit(input.operator, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `${label} added at readiness level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `SupportSync added ${label} at readiness level 0. Manual work is available from today.` });
+  await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Added at level 0.', who?.user.id ?? null, who?.user.name ?? 'System']);
+  await recordChange(who, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `${label} added at readiness level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `${input.member ? 'Added' : 'SupportSync added'} ${label} at readiness level 0. You can work manually starting today.` }, Boolean(input.member));
   // The level is computed straight away: it rises only as far as what is already true allows.
-  await syncLevels(await cellRows(`where c.id = $1`, [made.id]), input.operator, 'First calculation after the cell was opened.');
+  await syncLevels(await cellRows(`where c.id = $1`, [made.id]), input.operator, 'First calculation for the new combination.');
   return { id: made.id, created: true };
 }
 
@@ -226,8 +227,8 @@ export async function openCell(input: { agencyId: string; planId: string; progra
 export async function setFact(cellId: string, key: FactKey, input: { status: 'unknown' | 'confirmed'; documentRef?: string | null; note?: string | null; reason?: string | null; source?: Fact['source'] }, actor: Actor, fromAgency = false): Promise<void> {
   const [row] = await cellRows(`where c.id = $1`, [cellId]);
   if (!row) throw notFound('Cell');
-  if (input.status === 'confirmed' && !input.documentRef?.trim()) throw badRequest('Give the document reference of the written confirmation. An answer such as "yes" without it does not count.');
-  if (input.status === 'unknown' && !input.reason?.trim() && input.source !== 'questionnaire') throw badRequest('Say why the confirmation is being withdrawn.');
+  if (input.status === 'confirmed' && !input.documentRef?.trim()) throw badRequest('Document reference for the written confirmation is required. “Yes” alone doesn’t count.');
+  if (input.status === 'unknown' && !input.reason?.trim() && input.source !== 'questionnaire') throw badRequest('Reason for withdrawing the confirmation is required.');
   const facts = factsOf(row);
   const before = facts[key];
   const next: Fact = input.status === 'confirmed'
@@ -276,6 +277,8 @@ export async function requestCell(input: { agencyId: string; planId: string; pro
   const [row] = await query<CellRequest>(`insert into pc_cell_request (agency_id, plan_id, program, note, requested_by, requested_by_name, requested_at) values ($1,$2,$3,$4,$5,$6,$7) returning *`, [input.agencyId, input.planId, input.program, input.note?.trim() || null, actor.user.id, actor.user.name, now()]);
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
   await recordChange(actor, { action: 'cell.request', area: 'readiness', agencyId: input.agencyId, target: row!.id, summary: `An agency administrator asked for ${label}.`, agencySummary: `Asked SupportSync for ${label}.` }, true);
+  // Staff work by hand from the first day. What SupportSync still decides is the order, and nothing is sent electronically before go-live (PROG-013).
+  await openCell({ agencyId: input.agencyId, planId: input.planId, program: input.program, operator: null, member: actor });
   return row!;
 }
 
@@ -290,12 +293,16 @@ export async function decideCellRequest(id: string, input: { confirm: boolean; o
   const [request] = await query<CellRequest>(`select * from pc_cell_request where id = $1`, [id]);
   if (!request) throw notFound('Request');
   if (request.status !== 'pending') throw badRequest('This request has already been decided.');
-  if (input.confirm && !input.orderReference?.trim()) throw badRequest('Give the reference of the order change that adds this health plan.');
-  if (!input.confirm && !input.note?.trim()) throw badRequest('Say why the request is declined.');
+  if (input.confirm && !input.orderReference?.trim()) throw badRequest('Order change reference for adding this health plan is required.');
+  if (!input.confirm && !input.note?.trim()) throw badRequest('Decline reason is required.');
   await query(`update pc_cell_request set status = $2, decided_by = $3, decided_by_name = $4, decided_at = $5, order_reference = $6, decision_note = $7 where id = $1`, [id, input.confirm ? 'confirmed' : 'declined', operator.user.id, operator.user.name, now(), input.orderReference?.trim() || null, input.note?.trim() || null]);
   const label = `${planById(request.plan_id)?.shortName} × ${programByKey(request.program)?.name}`;
   await consoleAudit(operator, { action: input.confirm ? 'cell.request.confirm' : 'cell.request.decline', area: 'readiness', agencyId: request.agency_id, target: id, summary: `Request for ${label} ${input.confirm ? `confirmed (order ${input.orderReference})` : 'declined'}.`, reason: input.note ?? null, agencySummary: `SupportSync ${input.confirm ? 'confirmed' : 'declined'} your request for ${label}.${input.note ? ` ${input.note}` : ''}` });
-  if (!input.confirm) return { cellId: null };
+  if (!input.confirm) {
+    // Declined before anybody recorded anything on it: it leaves the list again. One with work on it stays, for manual work only.
+    await query(`delete from pc_cell c where c.agency_id = $1 and c.plan_id = $2 and c.program = $3 and c.golive_status = 'in_progress' and not exists (select 1 from jsonb_each(c.facts) f where f.value ->> 'status' = 'confirmed') and not exists (select 1 from pc_golive_check k where k.cell_id = c.id) and not exists (select 1 from pc_golive_chain k where k.cell_id = c.id)`, [request.agency_id, request.plan_id, request.program]);
+    return { cellId: null };
+  }
   const cell = await openCell({ agencyId: request.agency_id, planId: request.plan_id, program: request.program, operator });
   return { cellId: cell.id };
 }

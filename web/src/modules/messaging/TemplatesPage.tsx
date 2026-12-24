@@ -28,12 +28,12 @@ export function TemplatesPage() {
   const all = list.data; const roots = all.filter((t) => !t.variant_of_id); const versions = (t: TemplateRow) => [t, ...all.filter((v) => v.variant_of_id === t.id)]; const word = q.trim().toLowerCase();
   const waits = (t: TemplateRow) => versions(t).some((v) => v.active !== false && overview.data.last.some((x) => x.template_id === v.id && x.state === 'waiting'));
   const own = roots.filter((t) => !t.used_for); const inTab: Record<Exclude<Tab, 'appointments'>, TemplateRow[]> = { all: own, waiting: roots.filter(waits), sms: own.filter((t) => ['sms', 'any'].includes(t.channel)), email: own.filter((t) => ['email', 'any'].includes(t.channel)), secure: own.filter((t) => ['secure', 'any'].includes(t.channel)), todo: own.filter((t) => t.channel === 'todo') };
-  const automatic: Automatic[] = (picklist('template_use')?.options ?? []).flatMap((o) => (o.value === 'text_warning' ? ['sms' as const] : ['sms' as const, 'email' as const]).map((channel) => ({
+  const automatic: Automatic[] = (picklist('template_use')?.options ?? []).flatMap((o) => (o.value === 'text_warning' ? ['sms' as const] : o.value.startsWith('push_') ? ['push' as const] : ['sms' as const, 'email' as const]).map((channel) => ({
     key: `${o.value}:${channel}`, used_for: o.value, label: o.label, channel, own: roots.find((t) => t.used_for === o.value && t.active !== false && (t.channel === channel || (o.value === 'text_warning'))) ?? null, words: overview.data.standard.find((s) => s.used_for === o.value) ?? null,
   })));
   const language = (v: string | null) => option('language', v ?? 'english')?.label ?? 'English';
   const openAutomatic = (a: Automatic) => { if (a.own) navigate(`/messages/templates/${a.own.id}`); else if (a.words) setStandard(a); else if (can('message_template.create')) setForm({ values: { name: a.label, channel: a.channel, purpose: 'operational', used_for: a.used_for } }); };
-  const setActive = async (t: TemplateRow, active: boolean) => { try { await save.mutateAsync({ id: t.id, values: { active } }); message.success(active ? 'Template in use' : 'Template taken out of use'); await list.refetch(); void refresh(); } catch (e) { message.error(errorText(e)); } };
+  const setActive = async (t: TemplateRow, active: boolean) => { try { await save.mutateAsync({ id: t.id, values: { active } }); message.success(active ? 'Template in use' : 'Template retired'); await list.refetch(); void refresh(); } catch (e) { message.error(errorText(e)); } };
   const rows = tab === 'appointments' ? [] : inTab[tab].filter((t) => !word || versions(t).some((v) => `${v.name} ${v.subject ?? ''} ${v.body} ${v.shortcut ?? ''}`.toLowerCase().includes(word)));
   const status = (t: TemplateRow) => { const s = standing(t, overview.data); return <Status tone={s.tone}>{s.label}</Status>; };
   // One status for all languages: the one that needs the most attention.
@@ -53,14 +53,14 @@ export function TemplatesPage() {
       ) : (
         <>
           <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} className="ss-list-search" /></div>
-          <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: tab === 'waiting' ? 'No wording waits for approval' : 'No templates' }} columns={[
+          <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: tab === 'waiting' ? 'No templates pending approval' : 'No templates' }} columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string, t) => <><strong>{name}</strong>{t.shortcut && <div className="msg-quiet">/{t.shortcut}</div>}</> },
             ...(tab === 'todo' ? [{ title: 'Type', dataIndex: 'todo_kind', render: (v: string | null) => option('todo_kind', v ?? '')?.label ?? 'Not set' }] : ['all', 'waiting'].includes(tab) ? [{ title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] }] : []),
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
             { title: 'Status', render: (_, t) => status(worst(t)) },
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
-            ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Take out of use', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
+            ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
           ]} />
         </>
       )}

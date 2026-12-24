@@ -2,6 +2,7 @@
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
 import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -40,7 +41,7 @@ import { configureConnection, disconnect, externalCalendars, finishConnect, list
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
-const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
+const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
 const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
@@ -101,7 +102,7 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
   // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
-  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. You need permission to manage other people’s calendars to change theirs.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -114,7 +115,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const [types, resources, staff, sites] = await Promise.all([
       query(`select id, name, color, description, default_duration, modalities, default_location_type, service_code, place_of_service, buffer_before, buffer_after, telehealth_allowed, group_allowed, capacity, requires_authorization, intake_form, min_notice_minutes, max_advance_days, slot_increment, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, online_bookable, default_reminders, note_type from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [ctx.agency.id]),
       query(`select id, name, type, site_id, capacity, features, color, allow_double_booking from o_schedule_resource where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by type, name`, [ctx.agency.id]),
-      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
+      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, p.specialties, p.populations, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       query(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]),
     ]);
     // Everyone gets a personal calendar the first time the calendar is opened, so teammates can be added to the side panel.
@@ -253,7 +254,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/calendar/calendars/:id/export.ics', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
     const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]));
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -307,7 +308,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
     if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });
@@ -585,7 +586,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const { event } = await getEvent(ctx, ref.id, null);
     if (!event.can_edit) throw forbidden('You can see this entry but not change it.');
     const row = (await loadEventRow(ctx.agency.id, ref.id))!;
-    if (row.rrule) throw badRequest('Open the single occurrence to ask for its confirmation.');
+    if (row.rrule) throw badRequest('Open a single appointment in the series to request confirmation.');
     return requestConfirmation(ctx, row, body.channel);
   });
   app.post('/api/calendar/undo', async (request) => {

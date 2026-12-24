@@ -80,7 +80,7 @@ export function FilterRows({ objects, definition, filters, onChange, numbered }:
             {numbered && <span className="rb-number">{i + 1}</span>}
             <div>
               <Space.Compact block><FieldSelect fields={fields} value={f.field} onChange={(field) => onChange(filters.map((x, n) => (n === i ? start(field) : x)))} label="Field" /><Button icon={<Icon name="close" />} aria-label={`Remove filter ${info?.label ?? ''}`} onClick={() => onChange(without(filters, i))} /></Space.Compact>
-              {!info ? <p className="rb-wrong">This field is gone or closed to you.</p> : (
+              {!info ? <p className="rb-wrong">This field was removed or you don’t have access to it.</p> : (
                 <div className="rb-filter-value">
                   <Select value={f.op} options={opsOf(f.field)} aria-label="Condition" onChange={(op) => set({ op: op as ReportFilter['op'], value: undefined })} />
                   {!['with', 'without'].includes(f.op) && (list ? <Select mode="multiple" className="ss-filter-value" value={(f.value as string[]) ?? []} options={list} showSearch={{ optionFilterProp: 'label' }} aria-label="Value" onChange={(value) => set({ value })} /> : <ValueInput field={def} filter={f as Filter} onChange={(value) => set({ value })} />)}
@@ -101,7 +101,7 @@ export function MatchRule({ match, logic, count, onChange }: { match: 'and' | 'o
   return (
     <div className="rb-line">
       <label>Records match</label>
-      <Choose label="Records match" value={own ? 'own' : match} options={[{ value: 'and', label: 'All filters' }, { value: 'or', label: 'Any filter' }, { value: 'own', label: 'Own rule' }]} onChange={(v) => { setOwn(v === 'own'); onChange(v === 'own' ? { logic: `1 ${match === 'or' ? 'OR' : 'AND'} 2` } : { match: v as 'and' | 'or', logic: undefined }); }} />
+      <Choose label="Records match" value={own ? 'own' : match} options={[{ value: 'and', label: 'All filters' }, { value: 'or', label: 'Any filter' }, { value: 'own', label: 'Custom rule' }]} onChange={(v) => { setOwn(v === 'own'); onChange(v === 'own' ? { logic: `1 ${match === 'or' ? 'OR' : 'AND'} 2` } : { match: v as 'and' | 'or', logic: undefined }); }} />
       {own && <Input value={logic ?? ''} aria-label="Rule" placeholder={`1 AND (2 OR ${Math.min(count, 3)})`} maxLength={200} onChange={(e) => onChange({ logic: e.target.value || undefined })} />}
     </div>
   );

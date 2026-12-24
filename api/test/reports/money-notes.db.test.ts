@@ -64,12 +64,14 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   it('open balances are the same in the report, its cuts, the metric, the dashboard and the billing pages', async () => {
     // Denied 75, part paid 15, waiting 75, second payer 15, corrected 50, write-off not decided 75, taken back 75, undone 75.
     const open = 75 + 15 + 75 + 15 + 50 + 75 + 75 + 75; expect(await billing.openBalance(b.ctx)).toBe(open);
-    for (const key of ['ar_aging', 'ar_aging_by_procedure', 'ar_aging_by_class', 'ar_aging_by_contract', 'ar_aging_by_program', 'ar_aging_by_staff', 'ar_aging_from_sent', 'ar_summary']) expect([key, totals(await report(key)).balance]).toEqual([key, open]);
+    for (const key of ['ar_aging', 'ar_aging_by_procedure', 'ar_aging_by_class', 'ar_aging_by_contract', 'ar_aging_by_program', 'ar_aging_by_staff', 'ar_aging_from_sent', 'ar_summary', 'ar_summary_by_month', 'ar_summary_by_site', 'ar_summary_by_provider', 'ar_summary_with_credits']) expect([key, totals(await report(key)).balance]).toEqual([key, open]);
     expect(await metric('open_balance')).toBe(open);
     for (const board of library.LIBRARY_DASHBOARDS) for (const w of board.definition.widgets.filter((x) => x.title === 'Open A/R')) expect(totals(await run.runReport(b.ctx, w.definition!, { details: false } as any)).balance).toBe(open);
     const all = await one(`select count(distinct c.id)::int as claims, sum(l.charge)::float as billed, sum(l.paid)::float as paid, sum(l.adjusted)::float as adjusted, sum(l.written_off)::float as written_off from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.voided_at is null and c.submitted_at is not null and c.status not in ('voided', 'superseded', 'draft', 'approved', 'rejected')`);
     expect(totals(await report('ar_summary'))).toMatchObject(all); expect(all).toMatchObject({ billed: 75 * 10 + 50, paid: 75 + 60 + 60 + 50, adjusted: 25, written_off: 75 });
     expect(all.billed - all.paid - all.adjusted - all.written_off).toBe(open);
+    const posted = await one(`select coalesce(sum(amount) filter (where type in ('payment', 'recoupment')), 0)::float as paid, coalesce(sum(amount) filter (where type in ('adjustment', 'other_adjustment')), 0)::float as adjusted, coalesce(sum(amount) filter (where type = 'write_off'), 0)::float as written_off from o_billing_transaction where agency_id = $1 and deleted_at is null and status = 'posted' and posted_on > current_date - interval '11 months'`);
+    expect(totals(await report('ar_summary_posted'))).toMatchObject(posted);
   });
 
   it('counts what payers decided once: denial rate, first pass, days to payment, paid against the contract', async () => {

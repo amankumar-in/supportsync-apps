@@ -41,6 +41,7 @@ const RULES: Record<string, Omit<ProgramRules, 'type' | 'ecm'>> = {
   ...Object.fromEntries(ECM_TYPES.map((t) => [t, ECM])),
   cs: { ...BASE, name: 'Community Supports', agreement: true, authorization: true, coverage: 'always' },
   ccm: { ...BASE, name: 'Complex Care Management', agreement: true, coverage: 'always' },
+  medicare: { ...BASE, name: 'Medicare care management', agreement: true },
   foster: { ...BASE, name: 'foster care', coverage: 'never' }, capts: { ...BASE, name: 'parenting classes', coverage: 'never' }, grant: { ...BASE, name: 'the program', coverage: 'never' },
 };
 export const rulesOf = (type: string | null | undefined): ProgramRules => ({ type: type ?? null, ecm: isEcmType(type), ...(RULES[type ?? ''] ?? { ...BASE, name: 'the program' }) });
@@ -51,7 +52,7 @@ export async function rulesFor(query: Q, agencyId: string, programId: unknown): 
   return rulesOf(p?.type);
 }
 /** Payers whose money does not depend on the member's coverage. */
-const NO_COVERAGE = ['grant', 'self_pay', 'county'];
+export const NO_COVERAGE = ['grant', 'self_pay', 'county'];
 export async function asksCoverage(query: Q, agencyId: string, rules: ProgramRules, payerId: unknown): Promise<boolean> {
   if (rules.coverage !== 'payer') return rules.coverage === 'always';
   if (!payerId) return false; const [p] = await query<{ type: string | null }>(`select type from o_payer where id = $1 and agency_id = $2`, [payerId, agencyId]); return Boolean(p) && !NO_COVERAGE.includes(String(p!.type));

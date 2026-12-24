@@ -69,7 +69,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: '', amount: 0 };
     cur.amount = round2(cur.amount + n(e.amount));
     // A refund is posted against the member's credit under the refund's number; a receipt that was voided after the last statement comes back as a minus.
-    cur.description = e.type === 'refund' || refunds.has(key) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : cur.amount < 0 ? `Payment taken back, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
+    cur.description = e.type === 'refund' || refunds.has(key) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : cur.amount < 0 ? `Payment reversed, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
     byRef.set(key, cur);
   }
   // Where the envelope goes, and to whom (guarantor.ts).
@@ -137,7 +137,7 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   const statement = await get(ctx, 'member_statement', id);
   if (statement.status === 'cancelled') throw badRequest('A canceled statement cannot be sent.');
   const member = await get(ctx, 'member', String(statement.member_id));
-  if (member.statement_hold) throw badRequest(`Statements are held for this member${member.statement_hold_reason ? ` (${member.statement_hold_reason})` : ''}. Take the hold off on the member’s record first.`);
+  if (member.statement_hold) throw badRequest(`Statements are held for this member${member.statement_hold_reason ? ` (${member.statement_hold_reason})` : ''}. Remove the hold on the member’s record first.`);
   const content = statement.content as StatementContent;
   let reference: string | null = null; let note: string | null = null;
   if (how === 'print' || how === 'mail_vendor') {
@@ -171,8 +171,8 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
 export async function cancelStatement(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
   if (!canSend(ctx)) throw forbidden('Your role does not allow you to change statements.');
   const statement = await get(ctx, 'member_statement', id);
-  if (statement.status !== 'ready') throw badRequest(statement.status === 'sent' ? 'This statement was sent. It stays in the member’s history; make a new one if it was wrong.' : 'This statement is already canceled.');
-  if (!reason.trim()) throw badRequest('Say why.');
+  if (statement.status !== 'ready') throw badRequest(statement.status === 'sent' ? 'This statement was sent and stays in the member’s history. If it was wrong, make a new one.' : 'This statement is already canceled.');
+  if (!reason.trim()) throw badRequest('Enter a reason.');
   return update(ctx, 'member_statement', id, { status: 'cancelled', cancel_reason: reason.trim().slice(0, 300) }, `Statement canceled: ${reason.trim()}`);
 }
 
@@ -212,9 +212,9 @@ export async function getStatement(ctx: Ctx, id: string) {
 export async function setStatementChoices(ctx: Ctx, memberId: string, input: { hold?: boolean; reason?: string | null; noEmail?: boolean }): Promise<{ statement_hold: boolean; statement_hold_reason: string | null; no_email_statements: boolean }> {
   if (!canSend(ctx) && !ctx.can('member.edit')) throw forbidden('Your role does not allow you to change this.');
   const patch: Row = {};
-  if (input.hold !== undefined) { if (input.hold && !input.reason?.trim()) throw badRequest('Say why statements are held (for example: safety, the member asked for no mail).'); patch.statement_hold = input.hold; patch.statement_hold_reason = input.hold ? input.reason!.trim().slice(0, 300) : null; }
+  if (input.hold !== undefined) { if (input.hold && !input.reason?.trim()) throw badRequest('Enter why statements are held (for example: safety, or the member asked for no mail).'); patch.statement_hold = input.hold; patch.statement_hold_reason = input.hold ? input.reason!.trim().slice(0, 300) : null; }
   if (input.noEmail !== undefined) patch.no_email_statements = input.noEmail;
-  const saved = Object.keys(patch).length ? await update(ctx, 'member', memberId, patch, input.hold === undefined ? 'Statement email choice changed' : input.hold ? `Statements held: ${input.reason!.trim()}` : 'Statement hold taken off') : await get(ctx, 'member', memberId);
+  const saved = Object.keys(patch).length ? await update(ctx, 'member', memberId, patch, input.hold === undefined ? 'Statement email choice changed' : input.hold ? `Statements held: ${input.reason!.trim()}` : 'Statement hold removed') : await get(ctx, 'member', memberId);
   return { statement_hold: Boolean(saved.statement_hold), statement_hold_reason: (saved.statement_hold_reason as string) ?? null, no_email_statements: Boolean(saved.no_email_statements) };
 }
 
@@ -262,10 +262,10 @@ export async function superbill(ctx: Ctx, memberId: string, input: { from: strin
   const a = (ctx.agency.address ?? {}) as Record<string, string>;
   return {
     agency: { name: (bp?.legal_name as string) ?? ctx.agency.name, npi: (bp?.npi as string) ?? (ctx.agency.npi as string) ?? null, tax_id: (bp?.tax_id as string) ?? (ctx.agency.tax_id as string) ?? null, phone: (ctx.agency.phone as string) ?? null, address: a.street ? [a.street, [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].join(', ') : null },
-    member: { name: `${member.first_name} ${member.last_name}`, date_of_birth: isoDate(member.date_of_birth), number: member.number },
+    member: { id: String(member.id), name: `${member.first_name} ${member.last_name}`, date_of_birth: isoDate(member.date_of_birth), number: member.number },
     from: input.from, to: input.to, made_on: today(ctx), services,
     total_charges: round2(services.reduce((s, x) => s + x.charge, 0)), total_paid: round2(services.reduce((s, x) => s + x.paid, 0)),
     left_out: lines.length - usable.length,
-    note: lines.length - usable.length ? 'Services billed to a plan, and any service for a Medi-Cal member, are not on a superbill.' : null,
+    note: lines.length - usable.length ? 'A superbill doesn’t include services billed to a plan or any service for a Medi-Cal member.' : null,
   };
 }

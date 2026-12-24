@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { openSuggestions } from '../documents/words.js';
@@ -8,6 +9,7 @@ import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, 
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
+import { assertDisclosed } from '../workforce/disclosure.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -20,7 +22,7 @@ import { createRecord, getRecord, openSql, updateRecord } from '../../platform/e
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
-import { assertMaySee, closeReview, createTask, logEvent, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
+import { assertChecked, assertMaySee, closeReview, createTask, logEvent, namedReviewer, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
 
 // ----- Templates -----
@@ -114,7 +116,7 @@ interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_note
 async function checkGoalLinks(ctx: Ctx, memberId: unknown, links: unknown): Promise<GoalLink[] | undefined> {
   if (links === undefined) return undefined;
   if (links === null) return [];
-  if (!Array.isArray(links)) throw badRequest('The care plan goals are not in the right form.');
+  if (!Array.isArray(links)) throw badRequest('The care plan goals aren’t formatted correctly.');
   const clean: GoalLink[] = links.map((l: GoalLink) => ({ goal_id: String(l.goal_id), intervention_ids: (l.intervention_ids ?? []).map(String), progress_note: l.progress_note ?? null, progress_pct: l.progress_pct === null || l.progress_pct === undefined ? null : clampPercent(l.progress_pct), status: l.status ?? null }));
   if (!clean.length) return [];
   const found = await query<{ id: string }>(`select id from o_care_plan_goal where agency_id = $1 and member_id = $2 and deleted_at is null and id = any($3::uuid[])`, [ctx.agency.id, memberId, clean.map((l) => l.goal_id)]);
@@ -144,15 +146,15 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 }
 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
-  if (input.member_id) await assertTraineeSupervised(ctx);
+  if (input.member_id) { await assertTraineeSupervised(ctx); await assertDisclosed(ctx, String(input.member_id)); }
   assertCan(ctx, 'note.create');
-  if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
+  if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Enter why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
   const started = await withTypeDefaults(ctx, input);
   // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
   const templateSkipped = started.template_form_id ? await templateRefusal(ctx, String(started.template_form_id), { noteType: started.type as string, programId: (started.program_id as string | undefined) ?? undefined }) : null;
   if (templateSkipped) delete started.template_form_id;
-  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
+  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true, input.member_id) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
   const { template_version, ...rest } = patch;
   let note = await createRecord(ctx, 'note', rest);
   if (template_version) note = await sysUpdate(ctx, 'note', note.id, { template_version });
@@ -174,7 +176,7 @@ export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unkn
   if (existing.status !== 'draft') throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
   refuseFrozen(await freezeIfDue(ctx, existing));
   const patch = wordsToFields(existing, given, options.parts ?? []); const restricted = (patch.sensitive ?? existing.sensitive) === true;
-  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted);
+  if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted, existing.member_id);
   if (patch.attached !== undefined || (patch.sensitive === true && existing.attached)) patch.attached = await checkAttached(ctx, existing.member_id, patch.attached ?? existing.attached, restricted);
   const moved = await intoTemplate(ctx, existing, patch); if (moved) patch.content = moved.content;
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);
@@ -217,7 +219,7 @@ export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {
   const rows = await query<{ snapshot: Record<string, unknown>; version: number }>(`select snapshot, version from o_note_version where agency_id = $1 and note_id = $2 and id = $3 and deleted_at is null`, [ctx.agency.id, id, versionId]);
   if (!rows[0]) throw notFound('Version');
   await snapshot(ctx, note, 'before restore');
-  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'encounter_status'];
+  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'mobile_team', 'encounter_status'];
   const restored = await updateRecord(ctx, 'note', id, Object.fromEntries(editable.map((k) => [k, rows[0]!.snapshot[k] ?? null])));
   await keepWords(ctx, id, Object.entries((rows[0].snapshot.words ?? {}) as Record<string, NotePart['doc']>).map(([field, doc]) => ({ field, doc })));
   await snapshot(ctx, restored, `restored version ${rows[0].version}`);
@@ -233,7 +235,7 @@ export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromN
       `select n.id from o_note n join o_form_definition f on f.id = n.template_form_id and f.copy_forward where n.agency_id = $1 and n.member_id = $2 and n.author_id = $3 and n.deleted_at is null and n.status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and (coalesce(n.sensitive, false) = false or n.created_by = $3)'} order by n.service_date desc, n.created_at desc limit 1`,
       [ctx.agency.id, input.memberId, ctx.user.id],
     );
-    if (!rows[0]) throw badRequest('There is no earlier note of yours for this member with a template that allows copying forward.');
+    if (!rows[0]) throw badRequest('You have no earlier note for this member whose template allows copying forward.');
     previousId = rows[0].id;
   }
   const previous = await loadNote(ctx, previousId);
@@ -255,7 +257,7 @@ export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromN
 // ----- Signing -----
 async function cosignPerson(ctx: Ctx, userId: string | null | undefined): Promise<{ id: string; name: string } | null> {
   if (!userId) return null;
-  const rows = await query<{ user_id: string; name: string; permissions: string[] }>(`select m.user_id, u.name, r.permissions from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
+  const rows = await query<{ user_id: string; name: string; permissions: string[] }>(`select m.user_id, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
   if (!rows[0] || !rows[0].permissions.includes('notes.cosign')) return null;
   return { id: rows[0].user_id, name: rows[0].name };
 }
@@ -299,7 +301,8 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   }
   let cosigner: { id: string; name: string } | null = null;
   if (decision.required) {
-    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? cosignFor(ctx)?.cosignerId ?? (await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
+    const named = await namedReviewer(ctx, { type: 'cosign', episode_id: note.episode_id as string | null });
+    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? cosignFor(ctx)?.cosignerId ?? named?.user ?? (named?.role ? null : await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
     if (wanted === ctx.user.id) throw badRequest('You cannot co-sign your own note. Choose another co-signer.');
     cosigner = await cosignPerson(ctx, wanted);
     if (wanted && !cosigner) throw badRequest('The person chosen cannot co-sign notes. Choose a supervisor.');
@@ -327,7 +330,7 @@ export async function cosignNote(ctx: Ctx, id: string, input: { comment?: string
   assertMaySee(ctx, note, 'note');
   if (note.status !== 'pending_cosign') throw badRequest('This note is not waiting for a co-signature.');
   if (note.author_id === ctx.user.id || note.signed_by === ctx.user.id) throw forbidden('You cannot co-sign your own note.');
-  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null);
+  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null); await assertChecked(ctx, 'note', id, 'cosign');
   if (!(await unchanged(ctx, note))) throw badRequest('This note changed after it was signed. Return it to the author.');
   const signer = signerOf(ctx);
   // The co-signature records its own time; the author's signature time is not touched.
@@ -344,7 +347,7 @@ export async function returnNote(ctx: Ctx, id: string, comment: string) {
   const note = await getRecord(ctx, 'note', id, { system: true });
   assertMaySee(ctx, note, 'note');
   if (note.status !== 'pending_cosign') throw badRequest('This note is not waiting for a co-signature.');
-  if (comment.trim().length < 3) throw badRequest('Say what needs to change.');
+  if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   const saved = await sysUpdate(ctx, 'note', id, { status: 'draft', signed_at: null, signed_by: null, signer_name: null, signature_credentials: null, content_hash: null, returned_at: now().toISOString(), return_comment: comment.trim() }, 'Returned for changes');
   await closeReview(ctx, 'note', id, 'cosign', 'returned', comment);
   await createTask(ctx, { subject: `Note returned for changes: ${note.number}`, description: comment.trim(), assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
@@ -399,7 +402,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   else if (options.userId) who = `and n.author_id = $${params.push(options.userId)}`;
   else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
   // Notes of the team or the whole agency: those this person co-signs, those of the people they supervise, and those of members they may open.
-  const open = scope === 'mine' || ctx.role.record_access === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
+  const open = scope === 'mine' || reachOf(ctx, 'note') === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
   const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)}${orOpened('n')})`;
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,
@@ -418,11 +421,15 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
     if (row.returned_at && row.status === 'draft') counts.returned = (counts.returned ?? 0) + 1;
     return { ...row, aging: row.status === 'draft' ? aging : null, days_waiting_for_cosign: row.status === 'pending_cosign' && row.signed_at ? Math.floor((at.getTime() - new Date(row.signed_at as string).getTime()) / 86_400_000) : null };
   });
-  const byAuthor = new Map<string, { author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number }>();
+  // From the day of the service to the author's signature, over the last 90 days. Whoever signs everything still has a line here (CLIN-272).
+  const p: unknown[] = [ctx.agency.id, at, ctx.agency.timezone];
+  const whose = scope === 'mine' ? `and n.author_id = $${p.push(ctx.user.id)}` : options.userId ? `and n.author_id = $${p.push(options.userId)}` : scope === 'team' || reachOf(ctx, 'note') !== 'all' ? `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${p.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${p.push(ctx.membership.team_id)}` : ''}))` : '';
+  const speed = await query<{ author_id: string; author_name: string | null; average_days: number; signed: number }>(`select n.author_id, max(u.name) as author_name, round(avg(greatest(0, (n.signed_at at time zone $3)::date - n.service_date)), 1)::float as average_days, count(*)::int as signed from o_note n left join "user" u on u.id = n.author_id where n.agency_id = $1 and n.deleted_at is null and n.signed_at > $2::timestamptz - interval '90 days' and n.service_date is not null ${whose} group by n.author_id`, p);
+  const byAuthor = new Map<string, { author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number; oldest_cosign_days: number | null; average_days: number | null; signed: number }>(speed.map((s) => [s.author_id, { author_id: s.author_id, author_name: s.author_name ?? '', drafts: 0, overdue: 0, pending_cosign: 0, oldest_cosign_days: null, average_days: s.average_days, signed: s.signed }]));
   for (const n of notes) {
     const key = String(n.author_id);
-    const entry = byAuthor.get(key) ?? { author_id: key, author_name: String(n.author_name ?? ''), drafts: 0, overdue: 0, pending_cosign: 0 };
-    if (n.status === 'draft') { entry.drafts++; if (n.aging && n.aging.bucket.startsWith('overdue')) entry.overdue++; } else entry.pending_cosign++;
+    const entry = byAuthor.get(key) ?? { author_id: key, author_name: String(n.author_name ?? ''), drafts: 0, overdue: 0, pending_cosign: 0, oldest_cosign_days: null, average_days: null, signed: 0 };
+    if (n.status === 'draft') { entry.drafts++; if (n.aging && n.aging.bucket.startsWith('overdue')) entry.overdue++; } else { entry.pending_cosign++; entry.oldest_cosign_days = Math.max(entry.oldest_cosign_days ?? 0, Number(n.days_waiting_for_cosign ?? 0)); }
     byAuthor.set(key, entry);
   }
   return { scope, signDueHours: settingsOf(ctx).noteSignDueHours, counts, byAuthor: [...byAuthor.values()], notes };

@@ -10,7 +10,7 @@ defineObject({
   nameField: 'title',
   fields: [
     text('title', 'Title', { required: true, searchable: true, maxLength: 200 }), pick('language', 'Language', 'language', { required: true }),
-    tags('codes', 'Diagnosis codes', { help: 'ICD-10 codes or the start of one, such as E11.' }), tags('medications', 'Medications', { help: 'Names as they stand on the medication list.' }),
+    tags('codes', 'Diagnosis codes', { help: 'ICD-10 codes or the start of one, such as E11.' }), tags('medications', 'Medications', { help: 'Medication names as written on the medication list' }),
     ref('document_id', 'File', 'document'), url('link', 'Web page'),
     user('reviewed_by', 'Reviewed by'), date('reviewed_on', 'Review date'), bool('active', 'In use', { default: true }),
   ],

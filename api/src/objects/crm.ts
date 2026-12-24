@@ -24,7 +24,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Organization name', { required: true, searchable: true }),
-    pick('type', 'Type', 'org_type'),
+    pick('type', 'Type', 'org_type'), /** Inactive: no longer offered in pickers, and its partner users and secure links stop working (modules/partners/access.ts). */ pick('status', 'Status', 'active_status', { default: 'active' }),
     multi('relationships', 'Relationship', 'org_relationship'),
     pick('tier', 'Tier', 'org_tier'),
     ref('parent_id', 'Parent organization', 'organization'),
@@ -43,7 +43,7 @@ defineObject({
     ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'relationships', 'tier', 'parent_id', 'owner_id', 'queue_id'] },
+    { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'status', 'relationships', 'tier', 'parent_id', 'owner_id', 'queue_id'] },
     { key: 'contact', label: 'Contact details', columns: 2, fields: ['phone', 'fax', 'email', 'website', ...addressKeys(), 'county', 'service_area'] },
     { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'visit_every_days', 'last_contact_date', 'next_follow_up', 'referral_volume'] },
     { key: 'ids', label: 'Identifiers', columns: 2, fields: ['npi', 'tax_id'] },
@@ -51,12 +51,14 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'relationships', 'phone', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'],
   related: [
+    { object: 'resource', field: 'organization_id', label: 'Programs' },
     { object: 'contact', field: 'organization_id', label: 'Contacts' }, { object: 'calendar_event', field: 'organization_id', label: 'Meetings' },
     { object: 'opportunity', field: 'organization_id' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
     { object: 'crm_request', field: 'organization_id', label: 'Requests' }, { object: 'crm_gift', field: 'organization_id', label: 'Gifts' },
     { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Outbound referrals' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
+  outOfUse: { field: 'status', values: ['inactive'] },
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: { beforeSave: async (_ctx, next, existing) => waitInQueue(next, existing) },
 });
@@ -148,7 +150,7 @@ defineObject({
     const me = p(ctx.user.id); const mine = `t.owner_id = ${me} or t.created_by = ${me}`;
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
-  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role may not export leads with health information. Filter the list to partner leads.' },
+  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role can’t export leads with health information. Filter the list to partner leads.' },
   related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'type', 'rating', 'phone', 'owner_id', 'source', 'created_at', 'interests'],
   hooks: {
@@ -177,7 +179,7 @@ defineObject({
       const hours = responseHours(crmSettings(agency?.settings), { source: next.source, rating: next.rating });
       if (hours > 0) next.response_due_at = new Date(now().getTime() + hours * 3_600_000).toISOString();
     },
-    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('A converted lead is kept as the source of the record it became.'); },
+    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('You can’t delete a converted lead. It’s the source of its new record.'); },
   },
 });
 

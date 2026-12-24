@@ -373,7 +373,7 @@ describe.skipIf(!url)('reports with a database', () => {
   });
 
   it('runs every ready-made report without an error', async () => {
-    const wrong: string[] = [];
+    const wrong: string[] = []; await (await import('../../src/platform/actions.js')).allActions().find((a) => a.name === 'open_audit_log')!.run(admin, { reason: 'ZZTEST reports' });
     for (const item of library.LIBRARY_REPORTS) {
       const result = await run.runReport(admin, item.definition, { fiscalStart: 7 }).catch((error: Error) => error);
       if (result instanceof Error) wrong.push(`${item.key}: ${result.message}`);
@@ -475,7 +475,7 @@ describe.skipIf(!url)('reports with a database', () => {
     const copies = async (runId: string) => new Map((await db.query<CopyRow>(`select * from report_run_copy where run_id = $1`, [runId])).map((c) => [c.user_id, c]));
     const notices = (user: Ctx, link: string) => db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and link = $3 order by created_at`, [admin.agency.id, user.user.id, link]);
     // The care manager may download too: without that they get the notice and no file.
-    await db.query(`update role set permissions = permissions || array['data.export'] where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
+    await db.query(`update role set permissions = permissions || array['data.export', 'episode.export'] where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
     // Earlier test runs leave their own schedules in this database; only this agency's may run here.
     await db.query(`update report_schedule set paused = true where agency_id <> $1`, [admin.agency.id]);
     const schedule = await insert();

@@ -27,7 +27,7 @@ export function OriginFields({ member, settled }: { member?: string | null; sett
       <div className="cy-pair"><Form.Item name="referral_number" label="County referral number" rules={rule('County referral number')}><Input maxLength={60} /></Form.Item><Form.Item name="client_number" label="County client number"><Input maxLength={60} /></Form.Item></div>
       <Form.Item name="worker_name" label="Referring worker"><Input maxLength={120} /></Form.Item>
       <div className="cy-pair"><Form.Item name="worker_phone" label="Worker’s phone">{f('worker_phone')}</Form.Item><Form.Item name="worker_email" label="Worker’s email">{f('worker_email')}</Form.Item></div>
-      <Form.Item name="reporting" label="Reporting instructions"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} placeholder="What the county wants to receive, and when" /></Form.Item>
+      <Form.Item name="reporting" label="Reporting instructions"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} placeholder="County reporting requirements" /></Form.Item>
     </>
   );
 }

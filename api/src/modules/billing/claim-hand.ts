@@ -40,7 +40,7 @@ export interface ClaimWay { way: Way; /** Why this claim goes another way than t
 export async function wayOf(ctx: Ctx, claim: Row): Promise<ClaimWay> {
   if (claim.form === 'invoice') return { way: 'invoice', because: null };
   // A county contract with its own invoice format is paid only from that invoice, whatever the payer's usual way is or somebody chose (BILL-137).
-  if (claim.contract_id && (await find(ctx, 'payer_contract', claim.contract_id as string))?.invoice_format) return { way: 'invoice', because: 'The county contract takes only its own invoice' };
+  if (claim.contract_id && (await find(ctx, 'payer_contract', claim.contract_id as string))?.invoice_format) return { way: 'invoice', because: 'The county contract accepts only its own invoice' };
   const usual = await payerWay(ctx, claim.payer_id);
   const other = (way: Way, why: string): ClaimWay => ({ way, because: way === usual ? null : why });
   if (isWay(claim.send_by)) return other(claim.send_by, 'Chosen for this claim');
@@ -86,7 +86,7 @@ export async function refuseWithoutRoute(ctx: Ctx, claim: Row): Promise<void> {
 /** The latest submission, when a person sent it. */
 async function handSent(ctx: Ctx, claim: Row): Promise<Row> {
   const [last] = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status not in ('test', 'simulated', 'withdrawn')`, [claim.id], 'order by t.sent_at desc nulls last, t.created_at desc limit 1');
-  if (!last || last.transport !== 'manual') throw badRequest('This claim was not sent by hand. The payer’s answer to an electronic claim comes in its own file.');
+  if (!last || last.transport !== 'manual') throw badRequest('This claim wasn’t sent manually. The payer’s response to an electronic claim arrives in its own file.');
   return last;
 }
 async function proofOn(ctx: Ctx, claimId: string, documentId: string | null | undefined): Promise<void> {
@@ -96,7 +96,7 @@ async function proofOn(ctx: Ctx, claimId: string, documentId: string | null | un
 }
 
 defineAction({
-  name: 'record_payer_answer', title: 'Record the payer’s answer to a claim sent by hand', effect: 'final', permission: ['billing.submit'],
+  name: 'record_payer_answer', title: 'Record the payer’s response to a manually sent claim', effect: 'final', permission: ['billing.submit'],
   description: 'For a claim entered on the payer’s website, mailed or invoiced: records that the payer accepted it for processing with its claim number, or rejected it unprocessed with the reason. A rejected claim opens follow-up and can be corrected and sent again.',
   input: z.object({
     claim_id: z.uuid().describe('The claim.'), answer: z.enum(['accepted', 'returned']).describe('accepted: the payer has it and is processing it. returned: the payer sent it back without processing it.'),
@@ -114,7 +114,7 @@ defineAction({
     if (i.answer === 'accepted') {
       if (!number && !claim.payer_claim_number) throw fieldError('payer_claim_number', 'Payer claim number is required.');
       await update(ctx, 'claim_submission', String(sent.id), { ...answer, status: 'accepted', errors: null });
-      const saved = await update(ctx, 'claim', claim.id, { status: 'accepted', ...(number ? { payer_claim_number: number } : {}), last_status: 'Accepted for processing', last_status_at: at }, `The payer accepted the claim on ${usDay(i.on)}`);
+      const saved = await update(ctx, 'claim', claim.id, { status: 'accepted', ...(number ? { payer_claim_number: number } : {}), last_status: 'Accepted for processing', last_status_at: at, last_status_source: 'Staff' }, `The payer accepted the claim on ${usDay(i.on)}`);
       // The answer ends the follow-up on an earlier rejection and on a claim that had no answer, as an electronic answer does.
       const { settleFollowUp } = await import('./posting.js'); await settleFollowUp(ctx, saved, null, `Accepted by the payer on ${usDay(i.on)}`, ['rejection', 'no_response']);
       return { claim: saved, work_item: null };
@@ -122,19 +122,19 @@ defineAction({
     if ((i.reason ?? '').length < 3) throw fieldError('reason', 'Reason is required.');
     await update(ctx, 'claim_submission', String(sent.id), { ...answer, status: 'rejected', errors: i.reason });
     const { rejectClaim } = await import('./inbound.js');
-    const item = await rejectClaim(ctx, sent, 'Payer', '', i.reason!, 'The payer returned the claim without processing it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the payer names, approve it and send it again.');
+    const item = await rejectClaim(ctx, sent, 'Payer', '', i.reason!, 'The payer returned the claim without processing it. Return it to draft, fix the problem the payer names, approve it, and resend it as the same claim.');
     if (number) await update(ctx, 'claim', claim.id, { payer_claim_number: number });
     return { claim: await get(ctx, 'claim', claim.id), work_item: item };
   },
 });
 
 defineAction({
-  name: 'undo_hand_submission', title: 'Take back a recorded submission', effect: 'final', permission: ['billing.submit'],
+  name: 'undo_hand_submission', title: 'Undo a recorded submission', effect: 'final', permission: ['billing.submit'],
   description: 'For a submission by hand that was recorded by mistake: the claim is approved and not sent again. Refused once the payer has answered.',
   input: z.object({ claim_id: z.uuid().describe('The claim.'), reason: z.string().trim().min(3, 'Reason is required.').max(300).describe('What was recorded wrongly.') }),
   run: async (ctx, i) => {
     const claim = await get(ctx, 'claim', i.claim_id);
-    if (claim.status !== 'submitted') throw badRequest('Only a claim that was sent and has no answer from the payer can be taken back.');
+    if (claim.status !== 'submitted') throw badRequest('You can undo a submission only for a sent claim with no payer response.');
     const sent = await handSent(ctx, claim);
     if (sent.answered_on || claim.crossover_forwarded_on || (await rows(ctx, 'remittance_line', 't.claim_id = $2', [claim.id], 'limit 1')).length) throw conflict('The payer already answered this claim, so it was sent.');
     if (claim.payer_claim_number && sent.status === 'received') await update(ctx, 'claim', claim.id, { payer_claim_number: null });
@@ -144,18 +144,18 @@ defineAction({
 });
 
 defineAction({
-  name: 'set_claim_way', title: 'Choose how a claim goes', effect: 'final', permission: ['billing.submit'],
+  name: 'set_claim_way', title: 'Change how a claim is submitted', effect: 'final', permission: ['billing.submit'],
   description: 'Sends one claim another way than the payer’s others, for example on paper while the payer’s website is down, or puts it back to the payer’s usual way. The claim is checked again.',
   input: z.object({ claim_id: z.uuid().describe('The claim.'), way: z.enum(['usual', 'edi_837p', 'portal', 'paper']).describe('usual: the way the payer’s claims go.'), reason: z.string().trim().min(3, 'Reason is required.').max(300).describe('Why.') }),
   run: async (ctx, i) => {
     const claim = await get(ctx, 'claim', i.claim_id);
-    if (!OPEN.includes(String(claim.status))) throw badRequest('Only a claim that has not been sent can go another way.');
-    if (claim.form === 'invoice') throw badRequest('An invoice claim goes as an invoice.');
-    await notWaiting(ctx, claim.id, 'so that the claim does not go twice');
-    await update(ctx, 'claim', claim.id, { send_by: i.way === 'usual' ? null : i.way, approved_way: null }, `${i.way === 'usual' ? 'Goes the payer’s usual way again' : `Goes ${WAY_WORDS[i.way]}`}: ${i.reason}`);
+    if (!OPEN.includes(String(claim.status))) throw badRequest('You can change the submission method only for claims that haven\'t been sent.');
+    if (claim.form === 'invoice') throw badRequest('Invoice claims must be sent as invoices.');
+    await notWaiting(ctx, claim.id, 'so the claim isn\'t sent twice');
+    await update(ctx, 'claim', claim.id, { send_by: i.way === 'usual' ? null : i.way, approved_way: null }, `${i.way === 'usual' ? 'Uses the payer’s usual submission method again' : `Goes ${WAY_WORDS[i.way]}`}: ${i.reason}`);
     const { scrub } = await import('./claims.js'); const result = await scrub(ctx, claim.id);
     // An electronic claim needs more than a paper one. An approval does not cover what the new way asks for.
-    if (claim.status === 'approved' && !result.passed) { await update(ctx, 'claim', claim.id, { status: 'draft', approved_by: null, approved_at: null, approved_checker: null, snapshot: null, snapshot_sources: null }, 'Back to draft: it does not pass the checks for the new way of sending'); return { claim: await get(ctx, 'claim', claim.id), passed: false }; }
+    if (claim.status === 'approved' && !result.passed) { await update(ctx, 'claim', claim.id, { status: 'draft', approved_by: null, approved_at: null, approved_checker: null, snapshot: null, snapshot_sources: null }, 'Returned to draft: it doesn\'t pass the checks for the new submission method'); return { claim: await get(ctx, 'claim', claim.id), passed: false }; }
     return { claim: await get(ctx, 'claim', claim.id), passed: result.passed };
   },
 });

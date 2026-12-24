@@ -4,7 +4,7 @@ import { isEcmType } from '../modules/casework/program-rules.js';
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import { isSystemWrite } from './clinical.js';
-import { area, bool, date, json, num, phone, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, json, multi, num, phone, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** Records only their own workflow writes: the generic record routes refuse them. */
@@ -64,10 +64,37 @@ defineObject({
       const months = value('reassess_months');
       if (months === null || months === undefined || months === '') return;
       if (!Number.isInteger(Number(months)) || Number(months) < 1 || Number(months) > 36) throw badRequest('Reassessment (months) is a whole number from 1 to 36.');
-      if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required: say where this schedule comes from.');
+      if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required.');
       const [program] = await ctx.query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, value('program_id')]);
       // No annual or other fixed reassessment is required for ECM: it is offered after a change, never scheduled.
       if (isEcmType(program?.type)) throw badRequest('Enhanced Care Management has no scheduled reassessment. Leave the months empty; a reassessment is offered after a change in needs or a transition.');
+    },
+  },
+});
+
+definePicklist('documentation_what', 'Document', [c('note', 'Note'), c('form', 'Form'), c('care_plan', 'Approved care plan'), c('plan_review', 'Care plan review')], true);
+definePicklist('documentation_signer', 'Signature', [c('author', 'Author'), c('cosigner', 'Co-signer'), c('member', 'Member or representative')], true);
+/** Which document a plan or a program asks for, when, and signed by whom (CLIN-273). Unconfirmed, it is a line on the setup page and nothing is due by it. */
+defineObject({
+  key: 'documentation_rule', label: 'Documentation rule', plural: 'Documentation rules', group: 'setup', icon: 'form', writePermission: 'setup.customize',
+  description: 'Documents a health plan or program requires for a case, with their dates and signatures', nameField: 'name',
+  fields: [
+    text('name', 'Rule', { required: true, maxLength: 120, searchable: true }), pick('what', 'Document', 'documentation_what', { required: true }),
+    pick('note_type', 'Note type', 'note_type', { visibleWhen: { field: 'what', in: ['note'] }, requiredWhen: [{ field: 'what', in: ['note'] }] }), ref('form_id', 'Form', 'form_definition', { visibleWhen: { field: 'what', in: ['form'] }, requiredWhen: [{ field: 'what', in: ['form'] }] }),
+    ref('payer_id', 'Health plan', 'payer'), ref('program_id', 'Program', 'program'),
+    num('first_days', 'First due (days after enrollment)', { min: 0, max: 730 }), num('every_days', 'Then every (days)', { min: 1, max: 730 }), multi('signers', 'Signatures', 'documentation_signer'),
+    text('source_label', 'Source', { required: true, maxLength: 250, help: 'The contract, manual, or letter, with its page.' }), date('confirmed_on', 'Confirmed on', { readOnly: true }), user('confirmed_by', 'Confirmed by', { readOnly: true }), bool('active', 'Active', { default: true }),
+  ],
+  sections: [{ key: 'main', label: 'Rule', columns: 2, fields: ['name', 'what', 'note_type', 'form_id', 'payer_id', 'program_id', 'first_days', 'every_days', 'signers', 'source_label', 'confirmed_on', 'confirmed_by', 'active'] }],
+  listColumns: ['name', 'what', 'payer_id', 'program_id', 'first_days', 'every_days', 'source_label', 'confirmed_on'],
+  hooks: {
+    beforeSave: (_ctx, next, existing) => {
+      if (isSystemWrite(next)) return; const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); const none = (v: unknown) => v === null || v === undefined || v === '';
+      if (none(value('payer_id')) && none(value('program_id'))) throw badRequest('Choose the health plan, the program, or both.');
+      if (none(value('first_days')) && none(value('every_days'))) throw badRequest('Enter when the document is first due, how often it repeats, or both.');
+      if (value('what') === 'plan_review' && none(value('every_days'))) throw badRequest('Enter how often the care plan is reviewed.');
+      // A changed rule is a new rule: somebody has to read the source again.
+      if (existing && ['what', 'note_type', 'form_id', 'payer_id', 'program_id', 'first_days', 'every_days', 'signers', 'source_label'].some((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null))) { next.confirmed_on = null; next.confirmed_by = null; }
     },
   },
 });
@@ -105,14 +132,14 @@ defineObject({
 
 defineObject({
   key: 'risk_level', label: 'Risk level', plural: 'Risk levels', group: 'clinical', icon: 'alert', hidden: true, phi: true, dateField: 'computed_on',
-  description: 'A computed risk level with the inputs and formula it came from. It changes nothing by itself.',
+  description: 'A calculated risk level with its inputs and formula. It doesn’t change anything automatically.',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('level', 'Level', { readOnly: true }), num('total', 'Points', { readOnly: true }),
     json('inputs', 'Inputs', { readOnly: true }), text('formula', 'Formula', { readOnly: true }), date('computed_on', 'Date computed', { readOnly: true }), user('computed_by', 'Computed by', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Risk level', columns: 2, fields: ['member_id', 'level', 'total', 'formula', 'computed_on', 'computed_by'] }],
   listColumns: ['member_id', 'level', 'total', 'computed_on'],
-  hooks: workflowOnly('A risk level is computed by the product from its formula.'),
+  hooks: workflowOnly('Risk levels are calculated automatically.'),
 });
 
 definePicklist('measure_channel', 'Reminder method', [c('none', 'Member website only'), c('email', 'Email'), c('sms', 'Text message')], true);

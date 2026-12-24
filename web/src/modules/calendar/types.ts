@@ -68,7 +68,7 @@ export interface AppointmentType {
   allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; online_bookable: boolean | null; default_reminders: Reminder[] | null; note_type: string | null;
 }
 export interface Resource { id: string; name: string; type: string; site_id: string | null; capacity: number | null; features: string[] | null; color: string | null; allow_double_booking: boolean | null }
-export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; calendar_id: string | null; color: string | null }
+export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; specialties?: string[] | null; populations?: string[] | null; calendar_id: string | null; color: string | null }
 
 export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: string[] }
 export interface SavedFilters {
@@ -94,7 +94,7 @@ export interface AgencySchedulingSettings {
 type Crud = { view: boolean; create: boolean; edit: boolean; delete: boolean };
 export interface Bootstrap {
   me: { id: string; name: string; calendar_id: string; is_scheduler: boolean; can_override_conflicts: boolean; can_manage_others?: boolean };
-  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings;
+  time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings; /** Video visits: how long before the start "Join" is offered. */ join_minutes?: number;
   calendars: CalendarInfo[]; appointment_types: AppointmentType[]; resources: Resource[]; staff: StaffInfo[]; sites: Array<{ id: string; name: string }>;
   permissions: Record<'calendar_event' | 'calendar' | 'appointment_type' | 'schedule_resource' | 'staff_availability' | 'agency_holiday' | 'waitlist_entry' | 'booking_page' | 'recall', Crud>;
   status_actions: string[]; status_from?: Record<string, string[]>; sync_providers: Array<{ provider: string; name: string; available: boolean }>;

@@ -14,7 +14,7 @@ import { StatusDialog } from './ReferralActions';
 import { ReferralBoard, ReferralTable } from './ReferralViews';
 
 const VIEWS = ['open', 'overdue', 'stale', 'draft', 'board', 'closed'] as const; type View = (typeof VIEWS)[number]; type Path = 'own' | 'plan';
-const EMPTY: Record<View, string> = { open: 'No open referrals', overdue: 'No overdue follow-ups', stale: 'No referrals without news', draft: 'No drafts', board: '', closed: 'No closed referrals' };
+const EMPTY: Record<View, string> = { open: 'No open referrals', overdue: 'No overdue follow-ups', stale: 'No referrals awaiting updates', draft: 'No drafts', board: '', closed: 'No closed referrals' };
 export function ReferralsOutPage() {
   const { can, picklist } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const view = (VIEWS as readonly string[]).includes(params.get('tab') ?? '') ? params.get('tab') as View : 'open';
   // Links elsewhere start one for a member (?new=1&member=&episode=). Older links opened one here (?open=).
@@ -28,13 +28,13 @@ export function ReferralsOutPage() {
   return (
     <Page>
       <Head title="Outgoing referrals" actions={can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>} />
-      <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No news', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
+      <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select className="cr-filter" allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
-        {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Time since sent" aria-label="Time since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
+        {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Days since sent" aria-label="Days since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
         {view === 'board' && <Select<Path> className="cr-filter" aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
-        <Select className="cr-filter" aria-label="Owner" value={mine ? 'mine' : 'all'} onChange={(v) => set('mine', v === 'mine' ? '1' : null)} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My referrals' }]} />
+        <Select className="cr-filter" allowClear aria-label="Owner" placeholder="All owners" value={mine ? 'mine' : undefined} onChange={(v?: string) => set('mine', v ? '1' : null)} options={[{ value: 'mine', label: 'My referrals' }]} />
       </div>
       {work.error || (view === 'closed' && closed.error) ? <LoadError error={work.error ?? closed.error} onRetry={() => { void work.refetch(); void closed.refetch(); }} />
         : view === 'board' ? <ReferralBoard rows={rows} tracked={path === 'plan'} canEdit={can('referral_out.edit')} onMove={(r, status) => setMove({ id: r.id, status })} />

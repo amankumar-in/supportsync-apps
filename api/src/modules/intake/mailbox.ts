@@ -82,13 +82,13 @@ defineAction({
   input: z.object({ message_id: messageId, referral_id: z.uuid().optional().describe('The referral keyed from it.'), reason: z.string().max(500).optional().describe('Why it is not a referral.') }),
   run: async (ctx, i) => {
     const r = await one(ctx, i.message_id);
-    if (r.status !== 'new') throw conflict('This email is already finished.');
+    if (r.status !== 'new') throw conflict('This email is already processed.');
     if (i.referral_id) {
       // Whoever just keyed a referral to a program with a sensitive tag has not opened it, and may not be allowed to. The email still belongs to it.
       const own = await openTags('arrival', () => query(`select 1 from o_referral where agency_id = $1 and id = $2 and created_by = $3 and sensitive_tags is not null and deleted_at is null`, [ctx.agency.id, i.referral_id, ctx.user.id]));
       if (!own.length) await getRecord(ctx, 'referral', i.referral_id);
     }
-    else if (!i.reason?.trim()) throw badRequest('Say why it is not a referral.');
+    else if (!i.reason?.trim()) throw badRequest('Reason it’s not a referral is required.');
     await openTags('inherit', () => query(`update intake_message set status = $3, referral_id = $4, reason = $5, handled_by = $6, handled_at = $7 where agency_id = $1 and id = $2`,
       [ctx.agency.id, r.id, i.referral_id ? 'referral' : 'not_referral', i.referral_id ?? null, i.referral_id ? null : i.reason!.trim(), ctx.user.id, now()]));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'intake_message', recordId: r.id });

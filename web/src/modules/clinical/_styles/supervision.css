@@ -1,6 +1,7 @@
 /* Supervision, e-prescribing status and hospital follow-ups (prefix cls-) */
 .cls-filter.ant-select { min-width: 170px; }
 .cls-filter-wide.ant-select { min-width: 230px; }
+.cls-view.ant-select { min-width: calc(var(--ss-48) * 4); }
 .cls-legend { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ant-color-text-tertiary); flex-wrap: wrap; }
 .cls-split { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .cls-split .cls-queue-list { position: sticky; top: 72px; max-height: calc(100vh - 96px); overflow-y: auto; }

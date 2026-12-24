@@ -9,6 +9,7 @@ import { getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platfo
 import type { RecordRow } from '../../platform/types.js';
 import { assessmentSource } from '../planforms/assessment.js';
 import { NOT_PUBLISHED } from '../tasks/defaults.js';
+import { documentationDue } from './documentation-rules.js';
 import { closeTask, createTask, settingsOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, ageOn, toDay } from './rules.js';
 
@@ -142,7 +143,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
 defineAction({
   name: 'record_needs_change', title: 'Record a change in needs', effect: 'change', permission: ['reassessment_offer.view', 'form_response.create'],
   description: 'Records that a member’s needs changed, and offers a reassessment. The reassessment task is made only when a person accepts the offer.',
-  input: z.object({ member_id: z.uuid().describe('The member.'), detail: z.string().trim().min(3, 'What changed is required.').max(1000).describe('What changed.') }),
+  input: z.object({ member_id: z.uuid().describe('The member.'), detail: z.string().trim().min(3, 'Describe what changed.').max(1000).describe('What changed.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     const saved = await offer(ctx, i.member_id, 'needs_change', i.detail, null);
@@ -169,7 +170,7 @@ defineAction({
 });
 
 // ----- The compliance list: reassessments and plan reviews, each with where its date comes from -----
-export interface ComplianceItem { kind: 'reassessment' | 'plan_review'; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string; /** The care manager of the case. */ owner_id: string | null }
+export interface ComplianceItem { kind: 'reassessment' | 'plan_review' | 'rule'; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string; /** The care manager of the case. */ owner_id: string | null; /** For a documentation rule: the document, its case, and the one that waits for a signature. */ what?: string; episode_id?: string; form_id?: string | null; waiting_id?: string | null }
 export async function complianceList(ctx: Ctx, withinDays = 30): Promise<ComplianceItem[]> {
   const horizon = addDays(todayOf(ctx), withinDays);
   const rows: ComplianceItem[] = [];
@@ -184,6 +185,7 @@ export async function complianceList(ctx: Ctx, withinDays = 30): Promise<Complia
     `select 'plan_review' as kind, p.id, p.member_id, concat_ws(', ', m.last_name, m.first_name) as member, 'Care plan ' || p.number as title, to_char(p.review_due, 'YYYY-MM-DD') as due,
             'Agency review cycle. Not confirmed.' as source, e.care_manager_id as owner_id
        from o_care_plan p join o_member m on m.id = p.member_id left join o_episode e on e.id = p.episode_id and e.agency_id = p.agency_id where p.agency_id = $1 and p.deleted_at is null and p.status = 'active' and p.review_due is not null and p.review_due <= $2::date and m.deleted_at is null order by p.review_due limit 300`, [ctx.agency.id, horizon]));
+  rows.push(...await documentationDue(ctx, horizon));
   // Only the members this person may open.
   const seen = await visibleIds(ctx, 'member', rows.map((r) => r.member_id));
   const today = todayOf(ctx);

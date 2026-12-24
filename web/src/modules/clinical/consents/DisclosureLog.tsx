@@ -78,7 +78,7 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
         <Form.Item name="categories" label="Information categories" rules={pick('Information categories')}><Checkbox.Group className="cp-kinds" options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         {check && <div className="ss-gap-bottom"><ShareDecisions check={check} /></div>}
         {refused && <Form.Item name="happened" valuePropName="checked"><Checkbox onChange={(e) => { if (e.target.checked && !form.isFieldTouched('purpose')) form.setFieldValue('purpose', 'mistake'); }}>The information was already sent</Checkbox></Form.Item>}
-        {part2 && memberId && <Form.Item name="part2" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page went with the records.'))) }]}><Part2Notice memberId={memberId} recipientName={v.recipient} organizationId={v.organization} purpose={v.purpose} /></Form.Item>}
+        {part2 && memberId && <Form.Item name="part2" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page was sent with the records.'))) }]}><Part2Notice memberId={memberId} recipientName={v.recipient} organizationId={v.organization} purpose={v.purpose} /></Form.Item>}
         <Form.Item name="description" label="Description" extra="Documents or facts sent, without clinical detail" rules={need('Description')}><Input.TextArea rows={3} maxLength={10000} /></Form.Item>
         <Form.Item name="document" label="Document"><Input maxLength={250} /></Form.Item>
         {can('phi.sensitive') && <Form.Item name="byLaw" valuePropName="checked"><Checkbox>Required by law (court order or mandated report)</Checkbox></Form.Item>}
@@ -106,6 +106,7 @@ export function DisclosureTable({ rows, loading, empty }: { rows: DisclosureRow[
         { title: 'Recipient', key: 'recipient', dataIndex: 'recipient_name' },
         { title: 'Purpose', key: 'purpose', dataIndex: 'purpose', render: (v: string) => label('disclosure_purpose', v) },
         { title: 'Information categories', key: 'kinds', className: 'cp-wrap', render: (_, row) => (row.categories ?? []).map((c) => label('disclosure_category', c)).join(', ') },
+        ...(rows.some((r) => r.delivery) ? [{ title: 'Delivery', key: 'delivery', render: (_: unknown, r: DisclosureRow) => r.delivery && <Status tone={r.delivery === 'received' ? 'good' : r.delivery === 'failed' ? 'bad' : 'warn'}>{label('disclosure_delivery', r.delivery)}{r.delivery_on ? ` ${formatDate(r.delivery_on)}` : ''}</Status> }] : []),
         { title: 'Legal basis', dataIndex: 'legal_basis', render: (v: string) => label('disclosure_basis', v) },
         { title: 'Disclosed by', dataIndex: 'disclosed_by_name', render: (v: string | null) => v ?? 'SupportSync' },
       ]} />

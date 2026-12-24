@@ -38,10 +38,10 @@ const W = {
   en: {
     codeTitle: 'Enter your code', codeSent: (to: string) => `We sent a 6-digit code to ${to}.`, codeAgain: 'Send a new code',
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
-    minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with someone from our team`, held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
+    minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with a member of our team`, held: 'Your time is held until staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
-    book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'The staff will confirm your time soon.', confirmation: 'A confirmation is on its way.',
+    book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'Staff will confirm your time soon.', confirmation: 'A confirmation is on its way.',
     addCal: 'Add to my calendar', change: 'Change or cancel', needFirst: 'First name is required.', needLast: 'Last name is required.', badEmail: 'Enter a valid email address.', needContact: 'Enter an email or a phone number.', oneContact: 'Enter an email, a mobile phone, or both.', needPhone: 'Enter a phone number for callbacks.', answer: 'Answer is required.', badCin: 'Enter 8 numbers followed by a letter.', other: 'Something went wrong. Please try again.', zone: 'Time zone', back: 'Back', organization: 'Organization', next: 'Continue', start: 'A few questions first', contactTitle: 'How can we reach you?', sendContact: 'Send', sent: 'Message sent', sentSub: 'Thank you for contacting us. We will be in touch.', okContact: 'You may text me. Message and data rates may apply. Reply STOP to stop.',
   },
   es: {

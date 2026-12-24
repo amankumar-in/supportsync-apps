@@ -59,7 +59,7 @@ export function Unfiled() {
               <li key={i.document_id}>
                 <button type="button" aria-current={i.document_id === item.document_id} onClick={() => setChosen(i.document_id)}>
                   <b>{i.document.name}</b><small>{SOURCE[i.source] ?? i.source}{i.sender ? ` from ${i.sender}` : ''} · {formatDateTime(i.received_at)}</small>
-                  {i.needs_check && <Status tone="warn">Filed by cover sheet: check</Status>}
+                  {i.needs_check && <Status tone="warn">Filed by cover sheet. Please verify.</Status>}
                 </button>
               </li>
             ))}
@@ -156,7 +156,7 @@ function Split({ doc, categories, onClose }: { doc: DocumentRow; categories: Arr
           </li>
         ))}
       </ol>
-      <div className="dx-split-pages">{file.data ? <PdfPages data={file.data.data} zoom={0.5} onLoaded={(p) => setPages(p.length)} /> : <Skeleton active />}</div>
+      <div className="dx-split-pages">{file.data ? <PdfPages data={file.data.data} zoom={0.5} reader={false} onLoaded={(p) => setPages(p.length)} /> : <Skeleton active />}</div>
     </Modal>
   );
 }

@@ -110,6 +110,8 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_id uuid not null, number integer not null, state text not null, subject text, body text not null, purpose text not null,
      written_by text, written_at timestamptz not null, decided_by text, decided_at timestamptz, note text, translator_name text, translator_qualification text, counsel_name text, offers_checked jsonb not null default '[]', longest integer)`,
   `alter table msg_template_version add column if not exists told_at timestamptz`,
+  // Approved for a later day: from then on it is the wording in use.
+  `alter table msg_template_version add column if not exists starts_on date`,
   `create index if not exists msg_template_version_idx on msg_template_version (template_id, number)`,
   // Members who were told that texts are not encrypted and want the details in them all the same (text-details.ts).
   `create table if not exists msg_text_detail (
@@ -122,6 +124,7 @@ registerDdl(
   `create table if not exists msg_user_setting (
      agency_id uuid not null references agency(id) on delete cascade, user_id text not null, signature text, out_of_office jsonb not null default '{}',
      notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,
+  `alter table msg_user_setting add column if not exists hourly_sent_at timestamptz`,
   // The signature with its formatting, and how long a message can be taken back after Send.
   `alter table msg_user_setting add column if not exists signature_doc jsonb`,
   `alter table msg_user_setting add column if not exists reply_signature_doc jsonb`,
@@ -154,12 +157,21 @@ registerDdl(
      edited_at timestamptz, deleted_at timestamptz, created_at timestamptz not null)`,
   `create index if not exists chat_message_channel_idx on chat_message (channel_id, created_at)`,
   `create index if not exists chat_message_search_idx on chat_message using gin (to_tsvector('simple', body))`,
+  // What a message said before each edit, kept with the record (a deleted message keeps its words in `body`).
+  `alter table chat_message add column if not exists history jsonb not null default '[]'`,
+  // One #general per agency. Two first visits at once could make two; the later one keeps its messages under another name.
+  `update chat_channel c set name = 'general-2' where c.kind = 'channel' and c.name = 'general' and not c.is_private and c.archived_at is null
+     and exists (select 1 from chat_channel o where o.agency_id = c.agency_id and o.kind = 'channel' and o.name = 'general' and not o.is_private and o.archived_at is null and (o.created_at, o.id) < (c.created_at, c.id))`,
+  `create unique index if not exists chat_channel_general_idx on chat_channel (agency_id) where kind = 'channel' and name = 'general' and not is_private and archived_at is null`,
 
   // ----- Notification centre (extends the platform's notification table) -----
+  `alter table msg_user_setting add column if not exists hourly_sent_at timestamptz, add column if not exists texted_at timestamptz`,
   `alter table notification add column if not exists event text`,
   `alter table notification add column if not exists snoozed_until timestamptz`,
   `alter table notification add column if not exists archived_at timestamptz`,
   `alter table notification add column if not exists emailed_at timestamptz`,
   `alter table notification add column if not exists bookmarked_at timestamptz`,
+  `alter table notification add column if not exists severity text`,
+  `alter table notification add column if not exists not_useful_at timestamptz`,
   `alter table notification add column if not exists actor_id text`,
 );

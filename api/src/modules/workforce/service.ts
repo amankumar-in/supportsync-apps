@@ -2,27 +2,28 @@
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
 import { moduleOn } from '../platform-console/holdings.js';
-import { dayOfValue } from '../../lib/agency-date.js';
+import { dayIn, dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, readsStaffPrivate, updateRecord } from '../../platform/engine.js';
+import { createRecord, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
 import { readableDay,
-  addDays, addMonths, neededFirst, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
+  addDays, addMonths, binding, neededFirst, validUntil, type PersonScope, buildOrgTree, credentialState, currentCompletion, type CompletionLike, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
-import { INTERNAL } from './objects-people.js';
+import { INTERNAL, missingOnProfile } from './objects-people.js';
 import { caseCounts } from './caseloads.js';
+import { planScopes } from './training-scope.js';
 import { limitOf, LIMIT, moveWaiting, retireCorrected, watchOf } from './supervision.js';
 import { affectedBy, followCalendar, placeRequest, requestOf } from './time-off.js';
-import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
+import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, supervisorReads, todayIn, type SupervisorSees, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
 
 const own = (values: Record<string, unknown>) => ({ ...values, [INTERNAL]: true });
@@ -35,7 +36,7 @@ export interface StaffRow {
   last_sign_in: string | null; profile_id: string | null; preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null;
   employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null; supervisor_id: string | null; can_supervise: boolean; credential_suffix: string | null;
   npi: string | null; languages: string[]; specialties: string[]; populations: string[]; work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null;
-  program_ids: string[]; caqh_id: string | null; caqh_last_attested: string | null; caqh_next_due: string | null; recredential_due: string | null; availability_note: string | null; about: string | null; pronouns: string | null; is_external: boolean; external_organization: string | null; staff_classification: string | null;
+  program_ids: string[]; caqh_id: string | null; caqh_last_attested: string | null; caqh_next_due: string | null; recredential_due: string | null; availability_note: string | null; about: string | null; pronouns: string | null; is_external: boolean; external_organization: string | null; staff_classification: string | null; taxonomy_code: string | null;
 }
 
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
@@ -45,7 +46,7 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
             p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
-            p.caqh_next_due, p.recredential_due, p.availability_note, p.about, p.pronouns, p.is_external, p.external_organization, p.staff_classification
+            p.caqh_next_due, p.recredential_due, p.availability_note, p.about, p.pronouns, p.is_external, p.external_organization, p.staff_classification, p.taxonomy_code
        from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id
        left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
       where m.agency_id = $1 and u.email not like '%@system.supportsync.invalid' order by u.name`,
@@ -66,8 +67,9 @@ export const isActive = (p: StaffRow) => p.account_status !== 'deactivated' && p
 export async function directory(ctx: Ctx) {
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
+  const sites = new Map((await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null`, [ctx.agency.id])).map((r) => [r.id, r.name]));
   return {
-    people: staff.map((s) => ({ ...s, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
+    people: staff.map((s) => ({ ...s, site_name: s.site_id ? sites.get(s.site_id) ?? null : null, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
   };
 }
 
@@ -171,7 +173,7 @@ export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[];
   let created = 0;
   for (const userId of [...new Set(input.userIds)]) {
     if (!staff.has(userId)) continue;
-    await createRecord(ctx, 'exclusion_screening', own({ user_id: userId, list: input.list, checked_on: input.checkedOn ?? todayIn(ctx.agency.timezone), result: 'clear', checked_by: ctx.user.id, evidence: input.evidence.trim(), list_date: input.listDate ?? null, source: 'Checked by hand' }), SYS);
+    await createRecord(ctx, 'exclusion_screening', own({ user_id: userId, list: input.list, checked_on: input.checkedOn ?? todayIn(ctx.agency.timezone), result: 'clear', checked_by: ctx.user.id, evidence: input.evidence.trim(), list_date: input.listDate ?? null, source: 'Checked manually' }), SYS);
     created += 1;
   }
   return { created };
@@ -229,7 +231,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
       id: String(r.id), number: r.number, kind: r.kind, user_id: r.user_id, person: r.person ?? (r.kind === 'individual' ? null : 'The agency'), payer_id: r.payer_id, payer: r.payer, status: r.status, submitted_date: submitted, decision_date: decided,
       effective_date: effective, end_date: end, follow_up_date: dayOf(r.follow_up_date), recredentialing_due: dayOf(r.recredentialing_due), revalidation_due: dayOf(r.revalidation_due), provider_number: r.provider_number,
       active_today: r.status === 'approved' && Boolean(effective) && effective! <= today && (!end || end >= today),
-      days_pending: submitted && !decided && ['submitted', 'in_process'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
+      days_pending: submitted && !decided && ['submitted', 'in_process', 'waitlisted'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
       turnaround: submitted && decided ? daysBetween(submitted, decided) : null, follow_up_overdue: Boolean(r.follow_up_date) && dayOf(r.follow_up_date)! < today && !['approved', 'denied', 'ended'].includes(String(r.status)),
       renewal: expiryStatus(recred, today, settings.reminderDays),
     };
@@ -239,55 +241,67 @@ export async function enrollmentDashboard(ctx: Ctx) {
   for (const l of list) {
     const key = String(l.payer_id ?? 'none');
     const entry = byPayer.get(key) ?? { payer: String(l.payer ?? 'No payer'), pending: 0, approved: 0 };
-    if (['not_started', 'submitted', 'in_process'].includes(String(l.status))) entry.pending += 1;
+    if (['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))) entry.pending += 1;
     if (l.active_today) entry.approved += 1;
     byPayer.set(key, entry);
   }
   return {
     today, list, byPayer: [...byPayer.values()],
-    counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
+    counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
     medianTurnaroundDays: turnarounds.length ? turnarounds[Math.floor((turnarounds.length - 1) / 2)]! : null,
   };
 }
 
 /** Is this provider's enrollment with a payer active on a date? Billing can call this before releasing a charge. */
-export async function enrollmentActive(agencyId: string, userId: string, payerId: string, onDate: string): Promise<{ active: boolean; known: boolean }> {
-  const rows = await query<{ status: string; effective_date: unknown; end_date: unknown }>(`select status, effective_date, end_date from o_payer_enrollment where agency_id = $1 and payer_id = $2 and deleted_at is null and (user_id = $3 or kind <> 'individual')`, [agencyId, payerId, userId]);
-  const active = rows.some((r) => r.status === 'approved' && dayOf(r.effective_date) && dayOf(r.effective_date)! <= onDate && (!r.end_date || dayOf(r.end_date)! >= onDate));
+export async function enrollmentActive(agencyId: string, userId: string, payerId: string, onDate: string, only: { /** The member's county: an enrollment for named counties counts only there. */ county?: string | null; /** The person's own enrollment decides where there is one (a doula). */ own?: boolean } = {}): Promise<{ active: boolean; known: boolean }> {
+  const all = await query<{ status: string; effective_date: unknown; end_date: unknown; kind: string | null; counties: string[] | null }>(`select status, effective_date, end_date, kind, counties from o_payer_enrollment where agency_id = $1 and payer_id = $2 and deleted_at is null and (user_id = $3 or kind <> 'individual')`, [agencyId, payerId, userId]);
+  const own = only.own ? all.filter((r) => r.kind === 'individual') : []; const rows = own.length ? own : all;
+  const active = rows.some((r) => r.status === 'approved' && (!only.county || !r.counties?.length || r.counties.includes(only.county)) && dayOf(r.effective_date) && dayOf(r.effective_date)! <= onDate && (!r.end_date || dayOf(r.end_date)! >= onDate));
   return { active, known: rows.length > 0 };
 }
 
 // ---------- Training ----------
 
-interface TrainingData { settings: WorkforceSettings & { timezone: string }; today: string; staff: StaffRow[]; courses: Array<Record<string, unknown>>; requirements: Array<RequirementLike & { raw: Record<string, unknown> }>; completions: Array<ReturnType<typeof toCompletion> & { raw: Record<string, unknown> }>; assignments: Array<Record<string, unknown>> }
+interface TrainingData { settings: WorkforceSettings & { timezone: string }; today: string; staff: StaffRow[]; courses: Array<Record<string, unknown>>; requirements: Array<RequirementLike & { raw: Record<string, unknown> }>; completions: Array<ReturnType<typeof toCompletion> & { raw: Record<string, unknown> }>; assignments: Array<Record<string, unknown>>; scopeOf: (p: StaffRow) => PersonScope }
 
 async function trainingData(agencyId: string): Promise<TrainingData> {
   const settings = await loadWorkforceSettings(agencyId);
-  const [staff, courses, reqRows, completions, assignments] = await Promise.all([
+  const [scopes, staff, courses, reqRows, completions, assignments] = await Promise.all([
+    planScopes(agencyId, todayIn(settings.timezone)),
     loadStaff(agencyId),
     query<Record<string, unknown>>(`select * from o_training_course where agency_id = $1 and deleted_at is null order by title`, [agencyId]),
-    query<Record<string, unknown>>(`select * from o_training_requirement where agency_id = $1 and deleted_at is null and active is not false`, [agencyId]),
+    query<Record<string, unknown>>(`select r.*, g.name as program_name, y.name as payer_name from o_training_requirement r left join o_program g on g.id = r.program_id left join o_payer y on y.id = r.payer_id where r.agency_id = $1 and r.deleted_at is null and r.active is not false`, [agencyId]),
     query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and deleted_at is null`, [agencyId]),
     query<Record<string, unknown>>(`select * from o_training_assignment where agency_id = $1 and deleted_at is null`, [agencyId]),
   ]);
   const activeCourses = new Set(courses.filter((c) => c.status === 'active').map((c) => String(c.id)));
+  // A new version marked as a material change asks for the course again: what was completed before it no longer counts (WORK-078, WORK-089).
+  const changed = new Map(courses.map((c) => {
+    const marks = (Array.isArray(c.versions) ? c.versions : []) as Array<{ until?: string; material?: boolean }>;
+    const last = marks.filter((v) => v.material && v.until).map((v) => dayIn(settings.timezone, new Date(v.until!))).sort().pop();
+    return [String(c.id), last ?? null] as const;
+  }));
   return {
     settings, today: todayIn(settings.timezone), staff, courses, assignments,
+    scopeOf: (p) => ({ roleKey: p.role_key, programIds: p.program_ids, ...scopes.of(p.user_id, p.program_ids) }),
     requirements: reqRows.filter((r) => activeCourses.has(String(r.course_id))).map((r) => ({ ...toRequirement(r), raw: r })),
-    completions: completions.map((c) => ({ ...toCompletion(c, settings.timezone), raw: c })),
+    completions: completions.map((c) => {
+      const done = toCompletion(c, settings.timezone); const since = changed.get(done.course_id);
+      return { ...done, stale: Boolean(since && (done.completed_on < since || (c.course_version != null && done.completed_on === since && String(c.course_version) !== String(courses.find((x) => x.id === c.course_id)?.version ?? '')))), raw: c };
+    }),
   };
 }
 
-const scopeOf = (p: StaffRow) => ({ roleKey: p.role_key, programIds: p.program_ids });
-const courseBrief = (c: Record<string, unknown>) => ({ id: String(c.id), title: String(c.title ?? ''), issuer: c.issuer ?? null, link: c.link ?? null, hours: c.hours == null ? null : Number(c.hours), version: c.version ?? null, format: c.format ?? null, language: c.language ?? null, category: c.category ?? null, owner_type: c.owner_type ?? null, recurrence_months: c.recurrence_months == null ? null : Number(c.recurrence_months), note: c.note ?? null, pack: c.pack ?? null, status: c.status ?? null, has_quiz: Boolean(c.quiz_form_id), pass_mark: c.pass_mark == null ? null : Number(c.pass_mark), attestation_text: c.attestation_text ?? null });
+const courseBrief = (c: Record<string, unknown>) => ({ id: String(c.id), title: String(c.title ?? ''), issuer: c.issuer ?? null, link: c.link ?? null, hours: c.hours == null ? null : Number(c.hours), credit_hours: c.credit_hours == null ? null : Number(c.credit_hours), document_id: c.document_id ?? null, version: c.version ?? null, format: c.format ?? null, language: c.language ?? null, category: c.category ?? null, owner_type: c.owner_type ?? null, recurrence_months: c.recurrence_months == null ? null : Number(c.recurrence_months), note: c.note ?? null, pack: c.pack ?? null, status: c.status ?? null, has_quiz: Boolean(c.quiz_form_id), pass_mark: c.pass_mark == null ? null : Number(c.pass_mark), attestation_text: c.attestation_text ?? null });
 
-export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; programId?: string | null } = {}) {
+export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; programId?: string | null; siteId?: string | null } = {}) {
   const data = await trainingData(ctx.agency.id);
   const manage = ctx.can('training.manage') || ctx.can('workforce.manage');
   let people = data.staff.filter(isActive);
-  if (!manage) people = people.filter((p) => p.user_id === ctx.user.id || p.supervisor_id === ctx.user.id);
+  if (!manage) people = people.filter((p) => p.user_id === ctx.user.id || (p.supervisor_id === ctx.user.id && supervisorReads(ctx.agency, 'training')));
   if (filters.role) people = people.filter((p) => p.role_key === filters.role);
   if (filters.programId) people = people.filter((p) => p.program_ids.includes(filters.programId!));
+  if (filters.siteId) people = people.filter((p) => p.site_id === filters.siteId);
   const courseIds = [...new Set(data.requirements.filter((r) => r.label !== 'ce').map((r) => r.course_id))];
   const courses = data.courses.filter((c) => courseIds.includes(String(c.id))).map(courseBrief);
   const totals: Record<string, number> = {};
@@ -296,7 +310,7 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
     const cells: Record<string, MatrixCell & { blocking: boolean }> = {};
     let required = 0; let done = 0;
     for (const course of courses) {
-      const reqs = data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, scopeOf(p)));
+      const reqs = data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, data.scopeOf(p)));
       const assignment = data.assignments.find((a) => a.user_id === p.user_id && a.course_id === course.id && ['assigned', 'in_progress'].includes(String(a.status)));
       const cell = matrixCell(reqs, mine, course.id, dayOf(assignment?.due_date), data.today);
       cells[course.id] = { ...cell, blocking: reqs.some(neededFirst) };
@@ -308,27 +322,38 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
   return { today: data.today, courses, rows, totals, canManage: manage };
 }
 
+/** Why a course is asked for: who asks, where it says so, and when that was last checked. */
+const whyOf = (r: RequirementLike & { raw: Record<string, unknown> }, course?: Record<string, unknown>) => ({
+  id: r.id, label: r.label, status: requirementStatus(r), type: r.source_type ?? null, title: r.source_title ?? null, section: r.source_section ?? null, url: r.source_url ?? null, checked_on: r.source_checked_on ?? null,
+  applies_to: [r.raw.payer_name, r.raw.program_name].filter(Boolean).join(', ') || null, repeats_months: [r.recurrence_months, course?.recurrence_months == null ? null : Number(course.recurrence_months)].filter((n): n is number => Boolean(n)).sort((x, y) => x - y)[0] ?? null,
+});
+
 export async function myTraining(ctx: Ctx, userId: string) {
   const data = await trainingData(ctx.agency.id);
   const person = data.staff.find((p) => p.user_id === userId);
   if (!person) throw notFound('Person');
-  if (userId !== ctx.user.id && !(ctx.can('training.manage') || ctx.can('workforce.manage') || person.supervisor_id === ctx.user.id)) throw forbidden('You can view your own training and the training of staff you supervise.');
+  if (userId !== ctx.user.id && !(ctx.can('training.manage') || ctx.can('workforce.manage') || (person.supervisor_id === ctx.user.id && supervisorReads(ctx.agency, 'training')))) throw forbidden('You can view your own training and the training of staff you supervise.');
   const mine = data.completions.filter((c) => c.user_id === userId);
   const courses = new Map(data.courses.map((c) => [String(c.id), c]));
   const items = data.assignments.filter((a) => a.user_id === userId && ['assigned', 'in_progress'].includes(String(a.status))).map((a) => {
     const course = courses.get(String(a.course_id));
-    const reqs = data.requirements.filter((r) => r.course_id === String(a.course_id) && r.label !== 'ce' && requirementApplies(r, scopeOf(person)));
-    const req = reqs.find((r) => r.id === a.requirement_id) ?? reqs[0];
-    const cell = matrixCell(reqs.length ? reqs : [], mine, String(a.course_id), dayOf(a.due_date), data.today);
+    const reqs = data.requirements.filter((r) => r.course_id === String(a.course_id) && r.label !== 'ce' && requirementApplies(r, data.scopeOf(person)));
+    const cell = matrixCell(reqs, mine, String(a.course_id), dayOf(a.due_date), data.today);
     const due = dayOf(a.due_date);
     const blocking = reqs.some(neededFirst);
     const status = reqs.length ? cell.status : due && due < data.today ? 'overdue' : 'due';
     const group = cell.status === 'pending_verification' ? 'pending' : blocking ? 'blocking' : status === 'overdue' ? 'overdue' : status === 'to_confirm' || status === 'recommended' || (a.label !== 'required' && !reqs.some((r) => requirementStatus(r) === 'confirmed')) ? 'recommended' : due && daysBetween(data.today, due) <= 30 ? 'due_soon' : String(a.status) === 'in_progress' ? 'in_progress' : 'assigned';
     return {
       assignment_id: String(a.id), course: course ? courseBrief(course) : { id: String(a.course_id), title: String(a.course_title ?? 'Course') }, due_date: due, due_rule: a.due_rule ?? null, status, status_label: cell.label, group, blocking,
-      source: req ? { type: req.source_type, title: req.source_title, section: req.source_section, url: req.source_url, status: requirementStatus(req) } : null, in_progress: String(a.status) === 'in_progress',
+      accommodation: (a.accommodation as string | null) ?? null, sources: binding(reqs).map((r) => whyOf(r, course)), in_progress: String(a.status) === 'in_progress', completed_on: null as string | null, expires_on: null as string | null,
     };
   });
+  // Courses this person has to keep current and has: what is done, and until when.
+  for (const course of data.courses) {
+    const reqs = data.requirements.filter((r) => r.course_id === String(course.id) && r.label !== 'ce' && requirementApplies(r, data.scopeOf(person))); if (!reqs.length || items.some((i) => i.course.id === String(course.id))) continue;
+    const cell = matrixCell(reqs, mine, String(course.id), null, data.today); if (cell.status !== 'complete') continue;
+    items.push({ assignment_id: `done:${String(course.id)}`, course: courseBrief(course), due_date: cell.expiresOn, due_rule: null, status: cell.status, status_label: cell.label, group: 'completed', blocking: false, accommodation: null, sources: binding(reqs).map((r) => whyOf(r, course)), in_progress: false, completed_on: cell.completedOn, expires_on: cell.expiresOn });
+  }
   const transcript = mine.filter((c) => c.status !== 'superseded').sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1)).map((c) => ({
     id: c.id, number: c.raw.number, course_id: c.course_id || null, title: String(c.raw.course_title ?? courses.get(c.course_id)?.title ?? ''), version: c.raw.course_version ?? null, completed_on: c.completed_on, proof_type: c.raw.proof_type, status: c.status,
     score: c.raw.score == null ? null : Number(c.raw.score), passed: c.passed !== false, hours: c.raw.hours == null ? null : Number(c.raw.hours), expires_on: c.expires_on, provider_name: c.raw.provider_name ?? null, document_id: c.raw.document_id ?? null,
@@ -347,26 +372,27 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
   const courses = new Map(data.courses.map((c) => [String(c.id), c]));
   for (const person of people) {
     const mine = data.completions.filter((c) => c.user_id === person.user_id);
-    const wanted = new Map<string, RequirementLike & { raw: Record<string, unknown> }>();
-    for (const req of data.requirements) {
-      if (req.label === 'ce' || !requirementApplies(req, scopeOf(person))) continue;
-      const current = wanted.get(req.course_id);
-      if (!current || (requirementStatus(req) === 'confirmed' && requirementStatus(current) !== 'confirmed')) wanted.set(req.course_id, req);
-    }
+    const wanted = new Map<string, Array<RequirementLike & { raw: Record<string, unknown> }>>();
+    for (const req of data.requirements) if (req.label !== 'ce' && requirementApplies(req, data.scopeOf(person))) wanted.set(req.course_id, [...(wanted.get(req.course_id) ?? []), req]);
     const changes: string[] = [];
-    for (const [courseId, req] of wanted) {
-      const done = currentCompletion(mine, courseId, data.today);
+    for (const [courseId, all] of wanted) {
+      const reqs = binding(all) as typeof all; const done = currentCompletion(mine, courseId, data.today, reqs);
       const existing = open.find((a) => a.user_id === person.user_id && a.course_id === courseId);
-      const label = requirementStatus(req) === 'confirmed' ? 'required' : 'recommended';
+      const label = requirementStatus(reqs[0]!) === 'confirmed' ? 'required' : 'recommended';
       if (done) { if (existing && done.status !== 'pending_verification') { await updateRecord(ctx, 'training_assignment', String(existing.id), own({ status: 'completed', completion_id: done.id, closed_reason: 'Completed' }), SYS); out.closed += 1; } continue; }
+      // Several rows ask for the same course: it stands once on the list, with the earliest of their due dates.
+      const last = mine.filter((c) => c.course_id === courseId && !c.stale && c.passed !== false && !['rejected', 'superseded'].includes(String(c.status))).sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))[0];
+      const dues = reqs.map((req) => {
+        const ran = last ? validUntil(last, req) : null; if (ran) return { req, due: ran, rule: 'When the last completion expired' };
+        const base = [person.start_date, dayOfValue(data.settings.timezone, req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
+        return { req, due: req.due_days != null ? addDays(base, req.due_days) : null, rule: req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set' };
+      }).sort((x, y) => (x.due ?? '9').localeCompare(y.due ?? '9') || Number(y.rule.startsWith('Before')) - Number(x.rule.startsWith('Before')));
+      const { req, due, rule } = dues[0]!;
       if (existing) {
-        if (existing.label !== label || existing.requirement_id !== req.id) { await updateRecord(ctx, 'training_assignment', String(existing.id), own({ label, requirement_id: req.id }), SYS); out.updated += 1; }
+        const sooner = due !== null && (!existing.due_date || due < dayOf(existing.due_date)!);
+        if (existing.label !== label || !reqs.some((r) => r.id === existing.requirement_id) || sooner) { await updateRecord(ctx, 'training_assignment', String(existing.id), own({ label, requirement_id: req.id, ...(sooner ? { due_date: due, due_rule: rule } : {}) }), SYS); out.updated += 1; }
         continue;
       }
-      const last = mine.filter((c) => c.course_id === courseId && c.expires_on).sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))[0];
-      const base = [person.start_date, dayOfValue(data.settings.timezone, req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
-      const due = last?.expires_on ? last.expires_on : req.due_days != null ? addDays(base, req.due_days) : null;
-      const rule = last?.expires_on ? 'When the last completion ran out' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
       await createRecord(ctx, 'training_assignment', own({ user_id: person.user_id, course_id: courseId, requirement_id: req.id, label, due_date: due, due_rule: rule, assigned_on: data.today, assigned_by: ctx.user.id }), SYS);
       out.created += 1; changes.push(String(courses.get(courseId)?.title ?? 'a course'));
     }
@@ -504,33 +530,47 @@ export async function approveGate(ctx: Ctx, id: string, approve: boolean) {
 // ----- Training packs -----
 // Titles are taken from the research notes on CenCal Health's public provider training page. Nothing here says
 // what an agency's contract requires: every row is a placeholder that a named person confirms with the plan.
+interface PackItem { title: string; category: string; note: string; recurrence?: number; /** The published document behind it. */ source?: string; description?: string; format?: string }
 const CENCAL_PACK = 'CenCal ECM provider';
-const CENCAL_ITEMS: Array<{ title: string; category: string; note: string; recurrence?: number }> = [
+// Courses that no plan asks for: every agency needs them, and the agency adds its own material and policy (WORK-070).
+const BASIC_PACK = 'Agency basics';
+const BASIC_ITEMS: PackItem[] = [
+  { title: 'Using the EHR: members, notes, tasks and calendar', category: 'platform_basics', format: 'self_paced', note: 'Add the agency’s own material or link.' },
+  { title: 'HIPAA privacy and security policies', category: 'hipaa_privacy_and_security', format: 'policy_ack', note: 'Add the agency’s own policy.', recurrence: 12 },
+  { title: 'Safety holds and confidential addresses', category: 'de_escalation_and_safety', format: 'self_paced', note: 'Add the agency’s own procedure.' },
+  { title: 'Program workflow', category: 'program_and_plan_training', format: 'instructor_led', note: 'Copy this course for each program and choose the program on its requirement.' },
+];
+const CENCAL_ITEMS: PackItem[] = [
   { title: 'New Provider Training Orientation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to our contract and when it is due.' },
-  { title: 'Annual Network Training Acknowledgement and Attestation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: the yearly cycle is a placeholder.' , recurrence: 12 },
-  { title: 'DEI, Culturally Competent Care and Seniors and Persons with Disabilities training', category: 'cultural_competence', note: 'To be confirmed with the plan: who must take it and how often.' },
+  { title: 'Annual Network Training Acknowledgement and Attestation', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it repeats yearly.' , recurrence: 12 },
+  { title: 'DEI, Culturally Competent Care and Seniors and Persons with Disabilities training', category: 'cultural_competence', note: 'To be confirmed with the plan: who must take it and how often.', source: 'DHCS All Plan Letter 24-016' },
   { title: 'Compliance, Fraud Waste and Abuse, and HIPAA Privacy and Security training', category: 'fraud_waste_and_abuse', note: 'To be confirmed with the plan: whether our agency counts as a delegated subcontractor.' },
   { title: 'Medi-Cal for Kids and Teens (EPSDT) training', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to an ECM provider.' },
   { title: 'CenCal CareConnect (D-SNP) Model of Care training', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to our agency.' },
+  { title: 'ACEs Aware training', category: 'program_and_plan_training', note: 'To be confirmed with the plan: whether it applies to our staff.' },
   { title: 'Enhanced Care Management and Community Supports Provider Training', category: 'program_and_plan_training', note: 'A resource in the plan’s training library. Recommended until the plan confirms.' },
 ];
 
-export const TRAINING_PACKS = [{ key: 'cencal_ecm', name: CENCAL_PACK, description: 'Placeholders for the trainings CenCal Health lists for its providers. Every item is marked "to be confirmed with the plan" and nothing blocks access until a named person confirms the source.', items: CENCAL_ITEMS.length }];
+export const TRAINING_PACKS = [
+  { key: 'agency_basics', name: BASIC_PACK, description: 'Courses every agency gives its own staff. The agency adds its material and policies.', items: BASIC_ITEMS.length },
+  { key: 'cencal_ecm', name: CENCAL_PACK, description: 'Trainings that CenCal Health lists for its providers. Each stays “To confirm” until the plan’s page and the contract are checked.', items: CENCAL_ITEMS.length },
+];
 
 export async function installPack(ctx: Ctx, key: string) {
   if (!ctx.can('training.manage')) throw forbidden('You need the training permission to install a training pack.');
-  if (key !== 'cencal_ecm') throw notFound('Training pack');
-  const existing = await query<{ title: string }>(`select title from o_training_course where agency_id = $1 and pack = $2 and deleted_at is null`, [ctx.agency.id, CENCAL_PACK]);
-  const have = new Set(existing.map((e) => e.title));
-  const [payer] = getObject('payer') ? await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and name ilike '%cencal%' limit 1`, [ctx.agency.id]) : [];
+  const pack = TRAINING_PACKS.find((p) => p.key === key); if (!pack) throw notFound('Training pack');
+  const plan = key === 'cencal_ecm'; const list = plan ? CENCAL_ITEMS : BASIC_ITEMS;
+  const have = new Set((await query<{ title: string }>(`select title from o_training_course where agency_id = $1 and pack = $2 and deleted_at is null`, [ctx.agency.id, pack.name])).map((e) => e.title));
+  const [payer] = plan && getObject('payer') ? await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and name ilike '%cencal%' limit 1`, [ctx.agency.id]) : [];
   let created = 0;
-  for (const item of CENCAL_ITEMS) {
+  for (const item of list) {
     if (have.has(item.title)) continue;
-    const course = await createRecord(ctx, 'training_course', { title: item.title, issuer: 'CenCal Health', owner_type: 'plan', category: item.category, format: 'external_link', pack: CENCAL_PACK, note: item.note, recurrence_months: item.recurrence ?? null, status: 'active', description: 'Placeholder from the plan’s public provider training page. Add the plan’s own link; its content is not copied here.' }, SYS);
-    await createRecord(ctx, 'training_requirement', { course_id: course.id, label: 'recommended', candidate_required: true, payer_id: payer?.id ?? null, source_type: 'plan', note: 'To be confirmed with the plan' }, SYS);
+    const course = await createRecord(ctx, 'training_course', { title: item.title, issuer: plan ? 'CenCal Health' : ctx.agency.name, owner_type: plan ? 'plan' : 'internal', category: item.category, format: item.format ?? 'external_link', pack: pack.name, note: item.note, recurrence_months: item.recurrence ?? null, status: 'active',
+      description: plan ? 'Listed on the plan’s public provider training page. Add the plan’s own link.' : null }, SYS);
+    await createRecord(ctx, 'training_requirement', plan ? { course_id: course.id, label: 'recommended', candidate_required: true, payer_id: payer?.id ?? null, source_type: 'plan', source_title: item.source ?? null, note: 'Required status to confirm' } : { course_id: course.id, label: 'recommended', candidate_required: true, source_type: 'agency_policy', note: 'Required status to confirm' }, SYS);
     created += 1;
   }
-  return { created, skipped: CENCAL_ITEMS.length - created, pack: CENCAL_PACK };
+  return { created, skipped: list.length - created, pack: pack.name };
 }
 
 export async function transcriptRows(ctx: Ctx, userId: string) {
@@ -541,11 +581,15 @@ export async function transcriptRows(ctx: Ctx, userId: string) {
 export async function complianceReport(ctx: Ctx) {
   if (!ctx.can('training.manage') && !ctx.can('workforce.manage')) throw forbidden();
   const matrix = await trainingMatrix(ctx);
-  const lines: string[][] = [['Staff member', 'Role', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until']];
+  const data = await trainingData(ctx.agency.id);
+  const sites = new Map((await query<{ user_id: string; name: string }>(`select p.user_id, s.name from o_staff_profile p join o_site s on s.id = p.site_id and s.agency_id = p.agency_id where p.agency_id = $1 and p.deleted_at is null`, [ctx.agency.id])).map((r) => [r.user_id, r.name]));
+  const lines: string[][] = [['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by']];
   for (const row of matrix.rows) for (const course of matrix.courses) {
     const cell = row.cells[course.id]!;
     if (cell.status === 'not_required') continue;
-    lines.push([row.name, row.role, course.title, String(course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '']);
+    const done = currentCompletion(data.completions.filter((c) => c.user_id === row.user_id), course.id, data.today, data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, data.scopeOf(data.staff.find((p) => p.user_id === row.user_id)!)))) as (CompletionLike & { raw?: Record<string, unknown> }) | null;
+    const sources = [...new Set(data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce').map((r) => String(r.raw.source_url ?? r.raw.source ?? '').trim()).filter(Boolean))];
+    lines.push([row.name, row.role, sites.get(row.user_id) ?? '', course.title, String(course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '', String(done?.raw?.proof_type ?? ''), sources.join('; ')]);
   }
   return lines;
 }
@@ -584,19 +628,22 @@ export async function supervisionOverview(ctx: Ctx) {
     const flags: Array<{ text: string; rule: string }> = [];
     if (!current.length) flags.push({ text: 'No active supervisor of record', rule: 'A trainee needs at least one supervisor of record whose dates cover today.' });
     if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${count(daysBetween(today, end), 'day')}`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
+    const school = dayOf(main.agreement_end);
+    if (school && end && school < end) flags.push({ text: 'School agreement ends before the placement', rule: `The school agreement ends on ${readableDay(school)}, the placement on ${readableDay(end)}.` });
     if (end && end < today) flags.push({ text: 'Placement end date has passed', rule: 'The end date on the supervisor of record entry is before today.' });
     if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with your supervisor and the Board's rules.` });
     if (seen.tasks) flags.push({ text: count(seen.tasks, 'overdue task'), rule: 'Open tasks assigned to this person with a due date before today.' });
     if (seen.training) flags.push({ text: count(seen.training, 'overdue training'), rule: 'Assigned training with a due date before today that is not finished.' });
     if (seen.emergency) flags.push({ text: count(seen.emergency, 'emergency access', 'emergency accesses'), rule: 'Records this person opened with emergency access in the last 30 days.' });
+    if (seen.disclosures) flags.push({ text: count(seen.disclosures, 'disclosure') + ' due', rule: 'Members who have not been told yet that this person is a trainee.' });
     if (review && review.oldest && daysBetween(today, dayOf(review.oldest)!) <= -7) flags.push({ text: 'Review waiting over 7 days', rule: `The oldest item was sent on ${readableDay(dayOf(review.oldest)!)}.` });
     if (hours.some((h) => h.user_id === id && h.status === 'submitted')) flags.push({ text: 'Hours pending approval', rule: 'At least one hours entry is submitted and not yet decided.' });
     return {
       user_id: id, name: person?.name ?? String(main.supervisee_name ?? ''), role: person?.role_name ?? null, role_key: person?.role_key ?? null, supervisee_type: main.supervisee_type ?? null,
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, substitute: a.is_substitute === true, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
-      assignment_id: String(main.id), placement_end: end, required_supervision_hours: minHours, max_hours: figure.max, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
+      assignment_id: String(main.id), placement_end: end ?? dayOf(main.agreement_end), required_supervision_hours: minHours, max_hours: figure.max, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
-      members_assigned: loads.get(id)?.led ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+      members_assigned: loads.get(id)?.led ?? 0, flags, trainee: person?.role_key === 'trainee', grants: seen.grants, training_overdue: seen.training, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
   const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length, counted: limits.get(s.user_id) ?? 0, over_limit: settings.supervisionSetting === 'non_exempt' && (limits.get(s.user_id) ?? 0) > LIMIT.persons }));
@@ -609,7 +656,8 @@ export const TRAINEE_RESTRICTIONS = [
   'Everything written for a member waits for the supervisor’s co-signature before it is final.',
   'Cannot export, bulk-change or import records.',
   'Has no access to billing, plan data files, roles or settings.',
-  'Cannot open restricted records without a time-limited grant.',
+  'Cannot open restricted records or a member with a safety hold without a time-limited grant from the supervisor.',
+  'Prepares referrals and summaries; the supervisor sends them.',
   'May set a safety hold, but cannot lift one.',
 ];
 
@@ -672,7 +720,7 @@ export async function timeOffOverview(ctx: Ctx) {
     status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: why(r) ? r.decision_note ?? null : null, on_calendar: Boolean(r.calendar_event_id), event_id: (r.calendar_event_id as string | null) ?? null, days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
     can_decide: r.status === 'pending' && r.user_id !== ctx.user.id && (all || r.supervisor_user_id === ctx.user.id),
   });
-  const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);
+  const visible = rows.filter((r) => all || r.user_id === ctx.user.id || (r.supervisor_user_id === ctx.user.id && (r.status === 'pending' || supervisorReads(ctx.agency, 'time_off')))).map(shape);
   // Colleagues of the same supervisor who are off, or have asked to be, on these days.
   const alsoOff = (v: { id: string; user_id: string; start_date: string; end_date: string }) => { const boss = rows.find((r) => String(r.id) === v.id)?.supervisor_user_id; if (!boss) return []; return rows.filter((r) => r.user_id !== v.user_id && r.supervisor_user_id === boss && ['approved', 'pending'].includes(String(r.status)) && dayOf(r.start_date)! <= v.end_date && dayOf(r.end_date)! >= v.start_date).map((r) => ({ id: String(r.id), person: String(r.person), start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, pending: r.status === 'pending' })); };
   const year = today.slice(0, 4);
@@ -719,7 +767,7 @@ export async function cancelTimeOff(ctx: Ctx, id: string) {
 export interface ChecklistItem { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string }
 
 export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offboarding'; description: string; items: ChecklistItem[] }> = [
-  { name: 'New staff member', kind: 'onboarding', description: 'A starting point. Change the steps to match how your agency brings people on.', items: [
+  { name: 'New staff member', kind: 'onboarding', description: 'A starting template. Edit the steps to match how your agency onboards staff.', items: [
     { title: 'Create the account and choose the role', owner: 'it', due_days: -3 },
     { title: 'Record licenses, certifications and checks', owner: 'hr', due_days: 0 },
     { title: 'Record the exclusion list checks', owner: 'hr', due_days: 0 },
@@ -729,15 +777,15 @@ export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offb
     { title: 'Set the supervisor, team and caseload capacity', owner: 'supervisor', due_days: 1 },
     { title: 'First check-in with the supervisor', owner: 'supervisor', due_days: 7 },
   ] },
-  { name: 'Staff member leaving', kind: 'offboarding', description: 'Access removal comes first. Change the steps to match your agency.', items: [
-    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, access_removal: true, details: 'Setup, then Users: set the account to inactive.' },
+  { name: 'Staff member leaving', kind: 'offboarding', description: 'Remove access first. Edit the steps to match your agency.', items: [
+    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, access_removal: true, details: 'Admin > Users: set the account to inactive.' },
     { title: 'Remove access to email, phone, fax and shared drives', owner: 'it', due_days: 0, access_removal: true },
     { title: 'Remove from payer portals and plan systems', owner: 'hr', due_days: 0, access_removal: true },
     { title: 'Collect keys, badge, laptop and phone', owner: 'supervisor', due_days: 0, access_removal: true },
     { title: 'Reassign open tasks, members and unsigned notes', owner: 'supervisor', due_days: 0 },
     { title: 'Name a new supervisor of record for any trainees', owner: 'supervisor', due_days: 0 },
     { title: 'End payer enrollments and update rosters', owner: 'hr', due_days: 7 },
-    { title: 'Set the staff profile to Former and record the last day', owner: 'hr', due_days: 1 },
+    { title: 'Set the staff status to Inactive and record the last day', owner: 'hr', due_days: 1 },
   ] },
 ];
 
@@ -852,6 +900,7 @@ export async function productivity(ctx: Ctx) {
 
 // ---------- Profile page ----------
 
+const OPEN_GATE = { allowed: true, message: null };
 export async function staffProfile(ctx: Ctx, userId: string) {
   const settings = await loadWorkforceSettings(ctx.agency.id);
   const staff = await loadStaff(ctx.agency.id);
@@ -860,28 +909,33 @@ export async function staffProfile(ctx: Ctx, userId: string) {
   const self = userId === ctx.user.id;
   const manage = ctx.can('workforce.manage');
   const hr = ctx.can('workforce.hr') || self;
+  // A supervisor reads what the agency chose for supervisors; everybody else sees who the person is and nothing else (WORK-015).
+  const boss = person.supervisor_id === ctx.user.id; const reads = (part: SupervisorSees) => boss && supervisorReads(ctx.agency, part);
+  const seesCredentials = hr || manage || ctx.can('credentialing.manage') || ctx.can('credentialing.read') || reads('credentials'); const seesTraining = hr || manage || ctx.can('training.manage') || reads('training');
   const today = todayIn(settings.timezone);
   const { credentialGate, trainingGate } = await import('./checks.js');
   const [creds, enrollments, screenings, loads, gateSchedule, gateSign, gateTraining, emergency, checkins, supAssign] = await Promise.all([
-    credentialViews(ctx.agency.id, settings, userId),
-    query<Record<string, unknown>>(`select e.id, e.number, e.status, e.effective_date, e.end_date, e.recredentialing_due, e.revalidation_due, e.provider_number, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.user_id = $2 and e.deleted_at is null order by p.name`, [ctx.agency.id, userId]),
+    seesCredentials ? credentialViews(ctx.agency.id, settings, userId) : [],
+    query<Record<string, unknown>>(`select e.id, e.number, e.status, e.effective_date, e.end_date, e.recredentialing_due, e.revalidation_due, e.provider_number, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.user_id = $2 and e.deleted_at is null and $3::boolean order by p.name`, [ctx.agency.id, userId, seesCredentials]),
     query<Record<string, unknown>>(`select distinct on (list) id, list, checked_on, result from o_exclusion_screening where agency_id = $1 and user_id = $2 and deleted_at is null order by list, checked_on desc, created_at desc`, [ctx.agency.id, userId]),
     caseCounts(ctx.agency.id), credentialGate(ctx.agency.id, userId, 'schedule'), credentialGate(ctx.agency.id, userId, 'sign'), trainingGate(ctx.agency.id, userId),
-    hr ? query<Record<string, unknown>>(`select id, name, relationship, phone, phone_alt, email, is_primary, personal_phone, personal_email, notes from o_staff_emergency_contact where agency_id = $1 and user_id = $2 and deleted_at is null order by is_primary desc nulls last, created_at`, [ctx.agency.id, userId]) : Promise.resolve(null),
+    hr || reads('emergency_contacts') ? query<Record<string, unknown>>(`select id, name, relationship, phone, phone_alt, email, is_primary, notes from o_staff_emergency_contact where agency_id = $1 and user_id = $2 and deleted_at is null order by is_primary desc nulls last, created_at`, [ctx.agency.id, userId]) : Promise.resolve(null),
     query<Record<string, unknown>>(`select c.id, c.number, c.date, c.type, c.summary, c.shared_with_staff, c.author_id, u.name as author from o_staff_checkin c left join "user" u on u.id = c.author_id where c.agency_id = $1 and c.user_id = $2 and c.deleted_at is null order by c.date desc limit 20`, [ctx.agency.id, userId]),
     query<Record<string, unknown>>(`select s.id, s.supervisor_id, s.supervisee_id, s.supervisee_type, s.start_date, s.end_date, s.is_primary, u.name as supervisor, v.name as supervisee from o_supervision_assignment s left join "user" u on u.id = s.supervisor_id left join "user" v on v.id = s.supervisee_id where s.agency_id = $1 and (s.supervisee_id = $2 or s.supervisor_id = $2) and s.deleted_at is null order by s.start_date desc`, [ctx.agency.id, userId]),
   ]);
+  const labels = (await resolveObject(ctx.agency.id, 'staff_profile')).fieldMap;
   const seeCheckin = (c: Record<string, unknown>) => ctx.can('workforce.hr') || c.author_id === ctx.user.id || (self && c.shared_with_staff === true);
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
   const caqhDue = person.caqh_next_due ?? (person.caqh_last_attested && settings.caqhAttestationDays ? addDays(person.caqh_last_attested, settings.caqhAttestationDays) : null);
   return {
-    today, self, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'),
+    today, self, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'), seesCredentials, seesTraining, seesTimeOff: hr || manage || reads('time_off'), seesPersonal: hr || reads('personal_contact'), seesEmergency: hr || reads('emergency_contacts'),
+    missing: self || manage ? missingOnProfile(ctx.agency, (key) => (person as unknown as Record<string, unknown>)[key]).map((key) => labels.get(key)?.label ?? key) : [],
     person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId)?.led ?? 0, caseload_backup: loads.get(userId)?.backup ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
     reports: staff.filter((s) => s.supervisor_id === userId && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, title: s.job_title })),
     credentials: creds,
     enrollments: enrollments.map((e) => ({ ...e, effective_date: dayOf(e.effective_date), end_date: dayOf(e.end_date), recredentialing_due: dayOf(e.recredentialing_due), revalidation_due: dayOf(e.revalidation_due) })),
-    screenings: settings.screeningLists.map((list) => { const s = screenings.find((x) => x.list === list); const on = dayOf(s?.checked_on); return { list, last_checked: on, result: s?.result ?? null, due: !on || daysBetween(on, today) >= settings.screeningEveryDays }; }),
-    gates: { schedule: gateSchedule, sign: gateSign, training: gateTraining },
+    screenings: !seesCredentials ? [] : settings.screeningLists.map((list) => { const s = screenings.find((x) => x.list === list); const on = dayOf(s?.checked_on); return { list, last_checked: on, result: s?.result ?? null, due: !on || daysBetween(on, today) >= settings.screeningEveryDays }; }),
+    gates: seesCredentials && seesTraining ? { schedule: gateSchedule, sign: gateSign, training: gateTraining } : { schedule: OPEN_GATE, sign: OPEN_GATE, training: OPEN_GATE },
     emergency, checkins: checkins.filter(seeCheckin).map((c) => ({ ...c, date: dayOf(c.date) })),
     supervision: supAssign.map((s) => ({ ...s, start_date: dayOf(s.start_date), end_date: dayOf(s.end_date), as: s.supervisor_id === userId ? 'supervisor' : 'supervisee' })),
     restrictions: person.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
@@ -953,6 +1007,10 @@ export async function runWorkforceReminders(): Promise<number> {
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
       const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
       for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiration date ${expiry}. Upload the renewal.`, '/workforce/credentials'); sent += 1; }
+      // One task for its owner per expiry date, from the first warning on (WORK-037).
+      const owner = (c.item_owner_id ?? c.user_id) as string | null;
+      if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
+        [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
     }
     const assigns = await query<Record<string, unknown>>(
       `select a.id, a.user_id, a.course_title, a.due_date, p.supervisor_id from o_training_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.user_id and p.deleted_at is null
@@ -963,7 +1021,35 @@ export async function runWorkforceReminders(): Promise<number> {
       const step = left < 0 ? 0 : [...settings.trainingReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'training', String(a.id), `${due}:${step}`))) continue;
       await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${count(left, 'day')}: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
+      // The supervisor is copied at the last reminder before the due date, and again once it is overdue (WORK-088).
+      if (left >= 0 && step === Math.min(...settings.trainingReminderDays)) await tell(agency.id, a.supervisor_id as string | null, 'Training is almost due for a staff member you supervise', `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix');
       if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
+    }
+    // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
+    const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
+      `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and r.key = 'trainee' join "user" u on u.id = s.supervisee_id
+        where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
+      [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
+    for (const p of ending) {
+      const left = daysBetween(today, p.ends);
+      const step = [...settings.placementReminderDays].sort((x, y) => x - y).find((d) => left <= d);
+      if (step === undefined || !(await once(agency.id, 'placement', p.user_id, `${p.ends}:${step}`))) continue;
+      const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status = 'active'`, [agency.id]);
+      for (const who of new Set([p.user_id, ...p.supervisors, ...admins.map((a) => a.user_id)])) {
+        await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${p.ends}. Sign-in is turned off after that day unless the placement is extended.`, '/workforce/supervision'); sent += 1;
+      }
+    }
+    // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
+    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e.message));
+    // A contract is coming to its end or to the last day to give notice: its owner hears at each lead time (WORK-331).
+    const ends = await query<{ id: string; name: string; owner_id: string; day: string }>(
+      `select id, name, owner_id, to_char(end_date - coalesce(notice_days, 0)::int, 'YYYY-MM-DD') as day from o_agency_contract where agency_id = $1 and deleted_at is null and end_date is not null and end_date - coalesce(notice_days, 0)::int between $2::date and $3::date`, [agency.id, today, addDays(today, maxLead)]);
+    for (const k of ends) {
+      const left = daysBetween(today, k.day);
+      const step = [...lead].sort((a, b) => a - b).find((d) => left <= d);
+      if (step === undefined || !(await once(agency.id, 'contract', k.id, `${k.day}:${step}`))) continue;
+      await tell(agency.id, k.owner_id, `Contract needs a decision in ${count(left, 'day')}: ${k.name}`, `Last day to act ${k.day}.`, `/o/agency_contract/${k.id}`); sent += 1;
     }
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);
@@ -1002,6 +1088,7 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
     confirmations[confirm.key] = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), source: confirm.source.trim() };
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
+  if (patch.requiredByType) invalidateAgencySetup(ctx.agency.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
   return { ok: true };
 }

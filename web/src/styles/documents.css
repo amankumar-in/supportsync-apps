@@ -2,13 +2,41 @@
 
 /* PDF pages */
 .ss-pdf-pages { display: flex; flex-direction: column; gap: 12px; align-items: center; width: 100%; }
-.ss-pdf-page { position: relative; width: 100%; background: #fff; border: 1px solid var(--ant-color-border); box-shadow: var(--ant-box-shadow-tertiary); line-height: 0; }
+.ss-pdf-page { position: relative; width: 100%; background: white; border: 1px solid var(--ant-color-border); box-shadow: var(--ant-box-shadow-tertiary); line-height: 0; }
 .ss-pdf-zoom-125 .ss-pdf-page { width: 125%; }
 .ss-pdf-zoom-150 .ss-pdf-page { width: 150%; }
 .ss-pdf-zoom-200 .ss-pdf-page { width: 200%; }
 .ss-pdf-zoom-75 .ss-pdf-page { width: 75%; }
 .ss-pdf-zoom-50 .ss-pdf-page { width: 50%; }
-.ss-pdf-canvas { width: 100%; height: auto; display: block; }
+/* A page takes its room from its own shape, so the picture can come and go without the text below moving. */
+.ss-pdf-room { display: block; width: 100%; height: auto; }
+.ss-pdf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ss-pdf-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
 .ss-pdf-page-number { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 4px; font-size: 11px; line-height: 1.4; color: #fff; background: rgba(0, 0, 0, 0.45); pointer-events: none; }
+.ss-pdf-hits { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ss-pdf-hits rect { fill: var(--ant-color-warning); fill-opacity: 0.35; }
+.ss-pdf-hits rect.is-at { fill-opacity: 0.55; stroke: var(--ant-color-error); stroke-width: 1.5; }
+
+/* The reader: page numbers, search and thumbnails around the pages. */
+.ss-pdf-reader { display: flex; flex-direction: column; gap: var(--ss-8); width: 100%; min-width: 0; container-type: inline-size; align-self: flex-start; }
+.ss-pdf-reader:focus { outline: none; }
+.ss-pdf-reader:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.ss-pdf-bar, .ss-pdf-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-8); background: var(--ss-surface-raised); color: var(--ss-ink); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); line-height: 1.5; }
+.ss-pdf-nav { display: inline-flex; align-items: center; gap: var(--ss-4); white-space: nowrap; }
+.ss-pdf-nav .ant-input-number { width: calc(var(--ss-48) + var(--ss-8)); }
+.ss-pdf-find .ant-input-affix-wrapper, .ss-pdf-find > .ant-input { flex: 1 1 calc(var(--ss-48) * 3); width: auto; }
+.ss-pdf-count { flex-basis: 100%; color: var(--ant-color-text-secondary); }
+.ss-pdf-count:empty { display: none; }
+.ss-pdf-body { display: flex; gap: var(--ss-8); align-items: flex-start; min-width: 0; }
+.ss-pdf-body > .ss-pdf-pages { flex: 1; min-width: 0; scroll-margin-top: var(--ss-48); }
+.ss-pdf-page { scroll-margin-top: calc(var(--ss-48) * 2); }
+.ss-pdf-thumbs { display: flex; flex-direction: column; gap: var(--ss-8); flex: 0 0 calc(var(--ss-48) * 2 + var(--ss-16)); position: sticky; top: calc(var(--ss-48) + var(--ss-8)); max-height: 65vh; overflow-y: auto; padding: var(--ss-4); }
+.ss-pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: var(--ss-4); padding: var(--ss-4); border: 2px solid transparent; border-radius: var(--ant-border-radius); background: var(--ss-surface-raised); color: var(--ss-ink); cursor: pointer; font-size: var(--ss-text-small); }
+.ss-pdf-thumb[aria-current] { border-color: var(--ant-color-primary); color: var(--ant-color-primary); }
+.ss-pdf-thumb-page { position: relative; display: block; width: 100%; background: white; border: 1px solid var(--ant-color-border); line-height: 0; }
+/* Where there is no room beside the page, the page number and its arrows do the jumping. */
+@container (max-width: 40rem) { .ss-pdf-thumbs { display: none; } }
+.ss-pdf-zoom-125, .ss-pdf-zoom-150, .ss-pdf-zoom-200 { overflow-x: auto; align-items: flex-start; }
 .ss-pdf-scroll { overflow: auto; max-height: 70vh; background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }
+.dx-uses { display: grid; gap: var(--ant-margin-xs); margin: 0; padding: 0; list-style: none; }
+.dx-inline { block-size: auto; padding: 0; }

@@ -13,7 +13,8 @@ import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js'
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
+import { changeLines, type ChangeLine } from '../../platform/readable.js';
+import { assertChecked, assertMaySee, closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, saysNoNeed, shortGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 import { rulesOf } from '../casework/program-rules.js';
 import { copyWords, documentKind, openSuggestions, withoutComments, wordsOf } from '../documents/words.js';
@@ -90,7 +91,13 @@ async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; inter
 const stepsToReview = (g: Row, actions: Row[]): boolean => Boolean(g.steps_for) && !['met', 'discontinued'].includes(String(g.status)) && !sameGoal(String(g.steps_for), String(g.goal ?? ''))
   && ((Array.isArray(g.objectives) && g.objectives.length > 0) || actions.some((a) => a.goal_id === g.id && a.status !== 'cancelled'));
 
-const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions. They were made for another wording.`);
+/** ECM goals are in the member's words and answer something the assessment found (PROG-078). */
+const goalProblems = async (ctx: Ctx, goals: Row[], areas: boolean, episodeId: unknown): Promise<string[]> => {
+  const open = areas ? goals.filter((g) => !['met', 'discontinued'].includes(String(g.status))) : []; if (!open.length) return [];
+  const { findingsOf } = await import('./plan-start.js'); const found = (await findingsOf(ctx, String(episodeId))).length > 0;
+  return open.flatMap((g) => [...(String(g.member_words ?? '').trim() ? [] : [`“${shortGoal(g.goal)}”: add the member’s words.`]), ...(found && !(Array.isArray(g.found_in) && g.found_in.length) ? [`“${shortGoal(g.goal)}”: choose what the assessment found.`] : [])]);
+};
+const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions, which were written for the earlier wording.`);
 
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
   const lineageOfGoal = new Map(goals.map((g) => [String(g.id), String(g.lineage_id ?? g.id)]));
@@ -131,7 +138,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
     goals: goals.map((g): Row & { interventions: Row[]; notes: Row[]; tasks: Row[]; referrals: Row[]; steps_to_review: boolean } => ({ ...g, tasks: work.tasks.filter((t) => t.goal_id === g.id), referrals: work.referrals.filter((r) => r.lineage === String(g.lineage_id ?? g.id)), steps_to_review: stepsToReview(g, interventions), interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })).filter((d) => areas || d.state !== 'missing'),
-    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...undecided(openSuggestions(words))] : [],
+    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...undecided(openSuggestions(words))] : [],
     review: { due: plan.review_due ?? null, overdue: Boolean(plan.review_due && String(plan.review_due) < today && plan.status === 'active') },
     locked: !['draft', 'returned'].includes(String(plan.status)),
     can: { edit: ['draft', 'returned'].includes(String(plan.status)) && ctx.can('care_plan.edit'), approve: plan.status === 'in_review' && ctx.can('notes.cosign') && plan.author_id !== ctx.user.id && plan.submitted_by !== ctx.user.id },
@@ -155,7 +162,7 @@ async function assessmentOf(ctx: Ctx, episode: Row, chosen?: string | null): Pro
 }
 
 export async function createCarePlan(ctx: Ctx, input: { episodeId: string; assessmentId?: string | null; startDate?: string; reviewCycleMonths?: number }) {
-  assertCan(ctx, 'care_plan.create');
+  assertCan(ctx, 'care_plan.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const episode = await getRecord(ctx, 'episode', input.episodeId);
   const existing = await query<Row>(`select id, status, version from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null order by version desc`, [ctx.agency.id, input.episodeId]);
   if (existing.some((p) => ['draft', 'returned', 'in_review'].includes(String(p.status)))) throw conflict('This episode already has a care plan in progress. Open that one.');
@@ -172,10 +179,10 @@ export async function createCarePlan(ctx: Ctx, input: { episodeId: string; asses
 
 /** A change to an approved plan starts a new version. Goals and actions are carried over and keep their family ids. */
 export async function newVersion(ctx: Ctx, planId: string, reason: string) {
-  assertCan(ctx, 'care_plan.create');
+  assertCan(ctx, 'care_plan.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const plan = await getRecord(ctx, 'care_plan', planId);
   if (plan.status !== 'active') throw badRequest('Only an approved care plan can have a new version. Edit the draft instead.');
-  if (reason.trim().length < 3) throw badRequest('Say why the plan is changing.');
+  if (reason.trim().length < 3) throw badRequest('Enter why the plan is changing.');
   const open = await query(`select 1 from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('draft','returned','in_review')`, [ctx.agency.id, plan.episode_id]);
   if (open.length) throw conflict('A new version of this plan is already in progress.');
   const { goals, interventions } = await children(ctx, planId);
@@ -225,10 +232,11 @@ export async function applyTemplate(ctx: Ctx, planId: string, templateId: string
 export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: string | null) {
   assertCan(ctx, 'care_plan.edit');
   const plan = await getRecord(ctx, 'care_plan', planId);
-  if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already sent for approval.');
+  if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already submitted for approval.');
   await refuseOthersPen(ctx, 'care_plan', planId);
   const { goals, interventions } = await children(ctx, planId);
-  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), await asksAreas(ctx, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
+  const areas = await asksAreas(ctx, plan.episode_id);
+  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
   if (settingsOf(ctx).carePlanRequiresAssessment) { const a = await assessmentOf(ctx, await getRecord(ctx, 'episode', String(plan.episode_id), { system: true })); if (a.missing) problems.unshift(a.missing); else if (a.id && !plan.assessment_id) await sysUpdate(ctx, 'care_plan', planId, { assessment_id: a.id }); }
   if (problems.length) throw badRequest(`Before sending for approval: ${problems.join(' ')}`);
   if (plan.member_participated === null || plan.member_participated === undefined) throw badRequest('Record whether the member took part in making this plan.');
@@ -251,7 +259,7 @@ export async function approveCarePlan(ctx: Ctx, planId: string, comment?: string
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
-  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.');
+  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.'); await assertChecked(ctx, 'care_plan', planId, 'care_plan');
   const { goals, interventions } = await children(ctx, planId);
   // What is approved is the document as it was read: the records, and the form of their words. Comments are talk about it and stay out.
   const snapshot = { ...snapshotOf(plan, goals, interventions), words: withoutComments((await planWords(ctx, plan, goals, interventions)).parts) };
@@ -277,8 +285,10 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
-  if (comment.trim().length < 3) throw badRequest('Say what needs to change.');
-  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim() });
+  if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
+  // The version as it was sent back, so that the reviewer later sees what the author changed.
+  const { goals, interventions } = await children(ctx, planId);
+  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim(), returned_snapshot: snapshotOf(plan, goals, interventions) });
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
   await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
   return getCarePlan(ctx, planId);
@@ -294,7 +304,8 @@ export async function recordMemberSignature(ctx: Ctx, planId: string, input: { s
     await sysUpdate(ctx, 'care_plan', planId, { member_declined_signature: true, member_decline_reason: input.reason ?? 'declined', member_signature_note: input.note ?? null });
   } else {
     if (!input.signerName?.trim()) throw badRequest('Enter the name of the person who signed.');
-    if (!['written', 'electronic', 'verbal'].includes(String(input.method))) throw badRequest('Choose how it was signed.');
+    // An electronic signature is given by the signer on their own page (record-signature.ts), never typed for them here.
+    if (!['written', 'verbal'].includes(String(input.method))) throw badRequest('Choose how it was signed. For an electronic signature, use Ask for signature.');
     await sysUpdate(ctx, 'care_plan', planId, { member_signed_at: now().toISOString(), member_signer_name: input.signerName.trim(), member_signer_relationship: input.relationship ?? null, member_signature_method: input.method, member_signature_note: input.note ?? null, member_declined_signature: false, member_decline_reason: null });
   }
   return getCarePlan(ctx, planId);
@@ -303,7 +314,7 @@ export async function recordMemberSignature(ctx: Ctx, planId: string, input: { s
 export async function recordSummaryShared(ctx: Ctx, planId: string, how: string) {
   assertCan(ctx, 'care_plan.edit');
   await getRecord(ctx, 'care_plan', planId);
-  if (!how.trim()) throw badRequest('Say how the summary was shared.');
+  if (!how.trim()) throw badRequest('Enter how the summary was shared.');
   await sysUpdate(ctx, 'care_plan', planId, { summary_shared_at: now().toISOString(), summary_shared_how: how.trim().slice(0, 200) });
   return getCarePlan(ctx, planId);
 }
@@ -321,6 +332,24 @@ export async function compareCarePlans(ctx: Ctx, planId: string, otherId?: strin
   };
   const [older, newer] = Number(other.version) <= Number(plan.version) ? [other, plan] : [plan, other];
   return { from: { id: older.id, version: older.version, status: older.status }, to: { id: newer.id, version: newer.version, status: newer.status }, diff: diffCarePlans(await load(older), await load(newer)) };
+}
+
+/** What a reviewer reads first: the plan against the version that was sent back, else against the approved version it replaces. */
+export async function compareWithReviewed(ctx: Ctx, planId: string, last: { at: string; by_name: string | null; action: string; comment?: string | null } | null) {
+  const plan = await getRecord(ctx, 'care_plan', planId, { system: true }); assertMaySee(ctx, plan, 'care plan');
+  const prior = !plan.returned_snapshot && plan.prior_version_id ? await getRecord(ctx, 'care_plan', String(plan.prior_version_id), { system: true }) : null;
+  const before = (plan.returned_snapshot ?? prior?.snapshot ?? null) as PlanSnapshot | null; if (!before) return null;
+  const { goals, interventions } = await children(ctx, planId); const diff = diffCarePlans(before, snapshotOf(plan, goals, interventions));
+  const [own] = await changeLines(ctx, [{ object: 'care_plan', record_id: planId, changes: Object.fromEntries(diff.plan.map((c) => [c.field, { from: c.from, to: c.to }])) }]);
+  const lines: ChangeLine[] = [...own!];
+  for (const [part, object, key, what] of [[diff.goals, 'care_plan_goal', 'goal', 'Goal'], [diff.interventions, 'care_plan_intervention', 'description', 'Action']] as const) {
+    for (const x of part.added) lines.push({ field: object, label: `${what} added`, from: null, to: String((x as Row)[key] ?? '') });
+    for (const x of part.removed) lines.push({ field: object, label: `${what} removed`, from: String((x as Row)[key] ?? ''), to: null });
+    const said = await changeLines(ctx, part.changed.map((c) => ({ object, changes: Object.fromEntries(c.changes.map((f) => [f.field, { from: f.from, to: f.to }])) })));
+    part.changed.forEach((c, i) => { for (const l of said[i]!) lines.push({ ...l, label: `${what} “${shortGoal(c.title)}”, ${l.label.toLowerCase()}` }); });
+  }
+  return plan.returned_snapshot && last ? { at: last.at, by: last.by_name, decision: last.action, comment: last.comment ?? null, lines }
+    : { at: String(prior?.approved_at instanceof Date ? prior.approved_at.toISOString() : prior?.approved_at ?? ''), by: (prior?.approver_name as string | null) ?? null, decision: 'approved', comment: null, lines };
 }
 
 export async function updateGoalProgress(ctx: Ctx, goalId: string, input: { progress_pct?: number | null; status?: string | null; note?: string | null; noteId?: string | null }) {
@@ -356,7 +385,7 @@ export async function taskForAction(ctx: Ctx, actionId: string) {
 export async function markReviewed(ctx: Ctx, planId: string, note?: string | null) {
   assertCan(ctx, 'care_plan.edit');
   const plan = await getRecord(ctx, 'care_plan', planId);
-  if (plan.status !== 'active') throw badRequest('Only an approved plan is reviewed. Finish the draft first.');
+  if (plan.status !== 'active') throw badRequest('Only approved plans can be reviewed. Finish the draft first.');
   const today = todayOf(ctx);
   const saved = await sysUpdate(ctx, 'care_plan', planId, { last_reviewed_on: today, review_due: addMonths(today, Number(plan.review_cycle_months ?? settingsOf(ctx).carePlanReviewMonths)) }, note ?? 'Reviewed, no change needed');
   await closeTask(ctx, `care_plan_review:${planId}`);

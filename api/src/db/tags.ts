@@ -77,6 +77,8 @@ export const TAG_CHILDREN: Record<string, { parent: string; by: string } & Seale
   doc_comment: { parent: 'o_document', by: 'document_id', text: ['body'], json: [], lists: [] },
   doc_version: { parent: 'o_document', by: 'document_id', text: ['name', 'note'], json: [], lists: [] },
   case_closing: { parent: 'o_episode', by: 'episode_id', text: ['decision_reason', 'dhcs_detail', 'loop_reason', 'discussion_note', 'no_discussion_reason', 'handoff_note', 'short_notice_reason', 'review_comment', 'plan_response_note', 'no_response_reason'], json: ['task_outcomes', 'referral_outcomes'], lists: [] },
+  // What a reviewer found in a chart, with the answers.
+  chart_audit_chart: { parent: 'o_episode', by: 'episode_id', text: ['findings'], json: ['answers'], lists: [] },
   case_amendment: { parent: 'o_episode', by: 'episode_id', text: ['text', 'reason'], json: [], lists: [] },
   // An email in the intake mailbox belongs to nobody's program until a person keyed the referral; from then on it is as closed as the referral.
   // What a plan was told about a referral, with the notes of staff.
@@ -87,6 +89,7 @@ export const TAG_CHILDREN: Record<string, { parent: string; by: string } & Seale
 /** The same for tables that name any kind of record in two columns. */
 export const TAG_RECORDS: Record<string, { object: string; id: string } & SealedColumns> = {
   activity: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: ['meta'], lists: [] },
+  activity_version: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: [], lists: [] },
   activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
   doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
   // What waits to go out, and what went. The rest of `meta` stays readable: the product asks it for the message, the person and the kind.

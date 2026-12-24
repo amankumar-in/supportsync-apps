@@ -49,7 +49,7 @@ describe.skipIf(!url)('compliance registers', () => {
     const decided = await steps(officer, 'incident_report', r.id, 'outside', { mandated_report: 'no', outside_report: 'yes', outside_agency: 'ZZTEST Plan' });
     expect(decided.outside_report).toBe('yes');
     await expect(steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'x' })).rejects.toThrow(/not open/);
-    await steps(officer, 'incident_report', r.id, 'outside_done', { outside_agency: 'ZZTEST Plan', outside_reported_at: '2026-12-22T17:30:00Z', outside_reference: 'ZZ-1' });
+    await steps(officer, 'incident_report', r.id, 'outside_done', { outside_agency: 'ZZTEST Plan', outside_reported_at: '2026-12-22T17:30:00Z', method: 'phone', outside_reference: 'ZZ-1' });
     expect((await steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'Reviewed.' })).status).toBe('closed');
   });
 
@@ -122,7 +122,7 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(basis(r.id, (await release('ZZTEST Other Office', ['general_medical'])).id)).rejects.toThrow(/names ZZTEST Other Office, not ZZTEST Law Office/); await expect(basis(r.id, (await release('ZZTEST Law Office', [])).id)).rejects.toThrow(/which kinds of information/);
     const good = await release('ZZTEST law office', ['general_medical']); await basis(r.id, good.id); await engine.createRecord(officer, 'diagnosis', { member_id: who, code: 'F32.9', description: 'Major depressive disorder', status: 'active' }, { system: true });
     await steps(officer, 'records_request', r.id, 'gather'); const packet = (packet_kinds: string[]) => steps(officer, 'records_request', r.id, 'packet', { packet_kinds });
-    await expect(packet(['general_medical'])).rejects.toThrow(/packet holds Mental health/i); await expect(packet(['general_medical', 'mental_health'])).rejects.toThrow(/does not cover Mental health/i);
+    await expect(packet(['general_medical'])).rejects.toThrow(/packet includes Mental health/i); await expect(packet(['general_medical', 'mental_health'])).rejects.toThrow(/does not cover Mental health/i);
     const { items } = await requests.requestExtras(officer, await get('records_request', r.id)); for (const i of items.filter((x) => x.object === 'diagnosis')) await requests.decideItem(officer, r.id, i.id, { action: 'leave_out', reason: 'Not on the release' });
     expect(await packet(['general_medical'])).toMatchObject({ status: 'ready', packet_kinds: ['general_medical'] });
     // Taken back while the packet waits: nothing leaves.

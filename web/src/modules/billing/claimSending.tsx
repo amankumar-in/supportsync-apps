@@ -45,7 +45,7 @@ function SubmissionDialog({ submission: s, onClose }: { submission: Submission; 
         s.clearinghouse_ack_at && ['Clearinghouse', `${s.clearinghouse_ack_result ?? ''}, ${formatDateTime(s.clearinghouse_ack_at)}`], s.ack_999_at && ['File acknowledgment (999)', `${s.ack_999_result ?? ''}, ${formatDateTime(s.ack_999_at)}`], s.ack_277_at && ['Claim acknowledgment (277CA)', `${s.ack_277_result ?? ''}, ${formatDateTime(s.ack_277_at)}`], s.errors && ['Reason', s.errors],
         s.interchange_control && ['Control numbers', <span key="c" className="bl-code">{s.interchange_control} / {s.group_control} / {s.set_control}</span>], !hand && s.file_name && ['File', <span key="f" className="bl-code">{s.file_name}</span>], s.file_sha256 && ['Fingerprint (SHA-256)', <span key="h" className="bl-code bl-wrap-any">{s.file_sha256}</span>],
       ]} />
-      {typed.data?.data.fields && <Folds><Fold title="What was entered"><Facts items={[...typed.data.data.fields.map((f): [string, string] => [`${f.item} ${f.label}`, f.value ?? '']), ...(typed.data.data.lines ?? []).filter((l) => l['24D_procedure']).map((l): [string, string] => [`24 Service line ${String(l.line)}`, `${String(l['24A_from'])}, ${[l['24D_procedure'], ...((l['24D_modifiers'] as string[] | undefined) ?? [])].join(' ')}, ${String(l['24G_units'])} units, $${String(l['24F_charges'])}`])]} /></Fold></Folds>}
+      {typed.data?.data.fields && <Folds><Fold title="Submitted values"><Facts items={[...typed.data.data.fields.map((f): [string, string] => [`${f.item} ${f.label}`, f.value ?? '']), ...(typed.data.data.lines ?? []).filter((l) => l['24D_procedure']).map((l): [string, string] => [`24 Service line ${String(l.line)}`, `${String(l['24A_from'])}, ${[l['24D_procedure'], ...((l['24D_modifiers'] as string[] | undefined) ?? [])].join(' ')}, ${String(l['24G_units'])} units, $${String(l['24F_charges'])}`])]} /></Fold></Folds>}
     </Modal>
   );
 }
@@ -62,8 +62,8 @@ export function StatusChecks({ claim }: { claim: Claim }) {
         { title: 'Asked', key: 'at', render: (_, r) => <b>{formatDateTime(String(r.sent_at))}</b> }, { title: 'Answer', key: 'sum', render: (_, r) => <><Status tone={TONE[String(r.tone)] ?? 'none'}>{String(r.summary ?? 'No answer')}</Status>{r.source === 'simulator' && ' Practice answer'}</> }, { title: 'Payer claim number', key: 'pcn', render: (_, r) => <span className="bl-code">{String(r.payer_claim_number ?? 'None')}</span> },
       ]} />
       {open && <Modal open title={`Status check ${String(open.number ?? '')}`} width={640} onCancel={() => setOpen(null)} footer={<div className="bl-dialog-foot"><span /><Button onClick={() => setOpen(null)}>Close</Button></div>}>
-        <Facts items={[['Asked', formatDateTime(String(open.sent_at))], ['Answer', String(open.summary ?? 'No answer')], ['Codes', <span key="c" className="bl-code">{[open.category, open.status_code].filter(Boolean).join(':') || 'None'}</span>], ['Payer claim number', String(open.payer_claim_number ?? 'None')]]} />
-        <Folds><Fold title="Request (276)"><pre className="bl-pre">{String(open.request_x12 ?? '')}</pre></Fold><Fold title="Answer (277)"><pre className="bl-pre">{String(open.response_x12 ?? '')}</pre></Fold></Folds>
+        <Facts items={[['Asked', formatDateTime(String(open.sent_at))], ['Answered', formatDateTime(open.answered_at as string | null)], ['Answer', String(open.summary ?? 'No answer')], ['Codes', <span key="c" className="bl-code">{[open.category, open.status_code].filter(Boolean).join(':') || 'None'}</span>], ['Payer claim number', String(open.payer_claim_number ?? 'None')]]} />
+        <Folds><Fold title="Request (276)"><pre className="bl-pre">{String(open.request_x12 ?? '')}</pre></Fold>{open.response_x12 ? <Fold title="Answer (277)"><pre className="bl-pre">{String(open.response_x12)}</pre></Fold> : null}</Folds>
       </Modal>}
     </Section>
   );

@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import type { RecordRow } from '../../platform/types.js';
 import { assertMaySee, closeReview, closeTask, createTask, logEvent, sysUpdate } from './common.js';
 import { copyWords } from '../documents/words.js';
@@ -37,9 +38,9 @@ defineAction({
 
 defineAction({
   name: 'mark_note_entered_in_error', title: 'Mark note as entered in error', effect: 'final', permission: ['notes.amend_signed'], description: 'For a signed note that should not be there, such as one written for the wrong member. It leaves the chart, the counts and the files, and stays readable. Its charge is held.',
-  input: z.object({ note_id: z.uuid('Note is required.').describe('The signed note.'), reason: reason('Why the note should not be there.') }),
+  input: z.object({ note_id: z.uuid('Note is required.').describe('The signed note.'), reason: reason('Why the note shouldn’t be in the chart.') }),
   run: async (ctx, i) => {
-    const note = await mayCorrect(ctx, i.note_id); if (![...SIGNED, 'pending_cosign'].includes(String(note.status))) throw conflict(note.status === 'draft' ? 'This note is a draft. Delete it instead.' : 'This note is already out of the chart.');
+    const note = await mayCorrect(ctx, i.note_id); if (![...SIGNED, 'pending_cosign'].includes(String(note.status))) throw conflict(note.status === 'draft' ? 'This note is a draft. Delete it instead.' : 'This note has already been removed from the chart.');
     const saved = await sysUpdate(ctx, 'note', note.id, { status: 'entered_in_error', error_reason: i.reason, error_at: now().toISOString(), error_by: ctx.user.id }, i.reason);
     if (note.status === 'pending_cosign') await closeReview(ctx, 'note', note.id, 'cosign', 'returned', i.reason);
     await logEvent(ctx, 'note', saved, 'error', 'Marked as entered in error', i.reason); await settleCharge(ctx, saved, null, i.reason); await askAboutBenefitStart(ctx, saved); return { ok: true };
@@ -85,13 +86,13 @@ export async function remindLateCosigns(ctx: Ctx, days: number | null): Promise<
 }
 onRecordEvent(async ({ ctx, object, record, changes }) => { if (object === 'note' && changes.status?.from === 'pending_cosign') for (const s of ['cosign_late', 'cosign_escalated']) await closeTask(ctx, `note:${record.id}:${s}`); });
 
-/** A trainee without an active supervisor starts no new note about a member (CLIN-268). An administrator is asked to assign one. */
+/** A trainee without an active supervisor starts no new note, form or care plan about a member (CLIN-268). An administrator is asked to assign one. */
 export async function assertTraineeSupervised(ctx: Ctx): Promise<void> {
-  if (ctx.role.key !== 'trainee') return;
+  if (!isTrainee(ctx)) return;
   const [s] = await query<{ ok: boolean }>(`select exists (select 1 from staff_account a join membership m on m.agency_id = a.agency_id and m.user_id = a.supervisor_user_id and m.status = 'active' where a.agency_id = $1 and a.user_id = $2 and a.supervisor_user_id is not null) as ok`, [ctx.agency.id, ctx.user.id]); if (s?.ok) return;
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
   await createTask(ctx, { subject: `Assign a supervisor to ${ctx.user.name}`, assignee_id: admin?.user_id ?? null, due_date: agencyToday(ctx), priority: 'high', source: 'Supervision', source_key: `staff:${ctx.user.id}:supervisor` });
-  throw badRequest('You have no supervisor on file, so you can’t start notes about members. Your administrator has been asked to assign one.');
+  throw badRequest('You have no supervisor on file, so you can’t start notes, forms or care plans about members. Your administrator has been asked to assign one.');
 }
 
 /** True when the author cannot sign any more: the person has no access here, or no seat. */
@@ -100,7 +101,7 @@ export const authorGone = async (agencyId: string, author: string | null): Promi
 /** A draft whose author left can no longer be signed. A supervisor closes it: the text stays readable, it is not part of the signed record and nothing is billed from it. */
 defineAction({
   name: 'close_unsigned_note', title: 'Close unsigned note', effect: 'final', permission: ['notes.cosign'], description: 'For a draft whose author can no longer sign, because the person left or has no seat. The draft stays readable as "Closed, never signed" and is never billed. If the service must be documented, somebody who was there writes a note of their own.',
-  input: z.object({ note_id: z.uuid('Note is required.').describe('The draft.'), reason: reason('Why it was never signed.') }),
+  input: z.object({ note_id: z.uuid('Note is required.').describe('The draft.'), reason: reason('Why the note was never signed.') }),
   run: async (ctx, i) => {
     const note = await getRecord(ctx, 'note', i.note_id); assertMaySee(ctx, note, 'note'); if (note.status !== 'draft') throw conflict('Only a draft can be closed without a signature.'); if (note.author_id === ctx.user.id) throw conflict('This is your own note. Sign it or delete it.');
     if (!(await authorGone(ctx.agency.id, note.author_id as string | null))) throw conflict('The author still works here. Ask them to sign or delete the note.');

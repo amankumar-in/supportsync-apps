@@ -44,7 +44,7 @@ const batchId = z.uuid('Batch is required.').describe('The payment batch.');
 const POST = ['billing.post'];
 const defineAction = ((def) => define({ names: { batch_id: 'payment_batch', item_id: 'payment_batch_item' }, ...def })) as typeof define;
 define({
-  name: 'list_payment_batches', title: 'List payment batches', effect: 'read', permission: ['remittance.view'], description: 'Lists payment batches, open ones first, with their control total and what has been entered. Finds them by name, number, payer, member, claim, check number and dates.',
+  name: 'list_payment_batches', title: 'List payment batches', effect: 'read', permission: ['remittance.view'], description: 'Lists payment batches, open ones first, with control totals and entered amounts. Search by name, number, payer, member, claim, check number, or date.',
   input: z.object({ status: z.enum(['open', 'posted']).optional().describe('Left out: both.'), q: z.string().trim().max(80).optional().describe('Batch number or name, check number, or claim number.'), payer_id: z.uuid().optional().describe('A payer whose check is in the batch.'), payer_category: z.string().max(60).optional().describe('Only payers of this category (payer_category).'), member_id: z.uuid().optional().describe('A member who paid, or whose claim was paid.'), from: z.iso.date().optional().describe('Deposit date from.'), to: z.iso.date().optional().describe('Deposit date to.') }),
   run: async (ctx, i) => {
     const params: unknown[] = []; const p = (v: unknown) => `$${params.push(v) + 1}`; const parts: string[] = []; const item = (cond: string) => parts.push(`exists (select 1 from o_payment_batch_item i where i.batch_id = t.id and i.deleted_at is null and ${cond})`);

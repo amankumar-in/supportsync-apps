@@ -2,6 +2,7 @@
 // how and when it is safe to make contact and what was already tried; logging takes a method, an outcome and a save.
 // Every attempt logged here is the same record the outreach count, the clocks, the workflow and billing read.
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
+import { AiTextItem } from '../ai/AiTextItem';
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Grid, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
@@ -21,12 +22,12 @@ export interface ContactContext {
   member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; mail_returned_on?: string | null; safety_hold: boolean };
   notes: string[]; cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null }>;
   episode: null | { id: string; number: string; stage: string; agreed: boolean; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
-  referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
+  referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean; startable?: Array<{ id: string; name: string; type: string }>;
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   cadence: null | { attempts: number; days: number | null; spacing: number | null; methods: number | null; confirmed: boolean; source: string | null };
-  attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
+  attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; outcome_own?: string | null; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
 }
-interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
+interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; mobileTeam?: boolean; startPrograms?: string[]; startReason?: string; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
 const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased', 'refused_contact', 'other'];
@@ -50,7 +51,10 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const [correcting, setCorrecting] = useState<string | null>(null);
   const declinedBy = Form.useWatch('declinedBy', form); const agreed = Form.useWatch('agreed', form);
   const chosenMethod = Form.useWatch('method', form);
-  const outcome = Form.useWatch('outcome', form);
+  const picked = Form.useWatch('outcome', form);
+  // An outcome the agency added behaves as the built-in one it counts as.
+  const meaningOf = (value: string) => picklist('outreach_outcome')?.options.find((o) => o.value === value)?.counts_as ?? value;
+  const outcome = picked ? meaningOf(picked) : picked;
   // The usual ones in the order of a call, then what the agency added to its list.
   const listed = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false).map((o) => o.value); const outcomes = [...OUTCOMES.filter((v) => listed.includes(v)), ...listed.filter((v) => !OUTCOMES.includes(v))];
   const d = q.data;
@@ -78,8 +82,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     setBusy(true); setProblem(null);
     try {
       const result = await api<{ next: Array<{ label: string; path: string }> }>(`/api/members/${memberId}/contact`, { json: {
-        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
-        nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: values.outcome === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
+        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null, startPrograms: inPerson ? values.startPrograms ?? [] : [], startReason: inPerson && values.startPrograms?.length ? values.startReason?.trim() || null : null, mobileTeam: inPerson ? values.mobileTeam === true : null,
+        nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: meaningOf(values.outcome) === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
       setLogged(true);
@@ -112,7 +116,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     : chosenMethod === 'phone' && unavailable.phone ? 'The member’s phone numbers are marked do not call.' : voicemailGap && outcome === 'left_message' ? 'The member has not agreed to voicemail.' : null;
   const gap = happened && gapWhy ? { why: gapWhy, counts: gapWhy.endsWith('voicemail.') } : null;
   const cannot = Object.keys(unavailable).length > 0 || voicemailGap;
-  const first = method && METHODS.includes(method) && !unavailable[method] ? method : unavailable.phone ? 'in_person' : 'phone';
+  // A main number marked do not call leaves the method to the person: nothing is chosen for them.
+  const first = method && METHODS.includes(method) && !unavailable[method] ? method : d?.member.phone_no_calls ? undefined : unavailable.phone ? 'in_person' : 'phone';
 
   // What can be chosen as used follows the method. One choice is filled in, a few are buttons, and a visit or a letter used none.
   const used = { show: !chosenMethod || ['phone', 'text', 'email', 'video', 'collateral'].includes(String(chosenMethod)),
@@ -139,7 +144,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
               {d.member.mail_returned_on && <><dt>Mail returned</dt><dd>{formatDate(d.member.mail_returned_on)}</dd></>}
-              {d.member.location_times && <><dt>Usually there</dt><dd>{d.member.location_times}</dd></>}
+              {d.member.location_times && <><dt>Usual days and times</dt><dd>{d.member.location_times}</dd></>}
               {d.member.location_ask_for && <><dt>Ask for</dt><dd>{d.member.location_ask_for}</dd></>}
             </dl>
             <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
@@ -153,7 +158,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             {d.cadence && d.episode && ['referral', 'outreach'].includes(d.episode.stage) && <Typography.Paragraph type="secondary">{[d.cadence.days && `${d.cadence.days} days of outreach`, d.cadence.spacing && `${d.cadence.spacing} days between attempts`, d.cadence.methods && `${d.cadence.methods} contact methods`].filter(Boolean).join(', ') || `${d.cadence.attempts} attempts`}. {d.cadence.confirmed ? 'Confirmed for this plan.' : 'Agency setting, not a plan deadline.'}{d.cadence.source ? ` Source: ${d.cadence.source}.` : ''}</Typography.Paragraph>}
             {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'overdue' : 'due'} {formatDate(d.nextAttemptOn)}</Typography.Paragraph>}
             {d.attempts.length === 0 ? <Typography.Text type="secondary">No outreach attempts yet</Typography.Text> : (
-              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
+              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome_own ?? a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
             )}
             {d.unableToReach.applies && (
               <div className="cs-utr">
@@ -162,7 +167,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   : d.unableToReach.eligible || proposing ? (
                     <>
                       {d.unableToReach.review?.status === 'returned' && <Typography.Paragraph type="secondary">Supervisor returned for more outreach{d.unableToReach.review.comment ? `: ${d.unableToReach.review.comment}` : ''}</Typography.Paragraph>}
-                      <Typography.Paragraph type="secondary">{d.unableToReach.eligible ? 'Minimum outreach is met. The supervisor decides before the case closes.' : `Still missing: ${d.unableToReach.needs.join('; ')}. Say why it cannot wait; the supervisor sees both.`}</Typography.Paragraph>
+                      <Typography.Paragraph type="secondary">{d.unableToReach.eligible ? 'Minimum outreach is met. The supervisor decides before the case closes.' : `Still missing: ${d.unableToReach.needs.join('; ')}. Explain why it can’t wait. Your supervisor sees both.`}</Typography.Paragraph>
                       {proposing ? (
                         <>
                           <Input.TextArea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Reason" aria-label="Reason" />
@@ -190,9 +195,9 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               <Form.Item name="method" label="Contact method" extra={!happened && Object.keys(unavailable).length ? Object.values(unavailable).join(' ') : undefined} rules={[{ required: true, message: 'Contact method is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
-              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="How it took place" rules={[{ required: true, message: 'How it took place is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(value === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
+                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {cannot && (
                 <Form.Item>
@@ -202,15 +207,15 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {gap && (
                 <>
                   <Alert type="warning" showIcon title={`${gap.why} ${gap.counts ? 'The call counts; the reason for the message is kept with it.' : 'It is kept on record and does not count as an outreach attempt or toward billing.'}`} />
-                  <Form.Item name="consentException" label="Why it took place" rules={[{ required: true, whitespace: true, message: 'Why it took place is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={2000} placeholder="For example, the member texted first" /></Form.Item>
+                  <Form.Item name="consentException" label="Reason for contact" rules={[{ required: true, whitespace: true, message: 'Reason for contact is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={2000} placeholder="For example, the member texted first" /></Form.Item>
                 </>
               )}
               {outcome === 'declined' && (
                 <>
-                  <Form.Item name="declinedBy" label="Who decided" initialValue="member">
+                  <Form.Item name="declinedBy" label="Decision made by" initialValue="member">
                     <Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }]} />
                   </Form.Item>
-                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only somebody whose legal authority has been checked."><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
+                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only people whose legal authority has been verified"><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
                   <Form.Item name="wantsOtherPrograms" valuePropName="checked"><Checkbox>Wants to hear about other programs</Checkbox></Form.Item>
                 </>
               )}
@@ -220,7 +225,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 </Form.Item>
               )}
               {askAgreed && agreed === 'yes' && (
-                <Form.Item name="consentBasis" label="Who agreed" extra="Left empty, an adult member agreed for themselves.">
+                <Form.Item name="consentBasis" label="Agreed by" extra="If blank, an adult member is recorded as having agreed.">
                   <Select allowClear placeholder="The adult member" options={(picklist('participation_basis')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
               )}
@@ -230,15 +235,20 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
               </div>
               {inPerson && (
+                <>
+                <Form.Item name="mobileTeam" valuePropName="checked"><Checkbox onChange={(e) => { if (e.target.checked && !form.getFieldValue('placeOfService')) form.setFieldValue('placeOfService', '15'); }}>A mobile team went to the member</Checkbox></Form.Item>
                 <Form.Item name="placeOfService" label="Place of service" rules={[{ required: true, message: 'Place of service is required.' }]}>
                   <Select showSearch optionFilterProp="label" placeholder="Select" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
+                {(d.startable?.length ?? 0) > 0 && <Form.Item name="startPrograms" label="Start a referral to"><Select mode="multiple" allowClear placeholder="Select" optionFilterProp="label" options={d.startable!.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+                <Form.Item noStyle shouldUpdate={(a, b) => a.startPrograms !== b.startPrograms}>{({ getFieldValue }) => ((getFieldValue('startPrograms') as string[] | undefined)?.length ? <Form.Item name="startReason" label="Reason for referral" rules={[{ required: true, whitespace: true, message: 'Reason for referral is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item> : null)}</Form.Item>
+                </>
               )}
               <div className="cs-contact-row">
                 {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices" options={used.options} /> : <Input />}</Form.Item>}
                 <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
-              <Form.Item name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+              <AiTextItem name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} memberId={memberId} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]} maxLength={4000} />
             </Form>
           )}
         </div>

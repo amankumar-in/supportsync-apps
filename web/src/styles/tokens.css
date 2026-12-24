@@ -21,7 +21,7 @@
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* The page frame, the same on every screen: the title never moves */
-  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px;
+  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 380px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 6px;
   /* Older names, kept until the last screen that uses them has moved */
@@ -41,6 +41,6 @@
 /* Tablet sideways */
 @media (max-width: 1220px) { :root { --ss-menu: 200px; --ss-pad: 28px; --ss-pad-top: 16px; --ss-side: 264px; --ss-col: 32px; --ss-touch: 40px; } }
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
-@media (max-width: 900px) { :root { --ss-menu: 64px; } }
+@media (max-width: 900px) { :root { --ss-menu: 76px; } }
 /* Phone: the menu is a bar at the bottom */
 @media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }

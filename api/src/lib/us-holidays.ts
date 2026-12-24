@@ -6,7 +6,7 @@ import { now } from './clock.js';
 import { FIXED_FEDERAL_HOLIDAYS, holidaysOf, movingFederalHolidays, type HolidayList } from './us-holiday-dates.js';
 export { FIXED_FEDERAL_HOLIDAYS, movingFederalHolidays };
 
-const NOTE = { us_federal: 'Federal holiday added as a starting point. Review in Setup: choose whether the agency is closed.', california_state: 'California state holiday added as a starting point. Review in Setup: choose whether the agency is closed.' };
+const NOTE = { us_federal: 'Federal holiday added as a starting point. Choose in Setup whether your agency is closed.', california_state: 'California state holiday added as a starting point. Choose in Setup whether your agency is closed.' };
 
 async function add(agencyId: string, list: HolidayList, fromYear: number): Promise<number> {
   const rows = holidaysOf(list, fromYear);

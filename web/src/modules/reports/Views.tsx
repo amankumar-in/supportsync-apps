@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import type { DashboardFilters, SavedReport } from './api';
 
 /** The filters without what is empty, in one order, so that two sets can be compared and an untouched bar counts as none. */
-export const chosen = (f: DashboardFilters): DashboardFilters => Object.fromEntries((['date', 'program', 'payer', 'careManager', 'team'] as const).map((k) => [k, f[k]] as const).filter(([, v]) => v && (!Array.isArray(v) || v.some(Boolean))));
+export const chosen = (f: DashboardFilters): DashboardFilters => Object.fromEntries((['date', 'program', 'payer', 'payerCategory', 'careManager', 'team', 'site', 'scope', 'asks'] as const).map((k) => [k, f[k]] as const).filter(([, v]) => v && (!Array.isArray(v) || v.some(Boolean))));
 export const sameFilters = (a: DashboardFilters, b: DashboardFilters) => JSON.stringify(chosen(a)) === JSON.stringify(chosen(b));
 
 export function ViewPicker({ report }: { report: SavedReport }) {
@@ -33,7 +33,7 @@ export function ViewDialog({ report, filters, change, open, onClose }: { report:
     <Modal open={open} title={change ? 'Name and sharing' : 'Save view'} width={480} okText="Save view" onCancel={onClose} onOk={() => form.submit()} confirmLoading={busy} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ name: change ? report.name : '', who: change && report.visibility === 'shared' ? 'all' : 'me' }} onFinish={(v) => void save(v)}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} autoFocus /></Form.Item>
-        {can('reports.build') && <Form.Item name="who" label="Who sees it" rules={[{ required: true, message: 'Who sees it is required.' }]}><Choose options={[{ value: 'me', label: 'Only me' }, { value: 'all', label: 'Everyone who can open this report' }]} /></Form.Item>}
+        {can('reports.build') && <Form.Item name="who" label="Visibility" rules={[{ required: true, message: 'Visibility is required.' }]}><Choose options={[{ value: 'me', label: 'Only me' }, { value: 'all', label: 'Everyone who can open this report' }]} /></Form.Item>}
       </Form>
     </Modal>
   );

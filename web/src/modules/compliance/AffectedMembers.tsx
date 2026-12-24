@@ -18,7 +18,7 @@ import { FileField, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import type { Affected, CaseDetail } from './types';
 
 interface Found { member_id: string; number: string; name: string; times: number; last_at: string }
-const FROM: Record<string, string> = { chosen: 'Added by hand', audit_trail: 'Audit log', reported: 'Report', detected: 'Detected' };
+const FROM: Record<string, string> = { chosen: 'Added manually', audit_trail: 'Audit log', reported: 'Report', detected: 'Detected' };
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not save. Try again.');
 
 export function AffectedMembers({ detail, onDone }: { detail: CaseDetail; onDone: () => unknown }) {
@@ -41,7 +41,7 @@ export function AffectedMembers({ detail, onDone }: { detail: CaseDetail; onDone
         rowSelection={notify && waiting.length > 1 ? { selectedRowKeys: picked, preserveSelectedRowKeys: true, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (a) => ({ disabled: Boolean(a.sent_on) || Boolean(a.safe) }) } : undefined}
         columns={[
           { title: 'Member', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Number', dataIndex: 'number' },
-          ...(breach ? [{ title: 'Notice', render: (_: unknown, a: Affected) => (a.sent_on ? <span className="cp-due"><Status tone="good">{a.substitute ? 'Told another way' : 'Sent'}</Status><span>{option('compliance_method', a.method)?.label ?? a.method}, {formatDate(a.sent_on)}</span>{a.document_id && <ProofLink id={a.document_id} label="Letter" />}</span> : <Status tone="warn">Not sent</Status>) }] : []),
+          ...(breach ? [{ title: 'Notice', render: (_: unknown, a: Affected) => (a.sent_on ? <span className="cp-due"><Status tone="good">{a.substitute ? 'Notified another way' : 'Sent'}</Status><span>{option('compliance_method', a.method)?.label ?? a.method}, {formatDate(a.sent_on)}</span>{a.document_id && <ProofLink id={a.document_id} label="Letter" />}</span> : <Status tone="warn">Not sent</Status>) }] : []),
           { title: 'Mail to', render: (_, a) => (a.safe ? <span className="cp-due"><Status tone="bad">Safe delivery only</Status><small>{a.safe}</small></span> : a.mail_to ?? <span className="cp-quiet">{a.mail_why}</span>) }, { title: 'Added from', dataIndex: 'found_by', render: (v: string) => FROM[v] ?? v },
           { title: '', width: 48, render: (_, a) => { const m = [...(notify && !a.sent_on ? [{ key: 'send', label: 'Record notice', onClick: () => setTelling([a]) }] : []), ...(open ? [{ key: 'drop', label: 'Remove', danger: true, onClick: () => drop(a) }] : [])]; return m.length ? <Dropdown trigger={['click']} menu={{ items: m }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${a.number}`} /></Dropdown> : null; } },
         ]} />
@@ -85,17 +85,17 @@ function NoticePanel({ detail, people, onClose, onDone }: { detail: CaseDetail; 
   return (
     <Drawer open title={one ? `Notice to ${one.name}` : `Notice to ${people.length} members`} size={960} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={way === 'letter' && !draft.data} onClick={() => form.submit()}>{action}</Button></div>}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-      {one?.safe && <Alert type="error" showIcon title="Safe delivery only" description={`${one.safe}. Agree with the member how the notice can reach them safely, before anything is sent.`} className="ss-gap-bottom" />}
+      {one?.safe && <Alert type="error" showIcon title="Safe delivery only" description={`${one.safe}. Before you send the notice, agree with the member on a safe way to receive it.`} className="ss-gap-bottom" />}
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ sent_on: agencyToday(), method: one?.safe ? undefined : 'mail' }} onValuesChange={() => setDirty(true)} onFinish={(v) => void send(v)}>
         <Form.Item label="Notice"><Choose<Way> label="Notice" value={way} onChange={(w) => { setWay(w); setDirty(true); }} options={[{ value: 'letter', label: 'Write letter' }, { value: 'file', label: 'Attach letter' }, { value: 'other', label: 'No address' }]} /></Form.Item>
         {way === 'letter' && (draft.isLoading ? <Skeleton active /> : draft.error ? <Alert type="error" showIcon title="The letter could not be loaded." action={<Button size="small" onClick={() => void draft.refetch()}>Try again</Button>} /> : <Form.Item label="Letter" required extra="Replace every part in square brackets. Print and send the letter yourself, then record it here."><MergeEditor label="Letter" value={text} onChange={change} groups={FIELDS} /></Form.Item>)}
         {way === 'file' && <Form.Item name="file" label="Letter" rules={[{ required: true, message: 'Letter is required.' }]}><FileField object="privacy_incident" record={r.id} /></Form.Item>}
         <div className="cp-two">
-          <Form.Item name="method" label={way === 'other' ? 'How the member was told' : 'Sent by'} rules={[{ required: true, message: 'Method is required.' }]}><Select placeholder="Select" showSearch={searchBox(methods.length)} options={methods.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item name="method" label={way === 'other' ? 'Notification method' : 'Sent by'} rules={[{ required: true, message: 'Method is required.' }]}><Select placeholder="Select" showSearch={searchBox(methods.length)} options={methods.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item>
         </div>
         {method === 'email' && <Form.Item name="agreed" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Email is allowed only when the member agreed to it.'))) }]}><Checkbox>{one ? 'The member agreed to notices by email' : 'Each of these members agreed to notices by email'}</Checkbox></Form.Item>}
-        {one?.safe && <Form.Item name="safe_note" label="How it was delivered safely" rules={[{ required: true, whitespace: true, message: 'How it was delivered safely is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
+        {one?.safe && <Form.Item name="safe_note" label="Safe delivery method" rules={[{ required: true, whitespace: true, message: 'Safe delivery method is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
       </Form>
     </Drawer>
   );

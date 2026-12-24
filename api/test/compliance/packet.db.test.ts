@@ -44,6 +44,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     expect(theirs.filter((i) => i.record_id === secret.id || i.object === 'authorization').map((i) => i.state)).toEqual(['left_out', 'left_out']);
   });
 
+  it('sends the files of the member’s messages with the packet', async () => {
+    const m = await person(); const svc = await import('../../src/modules/messaging/service.js'); const { keepFile } = await import('../../src/modules/messaging/files.js');
+    const thread = await svc.createThread(f.officer, { memberId: m, person: { object: 'member', id: m }, subject: 'ZZTEST papers' });
+    const file = await keepFile(f.agencyId, { name: 'ZZTEST sheet.csv', mime: 'text/csv', data: Buffer.from('a,b'), object: 'conversation', recordId: thread.id, uploadedBy: f.officer.user.id });
+    await f.db.query(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, created_at) values ($1,$2,'out','secure','staff',$3,'ZZTEST Officer','Here it is.','sent',$4,now())`, [f.agencyId, thread.id, f.officer.user.id, JSON.stringify([file])]);
+    const r = await ask(m); await gathered(r.id); const built = await packet.buildPacket(f.officer, await f.get('records_request', r.id), 'Zztest Packet');
+    expect(built.extension).toBe('zip'); expect(Buffer.from(built.data).includes('ZZTEST sheet.csv')).toBe(true);
+  });
+  it('lists the resources shared with the member, once and with their names', async () => {
+    const m = await person(); await make('resource_share', { member_id: m, items: [], summary: 'ZZTEST Harbor Pantry; ZZTEST Night Shelter', method: 'told', shared_at: '2026-12-11T18:00:00Z', shared_by: f.officer.user.id });
+    const r = await ask(m); const items = await gathered(r.id); expect(items.filter((i) => i.object === 'resource_share').map((i) => i.label)).toEqual(['Shared resources · 1']);
+    await f.steps(f.officer, 'records_request', r.id, 'packet'); const words = await wordsOf(r.id); expect(words).toContain('ZZTEST Harbor Pantry'); expect(words).toContain('Told in person or by phone');
+  });
+
   it('gives a representative only what the contact on file allows, and never the confidential address', async () => {
     const m = await person({ street: '77 Quiet Lane', city: 'Lompoc', state: 'CA', zip: '93436', phone: '8055550177', confidential_address: true, confidential_phone: true, confidential_reason: 'ZZTEST reason', location_notes: 'Behind the 77 Quiet Lane gate' });
     await make('allergy', { member_id: m, allergen: 'Penicillin', reaction: 'Call 805-555-0177 or go to 77 Quiet Lane' }); await make('coverage', { member_id: m, member_number_text: '90000000A', effective_date: '2026-01-01', status: 'active' }).catch(() => null);
@@ -62,7 +76,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     const r = await ask(m, { requester: 'representative', requester_name: 'Zztest Parent', contact_id: parent.id }); const items = await gathered(r.id); const of = (w: string) => items.find((i) => i.label.includes(w))!;
     expect(of('Asthma').state).toBe('included'); expect(of('Major depressive')).toMatchObject({ state: 'left_out', state_reason: expect.stringContaining('123115(a)(1)') });
     const { decideItem } = await import('../../src/modules/compliance/requests.js');
-    await expect(decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include' })).rejects.toThrow(/Say why/);
+    await expect(decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include' })).rejects.toThrow(/Explain why/);
     await f.steps(f.officer, 'records_request', r.id, 'packet'); expect(await wordsOf(r.id)).not.toMatch(/depress|left out|not included/i);
     await decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include', reason: 'The parent agreed to this care' }); expect((await gathered(r.id)).find((i) => i.id === of('Major depressive').id)?.state).toBe('included');
   });

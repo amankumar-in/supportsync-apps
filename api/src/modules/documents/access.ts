@@ -1,5 +1,6 @@
 // Who may open and change a shared file or folder, the way Google Drive decides it: rights flow down folders, a folder
 // can be limited so that rights from above stop at it, and a grant on something opens it even inside a limited folder.
+import { heldIds } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -15,7 +16,7 @@ const rank = (level: Level | null) => (level ? LEVELS.indexOf(level) : -1);
 export const atLeast = (have: Level | null, need: Level) => rank(have) >= rank(need);
 export const highest = (levels: Array<Level | null>): Level | null => levels.reduce<Level | null>((best, l) => (rank(l) > rank(best) ? l : best), null);
 
-export const isMine = (ctx: Ctx, g: Grant) => (g.who_type === 'agency' ? true : g.who_type === 'user' ? g.who_id === ctx.user.id : g.who_type === 'role' ? g.who_id === ctx.role.id : g.who_id === ctx.membership.team_id);
+export const isMine = (ctx: Ctx, g: Grant) => (g.who_type === 'agency' ? true : g.who_type === 'user' ? g.who_id === ctx.user.id : g.who_type === 'role' ? heldIds(ctx).includes(g.who_id ?? '') : g.who_id === ctx.membership.team_id);
 const myLevel = (ctx: Ctx, grants: Grant[] | undefined) => highest((grants ?? []).filter((g) => isMine(ctx, g)).map((g) => g.level));
 /** An administrator opens and manages every folder. */
 const administers = (ctx: Ctx) => ctx.can('setup.customize');
@@ -45,7 +46,7 @@ export const grantedFolderIds = (ctx: Ctx, folders: FolderRow[]) => folders.filt
 
 /** SQL that is true for a document shared with this person by itself. */
 export function fileGrantSql(ctx: Ctx, alias: string, param: (value: unknown) => string): string {
-  const who = [`(g.who_type = 'agency')`, `(g.who_type = 'user' and g.who_id = ${param(ctx.user.id)})`, `(g.who_type = 'role' and g.who_id = ${param(ctx.role.id)})`];
+  const who = [`(g.who_type = 'agency')`, `(g.who_type = 'user' and g.who_id = ${param(ctx.user.id)})`, `(g.who_type = 'role' and g.who_id = any(${param(heldIds(ctx))}::text[]))`];
   if (ctx.membership.team_id) who.push(`(g.who_type = 'team' and g.who_id = ${param(ctx.membership.team_id)})`);
   return `exists (select 1 from doc_grant g where g.target_type = 'file' and g.target_id = ${alias}.id and (${who.join(' or ')}))`;
 }
@@ -65,5 +66,5 @@ export async function fileLevel(ctx: Ctx, folders: FolderRow[], doc: { id: strin
 }
 
 export function assertLevel(have: Level | null, need: Level, what: string): void {
-  if (!atLeast(have, need)) throw forbidden(`You have ${have ? `${have} access` : 'no access'} to ${what}. ${need === 'manager' ? 'Sharing' : 'This'} needs ${need} access.`);
+  if (!atLeast(have, need)) throw forbidden(`You have ${have ? `${have} access` : 'no access'} access to ${what}. ${need === 'manager' ? 'Sharing' : 'This'} requires ${need} access.`);
 }

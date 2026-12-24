@@ -20,7 +20,7 @@ defineAction({
     const noteTypes = (await picklistOptions(ctx.agency.id, 'note_type')).map((o) => ({ value: o.value, label: o.label }));
     const programs = await query<{ value: string; label: string }>(`select id::text as value, name as label from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
     const staff = await query<{ value: string; label: string }>(`select m.user_id as value, u.name as label from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
-    const roles = await query<{ value: string; label: string }>(`select id as value, name as label from role where agency_id = $1 order by name`, [ctx.agency.id]);
+    const roles = await query<{ value: string; label: string }>(`select id as value, name as label from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
     const templates = [...STANDARD_TODOS.map((t) => ({ value: `std:${t.key}`, label: t.en.title })),
       ...await query<{ value: string; label: string }>(`select id::text as value, name as label from o_message_template where agency_id = $1 and channel = 'todo' and variant_of_id is null and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id])];
     const queues = await query<{ value: string; label: string }>(`select 'queue:' || id as value, name as label from o_task_queue where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
@@ -46,7 +46,7 @@ defineAction({
     show_notes: z.boolean().default(true).describe('Members can read signed notes on the member website.'),
     notes_off_types: z.array(z.string().max(60)).max(60).default([]).describe('Kinds of note that are not shown on the member website.'),
     notes_off_programs: z.array(z.string().max(60)).max(60).default([]).describe('Programs whose notes are not shown on the member website.'),
-    score_forms: z.array(z.object({ form_id: z.string().uuid(), explain_en: z.string().trim().min(1, 'Write what the score means in plain words.').max(400), explain_es: z.string().trim().max(400).optional() })).max(20).default([]).describe('Assessments whose total score members see, each with a plain explanation.'),
+    score_forms: z.array(z.object({ form_id: z.string().uuid(), explain_en: z.string().trim().min(1, 'Plain-language explanation of the score is required.').max(400), explain_es: z.string().trim().max(400).optional() })).max(20).default([]).describe('Assessments whose total score members see, each with a plain explanation.'),
     note_delay_days: z.number().int().min(0).max(30).default(0).describe('Days after signing before a member can read a note. 0 shows it at once.'),
     note_delay_types: z.record(z.string().max(60), z.number().int().min(0).max(30).nullable()).default({}).describe('A different number of days for one kind of note.'),
     note_delay_programs: z.record(z.string().max(60), z.number().int().min(0).max(30).nullable()).default({}).describe('A longer number of days for the notes of one program.'),
@@ -56,7 +56,7 @@ defineAction({
     proof_policy: z.object({ parent_guardian_of_minor: z.string().trim().max(500).optional(), conservator: z.string().trim().max(500).optional(), court_order: z.string().trim().max(500).optional(), member_choice: z.string().trim().max(500).optional() }).default({}).describe('Which documents are accepted as proof, for each basis.'),
   }),
   run: async (ctx, i) => {
-    if ((i.notes_off_types.length || i.notes_off_programs.length || i.note_delay_days || Object.values(i.note_delay_types).some(Boolean) || Object.values(i.note_delay_programs).some(Boolean)) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Write why these notes are left out or held back. Members have a right to read their notes.');
+    if ((i.notes_off_types.length || i.notes_off_programs.length || i.note_delay_days || Object.values(i.note_delay_types).some(Boolean) || Object.values(i.note_delay_programs).some(Boolean)) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Reason for holding back these notes is required. Members have a right to read their notes.');
     const before = portalSettings(ctx.agency); const next = { ...before, ...i };
     if (spanishWords(next) !== spanishWords(before)) next.spanish_written_by = { id: ctx.user.id, name: ctx.user.name };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
@@ -68,7 +68,7 @@ defineAction({
   description: 'Shows the agency’s Spanish section names, welcome and response time to members. The person who wrote them cannot approve them.', input: z.object({}),
   run: async (ctx) => {
     const s = portalSettings(ctx.agency);
-    if (s.spanish_written_by?.id === ctx.user.id) throw conflict('Someone else approves the Spanish words you wrote.');
+    if (s.spanish_written_by?.id === ctx.user.id) throw conflict('Someone else must approve Spanish wording you wrote.');
     const next = { ...s, spanish_approved: { words: spanishWords(s), by: ctx.user.name, at: now().toISOString() } };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Approved the Spanish words for members', ip: ctx.ip });

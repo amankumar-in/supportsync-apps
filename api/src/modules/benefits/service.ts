@@ -37,19 +37,21 @@ const LABEL: Record<Benefit, string> = { chw: 'Community health worker services'
 
 interface Pregnancy { id: string; number: string; status: string; from: string | null; to: string | null }
 const pregnancies = (agencyId: string, memberId: string) => query<Pregnancy>(
-  `select id, number, status, to_char(coalesce(identified_on, agency_day(agency_id, created_at)), 'YYYY-MM-DD') as from, to_char(coalesce(support_until, closed_on), 'YYYY-MM-DD') as to from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null order by created_at desc`, [agencyId, memberId]);
-/** The pregnancy a day belongs to. With none or two that fit, nobody guesses. */
+  `select id, number, status, to_char(coalesce(identified_on, agency_day(agency_id, created_at)), 'YYYY-MM-DD') as from, to_char(case when ended_on is not null then greatest(ended_on + interval '1 year', support_until) when outcome is null then closed_on end, 'YYYY-MM-DD') as to from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null order by created_at desc`, [agencyId, memberId]);
+/** The pregnancy a day belongs to: while pregnant and for a year after it ended, however it ended (PROG-158). With none or two that fit, nobody guesses. */
 export function pregnancyOn(list: Pregnancy[], on: string): string | null { const fit = list.filter((p) => (!p.to || p.to >= on) && (list.length === 1 || !p.from || p.from <= on)); return fit.length === 1 ? fit[0]!.id : null; }
 
-/** Services of one benefit on a member, from the charges. A denied charge still counts as use; its money does not. */
+/** Services of one benefit on a member, from the charges. A denied charge still counts as use; its money does not. A signed visit goes on counting when its charge is marked not billable
+ *  or voided without another in its place: only a note entered in error takes the use back (PROG-162). */
+const USED = `((l.voided_at is null and l.status <> 'non_billable') or (n.signed_at is not null and coalesce(n.status, '') <> 'entered_in_error' and (l.voided_at is null or not exists (select 1 from o_service_line x where x.note_id = l.note_id and x.id <> l.id and x.service_code = l.service_code and x.deleted_at is null and (x.voided_at is null or x.created_at > l.created_at)))))`;
 async function services(agencyId: string, memberId: string, benefit: Benefit, preg: Pregnancy[]): Promise<Service[]> {
   const rows = await query<Row>(
-    `select l.id, l.number, to_char(l.service_date, 'YYYY-MM-DD') as on, l.service_code as code, l.units::float as units, l.minutes::float as minutes, l.status, l.paid::float as paid, l.charge::float as charge, l.rendering_user_id, l.supervising_user_id, l.service_address,
+    `select l.id, l.number, to_char(l.service_date, 'YYYY-MM-DD') as on, l.service_code as code, l.units::float as units, l.minutes::float as minutes, l.status, l.voided_at, l.paid::float as paid, l.charge::float as charge, l.rendering_user_id, l.supervising_user_id, l.service_address,
             (select count(*)::int from o_note g where g.group_session_id = n.group_session_id and g.deleted_at is null) as people, n.group_session_id
        from o_service_line l join o_program p on p.id = l.program_id left join o_note n on n.id = l.note_id
-      where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable' and p.type = $3 and l.service_code is not null order by l.service_date, l.number`, [agencyId, memberId, benefit]);
+      where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and ${USED} and p.type = $3 and l.service_code is not null order by l.service_date, l.number`, [agencyId, memberId, benefit]);
   return rows.map((r) => ({
-    id: r.id, number: r.number, on: r.on, code: r.code, units: Number(r.units ?? 0), minutes: r.minutes === null ? null : Number(r.minutes), amount: r.status === 'paid' ? Number(r.paid ?? 0) : ['denied', 'written_off'].includes(r.status) ? 0 : Number(r.charge ?? 0),
+    id: r.id, number: r.number, on: r.on, code: r.code, units: Number(r.units ?? 0), minutes: r.minutes === null ? null : Number(r.minutes), amount: r.status === 'paid' ? Number(r.paid ?? 0) : r.voided_at || ['denied', 'written_off', 'non_billable'].includes(r.status) ? 0 : Number(r.charge ?? 0),
     staff_id: r.rendering_user_id, supervisor_id: r.supervising_user_id, pregnancy_id: benefit === 'doula' ? pregnancyOn(preg, r.on) : null, group_size: r.group_session_id ? r.people : null, address: r.service_address,
   }));
 }
@@ -64,6 +66,8 @@ async function ecmOn(agencyId: string, memberId: string, on: string): Promise<st
   const [e] = await query<{ number: string }>(`select e.number from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')} and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $3::date) limit 1`, [agencyId, memberId, on]); return e?.number ?? null;
 }
 
+/** What the plan asks for so that the service may go on (rule chw_continuation, PROG-157). */
+const CONTINUE: Record<string, string> = { attest: 'Once the plan of care is on file, attest in the plan’s portal that services continue.', request: 'Send the plan of care to the health plan and ask to continue services.', none: 'The plan needs no further step.' };
 /** The limits one charge meets, for the charge check. Null when its program is none of these benefits. */
 export async function benefitLimits(ctx: Ctx, line: Row, programType: string | null): Promise<Limit[] | null> {
   const benefit = benefitOf(programType); if (!benefit || !line.service_code) return null; const memberId = String(line.member_id);
@@ -73,7 +77,7 @@ export async function benefitLimits(ctx: Ctx, line: Row, programType: string | n
   const found = limitsFor(benefit, { service, others: all.filter((x) => x.id !== line.id), evidence: evidence.map(asEvidence), prior, ecm, reserved: held, ...(warn !== null ? { chwWarnAt: warn } : {}) });
   // Before the thirteenth unit somebody asks for the written plan of care, while there is time.
   const today = agencyToday(ctx); const planned = evidence.some((e) => e.kind === 'chw_plan' && e.from <= today && (!e.to || e.to >= today));
-  if (!planned && found.some((x) => x.code === 'chw_near' || x.code === 'chw_plan')) await createTask(ctx, { subject: 'Get a written plan of care for community health worker services', assignee_id: (await careManagerOf(ctx, line.episode_id as string | null)) ?? (line.rendering_user_id as string | null), due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: (line.episode_id as string | null) ?? null, source: 'Benefit limits', source_key: `benefit:${memberId}:chw_plan` });
+  if (!planned && found.some((x) => x.code === 'chw_near' || x.code === 'chw_plan')) { const step = await ruleFor(query, ctx.agency.id, line, 'chw_continuation', today); await createTask(ctx, { description: step?.value && CONTINUE[step.value] ? `${CONTINUE[step.value]}${step.confirmed ? '' : ' The plan has not confirmed that this is the step it wants.'}` : null, subject: 'Get a written plan of care for community health worker services', assignee_id: (await careManagerOf(ctx, line.episode_id as string | null)) ?? (line.rendering_user_id as string | null), due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: (line.episode_id as string | null) ?? null, source: 'Benefit limits', source_key: `benefit:${memberId}:chw_plan` }); }
   return found;
 }
 /** Which home the assessment or remediation was in: a fingerprint of the address kept on the charge, so that a later move does not change it and the address itself is not copied. */
@@ -117,17 +121,18 @@ defineAction({
   input: z.object({
     member_id: z.uuid('Member is required.').describe('The member.'), benefit: BENEFIT.describe('The benefit.'), kind: z.enum(['recommendation', 'chw_plan', 'doula_additional', 'asthma_exception']).describe('A recommendation for the service, a plan of care for community health worker services, a recommendation for more postpartum doula visits, or the plan’s exception to the remediation limit.'),
     basis: z.enum(['written', 'standing']).describe('Written for this member, or the statewide standing recommendation.'), provider_name: z.string().trim().max(200).nullish().describe('The licensed provider who wrote it, or the person at the plan.'), provider_license: z.string().trim().max(60).nullish().describe('License or NPI.'),
-    starts_on: z.iso.date('Enter a date.').describe('First day it covers.'), ends_on: z.iso.date('Enter a date.').nullish().describe('Last day it covers.'), content: z.record(z.string(), z.string().max(4000)).nullish().describe('For a plan of care: condition, other_providers, objectives, services, frequency and duration.'), document_id: z.uuid().nullish().describe('The filed document.'),
+    starts_on: z.iso.date('Enter a date.').describe('First day it covers.'), ends_on: z.iso.date('Enter a date.').nullish().describe('Last day it covers.'), content: z.record(z.string(), z.string().max(4000)).nullish().describe('For a plan of care: condition, other_providers, objectives, services, frequency and duration. For an exception to the remediation limit: change, the significant change in the member’s condition.'), document_id: z.uuid().nullish().describe('The filed document.'),
   }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id); const need: Record<string, Benefit> = { chw_plan: 'chw', doula_additional: 'doula', asthma_exception: 'asthma' }; if (need[i.kind] && need[i.kind] !== i.benefit) throw fieldError('kind', 'This does not belong to that benefit.');
+    await getRecord(ctx, 'member', i.member_id); const need: Record<string, Benefit> = { chw_plan: 'chw', doula_additional: 'doula', asthma_exception: 'asthma' }; if (need[i.kind] && need[i.kind] !== i.benefit) throw fieldError('kind', 'This record isn’t part of the selected benefit.');
     if (i.basis === 'standing' && (i.kind !== 'recommendation' || i.benefit === 'asthma')) throw fieldError('basis', 'The statewide standing recommendation does not cover this. It must be written for the member.');
     if (i.basis === 'written' && !i.provider_name) throw fieldError('provider_name', 'Provider is required.'); if (i.ends_on && i.ends_on < i.starts_on) throw fieldError('ends_on', 'The last day can’t be before the first.');
     if (i.kind === 'chw_plan') for (const k of PLAN) if (!i.content?.[k]?.trim()) throw fieldError(k, `${PLAN_LABEL[k]} is required.`);
+    if (i.kind === 'asthma_exception' && !i.content?.change?.trim()) throw fieldError('change', 'Significant change in condition is required.');
     if (i.document_id) await getRecord(ctx, 'document', i.document_id);
-    const preg = i.benefit === 'doula' ? pregnancyOn(await pregnancies(ctx.agency.id, i.member_id), i.starts_on) : null; if (i.kind === 'doula_additional' && !preg) throw badRequest('Record the pregnancy first. The recommendation counts for one pregnancy.');
+    const preg = i.benefit === 'doula' ? pregnancyOn(await pregnancies(ctx.agency.id, i.member_id), i.starts_on) : null; if (i.kind === 'doula_additional' && !preg) throw badRequest('Record the pregnancy first. A recommendation covers one pregnancy.');
     const [row] = await query<{ id: string }>(`insert into benefit_evidence (agency_id, member_id, benefit, kind, pregnancy_id, basis, provider_name, provider_license, starts_on, ends_on, content, document_id, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
-      [ctx.agency.id, i.member_id, i.benefit, i.kind, preg, i.basis, i.provider_name ?? null, i.provider_license ?? null, i.starts_on, i.ends_on ?? null, JSON.stringify(i.kind === 'chw_plan' ? Object.fromEntries(PLAN.map((k) => [k, i.content![k]!.trim()])) : {}), i.document_id ?? null, ctx.user.id, ctx.user.name, now()]);
+      [ctx.agency.id, i.member_id, i.benefit, i.kind, preg, i.basis, i.provider_name ?? null, i.provider_license ?? null, i.starts_on, i.ends_on ?? null, JSON.stringify(i.kind === 'chw_plan' ? Object.fromEntries(PLAN.map((k) => [k, i.content![k]!.trim()])) : i.kind === 'asthma_exception' ? { change: i.content!.change!.trim() } : {}), i.document_id ?? null, ctx.user.id, ctx.user.name, now()]);
     await note(ctx, i.member_id, `Recorded for ${LABEL[i.benefit].toLowerCase()}: ${i.kind.replace(/_/g, ' ')}`); if (i.kind === 'chw_plan') await closeTask(ctx, `benefit:${i.member_id}:chw_plan`); await recheck(ctx, i.member_id, i.benefit); return { id: row!.id };
   },
 });
@@ -143,7 +148,7 @@ defineAction({
   name: 'record_prior_benefit_use', title: 'Record earlier use', effect: 'change', permission: ['episode.edit'], description: 'What another provider already used of the member’s limit: community health worker units this year, regular doula visits in this pregnancy, or dollars of asthma remediation.',
   input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), benefit: BENEFIT.describe('The benefit.'), amount: z.number('Amount is required.').min(0).max(100000).describe('Units, visits or dollars. It replaces the amount recorded before.'), source: z.string().trim().min(3, 'Source is required.').max(300).describe('Who said so: the plan, the other provider or the member.') }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id); const preg = i.benefit === 'doula' ? pregnancyOn(await pregnancies(ctx.agency.id, i.member_id), agencyToday(ctx)) : null; if (i.benefit === 'doula' && !preg) throw badRequest('Record the pregnancy first. The visits count for one pregnancy.');
+    await getRecord(ctx, 'member', i.member_id); const preg = i.benefit === 'doula' ? pregnancyOn(await pregnancies(ctx.agency.id, i.member_id), agencyToday(ctx)) : null; if (i.benefit === 'doula' && !preg) throw badRequest('Record the pregnancy first. Visit limits apply to each pregnancy.');
     await query(`update benefit_prior_use set replaced_at = $5 where agency_id = $1 and member_id = $2 and benefit = $3 and pregnancy_id is not distinct from $4 and replaced_at is null`, [ctx.agency.id, i.member_id, i.benefit, preg, now()]);
     await query(`insert into benefit_prior_use (agency_id, member_id, benefit, pregnancy_id, amount, source, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.agency.id, i.member_id, i.benefit, preg, i.amount, i.source, ctx.user.id, ctx.user.name, now()]);
     await note(ctx, i.member_id, `Recorded earlier use of ${LABEL[i.benefit].toLowerCase()}: ${i.amount}. Source: ${i.source}`); await recheck(ctx, i.member_id, i.benefit); return { ok: true };

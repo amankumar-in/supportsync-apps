@@ -4,7 +4,7 @@ import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { agencyToday, formatDate, formatPhone } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { recordPath } from '../../../platform/FieldValue';
@@ -17,6 +17,7 @@ import { MemberFacts } from '../../members/Head';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { RestrictedRecord } from '../../security/RestrictedRecords';
 import { errorText, useClinical, useRefreshClinical } from '../api';
+import { SecureLinkSection } from '../../partners/SecureLink';
 import { MemberLink, usePickLabel } from '../shared';
 import { useReferral, useRoutesOf, type OwnEntry, type ReferralGuide } from './data';
 import { NewReferralDrawer } from './NewReferral';
@@ -38,8 +39,9 @@ function View({ r }: { r: RecordRow }) {
   const has = (k: string) => (r[k] === null || r[k] === undefined || r[k] === '' ? '' : String(r[k])); const { can, personName } = useMeta(); const { message, modal } = App.useApp(); const label = usePickLabel(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const today = agencyToday();
   const draft = !r.sent_on; const closed = Boolean(r.closed_on); const live = !draft && !closed; const tracked = r.plan_tracked === true; const edit = can('referral_out.edit'); const guide = useClinical<ReferralGuide>(['referral-guide', r.id], `/referrals-out/${r.id}/guide`).data; const org = useRoutesOf(r.organization_id as string | null).data;
   const waiting = tracked && live && !r.authorization_decision_on; const follow = day(r.follow_up_date); const late = live && follow !== null && follow < today; const sensitive = useSensitiveTags('referral_out', { id: r.id, memberId: r.member_id, tags: r.sensitive_tags });
+  const forwarded = r.forwarded as { organization: string; phone: string | null; reason: string; by_name: string; on: string } | null;
   const history = [...((r.status_history ?? []) as OwnEntry[])].reverse(); const statusList = tracked ? 'referral_loop_status' : 'referral_out_status'; const suggestion = live && edit ? guide?.suggestion : null; const link = (field: string, object: string) => (r[field] ? <Link to={recordPath(object, String(r[field]))}>{r._labels?.[field] ?? 'Open'}</Link> : null); const started = [link('goal_id', 'care_plan_goal'), link('note_id', 'note'), link('referral_id', 'referral'), link('screening_response_id', 'form_response')].filter(Boolean);
-  const remove = () => modal.confirm({ title: 'Delete this draft?', okText: 'Delete draft', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/referral_out/${r.id}`, { method: 'DELETE' }); refresh(); navigate('/referrals-out'); } catch (e) { message.error(errorText(e)); } } });
+  const remove = () => modal.confirm({ title: `Delete the draft referral ${String(r.number ?? '')}?`, content: 'It was not sent to anybody.', okText: 'Delete draft', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/referral_out/${r.id}`, { method: 'DELETE' }); refresh(); navigate('/referrals-out'); } catch (e) { message.error(errorText(e)); } } });
   const items = [
     ...(edit && !draft ? [{ key: 'e', label: 'Edit details', onClick: () => setAsk('edit') }] : []), ...(live && can('referral_out.create') ? [{ key: 'o', label: 'Refer to another organization', onClick: () => setAsk('again') }] : []), ...sensitive.items,
     ...(draft && can('referral_out.delete') ? [{ key: 'd', label: 'Delete draft', danger: true, onClick: remove }] : []),
@@ -57,13 +59,14 @@ function View({ r }: { r: RecordRow }) {
       <Notice of={[
         late && { tone: 'bad', title: `Follow-up was due ${formatDate(follow)}` },
         live && has('stale_since') && { tone: 'warn', title: `Nothing recorded since ${formatDate(day(r.last_status_on) ?? day(r.sent_on))}`, why: 'Ask the organization or the plan, and record what they say.' },
+        forwarded && live && { tone: 'warn', title: `The organization suggests ${forwarded.organization}`, why: [forwarded.reason, forwarded.phone && formatPhone(forwarded.phone), `${forwarded.by_name}, ${formatDate(forwarded.on)}`].filter(Boolean).join(' · '), action: can('referral_out.create') && <Button size="small" onClick={() => setAsk('again')}>Refer to them</Button> },
         r.status === 'declined' && live && { tone: 'warn', title: 'The organization declined', why: String(r.decline_reason ?? ''), action: can('referral_out.create') && <Button size="small" onClick={() => setAsk('again')}>Refer to another organization</Button> },
         suggestion && { tone: 'info', title: `Suggested status: ${label(statusList, suggestion.status)}${suggestion.closureReason ? `, ${label('referral_loop_closure', suggestion.closureReason)}` : ''}`, why: suggestion.why, action: <Button size="small" onClick={() => setAsk({ suggested: { status: suggestion.status, reason: suggestion.closureReason ?? null } })}>Review</Button> },
       ]} />
       <Columns side={<>
         <Side title="Receiving organization"><Facts items={[['Name', r.organization_id ? link('organization_id', 'organization') : String(r.organization_name ?? '')], has('contact_id') ? ['Contact', link('contact_id', 'contact')] : has('contact_name') && ['Contact', String(r.contact_name)], has('contact_phone') && ['Phone', formatPhone(String(r.contact_phone))], has('resource_id') && ['Program', link('resource_id', 'resource')],
           org && ['Agreement', org.agreement.state === 'current' ? `${label('partner_agreement_type', org.agreement.type)}${org.agreement.expires_on ? `, until ${formatDate(org.agreement.expires_on)}` : ''}` : org.agreement.state === 'expired' ? <Status key="a" tone="warn">{`Ended ${formatDate(org.agreement.expires_on)}`}</Status> : 'None on file'], tracked && ['Health plan', link('payer_id', 'payer') ?? 'Not recorded']]} /></Side>
-        {!draft && <Side title="Follow-up"><Facts items={[live && ['Next', follow ? late ? <Status key="l" tone="bad">{formatDate(follow)}</Status> : formatDate(follow) : 'Not set'], ['Owner', r.follow_up_owner_id ? personName(String(r.follow_up_owner_id)) : 'Nobody'], ['Follow-ups', String(r.follow_up_count ?? 0)]]} /></Side>}
+        {!draft && <Side title="Follow-up"><Facts items={[live && ['Next', follow ? late ? <Status key="l" tone="bad">{formatDate(follow)}</Status> : formatDate(follow) : 'Not set'], ['Owner', r.follow_up_owner_id ? personName(String(r.follow_up_owner_id)) : 'Unassigned'], ['Follow-ups', String(r.follow_up_count ?? 0)]]} /></Side>}
         {(started.length > 0 || r.episode_id || has('prior_referral_id')) && <Side title="Linked records"><Facts items={[has('episode_id') && ['Episode', link('episode_id', 'episode')], started.length > 0 && ['Started from', <span key="s" className="cr-links">{started.map((x, i) => <span key={i}>{x}</span>)}</span>], has('prior_referral_id') && ['Earlier referral', link('prior_referral_id', 'referral_out')]]} /></Side>}
       </>}>
         {!draft && <Section title="Status history" count={history.length}>
@@ -73,11 +76,12 @@ function View({ r }: { r: RecordRow }) {
           ))}</ul>}
           {live && (guide?.unknown.length ?? 0) > 0 && <Folds><Fold title="Not recorded yet" summary={guide!.unknown.join(', ')}><ul className="cr-plain">{guide!.unknown.map((u) => <li key={u}>{u}</li>)}</ul></Fold></Folds>}
         </Section>}
+        {r.route === 'secure_link' && !draft && <SecureLinkSection referral={r} edit={edit} />}
         {tracked && !draft && guide && <PlanSteps duties={guide.planDuties} lines={guide.planLines} confirmed={guide.planCalendar.confirmed} notice={guide.closureNotice} onAsk={edit ? (x) => setAsk({ plan: x }) : undefined} />}
         {tracked && has('episode_id') && can('plan_form.view') && <PlanFormsCard subject={{ episodeId: String(r.episode_id) }} kinds={['referral', 'authorization']} title="Plan’s referral form" />}
         <Section title="Referral">
-          <Facts items={[has('service_detail') && ['Service details', String(r.service_detail)], ['Reason', <span key="r" className="cl-pre">{String(r.reason ?? '') || 'Not recorded'}</span>], has('screening_summary') && ['Screening result', String(r.screening_summary)], ['Priority', label('priority', r.priority)],
-            !draft && ['Date sent', [formatDate(day(r.sent_on)), r.sent_by && personName(String(r.sent_by))].filter(Boolean).join(', ')], (has('route') || has('external_network')) && ['Submission method', r.external_network ? `${label('referral_network', r.external_network)}, reference ${String(r.external_reference ?? '')}` : [label('share_route', r.route), r._labels?.route_id].filter(Boolean).join(', ')],
+          <Facts items={[has('handover') && r.handover !== 'referral' && ['Kind', label('referral_handover', r.handover)], has('taken_over_by') && ['Taken over by', `${String(r.taken_over_by)}${r.taken_over_at ? `, ${formatDateTime(String(r.taken_over_at))}` : ''}`], has('case_management_team') && ['Case management team', String(r.case_management_team)], has('service_detail') && ['Service details', String(r.service_detail)], ['Reason', <span key="r" className="cl-pre">{String(r.reason ?? '') || 'Not recorded'}</span>], has('screening_summary') && ['Screening result', String(r.screening_summary)], ['Priority', label('priority', r.priority)],
+            !draft && ['Date sent', [formatDate(day(r.sent_on)), r.sent_by && personName(String(r.sent_by))].filter(Boolean).join(', ')], (has('route') || has('external_network')) && ['Submission method', r.external_network ? `${label('referral_network', r.external_network)}, reference ${String(r.external_reference ?? '')}` : r.route === 'secure_link' ? label('share_route', r.route) : [label('share_route', r.route), r._labels?.route_id].filter(Boolean).join(', ')],
             [draft ? 'Information to share' : 'Information shared', ((r.shared_kinds ?? []) as string[]).map((k) => label('disclosure_category', k)).join(', ') || 'None'], ((r.shared_kinds ?? []) as string[]).length > 0 && !draft && ['Sharing basis', label('sharing_basis', r.consent_basis)], has('disclosure_id') && ['Disclosure log', link('disclosure_id', 'disclosure')], has('what_was_sent') && ['Documents and details sent', <span key="w" className="cl-pre">{String(r.what_was_sent)}</span>],
             tracked && has('referral_type') && ['Referral type', label('referral_type', r.referral_type)], tracked && has('referrer_kind') && ['Referring individual relationship', label('referrer_kind', r.referrer_kind)], has('outcome_notes') && ['Follow-up comments', <span key="o" className="cl-pre">{String(r.outcome_notes)}</span>]]} />
         </Section>

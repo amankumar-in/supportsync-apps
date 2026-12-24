@@ -39,7 +39,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       const close = () => notification.destroy(n.id);
       const refresh = () => void client.invalidateQueries({ queryKey: ['notifications'] });
       const read = () => { close(); void api('/api/notifications/read', { json: { ids: [n.id] } }).then(refresh).catch(() => undefined); };
-      const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Reminder not snoozed' })); };
+      const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Couldn’t snooze the reminder' })); };
       notification.open({
         key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
         actions: (

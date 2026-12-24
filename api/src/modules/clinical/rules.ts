@@ -41,7 +41,13 @@ export interface ClinicalSettings {
   /** What the agency calls the levels of a care plan, and which of them it uses. */
   carePlanLevels: Record<PlanLevel, { label: string; shown: boolean }>;
   /** Who reviews what: the first line that fits the type and the program counts, else the author's supervisor. */
-  reviewers: Array<{ type: string; program_id?: string | null; user_id: string }>;
+  reviewers: Array<{ type: string; program_id?: string | null; user_id?: string | null; role_id?: string | null }>;
+  /** What a reviewer ticks before approving, by kind of review. */
+  reviewChecklists: Record<string, string[]>;
+  /** The Trainee role can be given to staff. Null: nobody decided; then it can where somebody already has it. */
+  traineesOn: boolean | null;
+  /** What staff in the Trainee role tell a member about their status, in the words of the agency's lawyer. Never written by the product. */
+  traineeDisclosure: string;
   /** A care plan needs a signed assessment first (scope CM-070). */
   carePlanRequiresAssessment: boolean;
   consentReminderDays: number;
@@ -68,6 +74,10 @@ export interface ClinicalSettings {
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
+  /** What members of one program, health plan or county are asked for besides. */
+  consentRules: Array<{ types: string[]; program_id?: string | null; payer_id?: string | null; county?: string | null }>;
+  /** Counties whose rule for housing information somebody checked, with where they read it. */
+  housingCounties: Array<{ county: string; required: boolean; source: string }>;
 }
 
 export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
@@ -75,16 +85,16 @@ export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
-  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
+  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [], reviewChecklists: {}, traineesOn: null, traineeDisclosure: '',
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
-  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
+  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'], consentRules: [], housingCounties: [],
 };
 
 /** Where each default comes from. "confirmed: false" means the agency must set it; it is not a rule from a source. */
 export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string; confirmed: boolean; source: string }> = {
   noteLateEntryHours: { label: 'Hours after a service before a note counts as a late entry', confirmed: false, source: 'Agency policy. Not confirmed.' },
-  signWithoutPlan: { label: 'Signing a service note without an active care plan', confirmed: false, source: 'Agency policy. The product warns and never blocks saving.' },
+  signWithoutPlan: { label: 'Signing a service note without an active care plan', confirmed: false, source: 'Agency policy. SupportSync warns but never blocks saving.' },
   cosignDays: { label: 'Days a note may wait for a co-signature', confirmed: false, source: 'Agency policy. No standard was found.' },
   noteSignDueHours: { label: 'Hours after a service by which the note should be signed', confirmed: false, source: 'Agency policy. Not confirmed.' },
   noteFreezeDays: { label: 'Days after a service before an unsigned note is frozen', confirmed: false, source: 'Agency policy. Not confirmed. Freezing is never a signature.' },
@@ -96,30 +106,35 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   skipNoteStartScreen: { label: 'Skip the start screen when the note type is known', confirmed: false, source: 'Agency policy.' },
   riskTaskLevel: { label: 'Risk level that opens an urgent task', confirmed: false, source: 'Agency policy. No level is set by the product.' },
   cosignStaff: { label: 'Co-signature by staff member', confirmed: false, source: 'Agency policy.' },
-  cosignRoles: { label: 'Roles whose notes need a co-signature', confirmed: true, source: 'Product scope CM-091 and CM-105: every trainee note needs a co-signature. Other roles are the agency’s choice.' },
+  cosignRoles: { label: 'Roles whose notes need a co-signature', confirmed: true, source: 'Every trainee note needs a co-signature. Your agency chooses for other roles.' },
   cosignNoteTypes: { label: 'Note types that always need a co-signature', confirmed: false, source: 'Agency policy.' },
-  copyForwardFields: { label: 'What is carried over when a note is copied forward', confirmed: false, source: 'Agency policy. Narrative text is never carried over unless the agency adds it here (scope CM-092).' },
+  copyForwardFields: { label: 'What is carried over when a note is copied forward', confirmed: false, source: 'Agency policy. Narrative text is never carried over unless the agency adds it here.' },
   draftVersionMinutes: { label: 'Minutes between saved draft versions', confirmed: true, source: 'Product setting.' },
-  carePlanReviewMonths: { label: 'Months between care plan reviews', confirmed: false, source: 'Agency policy. CenCal asks for the care plan again with each reauthorization (scope CM-R48); no fixed review interval is published.' },
+  carePlanReviewMonths: { label: 'Months between care plan reviews', confirmed: false, source: 'Agency policy. CenCal asks for the care plan again with each reauthorization; no fixed review interval is published.' },
   carePlanReminderDays: { label: 'Days before a care plan review on which staff are reminded', confirmed: false, source: 'Agency policy.' },
   carePlanLevels: { label: 'Names of the levels of a care plan', confirmed: true, source: 'The agency’s own words. A goal and its actions are always used.' },
-  reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Without a line of its own, the author’s supervisor reviews.' },
+  reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Unless set otherwise, the author’s supervisor reviews.' },
+  reviewChecklists: { label: 'What a reviewer checks before approving', confirmed: false, source: 'Agency policy.' },
+  traineesOn: { label: 'The Trainee role is in use', confirmed: false, source: 'Agency choice. Off until an administrator turns it on.' },
+  traineeDisclosure: { label: 'What members are told about a trainee', confirmed: false, source: 'The agency’s lawyer. SupportSync ships no wording.' },
   carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
-  consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
-  housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },
-  transitionFollowUpDays: { label: 'Days after discharge by which a follow-up contact is due', confirmed: false, source: 'Common quality measure window (7 days). Agency setting; not a plan rule on file.' },
+  consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: '30 days before the one-year expiry or the 18th birthday.' },
+  housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice. On until verified.' },
+  transitionFollowUpDays: { label: 'Days after discharge by which a follow-up contact is due', confirmed: false, source: 'Common quality measure window (7 days). Agency setting; no plan rule on file.' },
   transitionAckHours: { label: 'Hours to acknowledge a transition before it is escalated', confirmed: false, source: 'Agency setting. Not a plan or state deadline.' },
-  transitionTasks: { label: 'Follow-up tasks made for each kind of transition', confirmed: false, source: 'The agency’s own template. A kind with no tasks of its own uses the built-in list.' },
-  referralStaleDays: { label: 'Days without an update before a referral is flagged', confirmed: true, source: 'Product scope CM-R80 (31 days).' },
+  transitionTasks: { label: 'Follow-up tasks made for each kind of transition', confirmed: false, source: 'The agency’s own template. A transition type with no tasks of its own uses the built-in list.' },
+  referralStaleDays: { label: 'Days without an update before a referral is flagged', confirmed: true, source: '31 days.' },
   referralFollowUpDays: { label: 'Default days until the first follow-up on a referral', confirmed: false, source: 'Agency policy.' },
-  screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 says “designated MCP staff”. Until recorded, screening runs in practice mode, marked NOT FOR REFERRAL (scope CM-064).' },
+  screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 requires “designated MCP staff”. Until the designation is recorded, screening runs in practice mode, marked NOT FOR REFERRAL.' },
   crisisProtocol: { label: 'The agency’s crisis protocol, shown when a screening stops for an emergency', confirmed: false, source: 'The agency’s own protocol. DHCS 8765: handle according to existing emergency or crisis protocols.' },
   flagTaskRoles: { label: 'Role that gets the urgent task for a flagged answer, by tool', confirmed: false, source: 'Agency choice. Without one, the tool’s own assignment is used.' },
   under21AssessmentReminderDays: { label: 'Reminder after the authorization decision for a member under 21 (days)', confirmed: false, source: 'Agency choice. The plan has published no due date; this is never shown as a deadline.' },
-  assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. Without one, the supervisor is asked.' },
+  assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. If none is set, the supervisor is asked.' },
   riskFormula: { label: 'The formula for the risk level', confirmed: false, source: 'The agency’s own. SupportSync ships none and computes nothing until one is written.' },
-  consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy (scope CM-054). A declined optional item is recorded and blocks nothing.' },
-  reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'No annual reassessment is required for ECM (scope CM-R50). Reminders are the agency’s choice.' },
+  consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy. A declined optional item is recorded and blocks nothing.' },
+  consentRules: { label: 'Consents asked for by program, health plan or county', confirmed: false, source: 'Agency policy and the plan’s contract. Without a line, every member gets the same list.' },
+  housingCounties: { label: 'Housing information, county by county', confirmed: false, source: 'The local Continuum of Care privacy notice. A county without a line needs the member’s permission, unless the general answer says otherwise.' },
+  reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'ECM doesn’t require an annual reassessment. Your agency chooses reminders.' },
 };
 
 export function resolveClinicalSettings(agencySettings: Record<string, unknown> | null | undefined): ClinicalSettings {
@@ -213,10 +228,10 @@ export function noteAging(dueAt: Date, at: Date): { bucket: AgingBucket; hoursLe
 export const signedNoteFields = [
   'member_id', 'episode_id', 'program_id', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service',
   'site_id', 'participants', 'core_services', 'narrative', 'member_response', 'plan', 'billable', 'service_code', 'modifiers', 'units', 'diagnosis_code',
-  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached', 'interventions', 'responses', 'funding_source_id',
+  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached', 'interventions', 'responses', 'funding_source_id', 'mobile_team',
 ] as const;
 /** Added later: left out of the hash while they are empty, so that notes signed before keep their hash. */
-const LATER = new Set<string>(['next_steps', 'attached', 'interventions', 'responses', 'funding_source_id']);
+const LATER = new Set<string>(['next_steps', 'attached', 'interventions', 'responses', 'funding_source_id', 'mobile_team']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -232,7 +247,7 @@ export const hashOf = (content: unknown): string => createHash('sha256').update(
 export function noteContentHash(note: Record<string, unknown>): string {
   const content: Record<string, unknown> = {};
   for (const key of signedNoteFields) {
-    let value = note[key]; if (LATER.has(key) && (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length))) continue;
+    let value = note[key]; if (LATER.has(key) && (value === null || value === undefined || value === '' || value === false || (Array.isArray(value) && !value.length))) continue;
     if (key === 'service_date') value = toDay(value);
     if ((key === 'start_time' || key === 'end_time') && typeof value === 'string') value = value.slice(0, 5);
     if ((key === 'duration_minutes' || key === 'units' || key === 'template_version') && value !== null && value !== undefined && value !== '') value = Number(value);
@@ -244,7 +259,8 @@ export function noteContentHash(note: Record<string, unknown>): string {
 export interface CosignDecision { required: boolean; reason: string | null }
 /** Whether a note must wait for a supervisor's co-signature. */
 export function cosignRequirement(input: { roleKey: string; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
-  if (settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
+  // A trainee's note always waits, whatever the agency set for other roles.
+  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
   if (input.personFlag) return { required: true, reason: 'This person’s notes need a supervisor’s co-signature.' };
   if (input.noteType && settings.cosignNoteTypes.includes(input.noteType)) return { required: true, reason: 'This type of note needs a co-signature.' };
   if (input.requested) return { required: true, reason: 'The author asked for a co-signature.' };
@@ -253,6 +269,10 @@ export function cosignRequirement(input: { roleKey: string; noteType: string | n
 
 export const noteIsLocked = (status: unknown) => ['pending_cosign', 'signed', 'amended'].includes(String(status));
 
+/** Three asterisks in a text phrase are a place the writer still has to fill in. */
+export const BLANK = '***';
+const blanksIn = (texts: unknown[]): boolean => texts.some((t) => typeof t === 'string' && t.includes(BLANK));
+
 /** What must be true before a note can be signed. Returns plain-language problems; empty means ready. */
 export function signingProblems(note: Record<string, unknown>, options: { requireNarrative?: boolean; billableAttempt?: boolean } = {}): string[] {
   const problems: string[] = [];
@@ -260,6 +280,8 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   if (!note.member_id) problems.push('Choose the member.');
   if (!note.type) problems.push('Choose the type of note.');
   if (!toDay(note.service_date)) problems.push('Enter the date of service.');
+  if (!note.contact_method) problems.push('Contact method is required.');
+  if (blanksIn([note.narrative, note.member_response, note.plan, note.shared_section, ...Object.values((note.content ?? {}) as object)])) problems.push('Fill in or delete every *** in the text.');
   const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim() !== '') || (note.content && typeof note.content === 'object' && Object.values(note.content as object).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
   if (options.requireNarrative !== false && !hasText) problems.push('Write what happened before signing.');
   // Place of service 02 and 10 mean telehealth (outside or in the member's home); they cannot describe an in-person contact.
@@ -269,7 +291,7 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   const start = String(note.start_time ?? '').slice(0, 5); const end = String(note.end_time ?? '').slice(0, 5); const minutes = Number(note.duration_minutes ?? 0);
   if (status === 'completed' && start && end && start === end) problems.push('The start and end time are the same. Enter when the contact ended.');
   else if (status === 'completed' && note.duration_minutes !== null && note.duration_minutes !== undefined && note.duration_minutes !== '' && minutes <= 0) problems.push('The contact has 0 minutes. Enter the start and end time, or the minutes.');
-  else if (status === 'completed' && note.billable === true && !(minutes > 0) && !(start && end)) problems.push('A billable service needs its time. Enter the start and end time, or the minutes.');
+  else if (status === 'completed' && note.billable === true && !(minutes > 0) && !(start && end)) problems.push('A billable service needs a time. Enter start and end times, or minutes.');
   // An outreach attempt that reached no one is still a billable service (DHCS pays for ECM outreach attempts, successful or not).
   const attemptOk = status === 'attempted' && (options.billableAttempt ?? note.type === 'outreach');
   if (status !== 'completed' && note.billable === true && !attemptOk) problems.push(status === 'attempted' ? 'A contact attempt that reached no one is billable only as an outreach attempt. Use an outreach note, or clear “Billable”.' : 'A visit that did not happen cannot be billed. Clear “Billable” or change the outcome.');
@@ -466,9 +488,9 @@ export function mayShare(consents: ConsentFacts[], request: {
   const heldBack = category === 'sud_part2' ? consents.find((c) => c.type === 'release_of_information' && c.sud_hold && consentInEffect(c, on) && (c.categories ?? []).includes(category)) : undefined;
   if (release) return { allowed: true, reason: 'A signed release of information covers this recipient and this kind of information.', basis: 'release_of_information', consent_id: release.id ?? null, next: null };
 
-  if (category === 'minor_consent_service') return no('This is a record of a service the minor consented to on their own. It is shared only with the minor’s own signed release. Ask the privacy officer.', 'privacy_review');
+  if (category === 'minor_consent_service') return no('The minor consented to this service on their own, so it can be shared only with the minor’s signed release. Ask the privacy officer.', 'privacy_review');
   if (category === 'reproductive_health' || category === 'gender_affirming_care') {
-    return no(request.out_of_state ? 'This kind of record is not sent to a recipient outside California without the member’s own signed release. Ask the privacy officer.' : 'This kind of record needs the member’s own signed release for this recipient.', 'privacy_review');
+    return no(request.out_of_state ? 'This record can’t be sent outside California without the member’s signed release. Ask the privacy officer.' : 'This kind of record needs the member’s own signed release for this recipient.', 'privacy_review');
   }
 
   const permission = ascmiPermissionFor[category];
@@ -483,7 +505,7 @@ export function mayShare(consents: ConsentFacts[], request: {
   // counts for it (signed as an adult) has replaced it. The parent's form decides the rest (minor-rules.ts).
   const own = category === 'sud_part2' ? consents.filter((c) => c.type === OWN_SUD_CONSENT && c.signed_on && c.signed_on <= on && !c.declined).sort((a, b) => (a.signed_on! < b.signed_on! ? 1 : -1))[0] : undefined;
   if (own && (!ascmi || ascmi.sud_hold || own.signed_on! >= ascmi.signed_on!)) {
-    if (!consentInEffect(own, on)) return no(consentStatus(own, on, 0) === 'revoked' ? 'The member took back their own permission.' : 'The member’s own permission is no longer in effect. A new one is needed.');
+    if (!consentInEffect(own, on)) return no(consentStatus(own, on, 0) === 'revoked' ? 'The member took back their own permission.' : 'The member’s permission has ended. A new one is needed.');
     if (own.choices?.SUD_PART2 !== 'Yes') return no('The member answered “No / Does not apply to me” for this kind of information.');
     if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
     return { allowed: true, reason: `The member gave their own permission, signed ${own.signed_on}.`, basis: 'ascmi_permission', consent_id: own.id ?? null, next: null };
@@ -531,7 +553,7 @@ export function loopEntryProblems(history: LoopEntry[], entry: { status: string;
     const last = history.at(-1);
     if (last && entry.on < last.on) problems.push(`The status date cannot be earlier than the previous entry (${last.on}).`);
   }
-  if (history.some((h) => h.status === 'loop_closed')) problems.push('This referral loop is closed. A new need is recorded as a new linked referral.');
+  if (history.some((h) => h.status === 'loop_closed')) problems.push('This referral loop is closed. Record a new linked referral for a new need.');
   if (facts.plan_authorized && !facts.authorization_decision_on) problems.push('This service needs the plan’s authorization. Record the plan’s decision before recording a referral status.');
   if (entry.status === 'loop_closed') {
     if (!entry.closure_reason || !(entry.closure_reason in loopClosureReasons)) problems.push('Choose the reason the referral loop closed.');

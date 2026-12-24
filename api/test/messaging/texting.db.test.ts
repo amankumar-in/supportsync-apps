@@ -36,7 +36,7 @@ describe.skipIf(!url)('texting', () => {
     const main = await number({}); expect(main.body).toMatchObject({ is_main: true, toll_free: false });
     expect((await number({ label: 'ZZTEST Free', address: FREE, free_to_member: 'yes' })).body.fields[0]).toMatchObject({ path: 'free_proof' });
     const free = await number({ label: 'ZZTEST Free', address: FREE, free_to_member: 'yes', free_proof: 'Order form, page 2', queue_id: queue, answers_keywords: true }); expect(free.body).toMatchObject({ is_main: false, toll_free: true, queue_id: queue });
-    expect((await number({ label: 'ZZTEST Again' })).body.fields[0].message).toContain('already here as “ZZTEST Main”');
+    expect((await number({ label: 'ZZTEST Again' })).body.fields[0].message).toContain('already listed as “ZZTEST Main”');
     expect((await act('retire_text_number', { id: main.body.id })).code).toBe(409);
     expect((await act('list_text_numbers', {})).body.numbers.map((x: any) => x.label)).toEqual(['ZZTEST Main', 'ZZTEST Free']);
   });
@@ -81,7 +81,7 @@ describe.skipIf(!url)('texting', () => {
     const inbound = await textIn.receiveText({ From: m.phone, To: MAIN, Body: 'Question', MessageSid: `SMe${line}` }); const [p] = await db.query<any>(`select id from msg_participant where thread_id = $1 and kind = 'member'`, [inbound!.threadId]);
     const [failed] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, recipient_participant_id, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,$4,'ZZTEST','failed','["The phone is off."]','[]','{}',$5) returning id`, [agencyId, inbound!.threadId, p.id, m.phone, new Date(NOW)]);
     const one = await act('call_instead_of_message', { message_id: failed!.id }); expect(one.code, JSON.stringify(one.body)).toBe(200); expect((await act('call_instead_of_message', { message_id: failed!.id })).body.task_id).toBe(one.body.task_id);
-    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Do not leave one'); expect(task.description).toContain(m.phone);
+    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Do not leave voicemail'); expect(task.description).toContain(m.phone);
   });
 
   it('changes nothing when a “1” comes from a phone where two people have a reminder waiting (COMM-195)', async () => {
@@ -110,6 +110,8 @@ describe.skipIf(!url)('texting', () => {
     await db.query(`update msg_message set created_at = created_at - interval '3 days' where thread_id = $1`, [inbound!.threadId]); // or what staff write would be an answer, which no limit holds
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, 'sms', $2, 'member', $3, $4, $4) on conflict do nothing`, [agencyId, m.phone, m.id, NOW]);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{messaging}', coalesce(settings->'messaging', '{}') || '{"freeTextSms": true}') where id = $1`, [agencyId]);
+    // Words of their own go only after the member heard that texts are not encrypted.
+    await db.query(`insert into msg_text_detail (agency_id, member_id, how, language, words, shown_at) values ($1,$2,'told','english','ZZTEST warning', now())`, [agencyId, m.id]);
     const send = (more: Record<string, unknown> = {}) => post(`/api/messaging/threads/${inbound!.threadId}/messages`, { channel: 'sms', body: 'Please call us.', ...more });
     const first = await send(); expect(first.body.outcome, JSON.stringify(first.body)).toMatch(/sent|queued/);
     const second = await send({ urgentReason: 'ZZTEST the plan needs an answer today' }); expect(second.body.outcome, JSON.stringify(second.body)).toBe('blocked');

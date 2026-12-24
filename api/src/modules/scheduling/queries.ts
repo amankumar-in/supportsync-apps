@@ -1,5 +1,6 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
@@ -42,9 +43,10 @@ export interface EventQuery {
 /** Tasks with a due date in the range, for the people shown (or the viewer). Read from the task record type. */
 async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds?: string[]): Promise<Array<Record<string, unknown>>> {
   const assignees = ctx.can('task.view') ? (staffIds?.length ? staffIds : [ctx.user.id]) : [ctx.user.id];
+  const args: unknown[] = [ctx.agency.id, fromDate, toDate, assignees];
   const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
-    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) order by due_date, due_time nulls first limit 2000`,
-    [ctx.agency.id, fromDate, toDate, assignees]);
+    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
+    args);
   const tz = ctx.agency.timezone;
   return rows.map((t) => {
     const time = t.due_time ? parseTime(t.due_time) : null;
@@ -331,12 +333,13 @@ function oneAfterAnother<T extends { start_at: string; end_at: string }>(slots: 
   return out;
 }
 
-export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean; /** With every: no two times overlap. */ back_to_back?: boolean }) {
+export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; /** The staff member lists every one of these on their profile. */ specialties?: string[]; populations?: string[]; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean; /** With every: no two times overlap. */ back_to_back?: boolean }) {
   const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
   let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
+  const asked = [input.specialties ?? [], input.populations ?? []]; const at = staffIds.length ? 3 : 2;
   const people = await query<{ user_id: string; name: string; languages: string[] }>(
-    `select m.user_id, u.name, m.languages from staff_account m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
-    staffIds.length ? [ctx.agency.id, staffIds] : [ctx.agency.id]);
+    `select m.user_id, u.name, m.languages from staff_account m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where (cardinality($${at}::text[]) = 0 or p.specialties @> $${at}::text[]) and (cardinality($${at + 1}::text[]) = 0 or p.populations @> $${at + 1}::text[]) and m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
+    staffIds.length ? [ctx.agency.id, staffIds, ...asked] : [ctx.agency.id, ...asked]);
   const language = input.language?.toLowerCase();
   // Staff who speak the member's language come first; when nobody lists it, everyone is offered and the answer says so.
   const speakers = language ? people.filter((p) => (p.languages ?? []).some((l) => l.toLowerCase() === language)) : people;

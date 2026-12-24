@@ -43,12 +43,12 @@ export function compareResults(previous: ComparableResult | null, current: Compa
 
   if (previous.status === 'active' && current.status !== 'active') {
     changes.push({
-      type: 'lost_coverage', importance: 'important', from: 'Active', to: current.status === 'inactive' ? 'Not active' : 'Not found',
+      type: 'lost_coverage', importance: 'important', from: 'Active', to: current.status === 'inactive' ? 'Inactive' : 'Not found',
       message: current.status === 'inactive' ? `Coverage was active at the last check and is not active now${current.coverageEnd ? ` (ended ${words(current.coverageEnd)})` : ''}.` : 'Coverage was active at the last check, and now the payer cannot find this member.',
     });
     return changes;
   }
-  if (previous.status !== 'active' && current.status === 'active') changes.push({ type: 'regained_coverage', importance: 'important', from: 'Not active', to: 'Active', message: 'Coverage is active again.' });
+  if (previous.status !== 'active' && current.status === 'active') changes.push({ type: 'regained_coverage', importance: 'important', from: 'Inactive', to: 'Active', message: 'Coverage is active again.' });
   if (current.status !== 'active') return changes;
 
   if (norm(previous.planName) && norm(current.planName) && norm(previous.planName) !== norm(current.planName)) {
@@ -63,6 +63,10 @@ export function compareResults(previous: ComparableResult | null, current: Compa
   const removed = previous.otherPayers.filter((p) => !after.has(payerKey(p)));
   if (added.length) changes.push({ type: 'new_other_coverage', importance: 'important', to: added.map((p) => p.name || p.insuranceType).join(', '), message: `New other health coverage: ${added.map((p) => p.name || p.insuranceType).join(', ')}. This may change who is billed first.` });
   if (removed.length) changes.push({ type: 'other_coverage_ended', importance: 'worth_knowing', from: removed.map((p) => p.name || p.insuranceType).join(', '), message: `Other health coverage no longer shown: ${removed.map((p) => p.name || p.insuranceType).join(', ')}.` });
+  // One Medicare part added or ended is a change of its own (ELIG-114).
+  if (previous.medicare && current.medicare) for (const [key, part] of [['partA', 'A'], ['partB', 'B']] as const) {
+    if (previous.medicare[key] !== current.medicare[key]) changes.push({ type: current.medicare[key] ? 'medicare_started' : 'medicare_ended', importance: 'important', message: current.medicare[key] ? `Medicare Part ${part} was added.` : `Medicare Part ${part} is no longer shown.` });
+  }
   if (!previous.medicare && current.medicare) changes.push({ type: 'medicare_started', importance: 'important', message: 'The member now has Medicare. Check which program is responsible for care management.' });
 
   if (previous.medicare && !current.medicare) changes.push({ type: 'medicare_ended', importance: 'important', message: 'The payer no longer shows Medicare for this member. Check which payer is first.' });
@@ -83,7 +87,7 @@ export function compareResults(previous: ComparableResult | null, current: Compa
 }
 
 export const statusLabels: Record<string, string> = {
-  pending: 'Checking…', active: 'Active', inactive: 'Not active', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
+  pending: 'Checking…', active: 'Active', inactive: 'Inactive', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
   error: 'Could not check', unknown: 'Answer unclear', unmatched: 'Answer could not be matched',
 };
 

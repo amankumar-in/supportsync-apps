@@ -9,7 +9,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query, rehearsing } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { sameState } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -46,6 +46,12 @@ export interface StoredDeadline {
   /** The date the rule gives. For an unconfirmed deadline this is a suggestion only. */
   date: string | null; at: string | null; from?: string | null; edition?: string; warnDays?: number; atRiskTold?: boolean; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
   overridden?: { by: string; byName: string; at: string; reason: string; previous: string | null };
+  /** The workflow version whose rule gave this date, and what it was counted from (PROG-006, PROG-033). */
+  /** Business days: whether the holidays counted are the plan's own, with their source on file. */
+  planHolidays?: boolean;
+  version?: string; anchor?: { what: string; on: string | null };
+  /** Dates this one replaced, newest last. A date that had passed stays on record as passed. */
+  was?: Array<{ date: string; replaced: string; passed: boolean; from: string | null }>;
 }
 
 export interface StepRow {
@@ -53,6 +59,12 @@ export interface StepRow {
   status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
   task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
   blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null;
+}
+
+/** The health plan of the case, referral or authorization a workflow runs on. */
+async function payerOfSubject(inst: InstanceRow): Promise<string | null> {
+  if (!['episode', 'referral', 'authorization', 'referral_out'].includes(inst.subject_object)) return null;
+  const [r] = await openTags('follow-up', () => query<{ payer_id: string | null }>(`select payer_id from o_${inst.subject_object} where id = $1 and agency_id = $2`, [inst.subject_id, inst.agency_id])); return r?.payer_id ?? null;
 }
 
 const OPEN: StepStatus[] = ['available', 'in_progress', 'blocked'];
@@ -100,7 +112,7 @@ function defer(work: () => Promise<unknown>): void {
 
 export async function withInstance<T>(instanceId: string, actor: Actor, fn: (run: Run) => Promise<T>): Promise<T> {
   const outer = als.getStore();
-  if (outer?.active.has(instanceId)) throw new Error('This workflow is already being worked on in the same chain of changes.');
+  if (outer?.active.has(instanceId)) throw new Error('This workflow is already processing this change.');
   const previous = queues.get(instanceId) ?? Promise.resolve();
   const work = previous.catch(() => undefined).then(() => {
     const flag = { pending: false };
@@ -131,13 +143,17 @@ export class Run {
 
   private constructor(public inst: InstanceRow, public def: LoadedVersion, public ctx: Ctx, public setup: AgencySetup, public actor: Actor) {}
 
+  /** Whether the holidays counted here are the plan's own, with their source on file. */
+  planHolidays = false;
+
   get body() { return this.def.body; }
 
   static async load(instanceId: string, actor: Actor): Promise<Run> {
     const [inst] = await query<InstanceRow>(`select * from wf_instance where id = $1`, [instanceId]);
     if (!inst) throw notFound('Workflow');
     const [def, ctx, setup] = await Promise.all([loadVersion(inst.version_id), systemCtx(inst.agency_id), agencySetup(inst.agency_id)]);
-    const run = new Run(inst, def, ctx, setup, actor);
+    // Business days follow the holidays of the case's health plan, as recorded on the plan (PROG-034).
+    const { planCalendar } = await import('../clinical/plan-contact.js'); const plan = await planCalendar(inst.agency_id, await payerOfSubject(inst)); const run = new Run(inst, def, ctx, { ...setup, calendar: plan.calendar }, actor); run.planHolidays = plan.confirmed;
     for (const row of await query<StepRow>(`select * from wf_step where instance_id = $1`, [instanceId])) run.rows.set(row.step_key, row);
     return run;
   }
@@ -231,8 +247,15 @@ export class Run {
       clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text ?? '', confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
       date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, ...(clock.edition ? { edition: clock.edition } : {}), ...(clock.warnDays !== undefined ? { warnDays: clock.warnDays } : {}), ...(previous?.atRiskTold && previous.date === due?.date ? { atRiskTold: true } : {}), reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
       escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
-      ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
+      ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(['business_days', 'working_days'].includes(clock.unit) ? { planHolidays: this.planHolidays } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
     };
+    // The rule stays the one that made the clock: its version changes only when the rule itself does.
+    const same = previous?.version && previous.clock === next.clock && previous.amount === next.amount && previous.unit === next.unit && previous.text === next.text && previous.confirmed === next.confirmed;
+    const start = this.anchorValue(clock.anchor, shell, scope); const today = dateInZone(now(), this.ctx.agency.timezone);
+    next.version = same ? previous!.version : this.versionName(); next.anchor = { what: countedFrom(clock.anchor, this.body), on: start instanceof Date ? dateInZone(start, this.ctx.agency.timezone) : start ? String(start).slice(0, 10) : null };
+    const moved = previous?.date && previous.confirmed && previous.date !== next.date;
+    if (moved || previous?.was) next.was = [...(previous?.was ?? []), ...(moved ? [{ date: previous!.date!, replaced: today, passed: previous!.date! < today, from: previous!.anchor?.on ?? null }] : [])].slice(-20);
+    if (moved) await this.log('deadline_replaced', row.step_key, { from: previous!.date, to: next.date, ...(previous!.date! < today ? { message: `The earlier date had passed on ${usDay(previous!.date!)}.` } : {}), ...(next.anchor.on && next.anchor.on !== previous!.anchor?.on ? { note: `${next.anchor.what} is now ${usDay(next.anchor.on)}` } : {}) });
     const changed = previous?.date !== next.date || previous?.confirmed !== next.confirmed || previous?.clock !== next.clock;
     row.deadline = next;
     if (!next.overridden) {
@@ -247,7 +270,7 @@ export class Run {
 
   async resolveRole(roleKey: string, seen = new Set<string>()): Promise<{ userId: string | null; note?: string; via?: string }> {
     const role = this.body.responsibilities.find((r) => r.key === roleKey);
-    if (!role || seen.has(roleKey)) return { userId: null, note: role ? `Nobody could be found for ${role.label}.` : 'The responsibility this step names was removed.' };
+    if (!role || seen.has(roleKey)) return { userId: null, note: role ? `No one could be found for ${role.label}.` : 'The responsibility this step names was removed.' };
     seen.add(roleKey);
     const { scope } = await this.context();
     const people = await this.people();
@@ -283,12 +306,12 @@ export class Run {
         case 'responsibility': {
           const inner = await this.resolveRole(resolver.role, seen);
           const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? 'next in line';
-          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `Nobody is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
+          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `No one is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
           break;
         }
       }
     }
-    return { userId: null, note: `Nobody could be found for ${role.label}.` };
+    return { userId: null, note: `No one could be found for ${role.label}.` };
   }
 
   // ----- Persistence -----
@@ -401,7 +424,7 @@ export class Run {
       else if (row.iteration < from.iteration) iteration = from.iteration;
       else return;
     }
-    if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened in one go; stopped to avoid a loop.' }); return; }
+    if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened at once, so the workflow stopped.' }); return; }
     Object.assign(row, { iteration, outcome: null, completed_at: null, completed_by: null, completed_via: null, skip_reason: null, blocked_reason: null, evidence: null, note: null, task_id: null, due_date: null, due_at: null, reminders_sent: [], escalated_at: null, started_at: null, owner_note: null } satisfies Partial<StepRow>);
     row.deadline = from.key ? ({ from: from.key } as StoredDeadline) : null;
     await this.activatePhase(phase);
@@ -445,7 +468,7 @@ export class Run {
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
     const lines = [quiet ? named : null, def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted business days excluding weekends only. No holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
@@ -459,7 +482,7 @@ export class Run {
         subject: quiet ? `Do what is due on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
-        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
+        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
       }, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -473,7 +496,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was canceled or skipped' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The related workflow step was canceled or skipped' }, { system: true });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
@@ -869,7 +892,7 @@ export class Run {
   async completeByPerson(ctx: Ctx, stepKey: string, input: { outcome?: string; evidence?: Record<string, unknown>; note?: string; override?: boolean; reason?: string }): Promise<void> {
     const { row, def } = this.step(stepKey);
     if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and is not ticked off.');
+    if (def.routine || def.informational) throw badRequest('This step is ongoing and can’t be checked off.');
     const override = Boolean(input.override);
     if (override && !(await this.canOverride(ctx))) throw forbidden('Only a supervisor can override a workflow step.');
     if (override && !input.reason?.trim()) throw badRequest('Give a reason for the override.');
@@ -878,14 +901,14 @@ export class Run {
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
     if (!canTick(def) && !override) {
       const how = typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : '';
-      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes by itself when the record shows it.${how} A supervisor can override with a reason.`);
+      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes automatically when it’s on record.${how} A supervisor can override it with a reason.`);
     }
     // An answer the records can check must agree with them: "Approved? Yes" needs the approved authorization on file.
     if ((def.kind === 'decision' || def.exclusive) && input.outcome && !override) {
       const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
       if (branch?.when?.conditions.length) {
         const { scope, options } = await this.context();
-        if (!evaluate(branch.when, scope, options)) throw badRequest(`The records do not show “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it first, and this step answers itself.`);
+        if (!evaluate(branch.when, scope, options)) throw badRequest(`No record shows “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it, and this step completes automatically.`);
       }
     }
     const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) || (e.type !== 'yes_no' && value === false);
@@ -922,7 +945,7 @@ export class Run {
     const { row, def } = this.step(stepKey);
     if (!(await this.canOverride(ctx))) throw forbidden('Only a supervisor can skip a workflow step.');
     if (!reason.trim()) throw badRequest('Give a reason for skipping this step.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and cannot be skipped.');
+    if (def.routine || def.informational) throw badRequest('Ongoing steps can’t be skipped.');
     if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
     if (row.status === 'not_started') {
       // Skipping a step that has not been reached yet just marks it; nothing downstream is opened.
@@ -940,7 +963,7 @@ export class Run {
     if (!reason.trim()) throw badRequest('Give a reason for reopening this step.');
     if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
     if (isOpen(row)) throw badRequest('This step is already open.');
-    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine.');
+    if (def.routine || def.informational) throw badRequest('This step is ongoing.');
     await this.log('step_reopened', stepKey, { reason, title: def.title, was: row.status }, actorOf(ctx));
     await this.activate(stepKey, { key: null, iteration: row.iteration, edge: 'loop_back' });
   }
@@ -949,7 +972,7 @@ export class Run {
     const { row, def } = this.step(stepKey);
     if (!isOpen(row)) throw badRequest('Only an open step can be given to someone else.');
     if (row.owner_id !== ctx.user.id && !(await this.canOverride(ctx))) throw forbidden('Only the owner of the step or a supervisor can give it to someone else.');
-    if (!(await agencyPeople(this.inst.agency_id)).some((p) => p.user_id === userId)) throw badRequest('Choose a person in this agency.');
+    if (!(await agencyPeople(this.inst.agency_id)).some((p) => p.user_id === userId)) throw badRequest('Choose a staff member.');
     const previous = row.owner_id;
     row.owner_id = userId; row.owner_note = 'manual';
     await this.save(row);
@@ -991,7 +1014,7 @@ export class Run {
       this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
       await this.saveInstance();
       Object.assign(row, { outcome: null, completed_at: null, completed_by: null, completed_via: null, evidence: null, note: null, task_id: null, reminders_sent: [], escalated_at: null } satisfies Partial<StepRow>);
-      await this.log('step_reopened', def.key, { title: def.title, reason: 'The records do not show what this version of the workflow asks for' });
+      await this.log('step_reopened', def.key, { title: def.title, reason: 'The records don’t meet this workflow version’s requirements' });
       await this.open(row, def, null);
       opened.push(def.key);
     }
@@ -1220,11 +1243,11 @@ const waitingFor = (def: StepDef, openLabel?: string | null, manual = false): st
   if (c.note) return `${c.note.replace(/\.$/, '')}${manual && c.mode !== 'manual' ? '. It can also be answered here' : ''}${openLabel ? ` (“${openLabel}”)` : ''}.`;
   if (c.mode === 'record_event' && c.event) {
     const noun = getObject(c.event.object)?.label.toLowerCase() ?? 'record';
-    return `Completes by itself when ${c.event.on === 'created' ? article(noun) : 'the'} ${noun} is ${c.event.on === 'created' ? 'added' : 'saved'}${openLabel ? ` (“${openLabel}”)` : ''}.`;
+    return `Completes automatically when ${c.event.on === 'created' ? article(noun) : 'the'} ${noun} is ${c.event.on === 'created' ? 'added' : 'saved'}${openLabel ? ` (“${openLabel}”)` : ''}.`;
   }
-  if (c.mode === 'field_value') return manual ? `Answer it here${openLabel ? `, or record it from “${openLabel}”` : ''}. It completes by itself when the record shows it.` : `Completes by itself once it is recorded${openLabel ? ` (“${openLabel}”)` : ''}.`;
-  if (c.mode === 'form_signed') return 'Completes by itself when the form is signed.';
-  if (c.mode === 'timer') return 'Completes by itself when its date arrives.';
+  if (c.mode === 'field_value') return manual ? `Answer here${openLabel ? `, or record it from “${openLabel}”` : ''}, or it completes automatically when it’s on record.` : `Completes automatically once recorded${openLabel ? ` (“${openLabel}”)` : ''}.`;
+  if (c.mode === 'form_signed') return 'Completes automatically when the form is signed.';
+  if (c.mode === 'timer') return 'Completes automatically on its date.';
   if (c.mode === 'auto') return null;
   return null;
 };
@@ -1263,7 +1286,8 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     owner: person(row.owner_id), ownerNote: row.owner_note === 'manual' ? null : row.owner_note, dueDate: row.due_date, dueAt: row.due_at,
     // A plan's or the state's own deadline passing is not a staff member running late (TASK-141).
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today && (row.deadline?.party ?? 'agency') === 'agency'), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
-    deadline: deadline ? { sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
+    ruleVersion: deadline?.version ?? `${run.def.name}, version ${run.def.version}`,
+    deadline: deadline ? { planHolidays: deadline.planHolidays ?? null, version: deadline.version ?? null, anchor: deadline.anchor ?? null, was: deadline.was ?? [], sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
       state: clockState({ status: row.status, dueDate: row.due_date ?? deadline.date, confirmed: deadline.confirmed, warnDays: deadline.warnDays, doneOn: row.completed_at ? dateInZone(new Date(row.completed_at), run.ctx.agency.timezone) : null }, today),
       clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
@@ -1408,7 +1432,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           // The task keeps its own record of each escalation: when, and who was told (TASK-103, TASK-184).
           if (row.task_id) {
             const names = told.length ? (await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [told])).map((u) => u.name) : [];
-            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: nobody to tell' });
+            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: no one to tell' });
           }
         });
         result.escalations += 1;

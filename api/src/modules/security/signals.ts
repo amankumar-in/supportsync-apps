@@ -2,7 +2,7 @@
 // from a new country, or keeps failing the identity check. A signal states facts about work with records. It opens no incident, stops nobody
 // and names no member; the privacy officer decides. Precedent: the access alerts in Imprivata FairWarning. Rule: 45 CFR 164.308(a)(1)(ii)(D).
 import { z } from 'zod';
-import { countryKnown, onNewCountry } from '../../auth/events.js';
+import { countryKnown, onLockedOut, onNewCountry } from '../../auth/events.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -11,7 +11,8 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit, watchAudit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { picklistOptions } from '../../platform/engine.js';
+import { getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import { notify } from '../clinical/common.js';
 import { openDetectedIncident } from '../compliance/privacy.js';
 import { officerFor, settingsFor } from '../compliance/settings.js';
@@ -25,7 +26,7 @@ registerDdl(
 );
 
 export const KINDS = {
-  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated wrong identity checks', restricted_matches: 'Several orders tried against restricted information',
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', unusual_hours: 'Records opened at an unusual hour', failed_sign_ins: 'Repeated failed sign-ins', own_record: 'Own member record asked for', vip_record: 'VIP record opened', restricted_matches: 'Repeated order attempts that match restricted information',
 } as const;
 type Kind = keyof typeof KINDS;
 interface Fact { name: string; value: string | number }
@@ -37,7 +38,7 @@ async function raise(agencyId: string, userId: string, kind: Kind, facts: Fact[]
   const [made] = await query<{ fresh: boolean }>(
     `insert into privacy_signal (agency_id, user_id, kind, first_at, last_at, facts) values ($1,$2,$3,$4,$4,$5) on conflict (agency_id, user_id, kind) where reviewed_at is null
      do update set last_at = excluded.last_at, facts = excluded.facts returning (xmax = 0) as fresh`, [agencyId, userId, kind, now(), JSON.stringify(facts)]);
-  if (made?.fresh) await notify(await systemCtx(agencyId), await officerFor(agencyId, [userId]), 'A privacy signal needs your review', 'Open it to see what was noticed.', '/compliance?tab=signals');
+  if (made?.fresh) await notify(await systemCtx(agencyId), await officerFor(agencyId, [userId]), 'A privacy signal needs your review', 'Open it for details.', '/compliance?tab=signals');
 }
 
 const DAYS = 28;
@@ -67,11 +68,45 @@ async function manyExported(agencyId: string, userId: string, whole: boolean): P
 async function manyMatches(agencyId: string, userId: string): Promise<void> {
   const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
   const [n] = await query<{ tried: number }>(`select count(*)::int as tried from restricted_match where agency_id = $1 and user_id = $2 and first_at >= ${SINCE} group by member_id order by 1 desc limit 1`, [agencyId, userId, dayIn(zone, now()), zone, 'restricted_matches']);
-  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medications tried for one member today', value: n.tried }]);
+  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medication attempts for one member today', value: n.tried }]);
+}
+
+/** Hours of the day in which each person opened records in the last weeks, worked out once a day per person. */
+const usualHours = new Map<string, { day: string; hours: Set<number> | null }>();
+/** Below this many days of work nobody knows yet what is usual. */
+const ENOUGH_DAYS = 10;
+async function atOddHour(agencyId: string, userId: string): Promise<void> {
+  const zone = await zoneOf(agencyId); const at = now(); const day = dayIn(zone, at); const key = `${agencyId} ${userId}`; let known = usualHours.get(key);
+  if (known?.day !== day) {
+    const rows = await query<{ hour: number; days: number }>(`select h.hour, (select count(distinct (at at time zone $5)::date)::int from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5)) as days
+       from (select distinct extract(hour from at at time zone $5)::int as hour from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5)) h`, [agencyId, userId, addDays(day, -DAYS), day, zone]);
+    known = { day, hours: rows.length && rows[0]!.days >= ENOUGH_DAYS ? new Set(rows.map((r) => r.hour)) : null }; usualHours.set(key, known);
+  }
+  if (!known.hours) return; const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' }).format(at));
+  // An hour beside a usual one is an early start or a late end.
+  if ([hour - 1, hour, hour + 1].some((h) => known.hours!.has((h + 24) % 24))) return;
+  const [n] = await query<{ opened: number }>(`select count(distinct (object, record_id))::int as opened from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ${SINCE}`, [agencyId, userId, day, zone, 'unusual_hours']);
+  await raise(agencyId, userId, 'unusual_hours', [{ name: 'Time', value: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at) }, { name: 'Records opened today', value: n?.opened ?? 0 }]);
+}
+
+/** Somebody opened the record of a VIP, or their own as a member: the same email address, the same phone and last name, or their own sign-in to the member website (PLAT-137).
+ *  The signal says how often, never whose record: the audit trail shows that to the privacy officer. */
+async function whoseRecord(agencyId: string, userId: string, object: string, recordId: string, refused: boolean): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(recordId)) return; const def = getObject(object); if (object !== 'member' && !def?.fields.some((f) => f.key === 'member_id' && f.ref === 'member')) return;
+  const [m] = await query<{ vip: boolean; own: boolean }>(`select coalesce(m.vip, false) as vip, (lower(m.email) = lower(u.email) or (lower(m.last_name) = lower(split_part(u.name, ' ', -1)) and right(regexp_replace(m.phone, '\\D', '', 'g'), 10) = right(regexp_replace(s.phone, '\\D', '', 'g'), 10) and length(regexp_replace(s.phone, '\\D', '', 'g')) >= 10)
+      or exists (select 1 from portal_account p where p.agency_id = $1 and p.user_id = $2 and (p.member_id = m.id or exists (select 1 from portal_grant g where g.agency_id = $1 and g.account_id = p.id and g.member_id = m.id and g.revoked_at is null)))) is true as own
+     from o_member m join "user" u on u.id = $2 left join staff_account s on s.agency_id = $1 and s.user_id = $2 where m.agency_id = $1 and m.id = ${object === 'member' ? '$3::uuid' : `(select r.member_id from o_${object} r where r.agency_id = $1 and r.id = $3::uuid)`}`, [agencyId, userId, recordId]);
+  if (m?.own) await seenAgain(agencyId, userId, 'own_record'); if (m?.vip && !refused) await seenAgain(agencyId, userId, 'vip_record');
+}
+async function seenAgain(agencyId: string, userId: string, kind: 'own_record' | 'vip_record'): Promise<void> {
+  const [open] = await query<{ n: number }>(`select coalesce((facts->0->>'value')::int, 0) as n from privacy_signal where agency_id = $1 and user_id = $2 and kind = $3 and reviewed_at is null`, [agencyId, userId, kind]);
+  await raise(agencyId, userId, kind, [{ name: 'Pages opened', value: (open?.n ?? 0) + 1 }]);
 }
 
 watchAudit(async (e) => {
   if (!e.agencyId || !e.userId) return;
+  if ((e.action === 'view' || e.action === 'refused') && e.object && e.recordId) await whoseRecord(e.agencyId, e.userId, e.object, e.recordId, e.action === 'refused' || e.outcome === 'refused');
+  if (e.action === 'view' && e.recordId && e.outcome !== 'refused') await atOddHour(e.agencyId, e.userId);
   if (e.action === 'restricted_match' && e.object === 'member') await manyMatches(e.agencyId, e.userId);
   if (e.restricted) await manyOpens(e.agencyId, e.userId);
   if (e.rows === 'all' || (e.rows && e.rows > 0)) await manyExported(e.agencyId, e.userId, e.rows === 'all');
@@ -83,12 +118,24 @@ onNewCountry(async (userId, country, before) => {
   for (const a of agencies) await inAgency(a.agency_id, () => raise(a.agency_id, userId, 'new_country', [{ name: 'Country', value: countryName(country) }, { name: 'Countries before', value: before.map(countryName).sort().join(', ') }]));
 });
 
+onLockedOut(async (userId) => {
+  for (const a of await queryAs<{ agency_id: string }>('sign-in', `select agency_id from membership where user_id = $1 and status = 'active'`, [userId])) await inAgency(a.agency_id, async () => {
+    const [n] = await queryAs<{ n: number }>('sign-in', `select count(*)::int as n from auth_event where user_id = $1 and outcome in ('failed', 'locked') and at >= $2`, [userId, new Date(now().getTime() - 86_400_000)]);
+    await raise(a.agency_id, userId, 'failed_sign_ins', [{ name: 'Failed sign-ins in 24 hours', value: n?.n ?? 0 }]); });
+});
+
 /** Too many wrong passwords or PINs where the person has to confirm who they are. */
 export const wrongEntries = (agencyId: string, userId: string, tries: number) => raise(agencyId, userId, 'wrong_entries', [{ name: 'Wrong entries in a row', value: tries }]);
 
 defineAction({
+  name: 'mark_vip_record', title: 'Mark a VIP record', effect: 'change', permission: ['compliance.manage'], description: 'Marks a member’s record as a VIP record, or takes the mark away. While it is marked, the privacy officer hears of each day on which staff open it.',
+  input: z.object({ member_id: z.uuid().describe('The member.'), vip: z.boolean().describe('True marks the record, false takes the mark away.') }),
+  run: async (ctx, i) => { await getRecord(ctx, 'member', i.member_id); await updateRecord(ctx, 'member', i.member_id, { vip: i.vip }, { system: true }); return { ok: true }; },
+});
+
+defineAction({
   name: 'list_privacy_signals', title: 'List privacy signals', effect: 'read', permission: ['compliance.manage'], duty: true,
-  description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks. Newest first. Signals about yourself are not shown.',
+  description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks, the person’s own record or a VIP record opened. Newest first. Signals about yourself are not shown.',
   input: z.object({ status: z.enum(['to_review', 'all']).default('to_review').describe('to_review: not decided yet. all: also the reviewed ones.') }),
   // Without the country from the network in front of the server, the signal for a new country can never come. That is said, not left silent.
   run: async (ctx, i) => ({ country_known: await countryKnown(ctx.agency.id), signals: (await query<Signal & { user_name: string | null; reviewed_by_name: string | null; incident_number: string | null }>(

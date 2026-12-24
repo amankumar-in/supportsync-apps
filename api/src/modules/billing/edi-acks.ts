@@ -16,7 +16,7 @@ const segmentErrors: Record<string, string> = {
 const elementErrors: Record<string, string> = {
   '1': 'A required value is missing.', '2': 'A value required in this situation is missing.', '3': 'There are too many values.', '4': 'The value is too short.', '5': 'The value is too long.',
   '6': 'The value has a character that is not allowed.', '7': 'The code is not valid.', '8': 'The date is not valid.', '9': 'The time is not valid.', '10': 'Two values that cannot be used together are both present.',
-  '12': 'The value repeats too many times.', '13': 'The value has too many parts.', I6: 'The code is not one this file type uses.', I9: 'A value that depends on another is missing.',
+  '12': 'The value repeats too many times.', '13': 'The value has too many parts.', I6: 'This file type doesn\'t use this code.', I9: 'A value that depends on another is missing.',
   I10: 'A value that must not be used is present.', I11: 'The value repeats too few times.', I12: 'The value does not match the required pattern.', I13: 'A value that must not be used here is present.',
 };
 const setErrors: Record<string, string> = {

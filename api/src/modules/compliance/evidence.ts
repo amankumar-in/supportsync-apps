@@ -6,6 +6,8 @@ import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { apartRows, withoutAddresses } from '../../platform/confidential-address.js';
+import { agencyObjects } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { csvCell } from '../export/agency-export.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -34,14 +36,17 @@ export async function preserve(ctx: Ctx, r: RecordRow, why: string, period?: { f
   const from = period?.from ?? addDays(seen, -1); const to = period?.to ?? today;
   const records = await named(ctx, r); const who = r.subject_user_id ? String(r.subject_user_id) : null; const ip = (r.rule_facts as { ip?: string } | null)?.ip ?? null;
   if (!records.length && !who && !ip) return null;
-  const events = await query<Record<string, unknown>>(
+  // A confidential address stays out of the copy: whoever needs it opens it on the member's page, with a reason.
+  const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
+  const events = await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(
     `select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip, user_agent from audit_log
       where agency_id = $1 and agency_day($1, at) between $2::date and $3::date and (user_id = $4 or ip = $5 or exists (select 1 from jsonb_to_recordset($6::jsonb) as n(object text, id text) where n.object = audit_log.object and n.id = audit_log.record_id))
-      order by at desc, id desc limit ${MOST + 1}`, [ctx.agency.id, from, to, who, ip, JSON.stringify(records)]);
+      order by at desc, id desc limit ${MOST + 1}`, [ctx.agency.id, from, to, who, ip, JSON.stringify(records)]), (e) => ({ object: e.object as string | null, id: e.record_id as string | null }));
   const versions: Content['versions'] = [];
   for (const x of records) {
     const [row] = await query<{ record: Record<string, unknown> }>(`select to_jsonb(t) as record from o_${x.object} t where t.agency_id = $1 and t.id = $2`, [ctx.agency.id, x.id]);
     for (const f of getObject(x.object)?.fields ?? []) if (row && f.format === 'ssn' && row.record[f.key]) row.record[f.key] = 'On the record';
+    const type = types.get(x.object); if (row && type && (await apartRows(ctx.agency.id, type, [row.record])).size) for (const f of type.fields) if (f.apart && row.record[f.key]) row.record[f.key] = 'Confidential';
     if (row) versions.push({ object: x.object, label: getObject(x.object)?.label ?? x.object, id: x.id, record: row.record });
   }
   const cut = events.length > MOST; const content: Content = { events: events.slice(0, MOST), versions };
@@ -59,7 +64,7 @@ const reordered = async (content: Content): Promise<Content> => (await query<{ c
 export async function evidenceFile(ctx: Ctx, r: RecordRow, id: string): Promise<{ name: string; csv: string }> {
   if (!manages(ctx)) throw forbidden('Your role cannot open the evidence.');
   const [e] = await query<Snapshot & { content: Content }>(`select * from privacy_evidence where agency_id = $1 and incident_id = $2 and id = $3`, [ctx.agency.id, r.id, id]); if (!e) throw notFound('Evidence');
-  if (fingerprint(e.content) !== e.sha256) throw badRequest('This evidence no longer matches its fingerprint. Contact SupportSync before you use it.');
+  if (fingerprint(e.content) !== e.sha256) throw badRequest('This evidence has changed since it was saved. Contact SupportSync before you use it.');
   await logRead(ctx, 'privacy_incident', r, `Downloaded evidence taken ${new Date(e.taken_at).toISOString().slice(0, 10)} (${e.events} audit entries, ${e.versions} records)`);
   const lines = [
     csvLine(['Incident', r.number]), csvLine(['Taken', new Date(e.taken_at).toISOString(), e.taken_by_name]), csvLine(['Fingerprint (SHA-256)', e.sha256]), ...(e.cut ? [csvLine([`Only the newest ${MOST} audit entries were kept.`])] : []), '',

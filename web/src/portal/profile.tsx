@@ -29,7 +29,7 @@ export function ProfilePage() {
   const same = Form.useWatch('same', form) as boolean | undefined;
   if (q.isLoading) return <Loading />;
   if (!p) return <Trouble error={q.error} retry={() => void q.refetch()} />;
-  const named = (list: Choice[], words: Record<string, string>) => list.map((o) => ({ value: o.value, label: words[o.value] ?? o.label }));
+  const named = (list: Choice[], words: Record<string, string>) => list.map((o) => ({ value: o.value, label: (o.own ? null : words[o.value]) ?? o.label }));
   const save = async ({ same: isSame, emergency, ...values }: Record<string, unknown> & { emergency: { first_name?: string; last_name?: string; relationship?: string; phone?: string } }) => {
     setBusy(true); setProblem(null);
     const body: Record<string, unknown> = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null]));

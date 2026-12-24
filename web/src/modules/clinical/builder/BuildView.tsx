@@ -17,13 +17,13 @@ const TYPE_ICONS: Partial<Record<FormFieldType, IconName>> = {
   single_choice: 'check', multi_choice: 'list', dropdown: 'down', yes_no: 'swap', scale: 'admin', matrix: 'columns', grid: 'table', rating: 'star', slider: 'admin', ranking: 'sort',
   date: 'calendar', time: 'clock', datetime: 'calendar', date_range: 'calendar', table: 'table', file: 'attach', signature: 'signature', initials: 'signature', terms: 'file',
   body_map: 'firstAid', barcode: 'tag', unique_id: 'tag', sequence: 'list', timestamp: 'history', hidden: 'hide', lookup: 'search',
-  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', calculated: 'data', score: 'reports',
+  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', video: 'video', rich_text: 'note', calculated: 'data', score: 'reports',
 };
 
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {
   const { setNodeRef: setDragNode, isDragging: dragging, listeners: dragListeners, attributes: dragAttributes } = useDraggable({ id: `new:${type}`, disabled: disabled || !draggable });
   return (
-    <button ref={setDragNode} type="button" className={`clb-palette-item${dragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...dragListeners} {...dragAttributes} aria-roledescription={draggable ? 'Draggable question kind. Press Enter to add it.' : undefined}>
+    <button ref={setDragNode} type="button" className={`clb-palette-item${dragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...dragListeners} {...dragAttributes} aria-roledescription={draggable ? 'Question type. Press Enter to add it.' : undefined}>
       <Icon name={TYPE_ICONS[type] ?? 'edit'} /><span>{label}</span>
     </button>
   );
@@ -129,7 +129,7 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
       <SortableContext items={section.fields.map((f) => f.key)} strategy={() => null}>
         <div ref={setDropNode} className={`clb-fields${overId === id ? ' clb-drop-end' : ''}`}>
           {section.fields.map((field) => <FieldCard key={field.key} def={def} field={field} selected={selection?.kind === 'field' && selection.key === field.key} overId={overId} activeId={activeId} disabled={disabled} actions={actions} first={field.key === firstKey} last={field.key === lastKey} />)}
-          {!section.fields.length && <div className="clb-empty-section">{disabled ? 'No questions in this section.' : 'Drag a kind of question here, or pick one from the list.'}</div>}
+          {!section.fields.length && <div className="clb-empty-section">{disabled ? 'No questions in this section.' : 'Drag a question type here, or select one from the list.'}</div>}
         </div>
       </SortableContext>
     </section>

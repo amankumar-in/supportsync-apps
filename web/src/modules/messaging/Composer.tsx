@@ -13,7 +13,7 @@ import type { JSONContent } from '@tiptap/core';
 import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { channelIcon } from './Bits';
-import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail } from './data';
+import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, CHANNEL_LABELS } from './data';
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor, type EmailEditorHandle } from './EmailEditor';
 import { docOf, wordsOf } from './rich';
@@ -67,7 +67,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [secure, setSecure] = useState<SecureChoice>(null);
   const files = useFiles(threadId);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<SendResult | null>(null);
+  const [preview, setPreview] = useState<SendResult | null>(null); const [others, setOthers] = useState<Array<{ channel: string; result: SendResult }>>([]);
   const [showWhy, setShowWhy] = useState(false);
   const [ask, setAsk] = useState<null | 'later' | 'snooze'>(null);
   const [began, setBegan] = useState<string | null>(null);
@@ -130,7 +130,14 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   };
   const runPreview = async () => {
     setBusy(true);
-    try { setPreview(await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ dryRun: true }) })); }
+    const ask = (more: Record<string, unknown>) => api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ dryRun: true, ...more }) });
+    try {
+      setPreview(await ask({}));
+      // The same words on the other ways to reach the person, side by side (COMM-108).
+      const words = channel === 'email' && doc ? wordsOf(doc) : body;
+      const rest = (['secure', 'sms', 'email'] as const).filter((c) => c !== channel);
+      setOthers((await Promise.all(rest.map((c) => ask({ channel: c, body: words, doc: null, templateId: null, secure: undefined, cc: [], bcc: [], attachments: [] }).then((result) => ({ channel: c as string, result })).catch(() => null)))).filter((x) => x !== null));
+    }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   const discard = async () => { try { await draft.discard(); clear(); } catch (e) { if (e instanceof ApiError && e.status === 404) clear(); else message.error(errorText(e)); } };
@@ -211,7 +218,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
               : <Input.TextArea {...textProps} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
                   placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}</WriteWithAi></>}
       {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
-      {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>A text cannot carry files. They stay in the draft and go by email or secure message.</span></div>}
+      {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>Texts can’t include files. The files stay in the draft and go by email or secure message.</span></div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>
           {channel !== 'sms' && <AttachButton files={files} word />}
@@ -231,7 +238,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         </Space.Compact>
       </div>
       <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : channel === 'note' ? 'Add note and snooze until' : 'Remind me if no reply by'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
-      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="Preview" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
+      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title={channel !== 'email' ? 'Preview' : secure ? 'Preview: secure email' : 'Preview: ordinary email, not encrypted'} width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
         {preview && (
           <Space orientation="vertical" size="middle" className="ss-full">
             {preview.outside && (
@@ -240,8 +247,10 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
                 <div className="msg-outside-preview">{preview.outside.subject ? <strong className="msg-outside-subject">{preview.outside.subject}</strong> : null}{preview.outside.html ? <iframe className="msg-outside-page" sandbox="" srcDoc={preview.outside.html} title="Email" /> : preview.outside.body}</div>
               </div>
             )}
+            {(detail.person as { object?: string } | null)?.object === 'member_contact' && channel !== 'secure' && <Alert type="warning" showIcon title="This goes to a helper. Say nothing about the member’s care." />}
             {preview.simulated && <Alert type="warning" showIcon title="Not connected. Messages are simulated and reach no one." />}
             {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'Cannot be sent' : 'Held'} description={<ul className="msg-reasons">{preview.reasons.map((r) => <li key={r}>{r}</li>)}</ul>} />}
+            {others.length > 0 && <div><Typography.Text strong>Other ways</Typography.Text><ul className="msg-reasons">{others.map((o) => <li key={o.channel}><strong>{CHANNEL_LABELS[o.channel as Channel]}</strong>{': '}{o.result.outcome === 'preview' && !o.result.checks.some((c) => !c.passed && c.effect === 'block') && o.result.reasons.length === 0 ? o.result.outside?.body ?? 'The words stay in the member website.' : o.result.reasons.join(' ')}</li>)}</ul></div>}
             <div><Typography.Text strong>Rules checked</Typography.Text><ChecksList checks={preview.checks} /></div>
           </Space>
         )}

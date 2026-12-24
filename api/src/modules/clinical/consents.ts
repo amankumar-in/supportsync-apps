@@ -2,6 +2,7 @@
 // disclosure, the disclosure log and reminders before a consent ends.
 import { rules as minorRules, sudHold, SUD_HOLD_WORDS, underOwnAge } from '../documents/minor-rules.js';
 import { keptBasis } from '../documents/basis.js';
+import { expectedConsents, housingNeedsPermission, medicationConsents, offerSharingForms, outsideCalifornia, programPairs } from '../consents/policy.js';
 import { verbalAccepted } from '../consents/verbal.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
@@ -41,7 +42,7 @@ const closedConsents = async (ctx: Ctx, memberId: string, seen: Row[]): Promise<
   const all = await openTags('consent check', () => query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive_tags is not null and type = any($3) order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, memberId, [...MEMBER_WIDE]]));
   const ids = new Set(seen.map((r) => r.id)); return all.filter((r) => !ids.has(r.id));
 };
-const CLOSED_DECIDES = 'A restricted consent on file decides this. Ask someone who can open it, or the privacy officer.';
+const CLOSED_DECIDES = 'A restricted consent determines this. Ask someone who can open it, or the privacy officer.';
 
 /** Which ASCMI form applies, with the permissions on it exactly as printed. Staff answer all three questions; nothing is guessed. */
 export function ascmiChoice(criteria: { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown }) {
@@ -74,13 +75,14 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }
       : closed.some((c) => isAscmi(c.type) && c.signed_on && ['active', 'expiring'].includes(c.status)) ? { status: 'active', message: 'A restricted consent is on file. Ask someone who can open it.' }
-      : { status: 'not_signed', message: 'No ASCMI form is on file. Services are not held up; offer the form to the member.' },
+      : { status: 'not_signed', message: 'No ASCMI form is on file. Don’t delay services; offer the member the form.' },
     // Not having a consent never blocks care. It limits what may be shared.
-    checklist: settings.consentChecklist.map((type) => {
+    checklist: (await expectedConsents(ctx, memberId)).map((type) => {
       const latest = consents.find((c) => c.type === type); const kept = closed.find((c) => c.type === type);
       if (kept && (!latest || !['active', 'expiring'].includes(latest.status))) return { type, status: kept.status, consentId: null, signedOn: toDay(kept.signed_on), expiresOn: toDay(kept.expires_on) };
       return { type, status: latest?.status ?? 'not_signed', consentId: latest?.id ?? null, signedOn: latest?.signed_on ?? null, expiresOn: latest?.expires_on ?? null };
     }),
+    medications: await medicationConsents(ctx, memberId), programs: await programPairs(ctx, memberId),
     // Where a signed permission for substance use information is not in force, and why.
     sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (r.choices as Record<string, string> | null)?.SUD_PART2 !== 'No / Does not apply to me' && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),
     restricted: closed.map((c) => ({ status: c.status, signed_on: toDay(c.signed_on), declined_on: toDay(c.declined_on), expires_on: toDay(c.expires_on), ended_on: toDay(c.revocation_effective_on ?? c.ended_on ?? c.superseded_on) })),
@@ -126,7 +128,7 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   assertCan(ctx, 'consent.edit');
   const consent = await getRecord(ctx, 'consent', id);
   if (!consent.signed_on) throw badRequest('This consent was never signed.');
-  if (input.reason.trim().length < 3) throw badRequest('Say why the consent ended.');
+  if (input.reason.trim().length < 3) throw badRequest('Reason the consent ended is required.');
   if (input.endedOn > todayOf(ctx)) throw badRequest('The end date cannot be in the future.');
   const saved = await updateRecord(ctx, 'consent', id, { ended_on: input.endedOn, ended_reason: input.reason.trim(), ...(input.guardianshipChanged ? { guardianship_changed_on: input.endedOn } : {}) }, { reason: input.reason });
   await createTask(ctx, { subject: 'Offer the member a new consent form (the earlier one ended)', member_id: String(consent.member_id), episode_id: consent.episode_id as string | null, type: 'signature_needed', source: 'Consent', source_key: `consent_offer:${consent.member_id}` });
@@ -140,13 +142,13 @@ export interface DiscloseRequest { memberId: string; category: DisclosureCategor
  */
 export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<ShareDecision & { category: DisclosureCategory; on: string }> {
   if (!(disclosureCategories as readonly string[]).includes(request.category)) throw badRequest('Choose the kind of information.');
-  const on = request.on ?? todayOf(ctx);
+  const on = request.on ?? todayOf(ctx); const outOfState = await outsideCalifornia(ctx, request.recipientOrganizationId, request.outOfState);
   const seen = await memberConsents(ctx, request.memberId); const rows = seen.filter((c) => !request.consentId || c.id === request.consentId);
   const [who] = await query<{ date_of_birth: string | null }>(`select date_of_birth::text as date_of_birth from o_member where id = $1 and agency_id = $2`, [request.memberId, ctx.agency.id]);
   const known = rows.map((r) => facts(r, who?.date_of_birth ?? null));
   const born = who?.date_of_birth ?? null; const about = {
     category: request.category, on, purpose: request.purpose, recipient_name: request.recipientName, recipient_organization_id: request.recipientOrganizationId,
-    out_of_state: request.outOfState, housing_consent_required: settingsOf(ctx).housingConsentRequired,
+    out_of_state: outOfState, housing_consent_required: request.category !== 'housing' || await housingNeedsPermission(ctx, request.memberId),
   };
   let decision = mayShare(known, about);
   // One that closed with a case counts as well. Where it changes the answer nobody shares on it unread: somebody who can open it decides.
@@ -170,7 +172,7 @@ export async function canDiscloseMany(ctx: Ctx, request: Omit<DiscloseRequest, '
  */
 export async function logDisclosure(ctx: Ctx, input: {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null; outOfState?: boolean;
-  purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; documentRef?: string | null; referralOutId?: string | null;
+  purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; routeId?: string | null; documentRef?: string | null; referralOutId?: string | null;
   requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null; /** The information already left: it is recorded as it was, also without a legal basis. Only a log entry by hand may say this. */ happened?: boolean;
 }): Promise<{ disclosure: RecordRow; decisions: ShareDecision[] }> {
   assertCan(ctx, 'disclosure.create');
@@ -197,7 +199,7 @@ export async function logDisclosure(ctx: Ctx, input: {
   if (!lawful && !input.happened) needPart2Notice(input.categories, consentId, input.part2Notice);
   const disclosure = await writeDisclosure(ctx, {
     memberId: input.memberId, episodeId: input.episodeId, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, careTeamMemberId: input.careTeamMemberId, recipientState: input.recipientState, outOfState: input.outOfState,
-    purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,
+    purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, routeId: input.routeId, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,
     basisDetail: lawful ? `Required by law: ${input.requiredByLaw!.trim()}` : check.decisions.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), checkResult: check.decisions, part2Notice: !lawful && input.categories.includes('sud_part2') && input.part2Notice === true, by: personId(ctx), at: input.at,
   });
   return { disclosure, decisions: check.decisions };
@@ -208,7 +210,7 @@ export async function disclosureAccounting(ctx: Ctx, memberId: string, from?: st
   assertCan(ctx, 'disclosure.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<Row>(
-    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_state, d.recipient_address, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.files, d.legal_basis, d.consent_id, d.basis_detail, d.part2_notice, d.voided, u.name as disclosed_by_name, d.correction, d.suspended_until::text as suspended_until,
+    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_state, d.recipient_address, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.files, d.legal_basis, d.consent_id, d.basis_detail, d.part2_notice, d.voided, d.delivery, d.delivery_on::text as delivery_on, u.name as disclosed_by_name, d.correction, d.suspended_until::text as suspended_until,
             (select x.number from o_disclosure x where x.id = d.corrects_id) as corrects, (select x.number from o_disclosure x where x.agency_id = d.agency_id and x.corrects_id = d.id and x.deleted_at is null limit 1) as corrected_by
        from o_disclosure d left join "user" u on u.id = d.disclosed_by
       where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ($3::date is null or agency_day($1, d.disclosed_at) >= $3::date) and ($4::date is null or agency_day($1, d.disclosed_at) <= $4::date)
@@ -244,6 +246,7 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
     `select m.id as member_id, m.date_of_birth::text as dob, count(*)::int as n, m.care_manager_id as lead from o_member m join portal_grant g on g.member_id = m.id and g.agency_id = m.agency_id and g.revoked_at is null
       where m.agency_id = $1 and m.deleted_at is null and m.date_of_birth + interval '18 years' between $2::date and $2::date + $3::int group by 1, 2, 4`, [ctx.agency.id, today, settings.consentReminderDays]);
   for (const r of soon) { await createTask(ctx, { subject: `Review ${r.n === 1 ? 'one helper’s access' : `the access of ${r.n} helpers`}: the member turns 18 soon`, due_date: addDays(addYears(r.dob, 18), -7), member_id: r.member_id, assignee_id: r.lead ?? ctx.user.id, source: 'Consent reminder', source_key: `helper_access_18:${r.member_id}` }); reminders++; }
+  await offerSharingForms(ctx);
   return { reminders, statusChanges };
 }
 

@@ -15,13 +15,15 @@ import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
 import { letterheadOf } from '../setup/brand.js';
 
-export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action' | 'legal_hold' | 'retention_rule';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The text to start from, by the answer given to another question. */ drafts?: { by: string; text: Record<string, string> }; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
+export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action' | 'corrective_plan' | 'chart_audit' | 'legal_hold' | 'retention_rule';
+export interface Ask extends FieldDef { initial?: unknown; /** Several choices shown as a list of ticks, never ticked beforehand. */ ticks?: boolean; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The text to start from, by the answer given to another question. */ drafts?: { by: string; text: Record<string, string> }; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
   /** What the step asks for. */
   asks?: (r: RecordRow, ctx: Ctx, s: S) => Ask[] | Promise<Ask[]>;
+  /** What the person reads before answering, such as the agency’s own guidance. */
+  intro?: (r: RecordRow, ctx: Ctx, s: S) => string | null | Promise<string | null>;
   /** Shown under the title when the step cannot be undone or reaches someone outside. */
   warning?: string;
   open: (r: RecordRow, ctx: Ctx, s: S) => boolean | Promise<boolean>;
@@ -29,7 +31,7 @@ export interface Step<S = ComplianceSettings> {
 }
 
 export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
-export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention' };
+export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', compliance_duty: '/o/compliance_duty', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention' };
 export const pathOf = (object: string, id: string) => `${PATHS[object] ?? '/compliance'}/${id}`;
 
 /** A task for a compliance item. It names the item by its number only and stays off the member's record. */
@@ -70,7 +72,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     }
     if (f.type === 'lookup' && !(await query(`select 1 from o_${f.ref} where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: that record no longer exists.`);
     if (f.choices && !f.choices.includes(String(v))) throw badRequest(`${f.label}: choose one of the options.`);
-    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a person who works at the agency.`);
+    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a staff member.`);
     if (['text', 'textarea'].includes(f.type) && String(v).length > (f.maxLength ?? 20_000)) throw badRequest(`${f.label} is too long.`);
     out[f.key] = v;
   }
@@ -102,14 +104,14 @@ export const openSteps = async (ctx: Ctx, steps: Step[], r: RecordRow) => listSt
 export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: S) {
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) return [];
   const out = [];
-  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
+  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, intro: x.intro ? await x.intro(r, ctx, s) : null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
   return out;
 }
 
 /** A letter a named person wrote or approved, filed with the item and never on the member's chart. */
 export async function fileLetter(ctx: Ctx, object: string, r: RecordRow, title: string, body: string): Promise<string> {
   if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
-  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number ?? '') });
+  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: r.member_id as string | null }), footer: String(r.number ?? '') });
   const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${String(r.number ?? '')} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object, recordId: r.id }], text: body });
   return doc.id;
 }

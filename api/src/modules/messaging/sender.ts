@@ -2,6 +2,7 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { env } from '../../env.js';
 import { callInstead } from './call-instead.js';
 import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
@@ -10,7 +11,8 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
+import { isSalesWorkspace, reachesOutside, vendorProblem } from '../platform-console/outside.js';
+import { startDueWording } from './template-tools.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
@@ -21,7 +23,7 @@ import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
-import { emailHtml } from './email-html.js';
+import { emailHtml, withHeader, withNotice } from './email-html.js';
 import { unansweredRules, urgentFollowUps } from './rules-run.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
@@ -63,7 +65,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
   if (recipientId) {
     await query(`update msg_broadcast_recipient set status = $2, sent_at = case when $3 then $4 else sent_at end, reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end where id = $1`,
-      [recipientId, good ? 'sent' : status === 'blocked' ? 'skipped' : 'failed', good, at, good ? null : fields.error ?? null]);
+      [recipientId, status === 'delivered' ? 'delivered' : good ? 'sent' : status === 'blocked' ? 'skipped' : 'failed', good, at, good ? null : fields.error ?? null]);
     if (typeof row.meta.broadcast_id === 'string') await recount(row.meta.broadcast_id);
   }
 }
@@ -74,6 +76,10 @@ const deliveredListeners: Array<(event: Delivered) => Promise<void>> = [];
 export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { deliveredListeners.push(listener); };
 /** For tests: the registered listeners. */
 export const __test_delivered = deliveredListeners;
+
+const isTestAddress = (address: string) => (env.MAIL_TEST_RECIPIENTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).includes(address.toLowerCase());
+/** Whether an email from this agency to this address would stay in the simulator, so that its link has to be handed over on screen. */
+export const emailStaysIn = async (agencyId: string, address: string) => !(await reachesOutside(agencyId, 'email')) && !(isTestAddress(address) && Boolean(adapterFor('email')?.live));
 
 async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<void> {
   const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
@@ -107,8 +113,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     if (!agency || !person) return finish(row, 'blocked', { error: 'The person this message was for no longer has a record.' });
     const secret = row.meta.secret === true; const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: secret ? row.body : String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
-      fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null, ...(typeof row.meta.notice === 'string' ? { notice: row.meta.notice as NoticeEvent } : {}) } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const, notice: true as const } : {}),
+      fromApprovedTemplate: row.meta.from_template === true, typed: row.meta.typed === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
+      excludeOutboxId: row.id, bulk: typeof row.meta.broadcast_id === 'string', answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null, ...(typeof row.meta.notice === 'string' ? { notice: row.meta.notice as NoticeEvent } : {}) } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const, notice: true as const } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {
@@ -133,7 +139,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       if (problems.size) {
         const stays = (c: Copy) => !problems.has(c.address); copies = { cc: copies.cc.filter(stays), bcc: copies.bcc.filter(stays) };
         await query(`update msg_message set cc = $2, bcc = $3 where id = $1`, [row.meta.message_id, JSON.stringify(copies.cc), JSON.stringify(copies.bcc)]);
-        if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A copy was left out when the email went. ${[...problems.values()].join(' ')}`, null);
+        if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A Cc recipient was left off when the email was sent. ${[...problems.values()].join(' ')}`, null);
       }
     }
   }
@@ -146,17 +152,21 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');
       else {
         const words = discreetWords(channel, row.kind === 'booking_code' ? 'code' : 'link', { text: body, name: settings.discreetName, phone: settings.helpPhone, onSite: asked.memberId ? await readsMessages(row.agency_id, { object: 'member', id: asked.memberId }) : false, lang: langOf(asked.lang), unsubscribeUrl: channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}` : null });
-        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? NO_NAME : 'The member has discreet notifications, and nothing in this message can go without its words.' }); body = words.body; subject = words.subject;
+        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? NO_NAME : 'The member has discreet notifications, and this message can’t be sent without its original content.' }); body = words.body; subject = words.subject;
       }
     }
   }
-  // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
-  const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
-  const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
-  const adapter = held ? simulators[channel] : adapterFor(channel);
+  // While email or texting is held for an agency, nothing reaches an address outside the server's test list: not a way to sign in, not a setup step.
+  const held = !(await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'));
+  // Made-up people have made-up addresses. Such an agency emails only the test addresses the server's configuration names, and only those of a message's recipients.
+  const listed = isTestAddress;
+  const testing = held && channel === 'email' && listed(address) && Boolean(adapterFor('email')?.live);
+  if (testing) copies = { cc: copies.cc.filter((c) => listed(c.address)), bcc: copies.bcc.filter((c) => listed(c.address)) };
+  const adapter = held && !testing ? simulators[channel] : adapterFor(channel);
   // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
-  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true && !setup) {
-    const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel);
+  const ownSales = channel === 'email' && !row.member_id && await isSalesWorkspace(row.agency_id);
+  if (!held && !ownSales && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
+    const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel) ?? await vendorProblem(row.agency_id, channel === 'sms' ? 'texting' : 'email', adapter.key);
     if (without) return finish(row, 'blocked', { error: without });
   }
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
@@ -167,18 +177,26 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};
   const oneClick = copies.cc.length + copies.bcc.length === 0;
   const kept = Array.isArray(row.meta.files) ? await filesById(row.agency_id, row.meta.files as string[]) : []; const files: NonNullable<OutboundMessage['attachments']> = [];
-  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
-  if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
-  const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
+  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file in this message couldn’t be read. Attach it again and send.' }); }
+  if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file in this message is missing. Attach it again and send.' });
+  const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true && typeof row.meta.broadcast_id === 'string' ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : answers;
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
   // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
-  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
-  // A carrier takes no second copy by number: a text handed over before the server stopped is never sent again by itself (COMM-274).
-  if (channel === 'sms') {
-    if (row.meta.handed_over) return finish(row, 'failed', { error: 'Unknown, check before sending again. The server stopped while this text was being handed to the carrier.' });
+  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); if (agency && row.meta.product !== true) body = withNotice(agency, body); html = agency ? emailHtml(agency, body, publicApiUrl(), row.meta.product === true) : null; }
+  // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
+  if (channel === 'sms' || adapter.live) {
+    if (row.meta.handed_over) return finish(row, 'failed', { error: `Unknown, check before sending again. The server stopped while this ${channel === 'sms' ? 'text was being handed to the carrier' : 'email was being handed to the email service'}.` });
     await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
   }
+  // Where nobody reads an answer, the email says so.
+  if (channel === 'email' && !discreet && !sender?.replyTo && row.meta.staff !== true && row.kind !== 'onboarding') {
+    const line = /\b(su|para|usted|tiene)\b/i.test(body) ? 'No responda a este correo: nadie lee las respuestas.' : 'Please do not reply to this email: nobody reads replies.';
+    const at = body.lastIndexOf('\n\n--\n'); body = at < 0 ? `${body}\n\n${line}` : `${body.slice(0, at)}\n\n${line}${body.slice(at)}`;
+    if (html) { const agency = await loadAgency(row.agency_id); if (agency && !row.html) html = emailHtml(agency, body, publicApiUrl(), row.meta.product === true); }
+  }
+  // Written after the page with the logo is made from the same words: there the line stands under the name.
+  if (channel === 'email' && !row.html && !discreet && row.kind !== 'onboarding' && row.meta.product !== true) { const agency = await loadAgency(row.agency_id); if (agency) body = withHeader(agency, body); }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
@@ -227,10 +245,18 @@ async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' |
   return true;
 }
 
+/** A notice from the email service about an email it took, named by the service's reference or by ours. Answers whose it was, for a complaint. */
+export const recordMailNotice = (ids: string[], status: 'delivered' | 'failed', error: string | null): Promise<{ agencyId: string; address: string } | null> => openTags('messages', async () => {
+  const [row] = await query<{ agency_id: string; provider_id: string | null; to: string; to_address: string | null }>(`select agency_id, provider_id, "to", to_address from outbox_message where channel = 'email' and (provider_id = any($1) or id::text = any($1)) limit 1`, [ids]);
+  if (!row?.provider_id) return null;
+  await deliveryStatus(row.provider_id, status, error);
+  return { agencyId: row.agency_id, address: row.to_address ?? row.to };
+});
+
 /** Wakes snoozed conversations, warns before a reply is late, closes long-quiet conversations when the agency asks for that. */
 export async function housekeeping(): Promise<void> {
   const at = now();
-  await askApprovals();
+  await askApprovals(); await startDueWording();
   const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string; unanswered: boolean }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject, (last_inbound_at is null or last_inbound_at < last_message_at) as unanswered`, [at]);
   for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
@@ -251,11 +277,11 @@ export async function housekeeping(): Promise<void> {
     const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;
     if (t.member_id) await query(`update o_conversation set escalated_at = $2 where id = $1`, [t.id, at]);
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
-    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
+    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member is waiting past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
   });
-  await urgentFollowUps().catch(logFailure('Urgent messages without an answer'));
+  await urgentFollowUps().catch(logFailure('Unanswered urgent messages'));
   const ruled = await query<{ agency_id: string }>(`select distinct agency_id from msg_rule where active and "when"->>'trigger' = 'unanswered'`);
-  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for messages that wait'));
+  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for waiting messages'));
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
   for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);

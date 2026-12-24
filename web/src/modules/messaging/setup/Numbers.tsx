@@ -24,7 +24,7 @@ function NumberForm({ number: n, data, onSaved, said, onClose }: Shared & { numb
     try { await act('save_text_number', { ...v, id: n?.id ?? null, queue_id: v.queue_id ?? null, free_proof: v.free_to_member === 'yes' ? v.free_proof : null, is_main: onlyMain || v.is_main === true }); said(n ? 'Number saved' : 'Number added'); await onSaved(); onClose(); }
     catch (e) { const known = e instanceof ApiError ? e.fields.filter((f) => f.path in form.getFieldsValue(true) || f.path === 'free_proof') : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path as never, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The number could not be saved.')); } finally { setBusy(false); }
   };
-  const retire = () => modal.confirm({ title: `Stop using ${n!.label}?`, content: 'Texts to it no longer arrive here. Its conversations stay.', okText: 'Stop using', okButtonProps: { danger: true }, onOk: async () => { try { await act('retire_text_number', { id: n!.id }); said('Number no longer in use'); await onSaved(); onClose(); } catch (e) { setProblem(errorText(e)); } } });
+  const retire = () => modal.confirm({ title: `Stop using ${n!.label}?`, content: 'You’ll no longer receive texts at this number. Its conversations stay.', okText: 'Stop using', okButtonProps: { danger: true }, onOk: async () => { try { await act('retire_text_number', { id: n!.id }); said('Number no longer in use'); await onSaved(); onClose(); } catch (e) { setProblem(errorText(e)); } } });
   return (
     <Drawer open size={560} className="ss-form-drawer" title={n ? n.label : 'New number'} onClose={close} footer={<div className="ss-drawer-footer">{n && <Button danger type="text" className="msg-foot-left" onClick={retire}>Stop using</Button>}<Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{n ? 'Save number' : 'Add number'}</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
@@ -33,10 +33,10 @@ function NumberForm({ number: n, data, onSaved, said, onClose }: Shared & { numb
         <Form.Item name="address" label="Phone number" rules={[{ required: true, whitespace: true, message: 'Phone number is required.' }]}><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item>
         <Form.Item name="queue_id" label="Team inbox" extra="Texts to this number come here."><Select allowClear placeholder="By the assignment rules" showSearch={searchBox(inboxes.length)} options={inboxes.map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
         <Form.Item name="registration" label="Carrier registration" required><Choose options={(Object.keys(REGISTRATION) as Array<TextNumber['registration']>).map((value) => ({ value, label: REGISTRATION[value][0] }))} /></Form.Item>
-        <Form.Item name="free_to_member" label="Free to the member" required extra="Texts without a written agreement may cost the member nothing."><Choose options={(Object.keys(FREE) as Array<TextNumber['free_to_member']>).map((value) => ({ value, label: FREE[value] }))} /></Form.Item>
-        {free === 'yes' && <Form.Item name="free_proof" label="Where the contract says so" rules={[{ required: true, whitespace: true, message: 'Where the contract says so is required.' }]}><Input maxLength={300} /></Form.Item>}
+        <Form.Item name="free_to_member" label="Free to the member" required extra="Texts sent without a written agreement must be free to the member."><Choose options={(Object.keys(FREE) as Array<TextNumber['free_to_member']>).map((value) => ({ value, label: FREE[value] }))} /></Form.Item>
+        {free === 'yes' && <Form.Item name="free_proof" label="Contract clause" rules={[{ required: true, whitespace: true, message: 'Contract clause is required.' }]}><Input maxLength={300} /></Form.Item>}
         <Form.Item name="answers_keywords" valuePropName="checked"><Checkbox>The provider answers STOP, START and HELP itself</Checkbox></Form.Item>
-        {!onlyMain && <Form.Item name="is_main" valuePropName="checked" extra="Texts leave from the main number unless the person wrote to another one."><Checkbox>Main number</Checkbox></Form.Item>}
+        {!onlyMain && <Form.Item name="is_main" valuePropName="checked" extra="Texts are sent from the main number unless the person wrote to another one."><Checkbox>Main number</Checkbox></Form.Item>}
       </Form>
     </Drawer>
   );

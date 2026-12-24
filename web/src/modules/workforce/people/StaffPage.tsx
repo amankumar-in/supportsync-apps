@@ -10,21 +10,24 @@ import { useRecord } from '../../../lib/records';
 import { RecordForm } from '../../../platform/RecordForm';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
+import { PersonalContact } from './PersonalContact';
+import { Qualifications, type Credential, type Enrollment, type Screening } from './Qualifications';
 import { AccessTab } from './access';
-import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { ClearanceCard } from './Clearance';
+import { StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
 import { Notice, Status } from '../../../ui/Page';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
-interface Credential { id: string; name: string; type: string | null; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; state: string; expiry_label: string; rule: string }
 interface Profile {
-  today: string; self: boolean; canManage: boolean; canSeeHr: boolean; canCredential: boolean;
+  today: string; self: boolean; canManage: boolean; canSeeHr: boolean; canCredential: boolean; seesCredentials: boolean; seesTraining: boolean; seesTimeOff: boolean; seesPersonal: boolean; seesEmergency: boolean;
+  /** Fields the agency requires for this person's classification and the profile lacks. */ missing: string[];
   person: Person & { caseload: number; caqh_due: string | null; caqh_status?: { label: string; status: string } };
   reports: Array<{ user_id: string; name: string; title: string | null }>;
   credentials: Credential[];
-  enrollments: Array<{ id: string; number: string; status: string; payer: string | null; effective_date: string | null; end_date: string | null; recredentialing_due: string | null; provider_number: string | null }>;
-  screenings: Array<{ list: string; last_checked: string | null; result: string | null; due: boolean }>;
+  enrollments: Enrollment[];
+  screenings: Screening[];
   gates: { schedule: Gate; sign: Gate; training: Gate };
   emergency: Array<{ id: string; name: string; relationship: string | null; phone: string | null; is_primary: boolean | null }>;
   checkins: Array<{ id: string; date: string | null; type: string | null; summary: string | null; author: string | null }>;
@@ -41,7 +44,6 @@ interface Work {
   noteCounts: Record<string, number>;
 }
 
-const LISTS: Record<string, string> = { oig_leie: 'OIG LEIE', sam: 'SAM.gov', medi_cal_suspended: 'Medi-Cal S&I list' };
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 export function StaffPage() {
@@ -60,7 +62,7 @@ export function StaffPage() {
   const w = work.data;
   const blocked = [p.gates.schedule, p.gates.sign].filter((g) => !g.allowed && g.message);
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
-  const tab = params.get('tab') ?? 'work';
+  const asked = params.get('tab') ?? 'work'; const tab = asked === 'training' ? 'credentials' : asked;
 
   const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
     <div className="wf-stack">
@@ -128,38 +130,6 @@ export function StaffPage() {
     </div>
   );
 
-  const credentialsTab = (
-    <div className="wf-stack">
-      <section aria-label="Credentials">
-        <RecordsCard object="staff_credential" title="Licenses and certifications" addText="Add credential" empty="No credentials" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ subject: 'staff', user_id: userId }}
-          columns={['name', 'type', 'identifier', 'state', 'expiry_date', 'verification_status', 'essential']} readOnly={!(p.self || p.canCredential)} />
-        {p.credentials.filter((c) => c.state !== 'current' && c.state !== 'no_expiry').map((c) => <div key={c.id}><CredentialTag state={c.state} /> {c.name}{c.expiry_date ? ` · ${formatDate(c.expiry_date)}` : ''}</div>)}
-      </section>
-      <section aria-label="Payer enrollment">
-        <Typography.Title level={5}>Payer enrollment</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`} className="ss-row-link">{r.payer ?? r.number}</Link> },
-            { title: 'Status', key: 's', render: (_, r) => pick('wf_enrollment_status', r.status) },
-            { title: 'Provider number', dataIndex: 'provider_number' },
-            { title: 'Effective date', key: 'e', render: (_, r) => formatDate(r.effective_date) },
-            { title: 'End date', key: 'x', render: (_, r) => formatDate(r.end_date) },
-            { title: 'Recredentialing due', key: 'r', render: (_, r) => formatDate(r.recredentialing_due) },
-          ]} />
-      </section>
-      <section aria-label="Exclusion checks">
-        <Typography.Title level={5}>Exclusion checks</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="list" dataSource={p.screenings} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
-            { title: 'Last checked', key: 'c', render: (_, r) => (r.last_checked ? formatDate(r.last_checked) : 'Never') },
-            { title: 'Result', key: 'r', render: (_, r) => (r.result === 'clear' ? 'No match' : pick('wf_screening_result', r.result)) },
-            { title: 'Status', key: 's', render: (_, r) => (r.due ? <Status tone="warn">Due</Status> : <Status tone="good">Current</Status>) },
-          ]} />
-      </section>
-    </div>
-  );
-
   const supervisionTab = (
     <div className="wf-stack">
       <section aria-label="Supervisors of record">
@@ -187,22 +157,26 @@ export function StaffPage() {
 
   const hrTab = (
     <div className="wf-stack">
-      <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} />
+      {p.seesPersonal && <PersonalContact userId={userId} canEdit={p.canSeeHr} />}
+      {p.seesEmergency && <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} readOnly={!p.canSeeHr} />}
+      <RecordsCard object="staff_document" title="Documents" addText="Add document" empty="No documents" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['title', 'category', 'expires_on', 'hr_only']} readOnly={!can('workforce.hr')} />
       <RecordsCard object="staff_checkin" title="Check-ins" addText="Add check-in" empty="No check-ins" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['date', 'type', 'summary', 'author_id']} readOnly={!can('staff_checkin.create')} />
-      <RecordsCard object="time_off_request" title="Time off" addText="" empty="No time off requests" readOnly filters={[{ field: 'user_id', op: 'eq', value: userId }]} columns={['type', 'start_date', 'end_date', 'status']} />
+      {p.seesTimeOff && <RecordsCard object="time_off_request" title="Time off" addText="" empty="No time off requests" readOnly filters={[{ field: 'user_id', op: 'eq', value: userId }]} columns={['type', 'start_date', 'end_date', 'status']} />}
     </div>
   );
 
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
       actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
-      {(blocked.length > 0 || warned.length > 0 || (!p.gates.training.allowed)) && (
+      {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
           {!blocked.length && warned.map((g) => <Notice key={g.message} of={[{ tone: 'warn', title: g.message }]} />)}
+          {p.missing.length > 0 && <Notice of={[{ tone: 'warn', title: 'Profile incomplete', why: `Missing: ${p.missing.join(', ')}` }]} />}
           {!p.gates.training.allowed && <Notice of={[{ tone: 'warn', title: p.gates.training.message }]} />}
         </div>
       )}
+      <ClearanceCard userId={userId} />
       <div className="wf-profile">
         <aside className="wf-profile-side" aria-label="Profile">
           <div className="wf-profile-name">
@@ -221,6 +195,7 @@ export function StaffPage() {
             {person.npi && <div><dt>NPI</dt><dd>{person.npi}</dd></div>}
             {person.staff_classification && <div><dt>Staff classification</dt><dd>{pick('wf_staff_classification', person.staff_classification)}</dd></div>}
             {person.languages.length > 0 && <div><dt>Languages</dt><dd>{person.languages.map((l) => pick('language', l)).join(', ')}</dd></div>}
+            {person.populations.length > 0 && <div><dt>Populations served</dt><dd>{person.populations.join(', ')}</dd></div>}
             {person.specialties.length > 0 && <div><dt>Specialties</dt><dd>{person.specialties.join(', ')}</dd></div>}
             {person.employment_type && <div><dt>Employment type</dt><dd>{pick('wf_employment_type', person.employment_type)}</dd></div>}
             {person.start_date && <div><dt>Start date</dt><dd>{formatDate(person.start_date)}</dd></div>}
@@ -231,10 +206,9 @@ export function StaffPage() {
         </aside>
         <Tabs activeKey={tab} onChange={(key) => setParams(key === 'work' ? {} : { tab: key }, { replace: true })} items={[
           { key: 'work', label: 'Work', children: workTab },
-          { key: 'credentials', label: 'Credentials', children: credentialsTab },
-          { key: 'training', label: 'Training', children: <StaffTraining userId={userId} /> },
+          ...(p.seesCredentials || p.seesTraining ? [{ key: 'credentials', label: p.seesCredentials && p.seesTraining ? 'Credentials and training' : p.seesTraining ? 'Training' : 'Credentials', children: <Qualifications userId={userId} credentials={p.credentials} enrollments={p.enrollments} screenings={p.screenings} canAdd={p.self || p.canCredential} canEnroll={p.canCredential} seesCredentials={p.seesCredentials} seesTraining={p.seesTraining} /> }] : []),
           { key: 'supervision', label: 'Supervision', children: supervisionTab },
-          ...(p.canSeeHr ? [{ key: 'hr', label: 'HR', children: hrTab }] : []),
+          ...(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency ? [{ key: 'hr', label: 'HR', children: hrTab }] : []),
           ...(can('setup.users') ? [{ key: 'access', label: 'Access', children: <AccessTab userId={userId} /> }] : []),
         ]} />
       </div>
@@ -248,47 +222,4 @@ function EditProfile({ id, onClose, onSaved }: { id: string; onClose: () => void
   const record = useRecord('staff_profile', id);
   if (!record.data) return null;
   return <RecordForm object="staff_profile" open onClose={onClose} record={record.data} onSaved={onSaved} title="Edit profile" />;
-}
-
-interface Training {
-  items: Array<{ assignment_id: string; course: { id: string; title: string; link?: string | null }; due_date: string | null; status: string; status_label: string; blocking: boolean }>;
-  transcript: Array<{ id: string; title: string; completed_on: string; status: string; hours: number | null; expires_on: string | null; score: number | null }>;
-  hours_total: number;
-}
-
-/** A person's assigned training and transcript. */
-function StaffTraining({ userId }: { userId: string }) {
-  const pick = usePick();
-  const training = useWorkforce<Training>(`training/people/${userId}`);
-  if (training.error) return <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and training managers can view this training' }]} />;
-  if (!training.data) return <Skeleton active />;
-  const t = training.data;
-  return (
-    <div className="wf-stack">
-      <section aria-label="Assigned training">
-        <Typography.Title level={5}>Assigned training</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Course', key: 'c', render: (_, r) => r.course.title },
-            { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due_date) },
-            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'overdue' ? 'bad' : r.status === 'complete' ? 'good' : 'none'}>{r.status_label}</Status> },
-            { title: 'Blocks access', key: 'b', render: (_, r) => (r.blocking ? 'Yes' : '') },
-          ]} />
-      </section>
-      <section aria-label="Transcript">
-        <Typography.Title level={5}>Transcript</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Course', dataIndex: 'title' },
-            { title: 'Completion date', key: 'd', render: (_, r) => formatDate(r.completed_on) },
-            { title: 'Hours', key: 'h', align: 'right', render: (_, r) => r.hours ?? '' },
-            { title: 'Score', key: 'sc', align: 'right', render: (_, r) => r.score ?? '' },
-            { title: 'Valid until', key: 'e', render: (_, r) => formatDate(r.expires_on) },
-            { title: 'Status', key: 's', render: (_, r) => pick('wf_completion_status', r.status) },
-          ]} />
-        <Typography.Text type="secondary">Total hours: {t.hours_total}</Typography.Text>
-      </section>
-      <Link to={`/workforce/training?person=${userId}`}>Open training</Link>
-    </div>
-  );
 }

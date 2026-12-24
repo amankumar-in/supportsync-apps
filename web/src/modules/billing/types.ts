@@ -5,9 +5,10 @@ import type { FacilityValues } from './facilityShared';
 
 export interface Finding { code: string; level: 'refuse' | 'hold' | 'warning' | 'info'; reason?: string | null; message: string; owner?: string | null; overridable?: boolean; overridden?: boolean }
 export interface FilingState { state?: string; deadline?: string | null; final_deadline?: string | null; reduce_percent?: number; /** Each step of the payer's rule: in full, then less, then nothing. */ steps?: Array<{ until: string; reduce_percent: number }> }
-export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
+export interface CheckResults { /** Fields a rule of the agency filled in. */ set_by?: Array<{ name: string; version: number; field: string; value: unknown }>; verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
+  cost_code?: string | null;
   approved_at?: string | null; held_at?: string | null; service_to?: string | null; line_note?: string | null; claim_form?: string | null; start_time?: string | null; end_time?: string | null; non_billable_at?: string | null; charge_label?: string | null; site_id?: string | null; referring_provider_id?: string | null; outreach_attempt_id?: string | null;
   ndc?: string | null; ndc_quantity?: number | null; ndc_unit?: string | null; manual_hold?: { reason: string; label: string; note: string | null; by_name: string } | null;
   self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null; supervising_user_id?: string | null;
@@ -72,7 +73,7 @@ export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hi
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }
-export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number } | null };
+export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number; at?: string } | null };
 /** Why the payer turned the claim back: in words, with the field it is about, and what its file says. */
 export interface RejectionReason { text: string; detail: string; fix: ClaimFinding['fix'] }
 export interface ClaimFindings { passed: boolean; version: string | null; checked_at: string | null; errors: ClaimFinding[]; warnings: ClaimFinding[] }

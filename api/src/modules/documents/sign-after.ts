@@ -16,7 +16,8 @@ import {
   canPassOn, checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, PAPER_ONLY, paperOnly, pngFrom, presetFields, publicContext, record, sendRequest, signs,
   suggestSigners, systemCtx, tellSender, turns, type DocumentSettings, type FieldInput, type RequestRow,
 } from './esign.js';
-import { createDocumentFromBuffer, todayIn } from './files.js';
+import { createDocumentFromBuffer, getDocument, todayIn } from './files.js';
+import { signablePdf } from './esign.js';
 import { internal } from './internal.js';
 import { pageSizes } from './pdf.js';
 import { activeSigners } from './signing.js';
@@ -91,6 +92,34 @@ export async function correctFields(ctx: Ctx, id: string, fields: FieldInput[]):
   await record(ctx.agency.id, id, null, 'corrected', { ...by(ctx), changed: ['fields'] });
 }
 
+/**
+ * Puts another file in place of the one that is out for signature, while nobody has signed. The people, their links and the boxes stay;
+ * a box on a page the new file does not have moves to its last page. Not for text the product wrote (a template or a consent): that wording is approved as it stands.
+ */
+export async function replaceDocument(ctx: Ctx, id: string, documentId: string): Promise<{ moved: number }> {
+  manage(ctx);
+  const request = await getRequest(ctx, id);
+  if (!OPEN.includes(request.status)) throw badRequest('Only a request that is waiting for signatures can be corrected.');
+  if (request.template_id || (request.payload as { kind?: string } | null)?.kind || (request.explanation as { words?: unknown } | null)?.words) throw badRequest('This document was written by SupportSync. To change its words, void this request and send a new one.');
+  const signers = await loadSigners(ctx.agency.id, id);
+  if (signers.some((s) => s.status === 'signed')) throw badRequest('Somebody has signed this file. Void this request and send a new one.');
+  const original = await getDocument(ctx, documentId);
+  if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
+  if (original.kind === 'signed') throw badRequest('This is already a signed copy.');
+  if (request.member_id && original.member_id && original.member_id !== request.member_id) throw fieldError('document_id', 'This file belongs to another member.');
+  const document = await signablePdf(ctx, original);
+  if (document.id === request.document_id && document.sha256 === request.source_sha256) throw fieldError('document_id', 'This is the file that is already out.');
+  const pages = (await pageSizes(await readBlob(ctx.agency.id, document.sha256))).length;
+  const moved = await query(`update sig_field set page = $3 where agency_id = $1 and request_id = $2 and page > $3 returning id`, [ctx.agency.id, id, pages]);
+  await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
+  await query(`update o_document set signature_status = 'out' where id = $1 and agency_id = $2`, [document.id, ctx.agency.id]);
+  await updateRecord(ctx, 'signature_request', id, internal({ document_id: document.id, source_sha256: document.sha256, parts: null, explanation: null, status: 'sent' }), { system: true });
+  // What was read before is not what is there now: everybody reads it again.
+  await query(`update sig_signer set status = 'waiting', viewed_at = null where agency_id = $1 and request_id = $2 and status = 'viewed'`, [ctx.agency.id, id]);
+  await record(ctx.agency.id, id, null, 'corrected', { ...by(ctx), changed: ['document'], document_sha256: document.sha256, replaced_sha256: request.source_sha256 });
+  return { moved: moved.length };
+}
+
 /** Another staff member takes over: they get the notices and reminders from now on. */
 export async function transferRequest(ctx: Ctx, id: string, userId: string): Promise<void> {
   manage(ctx);
@@ -124,7 +153,7 @@ export async function publicQuestion(token: string, question: string, ip: string
   const words = question.trim().slice(0, 1000);
   if (words.length < 3) throw badRequest(es ? 'Escriba su pregunta.' : 'Write your question.');
   const [count] = await query<{ n: number }>(`select count(*)::int as n from sig_question where signer_id = $1`, [signer.id]);
-  if (count!.n >= 10) throw badRequest(es ? 'Llame a la agencia para hacer más preguntas.' : 'Call the agency to ask anything more.');
+  if (count!.n >= 10) throw badRequest(es ? 'Si tiene más preguntas, llame a la agencia.' : 'For more questions, call the agency.');
   const [row] = await query<{ id: string }>(`insert into sig_question (agency_id, request_id, signer_id, question, asked_at) values ($1,$2,$3,$4,$5) returning id`, [agency.id, request.id, signer.id, words, now()]);
   await record(agency.id, request.id, signer.id, 'question_asked', { ip });
   const assignee = (request.owner_id as string | null) ?? request.created_by;
@@ -250,11 +279,11 @@ export async function createSelfLink(ctx: Ctx, templateId: string) {
   if (!ctx.can('document_template.edit')) throw forbidden('Your role does not allow you to publish a signing link.');
   const template = await getTemplate(ctx, templateId);
   if (template.status !== 'active') throw badRequest('Put the template in use first.');
-  if (template.consent_type || fieldsUsed(template.body ?? '').some((f) => /^(member|episode|record|staff)\./.test(f))) throw badRequest('This template uses member information, so it cannot have an open link.');
+  if (template.consent_type || fieldsUsed(template.body ?? '').some((f) => /^(member|episode|record|staff)\./.test(f))) throw badRequest('Templates with member information can’t have a public link.');
   const token = randomBytes(24).toString('base64url');
   await query(`update sig_self_link set active = false where agency_id = $1 and template_id = $2`, [ctx.agency.id, templateId]);
   await query(`insert into sig_self_link (agency_id, template_id, token_hash, created_by, created_at) values ($1,$2,$3,$4,$5)`, [ctx.agency.id, templateId, linkHash(token), ctx.user.id, now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'document_template', recordId: templateId, summary: 'Made an open signing link', ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'document_template', recordId: templateId, summary: 'Created a public signing link', ip: ctx.ip });
   return { path: `/sign/link-${token}` };
 }
 export async function selfLinkState(ctx: Ctx, templateId: string) {

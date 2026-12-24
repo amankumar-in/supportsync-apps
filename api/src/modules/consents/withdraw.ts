@@ -22,7 +22,7 @@ export async function recordWithdrawal(ctx: Ctx, input: Withdrawal) {
   if (have.state !== 'given') throw badRequest('This member has no agreement to electronic documents on file.');
   if (!input.givenBy.trim()) throw fieldError('given_by', 'Given by is required.');
   if (input.on > dayIn(ctx.agency.timezone, now())) throw fieldError('on', 'Date cannot be in the future.');
-  const notes = `Taken back by ${input.givenBy.trim()} ${HOW[input.how]}, recorded by ${ctx.user.name}.${input.note?.trim() ? ` ${input.note.trim()}` : ''}`;
+  const notes = `Withdrawn by ${input.givenBy.trim()} ${HOW[input.how]}, recorded by ${ctx.user.name}.${input.note?.trim() ? ` ${input.note.trim()}` : ''}`;
   // Also one that its words closed with a case: what the member took back must end.
   await openTags('consent check', () => revokeConsent(ctx, have.id!, { signedOn: input.on, receivedOn: input.on, method: input.how === 'writing' ? 'written' : 'verbal', notes }));
   // Requests already out stop taking a screen signature from now (documents/esign.ts asks the agreement at every door); their senders are told.

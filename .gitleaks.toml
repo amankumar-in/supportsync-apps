@@ -1,0 +1,13 @@
+# What the search for secrets looks for: every rule of the tool. Left out are only the tools themselves, and made-up words that look like a password in tests.
+# A key of a known service in a test is still found.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The tools of the checks"
+paths = ['''^(\./)?\.tools/''', '''(^|/)node_modules/''']
+
+[[allowlists]]
+description = "Made-up passwords and tokens in tests"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)api/test/''']

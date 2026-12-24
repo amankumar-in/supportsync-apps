@@ -14280,7 +14280,7 @@
      "mode": "manual",
      "allowManual": true,
      "approval": "episode_closure",
-     "note": "Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Closing an episode” approval request for the episode is decided."
+     "note": "Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Case closure” approval request for the episode is decided."
     },
     "source": {
      "labels": [
@@ -14338,7 +14338,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Closing an episode” approval request for the episode is decided.",
+     "conversionNote": "Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Case closure” approval request for the episode is decided.",
      "open": {
       "label": "Open the closing page",
       "path": "/closing/{episode}"

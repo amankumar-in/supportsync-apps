@@ -73,10 +73,10 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     for (const i of instances) if (i.row.location_type === 'site' && i.row.site_id && !offices.has(i.row.site_id)) offices.set(i.row.site_id, await officeAddress(view.agency.id, i.row));
     const roleOf = await teamRole(view);
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
-    const types = typeIds.length ? await query<{ id: string; name: string; member_prep: string | null; member_prep_es: string | null }>(`select id, name, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
+    const types = typeIds.length ? await query<{ id: string; name: string; name_es: string | null; member_prep: string | null; member_prep_es: string | null }>(`select id, name, name_es, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
     const prepareFrom = view.settings.prepare_days ?? 0;
-    const typeName = new Map(types.map((t) => [t.id, t.name]));
+    const typeName = new Map(types.map((t) => [t.id, (view.lang === 'es' && t.name_es?.trim()) || t.name]));
     const waiting = await (await import('./waitlist.js')).waitingTypes(view);
     const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
     const rules = await episodeRules(view);
@@ -156,7 +156,7 @@ function arrivalOpen(row: EventRow, start: Date, end: Date, at: Date): boolean {
 export async function arriveAtAppointment(view: View, id: string) {
   noPreview(view);
   const found = await appointmentFor(view, id); let { row } = found;
-  if (inGroup(row, view.member.id)) throw conflict('Tell the person leading the group that you are here.');
+  if (inGroup(row, view.member.id)) throw conflict('Tell the group leader that you’re here.');
   const { dayRowId, readRow } = await import('../scheduling/actions.js');
   // A date of a repeating visit is that day alone: its times are read first, and it gets its own entry only when it can be checked in.
   const sys = systemCtxFor(view.agency);
@@ -167,7 +167,7 @@ export async function arriveAtAppointment(view: View, id: string) {
   if (row.rrule) { const rowId = await own(view, () => dayRowId(sys, `${row.id}_${found.occurrence}`)); row = (await own(view, () => loadEventRow(view.agency.id, rowId)))!; }
   // The same step the front desk and the check-in tablet take, so there is one state and staff are told the same way.
   const { changeStatus } = await import('../scheduling/actions.js');
-  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
+  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper marked the member as arrived on the member website' });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_arrived', detail: { event: row.id } });
   return { ok: true, message: 'Thank you. We know you are here.' };
 }
@@ -234,7 +234,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
+  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''} The calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
@@ -280,6 +280,15 @@ export async function signVisitConsent(view: View, id: string) {
   const { row } = await appointmentFor(view, id); const type = consentFor(row.location_type);
   if (!type) throw neutral();
   return openRequest(view, await startVisitConsent(view, type, view.lang === 'es' ? 'spanish' : 'english'));
+}
+
+/** Whether to offer the texting agreement to a member who has a phone, has not refused texts and has signed none yet (COMM-160). An offer only: care never waits on it. */
+export async function offerTextAgreement(view: View): Promise<boolean> {
+  const m = view.member;
+  if (!view.self || view.preview || !m.phone || m.ok_text === false || m.unsafe_to_text === true) return false;
+  const { agreementFacts } = await import('../messaging/agreements.js');
+  if ((await agreementFacts(view.agency.id, { object: 'member', id: m.id, memberId: m.id }, 'sms', m.phone)).basis === 'written') return false;
+  return Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english'));
 }
 
 /** "Choose what we may text you about": the agency's own texting agreement, signed on the member website. */
@@ -436,10 +445,10 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 /** A stored value in the reader's words. A code never reaches a member's screen, and Spanish gets Spanish. */
 const WORDS: Record<string, [string, string]> = {
-  staff: ['Your care team', 'Su equipo de cuidado'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
+  staff: ['Your care team', 'Su equipo de atención'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
   not_started: ['Not started', 'Sin empezar'], in_progress: ['In progress', 'En curso'], on_hold: ['On hold', 'En pausa'], met: ['Met', 'Logrado'], partly_met: ['Partly met', 'Logrado en parte'], not_met: ['Not met', 'No logrado'], discontinued: ['Stopped', 'Terminado'],
   planned: ['Planned', 'Planeado'], done: ['Done', 'Hecho'], cancelled: ['Canceled', 'Cancelado'],
-  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de cuidado'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
+  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de atención'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
   'Behavioral health provider': ['Behavioral health provider', 'Proveedor de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
   'Social worker': ['Social worker', 'Trabajador social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Cuidador'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
 };
@@ -500,7 +509,7 @@ export async function reportStepDone(view: View, id: string) {
   if (!step) throw neutral();
   if (step.told) return { ok: true };
   const task = await followUp(view, 'Confirm a care plan step the member reports as done', `Step: ${step.what}`, 'follow_up', stepKey(id));
-  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
   return { ok: true };
 }
@@ -512,7 +521,7 @@ export async function careTeam(view: View) {
   const people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> = [];
   const staff = await staffNames(view.agency.id, [view.member.care_manager_id, view.member.backup_care_manager_id]);
   const lead = view.member.care_manager_id ? staff.get(view.member.care_manager_id) : undefined;
-  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de cuidado' : 'Care manager', phone: view.agency.phone, lead: true });
+  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de atención' : 'Care manager', phone: view.agency.phone, lead: true });
   const backup = view.member.backup_care_manager_id ? staff.get(view.member.backup_care_manager_id) : undefined;
   if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: view.lang === 'es' ? 'Coordinador suplente' : 'Backup care manager', phone: view.agency.phone, lead: false });
   if (has(view, 'clinical')) {

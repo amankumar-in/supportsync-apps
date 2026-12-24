@@ -13,9 +13,9 @@ const MARKS = new Set(['bold', 'italic', 'underline', 'strike', 'link']); const 
 const sorted = (o: Record<string, unknown> | undefined): Record<string, unknown> | undefined => { const e = Object.entries(o ?? {}).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)); return e.length ? Object.fromEntries(e) : undefined; };
 
 function clean(node: DocNode): DocNode {
-  if (!NODES.has(node.type)) throw badRequest(`The document holds something that cannot be signed (${node.type}).`);
+  if (!NODES.has(node.type)) throw badRequest(`The document contains content that can’t be signed (${node.type}).`);
   const marks = (node.marks ?? []).filter((m) => m.type !== 'comment');
-  for (const m of marks) { if (OPEN.has(m.type)) throw badRequest('Accept or reject every suggestion before signing.'); if (!MARKS.has(m.type)) throw badRequest(`The document holds something that cannot be signed (${m.type}).`); }
+  for (const m of marks) { if (OPEN.has(m.type)) throw badRequest('Accept or reject every suggestion before signing.'); if (!MARKS.has(m.type)) throw badRequest(`The document contains content that can’t be signed (${m.type}).`); }
   const content: DocNode[] = [];
   for (const child of node.content ?? []) {
     const c = clean(child); const last = content.at(-1);

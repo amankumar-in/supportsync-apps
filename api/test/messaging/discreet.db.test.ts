@@ -39,7 +39,7 @@ describe.skipIf(!url)('discreet notifications', () => {
       const a = await send.sendToPerson(input);
       if (rule.discreet === 'none') { expect(a, about).toMatchObject({ sent: false, reasons: [expect.stringMatching(/discreet notifications.*Send a secure message, or call/)] }); continue; }
       expect(a.sent, `${about} ${JSON.stringify(a)}`).toBe(true); const [out] = await deliver(); expect(out, about).toBeDefined(); saysNothing(out!, about);
-      if (rule.discreet === 'link') expect(opens(out!.body), about).toBe('/x/abc123'); else expect(out!.body, about).toContain(rule.discreet === 'code' ? '482913' : '(805) 555-0100'); expect(out!.body, about).toMatch(channel === 'sms' ? /Reply STOP to opt out\.$/ : /To stop getting email from us/); if (channel === 'email') { expect(out!.fromName).toBe('HRC'); expect(out!.subject).toMatch(/^New notification$/); }
+      if (rule.discreet === 'link') expect(opens(out!.body), about).toBe('/x/abc123'); else expect(out!.body, about).toContain(rule.discreet === 'code' ? '482913' : '(805) 555-0100'); expect(out!.body, about).toMatch(channel === 'sms' ? /Reply STOP to opt out\.$/ : /\n--\n/); if (channel === 'email') { expect(out!.fromName).toBe('HRC'); expect(out!.subject).toMatch(/^New notification$/); }
     }
   });
   it('is the same for appointment messages, class reminders, an online booking, a code and the answer to STOP', async () => {
@@ -57,6 +57,18 @@ describe.skipIf(!url)('discreet notifications', () => {
     }
     await put('optout_confirmation', 'sms', 'ZZTEST Harbor Recovery Clinic: You will not get more texts from us.'); expect((await deliver())[0]!.body).toBe('HRC: You will not get more texts from us.');
   });
+  it('keeps every email the product words itself free of care details, also for a member who asked for nothing', async () => {
+    await settings({ displayName: 'ZZTEST Harbor Team' }); const care = /therapy|anger|diabet|substance|HIV|recovery|methadone/i;
+    const words = (o: OutboundMessage) => [o.subject, o.body, o.html?.replaceAll(slug, ''), o.fromName, ...(o.attachments ?? []).map((x) => `${x.filename} ${x.content}`)].filter(Boolean).join('\n').replaceAll(slug, '');
+    const read = async (about: string) => { const all = await deliver(); expect(all.length, about).toBeGreaterThan(0); for (const o of all) if (o.channel === 'email') expect(words(o), about).not.toMatch(care); };
+    const m = await person(); const start = new Date('2026-12-28T20:00:00Z'); const { messageMember } = await import('../../src/modules/scheduling/notify.js');
+    const event = await make('calendar_event', { calendar_id: calendar, title: 'ZZTEST methadone and HIV therapy', kind: 'appointment', member_id: m.id, start_at: start.toISOString(), end_at: new Date(start.getTime() + 3_600_000).toISOString(), time_zone: 'America/Los_Angeles', description: 'ZZTEST diabetes follow up', status: 'scheduled' });
+    const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [event.id]); const [fresh] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+    for (const purpose of ['reminder', 'confirm', 'created', 'changed', 'cancelled'] as const) { expect(await messageMember(fresh, row, m.id, purpose, { channel: 'email' }), purpose).toMatchObject({ queued: true }); await read(`appointment ${purpose}`); }
+    // The fixed notices of the product: sign-in, secure message, member website, bills, records, signatures and forms send these words with a link.
+    for (const use of Object.keys(uses.SEND_USES) as Array<keyof typeof uses.SEND_USES>) if ((uses.SEND_USES[use] as { neutral?: boolean }).neutral) { const x = await person(); const a = await send.sendToPerson({ agencyId, userId: null, to: { memberId: x.id }, channel: 'email', use }); if (a.sent) await read(use); }
+    await settings({ displayName: 'ZZTEST Harbor Recovery Clinic' });
+  });
   it('does not send words that would be lost: a conversation, a broadcast, a copy; the notice of a secure message and “Please call us” still go', async () => {
     const m = await person(); const { decide } = await import('../../src/modules/messaging/service.js'); const { loadPerson } = await import('../../src/modules/messaging/people.js'); const who = await loadPerson(agencyId, 'member', m.id); const input = { person: who, body: 'Can you come at three?', fromApprovedTemplate: true };
     for (const channel of ['sms', 'email'] as const) for (const more of [{}, { topic: 'notices' as const }]) { const d = await decide(ctx.agency, { ...input, ...more, channel, purpose: 'operational' }); expect(d.decision.outcome).toBe('block'); expect(d.decision.reasons).toEqual([expect.stringMatching(/its own words does not go by text or email/)]); expect(d.outside!.body).toBe(''); }
@@ -69,8 +81,13 @@ describe.skipIf(!url)('discreet notifications', () => {
     await ask(es.id); expect((await deliver())[0]!.body).toBe('HRC: Notificación nueva. Por favor llame al (805) 555-0100. Responda STOP para no recibir más mensajes.');
     await settings({ discreetName: 'HRC', helpPhone: null }); const mail = (id: string) => send.sendToPerson({ agencyId, userId: null, to: { memberId: id }, channel: 'email', use: 'outreach', words: 'We tried to reach you.', subject: 'Hello' }); await settings({ discreetName: null }); expect(await mail((await person()).id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/no phone number to put in the message/)] }); await settings({ helpPhone: '(805) 555-0100' });
     // No neutral name yet: no text, but email and a code still go, and Setup asks for the name.
-    const m = await person(); expect(await ask(m.id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/add “Name in discreet notifications” in Setup/)] }); expect(await mail(m.id)).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toMatch(/^Please call \(805\) 555-0100\.\n\n--\nTo stop/);
+    const m = await person(); expect(await ask(m.id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/add “Name in discreet notifications” in Setup/)] }); expect(await mail(m.id)).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toMatch(/^Please call \(805\) 555-0100\.$/);
     expect(await send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'sms', use: 'sign_in_code', words: 'Your code is 771203' })).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toBe('Code: 771203. Reply STOP to opt out.'); expect(await discreet.discreetMembers(agencyId)).toBeGreaterThan(1);
+  });
+  it('texts no code to a phone that somebody else answers too, and still texts it to the same person on another list', async () => {
+    const ask = (id: string, use: 'sign_in_code' | 'outreach') => send.sendToPerson({ agencyId, userId: null, to: { memberId: id }, channel: 'sms', use, words: use === 'outreach' ? 'We tried to reach you.' : 'Your code is 771204' });
+    const one = await person(); const other = await person({ phone: one.phone, last_name: 'Shares' }); for (const m of [one, other]) expect(await ask(m.id, 'sign_in_code')).toMatchObject({ sent: false, reasons: expect.arrayContaining([expect.stringMatching(/Several people share this phone number/)]) });
+    expect(JSON.stringify(await db.query(`select body from outbox_message where agency_id = $1`, [agencyId]))).not.toContain('771204');
   });
   it('answers STOP, HELP and START to these texts, without the agency’s own name', async () => {
     const m = await person(); const { receiveInbound } = await import('../../src/modules/messaging/service.js'); const reply = async (body: string) => { await receiveInbound(agencyId, { channel: 'sms', from: m.phone, body }); return (await deliver()).map((o) => o.body); }; const ask = () => send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'sms', use: 'outreach', words: 'We tried.' });

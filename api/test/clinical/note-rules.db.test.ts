@@ -13,7 +13,7 @@ describe.skipIf(!url)('note rules', () => {
   const make = (object: string, v: Record<string, unknown>) => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string) => engine.getRecord(sys, object, id, { system: true });
   const act = (who: string, name: string, input: unknown) => request(who, 'POST', `/api/actions/${name}`, input);
   const ok = async (p: Promise<{ s: number; b: any }>) => { const r = await p; expect(r.s, JSON.stringify(r.b)).toBeLessThan(300); return r.b; };
-  const draft = async (v: Record<string, unknown> = {}, who = 'ana') => (await ok(request(who, 'POST', '/api/clinical/notes', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: day, narrative: 'ZZTEST talked about housing', billable: false, ...v }))).note;
+  const draft = async (v: Record<string, unknown> = {}, who = 'ana') => (await ok(request(who, 'POST', '/api/clinical/notes', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: day, narrative: 'ZZTEST talked about housing', contact_method: 'phone', billable: false, ...v }))).note;
   const full = { start_time: '10:00', end_time: '10:30', core_services: ['coordination'], contact_method: 'phone' };
   const rules = async (who: string, id: string) => (await ok(request(who, 'GET', `/api/clinical/notes/${id}`))).rules;
   const sign = async (who: string, id: string) => { await request(who, 'POST', '/api/security/signing/check', { secret: PASS }); return request(who, 'POST', `/api/clinical/notes/${id}/sign`, {}); };
@@ -30,7 +30,7 @@ describe.skipIf(!url)('note rules', () => {
     today = (await import('../../src/modules/clinical/common.js')).todayOf(sys); day = (await import('../../src/modules/clinical/rules.js')).addDays(today, -1);
     program = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp', status: 'active' });
     member = await make('member', { first_name: 'ZZTEST', last_name: 'Rules', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, backup_care_manager_id: people.cli!.id, status: 'active' });
-    episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id });
+    episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id, backup_care_manager_id: people.cli!.id });
     await ok(act('admin', 'approve_shipped_templates', {}));
   }, 180_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });

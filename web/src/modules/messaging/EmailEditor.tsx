@@ -13,6 +13,7 @@ import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
 import { docOf, wordsOf } from './rich';
 import '../../styles/document.css';
+import '../../styles/messaging.css';
 
 export interface EmailEditorHandle { focus: () => void }
 interface Props {
@@ -30,8 +31,8 @@ function LinkTool({ editor, on }: { editor: Editor; on: boolean }) {
   return (
     <Popover trigger="click" open={open} onOpenChange={show} destroyOnHidden content={(
       <div className="msg-link-pop">
-        {bare && <Input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Words" aria-label="Words of the link" />}
-        <Input value={href} onChange={(e) => setHref(e.target.value)} onPressEnter={save} placeholder="Web address or email" aria-label="Address of the link" autoFocus />
+        {bare && <Input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Words" aria-label="Link text" />}
+        <Input value={href} onChange={(e) => setHref(e.target.value)} onPressEnter={save} placeholder="Web address or email" aria-label="Link URL" autoFocus />
         <div className="msg-link-do">{on && <Button size="small" type="text" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setOpen(false); }}>Remove link</Button>}<Button size="small" type="primary" disabled={!href.trim()} onClick={save}>{on ? 'Save' : 'Add link'}</Button></div>
       </div>
     )}>

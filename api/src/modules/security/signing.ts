@@ -12,6 +12,7 @@ import { requireMember, type Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { prove, proofWays } from '../portal/step-up.js';
 import { wrongEntries } from './signals.js';
 import { registerDdl } from '../../platform/ddl.js';
 
@@ -27,6 +28,28 @@ export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/cli
 export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row', '/api/compliance/reports/grievance-log']);
 /** Steps of a compliance item that need the password every time, whatever the agency chose for signatures. */
 export const GUARDED_STEPS = new Set(['legal_hold:release', 'retention_rule:approve', 'retention_rule:change', 'retention_rule:term', 'retention_rule:remove_term']);
+/** Risky steps that ask who is there when nobody proved it in the last 15 minutes: taking many records out, access and security settings, restricted records and
+ *  confidential addresses, holds, and sending claims. Signing in counts as proof. Precedent: "sudo mode" of GitHub. A new export or access route is added here (test/security/step-up.test.ts). */
+export const STEP_UP_ROUTES = new Set([
+  'POST /api/o/:object/export', 'POST /api/o/:object/bulk', 'POST /api/reports/export', 'POST /api/reports/:id/export', 'POST /api/reports/ecm-summary/export', 'GET /api/reports/runs/:id/file', 'GET /api/reports/releases/:id/file', 'POST /api/dashboards/:id/export',
+  'POST /api/audit/export', 'POST /api/billing/lists/:list/file', 'POST /api/billing/months/:period/file', 'POST /api/billing/statements/mail-file', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'GET /api/billing/payer-files/:source/:id',
+  'GET /api/forms/:id/export', 'GET /api/esign/report.csv', 'POST /api/exchange/jobs/export', 'GET /api/exchange/files/:id/download', 'POST /api/documents/zip', 'POST /api/data-exports/:id/files/:name', 'POST /api/migrations/:id/files/:file/download',
+  'GET /api/migrations/:id/runs/:run/rows', 'POST /api/foster/homes/:id/licensing-file', 'GET /api/time/files/:id', 'GET /api/workforce/training/compliance.csv', 'GET /api/workforce/supervision/hours/:userId/file',
+  'POST /api/setup/roles', 'PATCH /api/setup/roles/:id', 'DELETE /api/setup/roles/:id', 'PATCH /api/setup/users/:id', 'POST /api/setup/users/:id/reset-password', 'POST /api/setup/invitations', 'POST /api/workforce/staff/:userId/invitation', 'POST /api/workforce/staff/:userId/enrollment-code', 'POST /api/admin/users/:id/reset-two-step', 'POST /api/admin/users/:id/sign-out', 'PUT /api/admin/security', 'POST /api/admin/users/:id/devices/:device/remove', 'POST /api/setup/roles/:id/restore',
+  'GET /api/readiness/export', 'POST /api/automation/rules/:id/enable', 'POST /api/automation/rules/:id/restore', 'POST /api/health-exchange/apps/:id/secret', 'POST /api/compliance/holds', 'POST /api/billing/batches/:id/transmit', 'POST /api/members/:id/portal/grants/:grant/approve',
+]);
+/** The same for named actions. Opening a record in an emergency is never slowed down; its review is asked for. */
+export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_member_record', 'confirm_final_export', 'instruct_agreement_end', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device', 'add_staff_role', 'remove_staff_role', 'copy_staff_access', 'move_role_holders', 'set_document_category_access', 'set_access_end', 'decide_support_access', 'save_rule_access', 'save_rule_destination']);
+const STEP_UP_MINUTES = 15;
+const risky = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return url === '/api/actions/:name' ? STEP_UP_ACTIONS.has((request.params as { name?: string }).name ?? '') : STEP_UP_ROUTES.has(`${request.method} ${url}`); };
+async function provenLately(request: FastifyRequest): Promise<boolean> { const s = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session; return s ? provenIn(s.userId, s) : false; }
+/** Whether the person proved who they are in this sign-in in the last 15 minutes. Signing in counts. */
+export async function provenIn(userId: string, session: { id: string; createdAt: Date | string }): Promise<boolean> {
+  const from = new Date(now().getTime() - STEP_UP_MINUTES * 60_000);
+  return new Date(session.createdAt) >= from || (await queryAs('sign-in', `select 1 from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [userId, session.id, from])).length > 0;
+}
+const provedNow = (userId: string, sessionId: string) => queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [userId, sessionId, now()]);
+
 const guarded = (request: FastifyRequest) => { const p = request.params as { object?: string; step?: string }; return request.routeOptions.url === '/api/compliance/case/:object/:id/:step' && GUARDED_STEPS.has(`${p.object}:${p.step}`); };
 /** Deleting a draft asks who is there too (CLIN-081). */
 const checked = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return SIGNING_ROUTES.has(url) || RELEASE_ROUTES.has(url) || guarded(request) || (url === '/api/actions/:name' && (request.params as { name?: string }).name === 'delete_draft_note'); };
@@ -34,6 +57,8 @@ const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its sig
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
 const passwordOf = async (userId: string) => (await queryAs<{ password: string | null }>('sign-in', `select password from account where user_id = $1 and password is not null limit 1`, [userId]))[0]?.password ?? null;
+
+const identityNoted = (ctx: Ctx, right: boolean) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'identity_check', object: 'security', recordId: ctx.user.id, outcome: right ? 'allowed' : 'refused', summary: right ? 'Identity confirmed' : 'Wrong password or signing PIN', ip: ctx.ip, userAgent: ctx.userAgent });
 
 /** Compares what was typed with the password or the PIN. Wrong entries are counted; too many lock signing, not the account. */
 export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string, allowPin = true): Promise<void> {
@@ -50,9 +75,9 @@ export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string,
     if (lock) await queryAs('sign-in', `update signing_try set locked_until = $2 where user_id = $1`, [ctx.user.id, new Date(now().getTime() + LOCK_MINUTES * 60_000)]);
     if (lock) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: `Signing locked for ${LOCK_MINUTES} minutes after ${TRIES} wrong entries`, ip: ctx.ip, userAgent: ctx.userAgent });
     if (lock) await wrongEntries(ctx.agency.id, ctx.user.id, TRIES);
-    throw fieldError('secret', allowPin && pin ? 'That is not your password or signing PIN.' : 'That is not your password.');
+    await identityNoted(ctx, false); throw fieldError('secret', allowPin && pin ? 'That is not your password or signing PIN.' : 'Incorrect password.');
   }
-  await queryAs('sign-in', `delete from signing_try where user_id = $1`, [ctx.user.id]); await queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [ctx.user.id, sessionId, now()]);
+  await identityNoted(ctx, true); await queryAs('sign-in', `delete from signing_try where user_id = $1`, [ctx.user.id]); await queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [ctx.user.id, sessionId, now()]);
 }
 
 /** The check each running signature used up. */
@@ -69,7 +94,11 @@ export function registerSigning(app: FastifyInstance): void {
     const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each' || release;
     const [ok] = await queryAs<{ at: Date }>('sign-in', each ? `delete from signing_ok where user_id = $1 and session_id = $2 and at >= $3 returning at` : `select at from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [ctx.user.id, session, from]);
     if (ok && each) used.set(request, { userId: ctx.user.id, session: session!, at: ok.at });
-    if (!ok) throw new HttpError(403, 'identity_needed', step ? 'Enter your password or signing PIN to go on.' : release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
+    if (!ok) throw new HttpError(403, 'identity_needed', step ? 'Enter your password or signing PIN to continue.' : release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
+  });
+  app.addHook('preHandler', async (request) => {
+    if (!risky(request) || (await provenLately(request))) return; await requireMember(request);
+    throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to go on.');
   });
   // A signature that was refused gives the check back, so the person fixes the note and does not type twice. Its time stays the same, and a newer check wins.
   app.addHook('onResponse', async (request, reply) => {
@@ -77,11 +106,17 @@ export function registerSigning(app: FastifyInstance): void {
     await queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do nothing`, [u.userId, u.session, u.at]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });
-  app.post('/api/security/signing/check', async (request) => { const ctx = await requireMember(request); await checkIdentity(ctx, secret.parse(request.body).secret, (await sessionOf(request))!); return { ok: true }; });
+  // A passkey proves the same in one touch. The challenge is made for this sign-in and the person's own passkeys only.
+  app.get('/api/security/signing/passkey', async (request) => { await requireMember(request); return { passkey: (await proofWays(request)).passkey }; });
+  app.post('/api/security/signing/check', async (request) => { 
+    const ctx = await requireMember(request); const session = (await sessionOf(request))!; const key = (request.body as { passkey?: unknown } | null)?.passkey;
+    if (key) { try { await prove(request, { passkey: key }); } catch (e) { await identityNoted(ctx, false); throw e; } await identityNoted(ctx, true); await provedNow(ctx.user.id, session); return { ok: true }; }
+    await checkIdentity(ctx, secret.parse(request.body).secret, session); return { ok: true };
+  });
   app.get('/api/security/signing', async (request) => { const ctx = await requireMember(request); return { pin: (await queryAs('sign-in', `select 1 from signing_pin where user_id = $1`, [ctx.user.id])).length > 0 }; });
   app.post('/api/security/signing/pin', async (request) => {
     const ctx = await requireMember(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200), pin: z.string().regex(/^\d{4,12}$/, 'Use 4 to 12 digits.').nullable() }).parse(request.body);
-    await checkIdentity(ctx, b.password, (await sessionOf(request))!, false).catch((e) => { if (e instanceof HttpError && e.statusCode === 400) throw fieldError('password', 'That is not your password.'); throw e; });
+    await checkIdentity(ctx, b.password, (await sessionOf(request))!, false).catch((e) => { if (e instanceof HttpError && e.statusCode === 400) throw fieldError('password', 'Incorrect password.'); throw e; });
     if (b.pin && (/^(\d)\1+$/.test(b.pin) || '01234567890'.includes(b.pin) || '09876543210'.includes(b.pin))) throw fieldError('pin', 'Choose digits that are harder to guess.');
     if (b.pin) await queryAs('sign-in', `insert into signing_pin (user_id, hash, updated_at) values ($1, $2, $3) on conflict (user_id) do update set hash = excluded.hash, updated_at = excluded.updated_at`, [ctx.user.id, await hashPassword(b.pin), now()]); else await queryAs('sign-in', `delete from signing_pin where user_id = $1`, [ctx.user.id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: b.pin ? 'Signing PIN set' : 'Signing PIN removed', ip: ctx.ip, userAgent: ctx.userAgent }); return { pin: Boolean(b.pin) };

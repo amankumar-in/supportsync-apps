@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { htmlWords } from '../../lib/safe-html.js';
 import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
@@ -12,18 +13,22 @@ import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { resolveCoverage } from '../billing/lines.js';
 import { todayIn } from './files.js';
 import { addressLine, contactOf } from '../setup/brand.js';
+import { labelsIn, languageKey } from '../setup/translations.js';
 
 type Lists = Map<string, Map<string, string>>;
+/** The words of a letter's language, beside the English ones that its conditions compare with. */
+type Said = Map<string, { text: string; source: string }>; const saidIn = new WeakMap<Lists, Said>();
 
-async function picklistLabels(ctx: Ctx): Promise<Lists> {
+async function picklistLabels(ctx: Ctx, language?: string | null): Promise<Lists> {
   const lists = await agencyPicklists(ctx.agency.id);
-  return new Map(lists.map((list) => [list.key, new Map(list.options.map((o) => [o.value, o.label]))]));
+  const made: Lists = new Map(lists.map((list) => [list.key, new Map(list.options.map((o) => [o.value, o.label]))])); if (language) saidIn.set(made, await labelsIn(ctx.agency.id, await languageKey(ctx.agency.id, language))); return made;
 }
 
 /** A record as a template sees it: names instead of IDs, labels instead of codes (the code stays available as <field>_code). */
 function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Record<string, unknown> {
   const out: Record<string, unknown> = { id: record.id };
   const labels = (record._labels ?? {}) as Record<string, string>;
+  const said = saidIn.get(lists); const say = (list: string | undefined, value: string, label: string) => { const t = said?.get(`${list ?? ''}:${value}`); return t && t.source === label ? t.text : label; };
   for (const field of object.fields) {
     const value = record[field.key] ?? (record.custom as Record<string, unknown> | undefined)?.[field.key] ?? null;
     if (field.type === 'json') continue;
@@ -33,12 +38,13 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
       out[field.key] = value;
     } else if (field.type === 'picklist') {
       out[field.key] = value === null ? '' : lists.get(field.picklist ?? '')?.get(String(value)) ?? String(value);
-      out[`${field.key}_code`] = value ?? '';
+      out[`${field.key}_code`] = value ?? ''; if (said?.size && value !== null) out[`${field.key}__said`] = say(field.picklist, String(value), String(out[field.key]));
     } else if (field.type === 'multipicklist') {
       const values = Array.isArray(value) ? value.map(String) : [];
       out[field.key] = values.map((v) => lists.get(field.picklist ?? '')?.get(v) ?? v);
-      out[`${field.key}_codes`] = values;
-    } else out[field.key] = value instanceof Date ? value.toISOString() : value;
+      out[`${field.key}_codes`] = values; if (said?.size) out[`${field.key}__said`] = values.map((v) => say(field.picklist, v, lists.get(field.picklist ?? '')?.get(v) ?? v));
+    } else if (field.type === 'richtext' && field.custom && typeof value === 'string') out[field.key] = htmlWords(value);
+    else out[field.key] = value instanceof Date ? value.toISOString() : value;
   }
   out.name = out.name ?? record._name ?? '';
   out.display_name = record._name ?? '';
@@ -58,8 +64,39 @@ async function loadList(ctx: Ctx, object: string, field: string, id: string, lis
   return records.map((record) => friendly(resolved, record, lists));
 }
 
+const SAID: Record<string, (r: Record<string, unknown>) => string> = {
+  problems: (r) => [r.description, r.code ? `(${r.code})` : ''].filter(Boolean).join(' '),
+  medications: (r) => [r.name, r.dose, r.route, r.frequency].filter(Boolean).join(', '),
+  allergies: (r) => (r.no_known_allergies ? 'No known allergies' : [r.allergen, r.reaction].filter(Boolean).join(': ')),
+  goals: (r) => String(r.goal ?? ''),
+  results: (r) => [[r.test_name, [r.value, r.unit].filter(Boolean).join(' ')].filter(Boolean).join(': '), r.collected_on ? `(${usDay(String(r.collected_on))})` : ''].filter(Boolean).join(' '),
+};
+const usDay = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const RESTRICTED_LEFT_OUT = 'Restricted entries are never printed from here. Check the list before sending.';
+/** What the chart holds today, for letters to other providers, schools and housing (CLIN-014): active problems, medications, allergies, the goals of the approved plan and the last ten results. Restricted entries stay out, and the letter says so before it is made. */
+async function chartFor(ctx: Ctx, memberId: string, lists: Lists): Promise<{ parts: Record<string, unknown>; held: Record<string, string> }> {
+  const parts: Record<string, unknown> = {}; const held: Record<string, string> = {}; const own = { field: 'member_id', op: 'eq' as const, value: memberId };
+  const read = async (key: string, object: string, filters: Array<{ field: string; op: 'eq' | 'in'; value: unknown }>, sort: { field: string; dir: 'asc' | 'desc' }, size = 100) => {
+    if (!ctx.can(`${object}.view`)) { parts[key] = []; parts[LIST_KEY[key]!] = ''; held[`member.${key}`] = held[`member.${LIST_KEY[key]}`] = 'Your role does not open this part of the chart.'; return; }
+    const resolved = await objectFor(ctx, object); const { records } = await listRecords(ctx, object, { filters: [own, ...filters], pageSize: size, sort: [sort] }).catch(ifMissing({ records: [] as RecordRow[] }));
+    const open = records.filter((r) => r.sensitive !== true && !r.replaced_by_id && !(Array.isArray(r.sensitive_tags) && r.sensitive_tags.length)); const rows = open.map((r) => friendly(resolved, r, lists));
+    parts[key] = rows; parts[LIST_KEY[key]!] = rows.map((r) => SAID[key]!(r)).filter(Boolean).join('\n');
+    // Counted in the table: a role that may not see restricted entries is told as well.
+    if (!resolved.fields.some((f) => f.key === 'sensitive')) return;
+    const [n] = await query<{ n: number }>(`select count(*)::int as n from o_${object} where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive is true`, [ctx.agency.id, memberId]);
+    if (n!.n) held[`member.${key}`] = held[`member.${LIST_KEY[key]}`] = RESTRICTED_LEFT_OUT;
+  };
+  const active = [{ field: 'status', op: 'eq' as const, value: 'active' }];
+  await read('problems', 'diagnosis', active, { field: 'onset_date', dir: 'desc' }); await read('medications', 'medication', active, { field: 'name', dir: 'asc' }); await read('allergies', 'allergy', active, { field: 'allergen', dir: 'asc' });
+  await read('results', 'lab_result', [], { field: 'collected_on', dir: 'desc' }, 10);
+  const plans = ctx.can('care_plan.view') ? (await listRecords(ctx, 'care_plan', { filters: [own, ...active], pageSize: 20 }).catch(ifMissing({ records: [] as RecordRow[] }))).records.map((r) => r.id) : [];
+  if (plans.length) await read('goals', 'care_plan_goal', [{ field: 'care_plan_id', op: 'in', value: plans }, { field: 'status', op: 'in', value: ['not_started', 'in_progress', 'on_hold', 'partly_met'] }], { field: 'position', dir: 'asc' }); else { parts.goals = []; parts.goal_list = ''; }
+  return { parts, held };
+}
+const LIST_KEY: Record<string, string> = { problems: 'problem_list', medications: 'medication_list', allergies: 'allergy_list', goals: 'goal_list', results: 'result_list' };
+
 /** `date` is the day the document is dated, when that is not today (a form finished after it was drafted). */
-export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string }
+export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string; /** The language the text is written in, as its template names it. */ language?: string | null }
 
 const ADDRESS_KEYS = ['street', 'unit', 'city', 'state', 'zip', 'location_notes'];
 /** A referral keeps its own copy of the person's contact details, and a visit's location may be their home. */
@@ -113,7 +150,7 @@ async function withholdProgram(ctx: Ctx, data: Record<string, unknown>, object: 
 const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
 
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
-  const lists = await picklistLabels(ctx);
+  const lists = await picklistLabels(ctx, subject.language);
   const today = subject.date ?? todayIn(ctx.agency.timezone);
   const address = ctx.agency.address ?? {};
   // The system has no membership: a document it starts for a member carries no staff phone number.
@@ -154,6 +191,7 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
       // The plan in force on the document's date, not simply the first in billing order.
       const current = ctx.can('coverage.view') ? await resolveCoverage(ctx, memberId, today) : null;
       member.coverage = (current ? await load(ctx, 'coverage', String(current.id), lists) : null) ?? {};
+      const chart = await chartFor(ctx, memberId, lists); Object.assign(member, chart.parts); if (Object.keys(chart.held).length) data._held = { ...(data._held as Record<string, string> | undefined), ...chart.held };
       data.member = member;
     }
     await withhold(ctx, data, memberId, subject.object);
@@ -187,9 +225,15 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
     groups.push({ key, label, list, fields: [...extra, ...pathsFor(prefix, resolved.fields.filter((f) => !f.sensitive))] });
   };
   await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.address', label: 'Full address', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);
+  if (ctx.can('member.view')) groups.push({ key: 'member.chart', label: 'Member’s chart', fields: ([['diagnosis', 'problem_list', 'Active problems'], ['medication', 'medication_list', 'Medications'], ['allergy', 'allergy_list', 'Allergies'], ['care_plan_goal', 'goal_list', 'Care plan goals'], ['lab_result', 'result_list', 'Last 10 results']] as const).filter(([o]) => ctx.can(`${o}.view`)).map(([, key, label]) => ({ path: `member.${key}`, label, type: 'textarea' })) });
   await add('member.contacts', 'member_contact', 'Member’s family and helpers (a list)', '', true);
   await add('member.coverage', 'coverage', 'Member’s main coverage', 'member.coverage.');
   await add('member.coverages', 'coverage', 'All of the member’s coverage (a list)', '', true);
+  await add('member.problems', 'diagnosis', 'Active problems (a list)', '', true);
+  await add('member.medications', 'medication', 'Medications (a list)', '', true);
+  await add('member.allergies', 'allergy', 'Allergies (a list)', '', true);
+  await add('member.goals', 'care_plan_goal', 'Care plan goals (a list)', '', true);
+  await add('member.results', 'lab_result', 'Last 10 results (a list)', '', true);
   await add('episode', 'episode', 'Episode', 'episode.');
   await add('episode.authorizations', 'authorization', 'Episode’s authorizations (a list)', '', true);
   if (object && !['member', 'episode'].includes(object) && getObject(object)) await add(object, object, `This ${getObject(object)!.label.toLowerCase()}`, `${object}.`);

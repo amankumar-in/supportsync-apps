@@ -13,7 +13,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Facts, MoreActions, Side } from '../../../ui/Page';
 import { act } from '../../cards/data';
-import { errorText } from '../api';
+import { errorText, type ChartView } from '../api';
 import { LoadError, PickTag } from '../shared';
 
 export type EntryKind = 'medication' | 'diagnosis' | 'allergy';
@@ -64,19 +64,32 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
       <Form form={form} layout="vertical" initialValues={{ stopped_on: agencyToday() }} onFinish={(v) => void save(v)}>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select showSearch={searchBox(options.length)} options={options} /></Form.Item>
         <Form.Item name="stopped_on" label="Stop date" rules={[{ required: true, message: 'Stop date is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="comment" label="Comment" rules={reason === 'other' ? [{ required: true, whitespace: true, message: 'Say what the reason was.' }] : []}><Input.TextArea rows={2} maxLength={400} /></Form.Item>
+        <Form.Item name="comment" label="Comment" rules={reason === 'other' ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={2} maxLength={400} /></Form.Item>
       </Form>
     </Modal>
   );
 }
 
 /** Nothing to list is a statement too: who said so, by whom it was recorded and when. */
-export function NoneDialog({ kind, memberId, onClose, onDone }: { kind: 'medications' | 'allergies'; memberId: string; onClose: () => void; onDone: () => void }) {
-  const { picklist } = useMeta(); const { message } = App.useApp(); const [source, setSource] = useState('member'); const [busy, setBusy] = useState(false); const meds = kind === 'medications';
-  const save = async () => { setBusy(true); try { await act(meds ? 'record_no_medications' : 'record_no_known_allergies', { member_id: memberId, source }); void message.success('Recorded'); onDone(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+/** An empty part of the record says whether somebody asked: "None reported" with the name and the day, or "Not asked". */
+export type AskedPart = 'problems' | 'labs' | 'immunizations' | 'procedure' | 'family' | 'social' | 'stays';
+export function EmptyPart({ part, none, memberId, may, onChanged }: { part: AskedPart; none: ChartView['none']; memberId: string; may: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false); const said = none[part];
   return (
-    <Modal open title={meds ? 'Record no medications' : 'Record no known allergies'} okText="Record" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
-      <p>{meds ? 'The record will say that the member takes no medication, prescribed or bought, with your name and today’s date.' : 'The record will say that the member has no known allergies, with your name and today’s date.'}</p>
+    <>
+      <p className="hr-said">{said ? <><b>None reported</b><span>Recorded by {said.by}, {formatDate(said.on)}</span></> : <b>Not asked</b>}{may && <Button type="link" size="small" onClick={() => setOpen(true)}>{said ? 'Ask again' : 'Record none'}</Button>}</p>
+      {open && <NoneDialog kind={part} memberId={memberId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onChanged(); }} />}
+    </>
+  );
+}
+const PART_WORDS: Record<AskedPart, string> = { problems: 'problems', labs: 'lab results', immunizations: 'immunizations', procedure: 'surgeries or procedures', family: 'family history', social: 'social history', stays: 'hospital stays' };
+
+export function NoneDialog({ kind, memberId, onClose, onDone }: { kind: 'medications' | 'allergies' | AskedPart; memberId: string; onClose: () => void; onDone: () => void }) {
+  const { picklist } = useMeta(); const { message } = App.useApp(); const [source, setSource] = useState('member'); const [busy, setBusy] = useState(false); const meds = kind === 'medications'; const part = meds || kind === 'allergies' ? null : kind;
+  const save = async () => { setBusy(true); try { await (part ? act('record_none_reported', { member_id: memberId, section: part, source }) : act(meds ? 'record_no_medications' : 'record_no_known_allergies', { member_id: memberId, source })); void message.success('Recorded'); onDone(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+  return (
+    <Modal open title={part ? `Record no ${PART_WORDS[part]}` : meds ? 'Record no medications' : 'Record no known allergies'} okText="Record" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
+      <p>{part ? `The record will say that ${PART_WORDS[part]} were asked about and none were reported, with your name and today’s date.` : meds ? 'The record will say that the member takes no medication, prescribed or bought, with your name and today’s date.' : 'The record will say that the member has no known allergies, with your name and today’s date.'}</p>
       <label htmlFor="hr-source">Source of information</label><Select id="hr-source" className="ss-full" value={source} onChange={setSource} options={(picklist('med_source')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
     </Modal>
   );
@@ -93,7 +106,7 @@ function Education({ kind, id, onClose }: { kind: 'medication' | 'diagnosis'; id
   );
   return (
     <Modal open title={given ? 'Record material given' : 'Education material'} onCancel={given ? () => setGiven(null) : onClose} footer={given ? undefined : null} okText="Record" onOk={() => void save()} destroyOnHidden>
-      {given ? <><p><b>{given.title}</b>, {word(given.language)}</p><Radio.Group value={how} onChange={(e) => setHow(e.target.value)} options={[{ value: 'printed', label: 'Given on paper' }, { value: 'shown', label: 'Gone through together' }, { value: 'sent', label: 'Sent to the member' }]} /></>
+      {given ? <><p><b>{given.title}</b>, {word(given.language)}</p><Radio.Group value={how} onChange={(e) => setHow(e.target.value)} options={[{ value: 'printed', label: 'Given on paper' }, { value: 'shown', label: 'Reviewed together' }, { value: 'sent', label: 'Sent to the member' }]} /></>
         : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : !d ? <Skeleton active /> : (
           <>
             <p>The member reads {word(d.language)}.{!d.own.some((m) => m.theirs) && !d.library.some((m) => m.theirs) && ' There is no reviewed material in that language.'}</p>

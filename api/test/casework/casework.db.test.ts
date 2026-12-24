@@ -36,7 +36,7 @@ describe.skipIf(!url)('case engine', () => {
 
   it('moves the episode and member along as the work happens', async () => {
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
-    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'CenCal Health', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Delgado', date_of_birth: '1980-02-02' }, { system: true });
     expect(member.status).toBe('prospect');
     const referral = await engine.createRecord(admin, 'referral', {
@@ -226,11 +226,11 @@ describe.skipIf(!url)('case engine', () => {
     const first = await logContact(admin, m.id, { method: 'phone', outcome: 'no_answer' });
     await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [admin.agency.id, admin.user.id]);
     expect(await get('outreach_attempt', String(first.attempt.id))).toMatchObject({ staff_classification: 'clinical' });
-    await expect(engine.updateRecord(admin, 'outreach_attempt', String(first.attempt.id), { outcome: 'reached' })).rejects.toThrow(/not changed/);
+    await expect(engine.updateRecord(admin, 'outreach_attempt', String(first.attempt.id), { outcome: 'reached' })).rejects.toThrow(/You can’t edit a logged attempt/);
     const fixed = await logContact(admin, m.id, { method: 'phone', outcome: 'left_message', correctsId: String(first.attempt.id), consentException: 'ZZTEST the member asked us to' });
     expect(await get('outreach_attempt', String(fixed.attempt.id))).toMatchObject({ corrects_id: String(first.attempt.id) });
     // Before the minimum, a proposal needs the reason for not waiting.
-    await expect(proposeUnableToReach(admin, m.id, 'Number is gone')).rejects.toThrow(/say why it cannot wait/);
+    await expect(proposeUnableToReach(admin, m.id, 'Number is gone')).rejects.toThrow(/explain why it can’t wait/);
     const todo = await db.query<{ id: string }>(`insert into portal_todo (agency_id, member_id, episode_id, kind, title, created_by, created_by_name, created_at, updated_at) values ($1, $2, $3, 'other', 'ZZTEST to-do', 'zztest', 'ZZTEST', $4, $4) returning id`, [admin.agency.id, m.id, e.id, clock.now()]);
     await logContact(admin, m.id, { method: 'in_person', placeOfService: '12', outcome: 'declined', comment: 'ZZTEST not now', wantsOtherPrograms: true });
     await expect.poll(async () => (await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [todo[0]!.id]))[0]!.status).toBe('cancelled');
@@ -288,6 +288,9 @@ describe.skipIf(!url)('case engine', () => {
       await engine.updateRecord(admin, 'authorization', auth.id, { decision_on: '2027-03-31' }, { system: true });
       expect(await get('episode', episodeId)).toMatchObject({ assessment_due: '2027-04-30', care_plan_due: '2027-05-30' });
       expect(await why()).toBeUndefined();
+      // A renewal asks for the care plan again, by the same clock from its own decision (PROG-077).
+      const again = await engine.createRecord(admin, 'authorization', { member_id: member.id, program_id: (await get('episode', episodeId)).program_id, payer_id: (await get('episode', episodeId)).payer_id, episode_id: episodeId, type: 'reauthorization', status: 'approved', decision_on: '2027-04-20', start_date: '2027-05-01', end_date: '2027-10-31' }, { system: true });
+      expect(await db.query(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where source_key = $1`, [`authorization:${again.id}:care-plan`])).toEqual([{ due: '2027-06-19' }]);
       // The plan corrected its decision date: both deadlines follow.
       await engine.updateRecord(admin, 'authorization', auth.id, { decision_on: '2027-03-29' }, { system: true });
       expect(await get('episode', episodeId)).toMatchObject({ assessment_due: '2027-04-28', care_plan_due: '2027-05-28' });

@@ -69,7 +69,7 @@ export function SendToCareTeam({ organizationId, organizationName, contactId, co
       <Button icon={<Icon name="send" />} onClick={() => setOpen(true)}>Send to care team</Button>
       <Modal open={open} width={480} title="Send to care team" onCancel={() => setOpen(false)} okText="Send" okButtonProps={{ loading: busy }} onOk={() => void send()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} initialValues={{ contact_id: contactId }}>
-          <Form.Item name="contact_id" label="Asked by"><LookupInput object="contact" initialLabel={contactName} placeholder={`Contact at ${organizationName}`} filters={[{ field: 'organization_id', op: 'eq', value: organizationId }]} /></Form.Item>
+          <Form.Item name="contact_id" label="Requested by"><LookupInput object="contact" initialLabel={contactName} placeholder={`Contact at ${organizationName}`} filters={[{ field: 'organization_id', op: 'eq', value: organizationId }]} /></Form.Item>
           <Form.Item name="referral_number" label="Referral number"><Input maxLength={30} /></Form.Item>
           <Form.Item name="question" label="Question" extra="Leave out member details" rules={[{ required: true, whitespace: true, message: 'Question is required.' }, { min: 3, message: 'Write a longer question.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>
         </Form>

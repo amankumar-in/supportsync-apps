@@ -68,7 +68,7 @@ describe.skipIf(!url)('a member’s money', () => {
     await expect(t.act(t.ctx, 'record_member_refund', { member_refund_id: r.id, method: 'cash', sent_on: today, proof: 'ZZTEST twice' })).rejects.toThrow('already recorded');
     // Returned and withdrawn refunds are credit again. A receipt whose credit went back cannot be voided as if it were still there.
     const back = await t.act(t.ctx, 'request_member_refund', { member_id: m.id, amount: 10, method: 'check', reason: 'ZZTEST the rest' }); await expect(t.act(boss, 'decide_member_refund', { member_refund_id: back.id, approve: false })).rejects.toThrow('Reason is required'); await t.act(boss, 'decide_member_refund', { member_refund_id: back.id, approve: false, note: 'ZZTEST keep it' }); expect((await account(m.id)).unapplied_credit).toBe(10);
-    const [receipt] = (await mb.listReceipts(t.ctx, { memberId: m.id })).receipts; await expect(mb.voidReceipt(t.ctx, (receipt as unknown as { id: string }).id, 'ZZTEST')).rejects.toThrow('already used'); expect((await account(m.id)).unapplied_credit).toBe(10);
+    const [receipt] = (await mb.listReceipts(t.ctx, { memberId: m.id })).receipts; await expect(mb.voidReceipt(t.ctx, (receipt as unknown as { id: string }).id, 'ZZTEST')).rejects.toThrow('has been used'); expect((await account(m.id)).unapplied_credit).toBe(10);
     // A copay that the plan paid after all: off the charge and into credit, no more than was paid.
     await expect(mb.detachPayment(t.ctx, line.id, 51, 'ZZTEST')).rejects.toThrow('$50.00'); expect((await mb.detachPayment(t.ctx, line.id, 15, 'ZZTEST the plan paid')).credit).toBe(25);
     expect((await t.act(t.ctx, 'list_member_refunds', { member_id: m.id })).refunds.map((x: any) => x.status).sort()).toEqual(['returned', 'sent']);
@@ -139,6 +139,15 @@ describe.skipIf(!url)('a member’s money', () => {
     await pay.addMethod(t.ctx, { memberId: m.id, consentHow: 'ZZTEST in person', consented: true }); const card = (await pay.memberPaymentSetup(t.ctx, m.id)).methods[0]!; await expect(pay.createPlan(t.ctx, { memberId: m.id, methodId: card.id, total: 95, installment: 40, frequency: 'monthly', startDate: today, consented: true })).rejects.toThrow();
     // The case or note decides as well when the charge names no program and a code of its own.
     const care = await ecm({ service_date: '2026-11-19', service_code: 'H0004', modifiers: null }); await t.sql(`update o_note set program_id = $2 where id = $1`, [care.note_id, t.program.id]); await no(() => mb.markSelfPay(t.ctx, care.id, { financialClass: 'self_pay', amount: 20, reason: 'ZZTEST' }));
+  });
+
+  it('never bills Medicare cost sharing to a Qualified Medicare Beneficiary (ELIG-144)', async () => {
+    const { m } = await person(); const medicare = await t.make('payer', { name: 'ZZTEST Medicare B', type: 'medicare_b', status: 'active' });
+    const ask = (date: string, payerId: string) => mb.whyNotMemberBillable(t.ctx, { memberId: m.id, date, payerId });
+    await t.make('coverage', { member_id: m.id, payer_id: medicare.id, member_number_text: 'ZQMB1', effective_date: '2026-01-01', qmb_from: '2026-10-01', qmb_to: '2026-10-31', rank: 2, status: 'active' });
+    expect((await ask('2026-10-15', medicare.id))?.message).toContain('Qualified Medicare Beneficiary');
+    expect((await ask('2026-11-15', medicare.id))?.message ?? '').not.toContain('Qualified');
+    expect((await ask('2026-10-15', t.payer2.id))?.message ?? '').not.toContain('Qualified');
   });
 
   it('closes a payment link once its balance is gone', async () => {

@@ -8,6 +8,8 @@ import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { errorText, shortWhen, type Thread } from './data';
+import { StartFormModal } from '../clinical/forms/StartForm';
+import { StartSigningButton } from '../documents/sign/StartSigning';
 
 const snoozeChoices = (): Array<{ label: string; at: Dayjs }> => {
   const now = dayjs();
@@ -115,27 +117,37 @@ export function TaskDialog({ open, onClose, thread, messageId, call, onDone }: {
 const ASKS = [{ value: 'upload', label: 'Send us a document' }, { value: 'answer', label: 'Answer a question' }, { value: 'confirm', label: 'Confirm something' }, { value: 'review', label: 'Read something' }];
 
 /** Something the member does on the member website, asked from the conversation where it came up. */
-export function MemberTodoDialog({ open, onClose, threadId, onDone }: { open: boolean; onClose: () => void; threadId: string; onDone: () => void }) {
+export function MemberTodoDialog({ open, onClose, threadId, member, onDone }: { open: boolean; onClose: () => void; threadId: string; member?: { id: string; name: string } | null; onDone: () => void }) {
+  // A form and a signature are made by their own screens, which open from here with the member filled in.
+  const { can } = useMeta(); const [next, setNext] = useState<'form' | 'sign' | null>(null);
+  const asks = [...ASKS, ...(member && can('forms.assign') ? [{ value: 'form', label: 'Fill in a form' }] : []), ...(member && can('signature_request.create') ? [{ value: 'sign', label: 'Sign a document' }] : [])];
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const kind = Form.useWatch('kind', form);
   useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ kind: 'upload' }); } }, [open, form]);
+  const own = kind === 'form' || kind === 'sign';
   const save = async (v: Record<string, unknown>) => {
+    if (v.kind === 'form' || v.kind === 'sign') { setNext(v.kind); onClose(); return; }
     setBusy(true);
     try { await api(`/api/messaging/threads/${threadId}/member-todo`, { json: v }); message.success('Added to the member’s to-dos'); onDone(); onClose(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal title="Ask the member to do something" open={open} onCancel={onClose} okText="Add to their to-dos" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+    <>
+    <Modal title="Ask the member to do something" open={open} onCancel={onClose} okText={kind === 'form' ? 'Choose the form' : kind === 'sign' ? 'Choose the document' : 'Add to their to-dos'} confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
-        <Form.Item name="kind" label="What they do" rules={[{ required: true }]}><Select options={ASKS} /></Form.Item>
-        <Form.Item name="title" label="Title the member sees" rules={[{ required: true, message: 'Title the member sees is required.' }]}><Input maxLength={160} /></Form.Item>
+        <Form.Item name="kind" label="Action" rules={[{ required: true }]}><Select options={asks} /></Form.Item>
+        {kind === 'form' && <p>Choose the form, then press “Send to member” on it.</p>}
+        {!own && <><Form.Item name="title" label="Title the member sees" rules={[{ required: true, message: 'Title the member sees is required.' }]}><Input maxLength={160} /></Form.Item>
         {kind === 'answer' || kind === 'confirm' ? <Form.Item name="question" label="Question" rules={[{ required: true, message: 'Question is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : null}
-        {kind === 'review' ? <Form.Item name="detail" label="What they read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
-        <Form.Item name="due_on" label="Due"><DateInput /></Form.Item>
+        {kind === 'review' ? <Form.Item name="detail" label="Document to read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
+        <Form.Item name="due_on" label="Due"><DateInput /></Form.Item></>}
       </Form>
     </Modal>
+    {member && next === 'form' && <StartFormModal open memberId={member.id} memberName={member.name} onClose={() => setNext(null)} />}
+    {member && <StartSigningButton memberId={member.id} shown={{ open: next === 'sign', onClose: () => setNext(null) }} />}
+    </>
   );
 }
 
@@ -159,7 +171,7 @@ export function DiscussDialog({ open, onClose, member, onDone }: { open: boolean
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="memberId" label="About the member">{member ? <Select disabled options={[{ value: member.id, label: member.name }]} /> : <RecordSelect object="member" label="Member" placeholder="Search members" />}</Form.Item>
         <Form.Item name="topic" label="Topic" rules={[{ required: true, message: 'Topic is required.' }]}><Input maxLength={200} /></Form.Item>
-        <Form.Item name="with" label="With" rules={[{ required: true, type: 'array', min: 1, message: 'With is required.' }]}><UserInput multiple /></Form.Item>
+        <Form.Item name="with" label="With" rules={[{ required: true, type: 'array', min: 1, message: 'Colleague is required.' }]}><UserInput multiple /></Form.Item>
         <Form.Item name="note" label="Note" rules={[{ required: true, whitespace: true, message: 'Note is required.' }]}><Input.TextArea maxLength={10000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
       </Form>
     </Modal>

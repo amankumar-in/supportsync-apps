@@ -10,7 +10,7 @@ import { UserInput } from '../../platform/FieldInput';
 interface Item { id: string; label: string; heading: boolean; sub: boolean; tick: { byName: string; at: string; note?: string | null } | null }
 interface Table { table: string; title: string; rule: string; result: 'meets' | 'not_ascertained' | 'needs_review' | 'does_not_meet'; decision: { byName: string; at: string; reason: string } | null; items: Item[] }
 interface Checklist {
-  version: string; age: number | null; dateUsed: string; ageGroup: 'adult' | 'child' | null; locked: { byName: string; at: string } | null; may: boolean; tables: Table[];
+  version: string; notLoaded: string[]; age: number | null; dateUsed: string; ageGroup: 'adult' | 'child' | null; locked: { byName: string; at: string } | null; may: boolean; tables: Table[];
   otherPrograms: Array<{ id: string; label: string; answer: 'yes' | 'no' | 'unsure' | null }>; reviews: number;
 }
 const RESULT = { meets: ['green', 'Meets'], not_ascertained: ['default', 'Not ascertained'], needs_review: ['gold', 'Needs review'], does_not_meet: ['default', 'Does not meet'] } as const;
@@ -35,7 +35,7 @@ export function Criteria({ referralId, editable }: { referralId: string; editabl
       <Typography.Title level={5}>Eligibility checklist</Typography.Title>
       {d.age === null
         ? <p className="ri-muted">Record the date of birth to open the checklist. It decides which tables apply.</p>
-        : <p className="ri-small ri-muted">{d.ageGroup === 'adult' ? 'Adult' : 'Child and youth'} tables: age {d.age} on {formatDate(d.dateUsed)}. {d.version}. A blank box means not ascertained, not no.{d.locked ? ` Locked by ${d.locked.byName}, ${formatDateTime(d.locked.at)}.` : ''}</p>}
+        : <p className="ri-small ri-muted">{d.ageGroup === 'adult' ? 'Adult' : 'Child and youth'} tables: age {d.age} on {formatDate(d.dateUsed)}. {d.version}.{d.notLoaded.length > 0 && ` Not loaded yet: ${d.notLoaded.join(', ')}.`} A blank box means not ascertained, not no.{d.locked ? ` Locked by ${d.locked.byName}, ${formatDateTime(d.locked.at)}.` : ''}</p>}
       {d.age !== null && <Collapse ghost className="ri-history" activeKey={open} onChange={(k) => setOpen(k as string[])} items={d.tables.map((t) => ({
         key: t.table,
         label: <span className="ri-accept-line">{t.title}<Tag color={RESULT[t.result][0]} variant="outlined">{RESULT[t.result][1]}</Tag></span>,
@@ -66,7 +66,7 @@ export function Criteria({ referralId, editable }: { referralId: string; editabl
       </div>
       {editable && (
         <div className="ri-accept-line ri-crit-foot">
-          {d.may && !d.locked && d.age !== null && <Button size="small" onClick={() => void modal.confirm({ title: 'Lock the checklist?', content: 'Your name and the time are recorded. It is changed only by starting a new review.', okText: 'Lock', onOk: () => run('lock_referral_checklist', {}, 'Checklist locked') })}>Lock checklist</Button>}
+          {d.may && !d.locked && d.age !== null && <Button size="small" onClick={() => void modal.confirm({ title: 'Lock the checklist?', content: 'Your name and the time are recorded. To change it, start a new review.', okText: 'Lock', onOk: () => run('lock_referral_checklist', {}, 'Checklist locked') })}>Lock checklist</Button>}
           {d.may && d.locked && <Button size="small" onClick={() => void run('start_referral_review', {}, 'New review started')}>Start a new review</Button>}
           <Button size="small" onClick={() => setReviewer(null)}>Ask for a second review</Button>
         </div>

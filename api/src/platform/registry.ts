@@ -3,6 +3,11 @@ import type { FieldDef, ObjectDef, PicklistOption } from './types.js';
 const objects = new Map<string, ObjectDef>();
 const picklists = new Map<string, { label: string; options: PicklistOption[]; locked?: boolean }>();
 
+/** A worked-out field is read where the record's row is called `t`. A table of its own under that name would be read instead of the record,
+ *  and the field would be empty without any error. */
+const TAKES_T = /(\b(from|join)\s+(lateral\s+)?[a-z_][a-z0-9_."]*|\))\s+(as\s+)?t\b(?![.\w])/i;
+export const takesRecordName = (sql: string): boolean => TAKES_T.test(sql);
+
 export function defineObject(def: ObjectDef): ObjectDef {
   if (objects.has(def.key)) throw new Error(`Record type ${def.key} is defined twice`);
   if (!/^[a-z][a-z0-9_]*$/.test(def.key)) throw new Error(`Bad record type key ${def.key}`);
@@ -11,6 +16,7 @@ export function defineObject(def: ObjectDef): ObjectDef {
     if (!/^[a-z][a-z0-9_]*$/.test(field.key)) throw new Error(`Bad field key ${def.key}.${field.key}`);
     if (keys.has(field.key)) throw new Error(`Field ${def.key}.${field.key} is defined twice`);
     keys.add(field.key);
+    if (field.sql && takesRecordName(field.sql('t'))) throw new Error(`Field ${def.key}.${field.key} gives a table of its own the name t, which is the record itself`);
   }
   if (def.numberPrefix && !keys.has('number')) {
     def.fields.unshift({ key: 'number', label: `${def.label} number`, type: 'autonumber', readOnly: true, searchable: true });

@@ -13,8 +13,8 @@ const sources = files(src).map((path) => ({ path: relative(src, path).replace(/\
 
 describe('the ways around the agency rule, in the code', () => {
   const uses = (pattern: RegExp) => sources.filter((f) => pattern.test(f.text)).map((f) => f.path).sort();
-  it('works with the account that owns the tables only at start-up', () => {
-    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'platform/ddl.ts']);
+  it('works with the account that owns the tables only at start-up, and to delete a closed agency', () => {
+    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts']);
   });
   it('takes a connection of its own only for a lock', () => {
     // A question on a bare connection names no agency, so it would find nothing and say nothing.
@@ -23,7 +23,7 @@ describe('the ways around the agency rule, in the code', () => {
   });
   it('writes the number of a job’s lock in one place, once', async () => {
     const { LOCKS } = await import('../../src/db/locks.js'); expect(new Set(Object.values(LOCKS)).size).toBe(Object.keys(LOCKS).length);
-    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
+    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/platform-console/tenants/deletion.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
   });
   it('reads what belongs to a person or to SupportSync only by a named way, or in the console', async () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const closed = Object.entries(SHARED).filter(([, s]) => s[0] === 'ways').map(([name]) => name);
@@ -80,6 +80,12 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
       const [mine] = await scope.inAgency(B.id, () => db.query<{ n: number }>(`select count(*)::int as n from "${name}" where agency_id is distinct from $1${name === 'plan_form_blank' ? ' and agency_id is not null' : ''}`, [B.id])); expect(mine!.n, name).toBe(0);
       theirs += (await db.query<{ n: number }>(`select count(*)::int as n from "${name}" where agency_id = $1`, [A.id]))[0]!.n;
     }
+    // A publisher's blank form is kept once for everyone: an agency's own request writes it, and every agency reads it.
+    const { storeBlank } = await import('../../src/modules/planforms/blanks.js'); const { createHash } = await import('node:crypto');
+    const bytes = Buffer.from('%PDF-1.7 ZZTEST blank'); const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await scope.inAgency(B.id, () => storeBlank({ key: 'zztest' } as never, { id: 'zztest', sha256, title: 'ZZTEST form', number: '' } as never, bytes, 'ZZTEST'));
+    expect(await scope.inAgency(A.id, () => db.query(`select sha256 from plan_form_blank where form_set = 'zztest'`))).toEqual([{ sha256 }]);
+    await db.query(`delete from plan_form_blank where form_set = 'zztest'`);
     expect(theirs).toBeGreaterThan(50); expect((await scope.inAgency(B.id, () => db.query(`select id from agency`))).map((r) => r.id)).toEqual([B.id]);
   });
   it('refuses to add, change, move or delete a row of another agency', async () => {

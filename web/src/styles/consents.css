@@ -37,3 +37,10 @@
 .cn-waiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; }
 .cn-waiting + .cn-waiting { border-top: 1px solid var(--ant-color-border-secondary); }
 .cn-waiting-actions { display: flex; gap: 8px; }
+
+/* Who is asked for what: one line for each program, plan or county. */
+.cn-narrow { max-width: 40rem; }
+.cn-rules { display: grid; gap: var(--ss-8); }
+.cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; }
+.cn-rules > div > .ant-btn { margin-bottom: var(--ss-24); justify-self: start; }
+@media (max-width: 991px) { .cn-rules > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .cn-rules > div > .ant-btn { margin-bottom: var(--ss-8); } }

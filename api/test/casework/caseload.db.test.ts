@@ -52,6 +52,28 @@ describe.skipIf(!url)('caseload', () => {
     expect(await seen()).toBe(1);
   });
 
+  it('shows the next open task of a case, and no worked-out field takes the name of the record itself', async () => {
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST Tasks', type: 'chw' }, { system: true });
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Tasked' }, { system: true, incomplete: true });
+    const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, stage: 'enrolled', care_manager_id: admin.user.id }, { system: true, incomplete: true });
+    await engine.createRecord(admin, 'task', { subject: 'Call ZZTEST', member_id: member.id, episode_id: episode.id, status: 'open', due_date: '2027-03-12', assignee_id: admin.user.id }, { system: true, incomplete: true });
+    const [row] = (await engine.listRecords(admin, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: member.id }] })).records;
+    expect(row).toMatchObject({ next_task: 'Call ZZTEST' });
+    expect(String(row!.next_task_due)).toContain('2027');
+    // “Last contact” is one day wherever it is read: here an attempt that reached the member, with no signed note.
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, episode_id: episode.id, attempted_at: '2027-03-02T18:00:00Z', method: 'phone', outcome: 'reached' });
+    const { lastContact } = await import('../../src/modules/casework/next-step.js');
+    const listed = String((await engine.getRecord(admin, 'episode', episode.id)).last_contact).slice(0, 10);
+    expect(listed).toBe('2027-03-02');
+    expect(await lastContact(admin, await engine.getRecord(admin, 'episode', episode.id))).toBe(listed);
+    // Every worked-out field of every record type runs against its own table, under the name the engine gives the record.
+    const { allObjects, takesRecordName } = await import('../../src/platform/registry.js'); const { tableOf } = await import('../../src/platform/ddl.js');
+    for (const object of allObjects()) for (const field of object.fields.filter((f) => f.sql)) {
+      expect(takesRecordName(field.sql!('t')), `${object.key}.${field.key}`).toBe(false);
+      await db.query(`select ${field.sql!('t')} from ${tableOf(object)} t limit 1`);
+    }
+  });
+
   it('lists the backup’s cover only while the care manager is away, and works out the overdue days', async () => {
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Cover' }, { system: true, incomplete: true });

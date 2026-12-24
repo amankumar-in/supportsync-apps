@@ -18,9 +18,9 @@ defineAction({
     due_date: z.iso.date().nullable().optional().describe('Due date.'), assign_to: z.string().min(1, 'Assignee is required.').describe('owner for the person whose record it is, or one person’s user id.'), description: z.string().trim().max(2000).optional().describe('More for the person doing it.'),
   }),
   run: async (ctx, i) => {
-    const object = await objectFor(ctx, i.object); const link = taskLink(object.key); if (!link) throw badRequest(`Tasks cannot be about ${object.plural.toLowerCase()}.`);
+    const object = await objectFor(ctx, i.object); const link = taskLink(object.key); if (!link) throw badRequest(`You can’t create tasks for ${object.plural.toLowerCase()}.`);
     const staff = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((r) => r.user_id));
-    if (i.assign_to !== 'owner' && !staff.has(i.assign_to)) throw fieldError('assign_to', 'Choose a person in this agency.');
+    if (i.assign_to !== 'owner' && !staff.has(i.assign_to)) throw fieldError('assign_to', 'Choose a staff member.');
     // Read as this person: a record they may not open gets no task.
     const { records } = await listRecords(ctx, object.key, { filters: [{ field: 'id', op: 'in', value: i.ids }], pageSize: i.ids.length }); let fallback = 0;
     for (const r of records) {

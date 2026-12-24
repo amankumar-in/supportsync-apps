@@ -53,7 +53,7 @@ function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | f
     Boolean(stopped.data?.reason) && { tone: 'warn', title: 'No bulk email', why: `${stopped.data!.reason!.replace(/\.$/, '')} on ${formatDate(stopped.data!.at!)}.` },
     record.other_ecm === 'reported' && { tone: 'warn', title: 'May have another ECM provider', why: 'A supervisor reviews this before anyone does outreach.', action: reviews && <Button onClick={() => void reviewed()}>Mark reviewed</Button> },
     Boolean(late) && !record.do_not_contact && { tone: 'bad', title: 'First response is late', why: `It was due ${formatDateTime(record.response_due_at)}.` },
-    Boolean(record.details_removed_on) && { tone: 'info', title: 'Personal details removed', why: `Removed ${formatDate(record.details_removed_on)}, after the time closed leads are kept.` },
+    Boolean(record.details_removed_on) && { tone: 'info', title: 'Personal details removed', why: `Removed ${formatDate(record.details_removed_on)} at the end of the retention period` },
   ];
 }
 

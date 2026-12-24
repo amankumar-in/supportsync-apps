@@ -30,14 +30,14 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
 }
 
 /** Why a button is off while another window writes. */
-export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Somebody else'} is writing this now`;
+export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Someone else'} is editing this now`;
 
 /** That somebody else is writing, as one line of the page's one notice. Null while this window writes. */
 export function usePenSituation(pen: Pen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
-  const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Somebody else is writing this';
-  const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take });
-  return { tone: 'info', title: name, why: 'You can read along. New words appear as they are saved.', action: <Button size="small" disabled={false} loading={pen.taking} onClick={ask}>Take over</Button> };
+  const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Someone else is writing this';
+  const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. Saved answers are kept.`, okText: 'Take over', onOk: pen.take });
+  return { tone: 'info', title: name, why: self ? 'If you closed that window, this one can write within a minute, or at once with Take over.' : 'You can view it. New text appears as it’s saved.', action: <Button size="small" disabled={false} loading={pen.taking} onClick={ask}>Take over</Button> };
 }
 /** Shown over a draft that somebody else is writing, on a page without a notice of its own. */
 export function PenNotice({ pen, me }: { pen: Pen; me: string }) { const situation = usePenSituation(pen, me); return <Notice of={[situation]} />; }
@@ -48,8 +48,8 @@ export function useKeptWords() {
   return (words: string, onShow: () => void) => {
     if (!words.trim()) { onShow(); return; }
     modal.confirm({
-      title: 'Your last changes are not saved', width: 640, icon: null, okText: 'Copy and show the saved version', cancelText: 'Stay here',
-      content: <Input.TextArea readOnly value={words} autoSize={{ minRows: 4, maxRows: 14 }} aria-label="Your unsaved words" />,
+      title: 'Your last changes are not saved', width: 640, icon: null, okText: 'Copy my text and show the saved version', cancelText: 'Stay here',
+      content: <Input.TextArea readOnly value={words} autoSize={{ minRows: 4, maxRows: 14 }} aria-label="Your unsaved text" />,
       onOk: async () => { try { await navigator.clipboard.writeText(words); void message.success('Copied'); } catch { void message.error('Could not copy. Select the text and copy it yourself.'); throw new Error('not copied'); } onShow(); },
     });
   };

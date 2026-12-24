@@ -53,10 +53,10 @@ export function OrdersPage() {
       {tab !== 'unmatched' && <div className="md-bar"><Segmented aria-label="Whose orders" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All orders' }, { value: 'mine', label: 'My orders' }]} /><Input.Search allowClear className="md-find" placeholder="Test or number" aria-label="Search orders" onSearch={setFind} /></div>}
       {tab !== 'unmatched' ? <OrderTable rows={q.data?.rows ?? []} loading={q.isLoading} empty={TABS.find(([k]) => k === tab)![2]} />
         : unmatched.error ? <Nothing title="Unmatched results could not be loaded" action={<Button onClick={() => void unmatched.refetch()}>Try again</Button>}>{problem(unmatched.error, 'Check the connection and try again.')}</Nothing>
-          : <DataTable<Unmatched> rowKey="id" loading={unmatched.isLoading} dataSource={unmatched.data?.rows ?? []} opens={{ to: (r) => `/clinical/outside-records/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Name on the result', 'Why it waits']} locale={{ emptyText: 'No unmatched results' }} columns={[
+          : <DataTable<Unmatched> rowKey="id" loading={unmatched.isLoading} dataSource={unmatched.data?.rows ?? []} opens={{ to: (r) => `/clinical/outside-records/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Name on the result', 'Hold reason']} locale={{ emptyText: 'No unmatched results' }} columns={[
             { title: 'Results', render: (_, r) => <strong className="md-wrap">{[...r.tests, ...(r.restricted ? [`${r.restricted} restricted`] : [])].join(', ')}</strong> },
             { title: 'Name on the result', render: (_, r) => r.person_name ?? 'No name' },
-            { title: 'Why it waits', render: (_, r) => <MedStatus list="" tone="warn" value={!r.member ? 'Member not confirmed' : r.order_number ? `Order ${r.order_number} not filed` : 'No order number'} /> },
+            { title: 'Hold reason', render: (_, r) => <MedStatus list="" tone="warn" value={!r.member ? 'Member not confirmed' : r.order_number ? `Order ${r.order_number} not filed` : 'No order number'} /> },
             ...(unmatched.data?.rows.some((r) => r.member) ? [{ title: 'Member', render: (_: unknown, r: Unmatched) => r.member ?? '' }] : []),
             { title: 'From', dataIndex: 'sender' },
             { title: 'Received', render: (_, r) => formatDateTime(r.received_at) },

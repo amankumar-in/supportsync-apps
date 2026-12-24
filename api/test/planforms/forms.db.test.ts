@@ -159,10 +159,10 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   });
 
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
-    const who = await adultCase({ verified: false });
+    await people('Bill Biller', 'billing_specialist'); const who = await adultCase({ verified: false });
     const draft = await forms.start(intake, { formId: 'REF-ADULT', referralId: who.referral.id });
     const { id } = draft as { id: string };
-    const held = (await forms.view(intake, id)).holds as Array<{ id: string; code: string }>;
+    const held = (await forms.save(intake, id, {})).holds as Array<{ id: string; code: string }>;
     expect(held.map((h) => h.code)).toContain('unverified_plan');
     const [task] = await db.query<{ subject: string; type: string }>(`select subject, type from o_task where agency_id = $1 and source_key like 'form_hold_billing:%' and member_id = $2`, [intake.agency.id, who.member.id]);
     expect(task).toMatchObject({ type: 'follow_up' });
@@ -190,11 +190,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const tasks = await db.query<{ subject: string; source: string; assignee_id: string; description: string }>(`select subject, source, assignee_id, description from o_task where agency_id = $1 and source_key = $2`, [intake.agency.id, `form_hold:${id}:conflicting_facts`]);
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ source: 'Form hold', assignee_id: intake.user.id });
-    expect(tasks[0]!.description).toMatch(/Only this form is held/);
+    expect(tasks[0]!.description).toMatch(/Only this form is on hold/);
     // It cannot be cleared while the records still disagree, or without saying how it was resolved.
-    await expect(forms.clearHold(intake, held[0]!.id, 'Looked at it')).rejects.toThrow(/cause is still there/);
+    await expect(forms.clearHold(intake, held[0]!.id, 'Looked at it')).rejects.toThrow(/cause isn’t resolved/);
     await engine.updateRecord(intake, 'referral', clash.referral.id, { person_dob: clash.member.date_of_birth }, { system: true });
-    await expect(forms.clearHold(intake, held[0]!.id, '  ')).rejects.toThrow(/Say how the cause was resolved/);
+    await expect(forms.clearHold(intake, held[0]!.id, '  ')).rejects.toThrow(/Resolution is required/);
     // Correcting the record is not enough by itself: a person clears the hold.
     await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/This form is on hold.*clear the hold/);
     const cleared = await forms.clearHold(intake, held[0]!.id, 'The referral had the wrong year. Checked against the member’s ID and corrected the referral.');
@@ -338,6 +338,9 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const final = await forms.finalize(intake, id, { statement: true });
     await expect(forms.acknowledge(intake, id, { reference: 'X' })).rejects.toThrow(/was sent before/);
     await expect(forms.send(intake, id, { via: 'portal', sentAt: '2027-02-01T00:00:00Z' })).rejects.toThrow(/future/);
+    // What was finalized is looked at once more: a value that changed in the records stops the send until it is corrected (PROG-042).
+    const { member: who } = await forms.load(intake, id).then((l) => l.subject); const phone = who ? { o: 'member', id: String(who.id), k: 'first_name', was: who.first_name } : { o: 'referral', id: referral.id, k: 'person_first_name', was: (await engine.getRecord(intake, 'referral', referral.id, { system: true })).person_first_name };
+    await engine.updateRecord(intake, phone.o, phone.id, { [phone.k]: 'Zzchanged' }, { system: true }); await expect(forms.send(intake, id, { via: 'portal' })).rejects.toThrow(/records changed after this form was finalized/); await engine.updateRecord(intake, phone.o, phone.id, { [phone.k]: phone.was }, { system: true });
     const sent = await forms.send(intake, id, { via: 'portal', reference: 'Upload 4411' });
     expect(sent).toMatchObject({ status: 'sent', sent: { by: 'Ida Intake', via: 'portal', reference: 'Upload 4411', acknowledgeBy: expect.stringMatching(/^2027-01-17/), late: false } });
     await expect(forms.send(intake, id, { via: 'fax' })).rejects.toThrow(/already recorded as sent/);
@@ -351,7 +354,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(await flagged()).toBe(1);
 
     // A correction is a new version; the final copy it corrects keeps its fingerprint and stays current until replaced.
-    await expect(forms.correct(intake, id, ' ')).rejects.toThrow(/what is being corrected/);
+    await expect(forms.correct(intake, id, ' ')).rejects.toThrow(/Description of the correction/);
     const v2 = await forms.correct(intake, id, 'The referrer’s phone number was wrong.');
     expect((await forms.correct(intake, id, 'again')).id).toBe(v2.id);
     let second = await forms.view(intake, v2.id);
@@ -392,7 +395,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await pdf.readBack(draftCopy.bytes)).text[signature.name]).toBeUndefined();
 
     // The plan's form is the member's assessment, so a second person reviews it before it is signed.
-    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Send it for review first/);
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Submit it for review first/);
     // An assessment nobody has answered is not complete: the form says so page by page, and it cannot be sent.
     const blank = await forms.view(intake, id);
     const asked = blank.progress.reduce((n, p) => n + p.questions, 0);
@@ -438,14 +441,14 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.decideReview(supervisor, id, 'approved')).review!.status).toBe('approved');
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Software never signs/);
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
-    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/That file is the unsigned copy/);
     const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
-    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signerCredential: 'RN', signedOn: '2027-01-11' });
     expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
     expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
   });
 
-  it('holds a form when the plan has posted a different edition than the one mapped', async () => {
+  it('holds a form when the plan has posted a new edition than the one mapped', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'zztest-blanks-'));
     await copyFile(path.join(blanks, 'FORM-B.pdf'), path.join(dir, 'FORM-B.pdf'));
     await writeFile(path.join(dir, 'FORM-B.pdf'), Buffer.concat([await readFile(path.join(blanks, 'FORM-B.pdf')), Buffer.from('\n% a later edition\n')]));
@@ -455,7 +458,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     blankStore.forgetBlanks();
     await db.query(`delete from plan_form_blank where form_id = 'FORM-B'`);
     try {
-      await expect(forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).rejects.toThrow(/posted a different edition/);
+      await expect(forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).rejects.toThrow(/posted a new edition/);
       expect((await forms.options(intake, { referralId: referral.id })).forms.find((f) => f.id === 'FORM-B')!.edition).toBe('changed');
     } finally {
       process.env.PLANFORM_BLANK_DIR = kept;
@@ -543,7 +546,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await forms.save(intake, id, { checks: Object.fromEntries([pick('GENETIC', false)]) });
     await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/choice about text and phone contact/);
     await forms.save(intake, id, { checks: { [set.choices!.contact!.control]: set.choices!.contact!.yes!, [set.choices!.contactHow!.control]: 'Text only' } });
-    await expect(forms.finalize(intake, id, { ...sign, consent: undefined })).rejects.toThrow(/when the form was signed and who signed/);
+    await expect(forms.finalize(intake, id, { ...sign, consent: undefined })).rejects.toThrow(/Signer name and date signed are required/);
     v = await forms.finalize(intake, id, sign);
     expect(v.status).toBe('finalized');
     const [consent] = await db.query<{ type: string; status: string; choices: Record<string, string>; contact_choice: string; method: string; signed_on: string; document_id: string; form_number: string; determined_by: string }>(
@@ -571,7 +574,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
     await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W7654321', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
     const id = (await forms.start(intake, { formId: 'FORM-D-EN', episodeId: episode.id })).id;
-    await expect(forms.bringInCarePlan(intake, id)).rejects.toThrow(/no care plan to bring in yet/);
+    await expect(forms.bringInCarePlan(intake, id)).rejects.toThrow(/no care plan to import/);
     const plan = await engine.createRecord(intake, 'care_plan', { member_id: member.id, episode_id: episode.id, title: 'Fictional plan' }, { system: true, skipHooks: true });
     const goal = (domain: string, text: string, extra: Record<string, unknown> = {}) => engine.createRecord(intake, 'care_plan_goal', { care_plan_id: plan.id, member_id: member.id, domain, goal: text, ...extra }, { system: true, skipHooks: true });
     const g1 = await goal('physical_developmental', 'See the primary care doctor every three months', { status: 'in_progress', target_date: '2027-04-15' });
@@ -608,10 +611,10 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const id = (await forms.start(intake, { formId: 'FORM-E', episodeId: episode.id })).id; const form = maps.formDef('cencal_ecm', 'FORM-E')!; const box = (title: string) => form.controls.find((c) => c.one && c.title === title)!.name; const ticked = (v: View) => v.controls.filter((c) => c.one && c.checked).map((c) => c.label);
     expect(ticked(await forms.save(intake, id, { checks: { [box('Deceased')]: 'Yes' } }))).toEqual(['Deceased']); expect(ticked(await forms.save(intake, id, { checks: { [box('Incarcerated')]: 'Yes' } }))).toEqual(['Incarcerated']);
     const death = form.controls.find((c) => /date of death/.test(c.title ?? ''))!.name; const at = (v: View) => v.controls.find((c) => c.name === death)!; expect(at(await forms.save(intake, id, { text: { [death]: '1/9/27' } })).text).toBe('01/09/2027');
-    expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/not come yet/);
+    expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/isn’t in the future/);
     // The assistant may write what happened, never who represents the member or what was covered (FORM-129).
     const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const named = (t: RegExp) => form.controls.find((c) => c.type === 'text' && t.test(c.title ?? ''))!.name; const bot = (text: Record<string, string>) => asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => forms.save(intake, id, { text }));
-    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person may fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).controls.some((c) => c.text === 'ZZTEST a call from the family')).toBe(true);
+    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person can fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).suggestions.map((x) => [x.value, x.from])).toEqual([['ZZTEST a call from the family', 'the assistant']]);
     const odd = await forms.save(intake, id, { text: { [death]: 'last week' } }); expect(at(odd).text).toBe('last week'); expect(odd.todo.find((t) => t.control === death)?.message).toMatch(/not a date/);
   });
   it('gives the plan’s ECM forms to ECM after a release from custody, and not to care before the release', async () => {
@@ -649,7 +652,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The product's own comprehensive assessment is not a second copy for this member, found by episode or by member.
     await clinicalForms.listForms(manager);
     await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).rejects.toThrow(/CenCal Health has its own assessment form/);
-    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id })).rejects.toThrow(/asked once/);
+    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id })).rejects.toThrow(/aren’t asked twice/);
     // A screening tool is not the assessment and still starts.
     expect((await clinicalForms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy();
     // The care plan waits for the plan's form, final.
@@ -663,7 +666,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
-    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signerCredential: 'RN', signedOn: '2027-01-11' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
     // Final: the assessment is no longer among what the plan still needs.
     const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);

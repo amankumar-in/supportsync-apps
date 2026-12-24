@@ -1,5 +1,5 @@
 // One interface for everything that carries a message out of SupportSync. Texts go through Twilio,
-// email through Resend. Without keys the simulator stands in: nothing leaves this computer, the
+// email through ZeptoMail (Zoho). Without keys the simulator stands in: nothing leaves this computer, the
 // message is marked "simulated", and the screens say plainly that the channel is not connected.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../env.js';
@@ -13,7 +13,7 @@ export interface OutboundMessage {
 }
 export interface DeliveryResult { ok: boolean; providerId: string | null; status: 'sent' | 'delivered' | 'failed'; error: string | null; retry: boolean; simulated: boolean }
 export interface DeliveryAdapter {
-  key: 'twilio' | 'resend' | 'simulator';
+  key: 'twilio' | 'zeptomail' | 'simulator';
   label: string;
   channel: 'sms' | 'email';
   /** True only when real messages can leave. */
@@ -24,20 +24,20 @@ export interface DeliveryAdapter {
 
 const twilio = () => ({ sid: process.env.TWILIO_ACCOUNT_SID?.trim() || null, token: process.env.TWILIO_AUTH_TOKEN?.trim() || null, from: process.env.TWILIO_FROM?.trim() || null });
 export const twilioConfigured = () => { const t = twilio(); return Boolean(t.sid && t.token && t.from); };
-export const resendConfigured = () => Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
+export const zeptoConfigured = () => Boolean(env.ZEPTOMAIL_TOKEN && env.ZEPTOMAIL_API_URL && env.MAIL_FROM);
 
 const failure = (error: string, retry: boolean): DeliveryResult => ({ ok: false, providerId: null, status: 'failed', error, retry, simulated: false });
 
 /** Plain-language reason for the Twilio error codes staff are most likely to meet. */
 export function twilioErrorText(code: number | string | null | undefined, fallback?: string | null): string {
   switch (Number(code)) {
-    case 21211: case 21614: return 'This is not a mobile number that can get texts.';
+    case 21211: case 21614: return 'This number can’t receive texts. Enter a mobile number.';
     case 21610: return 'This number opted out of texts with the carrier (replied STOP).';
     case 21408: return 'Texting to this region is not turned on for the agency’s number.';
     case 30003: return 'The phone is switched off or out of reach.';
     case 30004: return 'The phone blocked the message.';
     case 30005: return 'The number is no longer in service.';
-    case 30006: return 'This is a landline or cannot be reached by text.';
+    case 30006: return 'This is a landline or can’t receive texts.';
     case 30007: return 'The carrier filtered the message.';
     case 30034: return 'The agency’s texting number is not registered with carriers yet.';
     default: return fallback?.trim() || 'The text could not be delivered.';
@@ -60,7 +60,7 @@ export const twilioAdapter: DeliveryAdapter = {
       });
     } catch { return failure('The texting service could not be reached.', true); }
     const data = (await response.json().catch(() => ({}))) as { sid?: string; status?: string; code?: number; message?: string };
-    if (!response.ok) return failure(twilioErrorText(data.code, response.status === 401 ? 'The texting account’s keys were refused.' : data.message), response.status >= 500 || response.status === 429);
+    if (!response.ok) return failure(twilioErrorText(data.code, response.status === 401 ? 'The texting service rejected the account keys.' : data.message), response.status >= 500 || response.status === 429);
     return { ok: true, providerId: data.sid ?? null, status: 'sent', error: null, retry: false, simulated: false };
   },
 };
@@ -71,26 +71,45 @@ export const namedSender = (name: string | null | undefined, from: string): stri
   return plain ? `"${plain}" <${address}>` : from;
 };
 
-export const resendAdapter: DeliveryAdapter = {
-  key: 'resend', label: 'Resend', channel: 'email', live: true,
+/** "Name <address>" or a bare address, as ZeptoMail wants it. */
+const person = (value: string) => { const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(value); return m ? { address: m[2]!.trim(), ...(m[1]!.trim() ? { name: m[1]!.trim() } : {}) } : { address: value.trim() }; };
+const inbox = (value: string) => ({ email_address: person(value) });
+const MAX_MAIL = 15 * 1024 * 1024;
+/** The send address differs by region and is copied from the agent's page: the whole address, or only its start. */
+export const zeptoUrl = () => { const url = env.ZEPTOMAIL_API_URL!.trim().replace(/\/+$/, ''); return /\/email$/.test(url) ? url : `${url.replace(/\/v1\.1$/, '')}/v1.1/email`; };
+const UNSURE = 'Unknown, check before sending again. The email service did not say whether it took the message.';
+
+export const zeptoAdapter: DeliveryAdapter = {
+  key: 'zeptomail', label: 'ZeptoMail', channel: 'email', live: true,
   get from() { return env.MAIL_FROM ?? null; },
   async send(message, fetchImpl = fetch) {
-    if (!env.RESEND_API_KEY || !env.MAIL_FROM) return failure('Email is not connected yet.', false);
+    if (!zeptoConfigured()) return failure('Email is not connected yet.', false);
+    const files = (message.attachments ?? []).map((a) => ({ name: a.filename, mime_type: a.content_type || 'application/octet-stream', content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64') }));
+    const sender = person(message.from || namedSender(message.fromName, env.MAIL_FROM!));
+    const body = JSON.stringify({
+      from: sender, to: [message.to, ...(message.moreTo ?? [])].map(inbox), subject: message.subject || '(no subject)', textbody: message.body, ...(message.html ? { htmlbody: message.html } : {}),
+      ...(message.cc?.length ? { cc: message.cc.map(inbox) } : {}), ...(message.bcc?.length ? { bcc: message.bcc.map(inbox) } : {}), ...(message.replyTo ? { reply_to: [person(message.replyTo)] } : {}),
+      ...(message.headers && Object.keys(message.headers).length ? { mime_headers: message.headers } : {}), ...(files.length ? { attachments: files } : {}),
+      client_reference: message.id, track_opens: false, track_clicks: false, // nothing watches what a member opens or follows
+    });
+    if (Buffer.byteLength(body) > MAX_MAIL) return failure('The email and its files are larger than 15 MB, the most the email service takes. Remove a file, or share it in a secure message.', false);
+    const token = env.ZEPTOMAIL_TOKEN!.trim().replace(/^zoho-enczapikey\s+/i, '');
     let response: Response;
     try {
-      response = await fetchImpl('https://api.resend.com/emails', {
-        method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': message.id },
-        body: JSON.stringify({
-          from: message.from || namedSender(message.fromName, env.MAIL_FROM), to: [message.to, ...(message.moreTo ?? [])], subject: message.subject ?? '', text: message.body, ...(message.html ? { html: message.html } : {}),
-          ...(message.cc?.length ? { cc: message.cc } : {}), ...(message.bcc?.length ? { bcc: message.bcc } : {}), ...(message.replyTo ? { reply_to: [message.replyTo] } : {}), ...(message.headers ? { headers: message.headers } : {}),
-          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-    } catch { return failure('The email service could not be reached.', true); }
-    const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!response.ok) return failure(response.status === 401 || response.status === 403 ? 'The email account’s key was refused.' : data.message?.trim() || 'The email could not be sent.', response.status >= 500 || response.status === 429);
-    return { ok: true, providerId: data.id ?? null, status: 'sent', error: null, retry: false, simulated: false };
+      response = await fetchImpl(zeptoUrl(), { method: 'POST', headers: { authorization: `Zoho-enczapikey ${token}`, 'content-type': 'application/json', accept: 'application/json' }, body, signal: AbortSignal.timeout(30_000) });
+    } catch (error) {
+      // Only a connection that was never made is safe to try again: the service takes no key against sending twice.
+      const code = (error as { cause?: { code?: string } }).cause?.code ?? '';
+      return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT/.test(code) ? failure('The email service could not be reached.', true) : failure(UNSURE, false);
+    }
+    type Answer = { request_id?: string; data?: { error_code?: string; message?: string }; error?: { code?: string; message?: string; details?: Array<{ code?: string; message?: string; target?: string }> } };
+    const data = (await response.json().catch(() => ({}))) as Answer;
+    if (response.ok) return { ok: true, providerId: data.request_id ?? message.id, status: 'sent', error: null, retry: false, simulated: false };
+    if (response.status === 429) return failure('The email service is busy. The message will be tried again.', true);
+    if (response.status === 401 || response.status === 403) return failure('The email account’s key was refused.', false);
+    if (response.status >= 500) return failure(UNSURE, false);
+    const said = data.error?.details?.map((d) => [d.message, d.target].filter(Boolean).join(': ')).filter(Boolean).join('; ') || data.error?.message || data.data?.message;
+    return failure(`The email service refused the message${said ? `: ${said}` : ''}.`.slice(0, 300), false);
   },
 };
 
@@ -109,7 +128,7 @@ export const simulators = { sms: simulator('sms'), email: simulator('email') };
 /** The carrier for a channel. Real sending needs keys; in production without keys nothing is sent at all. Anywhere else texts stay in the simulator, whatever keys are there: they can never reach a real phone. */
 export function adapterFor(channel: 'sms' | 'email'): DeliveryAdapter | null {
   if (channel === 'sms' && twilioConfigured() && env.NODE_ENV === 'production') return twilioAdapter;
-  if (channel === 'email' && resendConfigured()) return resendAdapter;
+  if (channel === 'email' && zeptoConfigured()) return zeptoAdapter;
   return env.NODE_ENV === 'production' ? null : simulators[channel];
 }
 
@@ -118,7 +137,7 @@ export function channelStatus(channel: 'sms' | 'email'): ChannelStatus {
   const adapter = adapterFor(channel);
   const missing = channel === 'sms'
     ? (['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM'] as const).filter((k) => !process.env[k]?.trim())
-    : [...(env.RESEND_API_KEY ? [] : ['RESEND_API_KEY']), ...(env.MAIL_FROM ? [] : ['MAIL_FROM'])];
+    : (['ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM'] as const).filter((k) => !env[k]);
   const word = channel === 'sms' ? 'Texting' : 'Email';
   if (adapter?.live) return { channel, connected: true, mode: 'live', provider: adapter.label, from: adapter.from, message: `${word} is connected.`, missing: [] };
   if (adapter) return { channel, connected: false, mode: 'simulator', provider: null, from: adapter.from, message: `${word} is not connected yet. Messages are simulated on this computer and do not reach anyone.`, missing };
@@ -150,6 +169,31 @@ export function validSvixSignature(secret: string | null | undefined, headers: {
   if (!Number.isFinite(ts) || Math.abs(nowMs / 1000 - ts) > toleranceSeconds) return false;
   const expected = svixSignature(secret, headers.id, headers.timestamp, body);
   return headers.signature.split(' ').some((part) => { const [version, value] = part.split(','); return version === 'v1' && Boolean(value) && safeEqual(value!, expected); });
+}
+
+/** ZeptoMail signs the body it posts with the agent's authentication key: "producer-signature: ts=…;s=<base64, URL encoded>;s-algorithm=HmacSHA256". */
+export function validZeptoSignature(key: string | null | undefined, header: string | null | undefined, body: string, nowMs: number, toleranceSeconds = 600): boolean {
+  if (!key || !header) return false;
+  const parts = Object.fromEntries(header.split(';').map((p) => { const i = p.indexOf('='); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
+  if (parts['s-algorithm'] !== 'HmacSHA256' || !parts.s || Math.abs(nowMs - Number(parts.ts)) > toleranceSeconds * 1000 || !Number.isFinite(Number(parts.ts))) return false;
+  let given: string; try { given = decodeURIComponent(parts.s); } catch { return false; }
+  return safeEqual(createHmac('sha256', key).update(body).digest('base64'), given);
+}
+
+/** What happened to sent emails, from a ZeptoMail notice. Each entry names the email by our own reference and the service's. */
+export interface MailNotice { ids: string[]; what: 'delivered' | 'bounced' | 'complaint'; to: string[] }
+export function zeptoNotices(event: unknown): MailNotice[] {
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : v ? [v] : []);
+  const top = (event ?? {}) as Record<string, unknown>; const named = list(top.event_name).map(String);
+  return list(top.event_message ?? top).flatMap((m) => {
+    const words = [...named, ...list(m.event_name).map(String), ...list(m.event_data).map((d: any) => String(d?.object ?? ''))].join(' ').toLowerCase().replace(/[^a-z ]/g, '');
+    const what = /hardbounce/.test(words) ? 'bounced' as const : /feedback|fbl|complaint/.test(words) ? 'complaint' as const : /delivered/.test(words) && !/undelivered/.test(words) ? 'delivered' as const : null;
+    if (!what) return []; // a soft bounce is tried again by the service; opens and clicks are never asked for
+    const info = list(m.email_info)[0] ?? {};
+    const ids = [...new Set([info.client_reference, m.request_id, info.email_reference].filter((x): x is string => typeof x === 'string' && x.length > 0))];
+    const to = list(info.to).map((t: any) => String(t?.email_address?.address ?? t?.address ?? '')).filter(Boolean);
+    return ids.length ? [{ ids, what, to }] : [];
+  });
 }
 
 export interface ReceivedEmail {

@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
+import { useOtherPrograms } from '../../../lib/offered';
 import type { ListResult } from '../../../lib/types';
 import { LookupInput } from '../../../platform/FieldInput';
 import { errorText } from '../api';
@@ -14,7 +15,7 @@ import { Notice } from '../../../ui/Page';
 import { KIND_LABEL, type Suggestion } from './types';
 import '../../../styles/documents-sign.css';
 
-export interface StartSigningProps { documentId?: string; memberId?: string | null; object?: string; recordId?: string; type?: 'primary' | 'default' | 'text' | 'link'; size?: 'small' | 'middle'; block?: boolean; children?: ReactNode }
+export interface StartSigningProps { documentId?: string; memberId?: string | null; object?: string; recordId?: string; type?: 'primary' | 'default' | 'text' | 'link'; size?: 'small' | 'middle'; block?: boolean; children?: ReactNode; /** Opened by the screen that holds it, with no button of its own. */ shown?: { open: boolean; onClose: () => void } }
 
 const keyOf = (s: Suggestion) => `${s.kind}:${s.contact_id ?? s.user_id ?? s.member_id ?? s.name}`;
 /** One person signs for the member: ticking the member or a helper unticks the other. Staff and others are not touched. */
@@ -24,11 +25,11 @@ const oneForMember = (next: string[], before: string[], options: Suggestion[]) =
   return added ? next.filter((k) => k === added || !forMember.has(k)) : next;
 };
 
-export function StartSigningButton({ documentId, memberId, object, recordId, type = 'default', size = 'middle', block, children }: StartSigningProps) {
+export function StartSigningButton({ documentId, memberId, object, recordId, type = 'default', size = 'middle', block, children, shown }: StartSigningProps) {
   const { can } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false); const open = shown ? shown.open : asked; const setOpen = (v: boolean) => { setAsked(v); if (!v) shown?.onClose(); };
   const [template, setTemplate] = useState<string | null>(null);
   const [member, setMember] = useState<string | null>(memberId ?? null);
   const [title, setTitle] = useState('');
@@ -46,12 +47,13 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
     queryFn: () => api<ListResult>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }),
   });
   const suggestions = useQuery({ queryKey: ['esign-suggest', member], enabled: open, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean }>(`/api/esign/suggest${member ? `?member=${member}` : ''}`) });
+  const others = useOtherPrograms('document_template', { member_id: member }, open);
   if (!can('signature_request.create')) return null;
 
   const options = suggestions.data?.signers ?? [];
   // To start with, the member signs (when there is one); staff add themselves or a helper by ticking them.
   const chosen = picked ?? options.filter((s) => s.kind === 'member' && !s.blocked).map(keyOf);
-  const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
+  const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id));
 
   const start = async () => {
     if (!documentId && !template) { setTried(true); return; }
@@ -67,7 +69,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
 
   return (
     <>
-      <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>
+      {!shown && <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>}
       <Modal open={open} title={documentId ? 'Send for signature' : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
         <Notice of={[problem && { tone: 'bad', title: problem }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign.' }]} />
         <Form layout="vertical">

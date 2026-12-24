@@ -17,6 +17,8 @@ definePicklist('assessment_source', 'Comprehensive assessment', [c('plan_form', 
 definePicklist('plan_form_route', 'Submission method', [
   c('portal', 'Plan’s provider portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('phone', 'Phone'), c('mail', 'Mail'), c('in_person', 'Handed over in person'),
 ], true);
+// The agency may add its own. A report counts rejections by it, which the plan’s own sentence cannot give.
+definePicklist('plan_form_rejection', 'Rejection reason', [c('missing', 'Something is missing'), c('wrong_edition', 'Wrong form or edition'), c('member_details', 'Member details do not match'), c('coverage', 'Not a member of the plan'), c('criteria', 'Criteria not met'), c('signature', 'Signature missing or not accepted'), c('late', 'Sent too late'), c('duplicate', 'Already on file'), c('other', 'Other')]);
 definePicklist('plan_form_answer', 'Plan answer', [c('accepted', 'Accepted', 'green'), c('rejected', 'Rejected', 'red'), c('no_answer', 'No answer', 'default')], true);
 definePicklist('plan_form_final', 'Finished as', [c('signed', 'Signed'), c('attested', 'Attested complete')], true);
 definePicklist('billing_readiness', 'Billing readiness', [c('ready', 'Ready', 'green'), c('not_ready', 'Not ready', 'orange')], true);
@@ -29,7 +31,7 @@ defineObject({
   description: 'Plan form',
   nameTemplate: '{number} {form_title}',
   fields: [
-    text('form_set', 'Form set', { readOnly: true }), text('form_id', 'Form', { readOnly: true }), text('form_title', 'Form title', { readOnly: true, searchable: true }), text('form_number', 'Form number', { readOnly: true }), text('form_kind', 'Form kind', { readOnly: true }),
+    text('form_set', 'Form set', { readOnly: true }), text('form_id', 'Form', { readOnly: true }), text('form_title', 'Form title', { readOnly: true, searchable: true }), text('form_number', 'Form number', { readOnly: true }), text('form_kind', 'Form kind', { readOnly: true }), text('choice_reason', 'Why this form', { readOnly: true, maxLength: 500 }),
     ref('member_id', 'Member', 'member', { readOnly: true }), ref('referral_id', 'Referral', 'referral', { readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }),
     ref('payer_id', 'Payer', 'payer', { readOnly: true }), ref('authorization_id', 'Authorization', 'authorization', { readOnly: true }),
     num('version', 'Version', { readOnly: true, default: 1 }), pick('status', 'Status', 'plan_form_status', { default: 'draft', required: true, readOnly: true }),
@@ -41,18 +43,18 @@ defineObject({
     datetime('sent_at', 'Date submitted', { readOnly: true }), user('sent_by', 'Submitted by', { readOnly: true }), pick('sent_via', 'Submission method', 'plan_form_route', { readOnly: true }), text('sent_reference', 'Confirmation number', { readOnly: true }),
     date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), text('ack_reference', 'Acknowledgment reference', { readOnly: true }), user('acknowledged_by', 'Acknowledgment recorded by', { readOnly: true }),
     // A form worked by hand (form_set by_hand): staff fill and sign the plan's own blank outside the product and upload it. The steps, each with its date, person and file, are in by_hand_steps.
-    json('by_hand_steps', 'Steps by hand', { readOnly: true }), ref('filled_document_id', 'Filled copy', 'document', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }), text('signer_credential', 'Signer’s credential', { readOnly: true }), datetime('signed_at', 'Date signed', { readOnly: true }), pick('final_kind', 'Finished as', 'plan_form_final', { readOnly: true }), json('route_exception', 'Another way approved', { readOnly: true }), area('edition_reason', 'Reason the earlier edition was sent', { readOnly: true }), ref('proof_document_id', 'Proof of submission', 'document', { readOnly: true }),
-    date('answer_by', 'Plan answer due', { readOnly: true }), pick('answer', 'Plan answer', 'plan_form_answer', { readOnly: true }), date('answered_on', 'Plan answer date', { readOnly: true }), text('answer_reference', 'Plan answer reference', { readOnly: true }), area('answer_note', 'Plan answer details', { readOnly: true }), user('answered_by', 'Plan answer recorded by', { readOnly: true }),
+    json('by_hand_steps', 'Manual steps', { readOnly: true }), ref('filled_document_id', 'Filled copy', 'document', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }), text('signer_credential', 'Signer’s credential', { readOnly: true }), datetime('signed_at', 'Date signed', { readOnly: true }), pick('final_kind', 'Finished as', 'plan_form_final', { readOnly: true }), json('route_exception', 'Another way approved', { readOnly: true }), area('edition_reason', 'Reason the earlier edition was sent', { readOnly: true }), ref('proof_document_id', 'Proof of submission', 'document', { readOnly: true }),
+    date('answer_by', 'Plan answer due', { readOnly: true }), pick('answer', 'Plan answer', 'plan_form_answer', { readOnly: true }), date('answered_on', 'Plan answer date', { readOnly: true }), text('answer_reference', 'Plan answer reference', { readOnly: true }), pick('rejection_reason', 'Rejection reason', 'plan_form_rejection', { readOnly: true }), area('answer_note', 'Plan answer details', { readOnly: true }), user('answered_by', 'Plan answer recorded by', { readOnly: true }),
     // Clinical approval, billing readiness and the plan's answer are three things; none is ever set from another (CLIN-098).
     pick('billing_status', 'Billing readiness', 'billing_readiness', { readOnly: true }), user('billing_by', 'Billing readiness recorded by', { readOnly: true }), datetime('billing_at', 'Billing readiness recorded', { readOnly: true }), area('billing_note', 'Billing comments', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_title', 'form_number', 'version', 'status', 'member_id', 'referral_id', 'episode_id', 'payer_id', 'authorization_id'] },
     { key: 'final', label: 'Final document', columns: 3, fields: ['review_status', 'review_requested_by', 'reviewed_by', 'reviewed_at', 'review_comment', 'unanswered_reason', 'finalized_at', 'finalized_by', 'final_kind', 'signer_name', 'signer_credential', 'signed_at', 'signed_how', 'attestation', 'filled_document_id', 'final_document_id', 'final_sha256', 'correction_of_id', 'correction_reason'] },
-    { key: 'sent', label: 'Submission', columns: 3, fields: ['sent_at', 'sent_by', 'sent_via', 'sent_reference', 'acknowledge_by', 'acknowledged_at', 'ack_reference', 'acknowledged_by', 'proof_document_id', 'answer_by', 'answer', 'answered_on', 'answer_reference', 'answered_by', 'answer_note', 'edition_reason'] },
+    { key: 'sent', label: 'Submission', columns: 3, fields: ['sent_at', 'sent_by', 'sent_via', 'sent_reference', 'acknowledge_by', 'acknowledged_at', 'ack_reference', 'acknowledged_by', 'proof_document_id', 'answer_by', 'answer', 'answered_on', 'answer_reference', 'answered_by', 'rejection_reason', 'answer_note', 'edition_reason'] },
     { key: 'billing', label: 'Billing readiness', columns: 3, fields: ['billing_status', 'billing_by', 'billing_at', 'billing_note'] },
   ],
-  listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
+  listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'final_kind', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next) => {

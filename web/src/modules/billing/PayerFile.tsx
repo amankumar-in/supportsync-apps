@@ -22,7 +22,7 @@ function Viewer({ file, onClose }: { file: PayerFileRow; onClose: () => void }) 
   return (
     <Drawer open size={960} onClose={onClose} title={fileName(file)} footer={<div className="bl-dialog-foot"><span /><Button onClick={onClose}>Close</Button>{q.data && <><Button onClick={() => void copyText(q.data.text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button><Button type="primary" onClick={() => saveText(fileName(file), q.data.text)}>Download</Button></>}</div>}>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the file" /> : !q.data ? <Skeleton active paragraph={{ rows: 12 }} /> : <>
-        <Notice of={[q.data.changed && { tone: 'bad', title: 'The file is not the one that was stored', why: 'Its fingerprint does not match. Do not use it, and tell your administrator.' }]} />
+        <Notice of={[q.data.changed && { tone: 'bad', title: 'This file doesn’t match the stored original', why: 'Its fingerprint does not match. Do not use it, and tell your administrator.' }]} />
         <pre className="bl-file">{inLines(q.data.text)}</pre>
       </>}
     </Drawer>

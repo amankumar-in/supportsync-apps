@@ -38,7 +38,7 @@ export function SettingsPage() {
       <Typography.Title level={5}>Training</Typography.Title>
       <div className="cp-two">{number('preapproval_hours', 'Before approval', 'hours', law('preapproval_hours', ' hours', 'Lowest allowed'))}{number('annual_hours', 'Each year', 'hours', law('annual_hours', ' hours', 'Lowest allowed'))}</div>
       <Typography.Title level={5}>Visits</Typography.Title>
-      <div className="cp-two">{number('child_visit_days', 'Visit each child every', 'days', undefined, true)}{number('home_visit_days', 'Visit each home every', 'days', undefined, true)}<Form.Item name="visit_source" label="Source" extra="The rule or contract that sets how often. Without it, no visit tasks are made."><Input maxLength={300} /></Form.Item></div>
+      <div className="cp-two">{number('child_visit_days', 'Visit each child every', 'days', undefined, true)}{number('home_visit_days', 'Visit each home every', 'days', undefined, true)}<Form.Item name="visit_source" label="Source" extra="Source of the visit frequency (rule or contract). Visit tasks aren’t created without it."><Input maxLength={300} /></Form.Item></div>
     </Form>
   );
   return (

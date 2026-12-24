@@ -94,6 +94,10 @@ async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKe
   const yes = (key: AutoKey, value: unknown) => { if (value) out.add(key); };
   yes('baa', platformInfo({ settings: n.settings }).baaReference); yes('identity', n.identity); yes('site', n.site); yes('program', n.program); yes('contract', n.contract); yes('billing_provider', n.provider);
   yes('staff', (n.staff ?? 0) > 1); yes('admin_joined', n.admins); yes('two_factor', (n.active ?? 0) > 1 && n.no_two_factor === 0); yes('golive_approved', n.approved); yes('production_on', n.production);
+  if (wanted.has('clearance')) {
+    const { agencyClearance } = await import('../../workforce/clearance.js'); const c = await agencyClearance(agencyId);
+    yes('clearance', c.enforced && c.cleared > 0 && c.blocked.length === 0);
+  }
   if (wanted.has('questionnaire')) yes('questionnaire', (await loadQuestionnaire(agencyId)).scorecard.sections.every((s) => s.answered >= s.required));
   if (wanted.has('legal')) yes('legal', (await legalPack(agencyId)).every((x) => x.approval));
   if (wanted.has('plan_level3')) yes('plan_level3', (await listCells(agencyId)).some((c) => c.level >= 3));
@@ -127,7 +131,7 @@ export async function listProjects() {
 async function find(where: { agencyId?: string; token?: string }): Promise<ProjectRow> {
   const [row] = where.token !== undefined ? (where.token.length >= 20 ? await query<ProjectRow>(`${SELECT} where p.token = $1`, [where.token]) : [])
     : await query<ProjectRow>(`${SELECT} where p.agency_id = $1`, [where.agencyId ?? null]);
-  if (!row) throw notFound(where.token !== undefined ? 'This link is not valid any more. Ask SupportSync for a new one. Onboarding project' : 'Onboarding project');
+  if (!row) throw notFound(where.token !== undefined ? 'This link is no longer valid. Ask SupportSync for a new one. Onboarding project' : 'Onboarding project');
   if (where.token !== undefined) enterAgency(row.agency_id);
   return row;
 }
@@ -135,6 +139,9 @@ async function find(where: { agencyId?: string; token?: string }): Promise<Proje
 export async function projectView(where: { agencyId?: string; token?: string }, side: Side) {
   const project = await find(where);
   if (project.status === 'active') await refreshProject(project.id, project.agency_id);
+  // The clearance step names what this agency itself requires, as it has it set today.
+  const needs = (await (await import('../../workforce/clearance.js')).agencyClearance(project.agency_id)).required;
+  await query(`update ob_task set description = $2 where project_id = $1 and auto_key = 'clearance' and description is distinct from $2`, [project.id, `Required here: ${needs.join(', ')}. Change the list under Staff settings.`]);
   const tasks = await tasksOf(project.id);
   const notes = await query<{ id: string; task_id: string | null; at: Date; by_name: string; side: Side; internal: boolean; body: string }>(`select id, task_id, at, by_name, side, internal, body from ob_note where project_id = $1 and ($2 or not internal) order by at desc limit 300`, [project.id, side === 'supportsync']);
   return { project: present(project, tasks), tasks, notes, handover: side === 'supportsync' ? (project as { handover?: unknown }).handover ?? null : null, link: side === 'supportsync' && project.token ? `${publicBaseUrl()}/onboarding/${project.token}` : null };

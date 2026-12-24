@@ -21,6 +21,7 @@ import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
 import { addDays, clock, dayOf, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
 import type { Attendee, CalEvent, Reminder, Scope } from './types';
+import { EligibilityMarker } from '../eligibility/Marker';
 
 type Kind = 'appointment' | 'event' | 'out_of_office' | 'focus_time' | 'blocked';
 const KINDS: Array<{ value: Kind; label: string }> = [
@@ -322,6 +323,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
               <>
+                {v.member_id && !v.is_group && <EligibilityMarker memberId={v.member_id} />}
                 <RecordSelect canAdd purpose="booking" object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
                   patch({ member_id: id, authorization_id: null, episode_id: null });
                   // Start from the member's case: episode, program, authorization for the date and the lead care manager.
@@ -553,7 +555,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 function clockNote(day: Day, minutes: number, at: Date, tz: string, format: '12h' | '24h'): string | null {
   if (minuteOf(at, tz) !== minutes % 1440) return `Clocks go forward that night, so ${clock(minutes, format)} doesn’t exist. ${clock(minuteOf(at, tz), format)} is used.`;
   const later = new Date(at.getTime() + 3_600_000); const earlier = new Date(at.getTime() - 3_600_000);
-  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The first one is used (${zoneLabel(tz, at)}).`;
+  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} occurs twice. The first one is used (${zoneLabel(tz, at)}).`;
   if (minuteOf(earlier, tz) === minutes % 1440 && dayOf(earlier, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The second one is used (${zoneLabel(tz, at)}).`;
   return null;
 }
@@ -716,7 +718,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
           </div>
         ))}
       </div>
-      <Typography.Text type="secondary" className="cal-note">Select a free spot to use that time. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
+      <Typography.Text type="secondary" className="cal-note">Select an open slot. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
       {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">

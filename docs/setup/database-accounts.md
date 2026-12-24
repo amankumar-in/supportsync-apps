@@ -75,9 +75,9 @@ old accounts are missing; the first start puts the rules there again.
 **One page is refused its data.** The log says "This work names no agency" with the place in the code. The page fails and nothing leaks.
 Correct that place with `inAgency`, `enterAgency` or a named way. Do not give the second account more rights.
 
-**The whole release has to go back.** Start the earlier version. It works on the first account, for which the rules do not count, so the
-database needs no change and nothing is lost. A start of the version before this one on such a database was tested. The next start of the
-newer version checks and completes the rules again.
+**The whole release has to go back.** Do not count on the earlier version starting on a database that a newer one has started: in the
+release trial, the version at 942f7a9 did not start on it. Take a backup before every release. To go back, restore that backup and start
+the earlier version on it; what was entered after the backup is lost.
 
 Do not switch the rules off in the database: the next start refuses or puts them back.
 
@@ -117,3 +117,11 @@ With the rule for sensitive tags as well (2026-12-24, 4 agencies, 20,000 members
 Opening 500 encrypted notes in one answer takes 28 ms more.
 
 The rule names the agency once per question and the database compares it with the indexed column, so it reads no more rows than before. Counting the 240,000 notes took 64 ms without it and 58 ms with it.
+
+## Two-step sign-in for Operators
+
+Operators must set up two-step verification. A test console may set `OPERATOR_TWO_STEP=off`; the console then says so on every page, and the setting is ignored as soon as it holds a real agency.
+
+## Where data is kept
+
+`SERVER_LOCATION` and `BACKUP_LOCATION` are plain words, such as the country and region. The console shows them under Health, Server; while they are empty it says "Not confirmed".

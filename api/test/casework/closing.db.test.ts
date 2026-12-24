@@ -69,7 +69,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     expect(view.reasons.loop.map((r) => r.label)).not.toContain('Authorization Denied');
     const first = await closing.startReview(admin, episodeId);
     expect((await closing.startReview(admin, episodeId)).id).toBe(first.id);
-    await expect(closing.decide(admin, first.id, { decision: 'continue', reason: 'no' })).rejects.toThrow(/Say why/);
+    await expect(closing.decide(admin, first.id, { decision: 'continue', reason: 'no' })).rejects.toThrow(/Explain in one sentence, based on the goals, the member’s wishes, and the contact record/);
     expect(await closing.decide(admin, first.id, { decision: 'continue', reason: 'ZZTEST: two goals are still open; the member wants to go on.' })).toMatchObject({ status: 'continued', decision: 'continue' });
     expect((await engine.getRecord(admin, 'episode', episodeId, { system: true })).stage).toBe('enrolled');
     const row = await closing.startReview(admin, episodeId);
@@ -80,7 +80,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     // Reasons: each list has its own choice; the plan's own "Authorization Denied" cannot be reported; "Other" needs words.
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '99' })).rejects.toThrow(/state’s discontinuation reasons/);
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '1', loopReason: '7' })).rejects.toThrow(/Authorization Denied/);
-    await expect(closing.saveReasons(admin, row.id, { dhcsReason: '15' })).rejects.toThrow(/needs a few words/);
+    await expect(closing.saveReasons(admin, row.id, { dhcsReason: '15' })).rejects.toThrow(/Describe the reason/);
     // "All goals met" while a goal is open: the record contradicts the reason, so it needs a written explanation.
     const plan = await engine.createRecord(admin, 'care_plan', { member_id: memberId, episode_id: episodeId }, { system: true, skipHooks: true }); await db.query(`update o_care_plan set status = 'active' where id = $1`, [plan.id]);
     const goal = await engine.createRecord(admin, 'care_plan_goal', { care_plan_id: plan.id, member_id: memberId, goal: 'ZZTEST find a home', domain: 'housing', status: 'not_started' }, { system: true, skipHooks: true });
@@ -90,18 +90,18 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await db.query(`update o_care_plan_goal set status = 'met' where id = $1`, [goal.id]); await closing.saveReasons(admin, row.id, { dhcsReason: '1' });
     view = await closing.closingView(admin, episodeId); expect(view.contradictions).toEqual([]);
     expect(view.reasons.suggestedLoop).toBe('1');
-    expect(view.gaps.forApproval).toEqual(expect.arrayContaining(['choose the closed-loop referral reason', 'record the discussion with the member, or why there was none', 'enter the date services are to end', 'give 1 open task an outcome']));
+    expect(view.gaps.forApproval).toEqual(expect.arrayContaining(['choose the closed-loop referral reason', 'record the discussion with the member, or why there was none', 'enter the date services are to end', 'record an outcome for 1 open task']));
     await expect(closing.requestApproval(admin, row.id, supervisor.user.id)).rejects.toThrow(/Not ready for approval/);
     await closing.saveReasons(admin, row.id, { dhcsReason: '1', loopReason: '1' });
     await expect(closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ok' })).rejects.toThrow(/what was discussed/);
     await closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ZZTEST: talked through what ends and that the clinic visits continue.' });
     await closing.saveHandoff(admin, row.id, { receivingService: 'ZZTEST primary care clinic', levelOfCare: 'Basic population health management', endDate: '2027-03-20' });
-    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/why the task is canceled/);
+    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/Cancellation reason is required/);
     await closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel', reason: 'ZZTEST the pharmacy called back' });
     expect((await engine.getRecord(admin, 'task', String(task.id), { system: true })).status).toBe('cancelled');
     // A second person approves; the preparer cannot.
     await closing.requestApproval(admin, row.id, supervisor.user.id);
-    await expect(closing.saveReasons(admin, row.id, { dhcsReason: '2' })).rejects.toThrow(/with the reviewer/);
+    await expect(closing.saveReasons(admin, row.id, { dhcsReason: '2' })).rejects.toThrow(/The closure is in review/);
     await expect(closing.decideApproval(admin, row.id, 'approved')).rejects.toThrow(/your own work/);
     await expect(closing.decideApproval(supervisor, row.id, 'returned')).rejects.toThrow(/what needs to change/);
     expect(await closing.decideApproval(supervisor, row.id, 'approved')).toMatchObject({ status: 'approved', review_status: 'approved', reviewed_by_name: 'Sam Supervisor' });
@@ -133,14 +133,14 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     const row = await closing.startReview(admin, episodeId, 'Unable to reach was approved');
     await closing.decide(admin, row.id, { decision: 'discontinue', reason: 'ZZTEST: eight attempts over six weeks with no contact.' });
     await closing.saveReasons(admin, row.id, { dhcsReason: '4', loopReason: '3' });
-    await expect(closing.saveDiscussion(admin, row.id, { discussed: false, whyNot: 'n/a' })).rejects.toThrow(/could not be part of the decision/);
+    await expect(closing.saveDiscussion(admin, row.id, { discussed: false, whyNot: 'n/a' })).rejects.toThrow(/Explain why the member couldn’t take part in the decision/);
     await closing.saveDiscussion(admin, row.id, { discussed: false, whyNot: 'ZZTEST: the member could not be reached by phone, text, letter or visit.' });
     await closing.saveHandoff(admin, row.id, { endDate: '2027-03-04' });
     const view = await closing.closingView(admin, episodeId);
     expect(view.notice).toMatchObject({ send_by: '2027-02-22', lead: 3, short: true, state: 'late' });
     expect(view.outreach).toMatchObject({ attempts: 0 }); expect(view.contradictions).toContain('0 unsuccessful attempts on file.');
     expect(view.closing).toMatchObject({ started_from: 'Unable to reach was approved', discussed: false });
-    await expect(closing.cancel(admin, row.id, 'oops')).rejects.toThrow(/why the closing stops/);
+    await expect(closing.cancel(admin, row.id, 'oops')).rejects.toThrow(/why you’re stopping the closure/);
     expect(await closing.cancel(admin, row.id, 'ZZTEST: the member called back and wants to continue.')).toMatchObject({ status: 'cancelled' });
     expect((await engine.getRecord(admin, 'episode', episodeId, { system: true }))).toMatchObject({ stage: 'enrolled', closure_reason: null });
   });

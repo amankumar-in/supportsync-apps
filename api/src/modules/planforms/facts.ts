@@ -10,7 +10,9 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
+import { getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
+import { planService } from '../programs/services-list.js';
 import { resolveCoverage } from '../billing/lines.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
 import { programName } from './library/fields.js';
@@ -19,12 +21,16 @@ import { formSetFor, formSetsFor, type FormDef, type FormSet } from './maps.js';
 
 export interface Fix { label: string; path: string }
 /** value: what the record holds. ok: it may be printed. why: the reason it may not. conflict: two records disagree. */
-export interface Fact { value: string | boolean | null; ok: boolean; why?: string; fix?: Fix; conflict?: boolean }
+export interface Fact { value: string | boolean | null; ok: boolean; why?: string; fix?: Fix; conflict?: boolean; /** Where a value that may be printed was verified: by the payer, by the product's own check, or by a named person. */ basis?: Basis }
+export interface Basis { type: 'payer' | 'checked' | 'person'; source: string; by: string | null; on: string | null }
+/** Another record says something else about the member. It never changes a box: a person decides whether the member's record is wrong. */
+export interface Suggestion { path: string; label: string; now: string; value: string; from: string; /** Whether it can be taken over into the member's record here. */ take: boolean; fix?: Fix }
 
 export interface Subject {
   member: RecordRow | null; referral: RecordRow | null; episode: RecordRow | null; payer: RecordRow | null; authorization: RecordRow | null;
-  set: FormSet | null; sets: FormSet[]; /** The type of the case's program, as forms name it: every kind of ECM is ecm. */ program: string | null; today: string; referralDate: string; age: number | null;
-  identity: { ok: boolean; why: string; fix?: Fix };
+  set: FormSet | null; sets: FormSet[]; /** The type of the case's program, as forms name it: every kind of ECM is ecm. */ program: string | null; today: string; referralDate: string; age: number | null; /** County of the member, else of the coverage. */ county: string | null; /** The one service the case or referral is for. */ service: string | null;
+  identity: { ok: boolean; why: string; fix?: Fix; basis?: Basis };
+  suggestions: Suggestion[];
   facts: Record<string, Fact>;
   /** Why no parent, guardian or caregiver can be named, and who it would be. */ helper?: { name: string | null; why: string } | null;
 }
@@ -41,13 +47,13 @@ export function ageOn(dob: string, on: string): number {
 }
 
 /** How a verified value is written on the form. Returns the text, or the reason it cannot be written. */
-export function transform(kind: string, value: unknown): { text: string; problem?: string } {
+export function transform(kind: string, value: unknown, checkCin = true): { text: string; problem?: string } {
   if (value === null || value === undefined || value === '') return { text: '', problem: 'missing' };
   const s = String(value).replace(/\s+/g, ' ').trim();
   switch (kind) {
     case 'text': case 'as entered': return { text: s };
     case 'mmddyyyy': { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); return m ? { text: `${m[2]}/${m[3]}/${m[1]}` } : { text: '', problem: 'is not a date' }; }
-    case 'cin9': return /^[0-9A-Za-z]{9}$/.test(s) ? { text: s.toUpperCase() } : { text: '', problem: 'must be 9 letters and digits' };
+    case 'cin9': return !checkCin ? { text: s.toUpperCase() } : /^[0-9A-Za-z]{9}$/.test(s) ? { text: s.toUpperCase() } : { text: '', problem: 'must be 9 letters and digits' };
     case 'phone': { const d = s.replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); return d.length === 10 ? { text: `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` } : { text: '', problem: 'must have 10 digits' }; }
     case 'zip5': return /^\d{5}(-\d{4})?$/.test(s) ? { text: s.slice(0, 5) } : { text: '', problem: 'must be a 5-digit ZIP code' };
     case 'email': return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) ? { text: s } : { text: '', problem: 'is not an email address' };
@@ -97,15 +103,16 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
     `select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, member.id, payer.id]) : null;
   const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/eligibility?member=${member.id}` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
   let identity: Subject['identity'];
-  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${agencyDay(ctx, check.run_at)}.` };
-  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.` };
+  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${agencyDay(ctx, check.run_at)}.`, basis: { type: 'payer', source: 'Eligibility check', by: null, on: agencyDay(ctx, check.run_at) } };
+  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };
   else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${agencyDay(ctx, check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
   else if (check) identity = { ok: false, why: `The latest eligibility check (${agencyDay(ctx, check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
-  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and nobody has confirmed the match on the referral.', fix: eligFix };
+  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and no one has confirmed the match on the referral.', fix: eligFix };
 
   const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
-  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program: formProgram, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
+  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program: formProgram, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, suggestions: [], facts: {},
+    county: str(member?.county) ?? (member ? str((await resolveCoverage(ctx, String(member.id), today))?.county) : null), service: str(episode?.service_key) ?? str(referral?.service_key) };
   subject.facts = await facts(ctx, subject);
   return subject;
 }
@@ -127,7 +134,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
       out[path] = { value: v, ok: false, conflict: true, why: `The member record says ${v} and the referral says ${str(extra.conflictWith)}. Decide which is right and correct the other.`, fix: memberFix };
       return;
     }
-    out[path] = !v ? { value: null, ok: false, why: 'Not recorded.', fix: memberFix } : s.identity.ok ? { value: v, ok: true } : { value: v, ok: false, why: s.identity.why, fix: s.identity.fix };
+    out[path] = !v ? { value: null, ok: false, why: 'Not recorded.', fix: memberFix } : s.identity.ok ? { value: v, ok: true, basis: s.identity.basis } : { value: v, ok: false, why: s.identity.why, fix: s.identity.fix };
   };
   const person: Row = (member as Row | null) ?? {};
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
@@ -209,7 +216,10 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     const contact = referral.source_contact_id ? await first<{ first_name: string | null; last_name: string | null; job_title: string | null; phone: string | null; email: string | null }>(
       `select first_name, last_name, job_title, phone, email from o_contact where id = $1 and agency_id = $2`, [referral.source_contact_id, A]) : null;
     r('referral.date', day(referral.referral_date) ?? agencyDay(ctx, referral.received_at), true);
-    r('referral.type', referral.urgency, true);
+    // The record keeps who the referrer is to the member; the state's form has three boxes, and a relative or the member goes under its Other.
+    const kind = str(referral.referrer_kind) ?? ({ 'medical provider': 'medical', 'social services provider': 'social', 'member/family': 'family', other: 'other' } as Record<string, string>)[String(referral.referrer_relationship ?? '').trim().toLowerCase()] ?? null;
+    r('referrer.relationship', kind === 'family' ? 'other' : kind);
+    r('referral.type', referral.urgency, true); r('referral.member_agrees', ['yes', 'no'].includes(String(referral.member_agrees)) ? referral.member_agrees : null, true); r('referral.member_agreed_on', day(referral.member_agreed_on));
     r('referral.comments', [str(referral.reason), str(referral.needs)].filter(Boolean).join(' ') || null);
     r('referrer.org', org?.name, true);
     r('referrer.npi', org?.npi);
@@ -222,6 +232,20 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   // The plan's authorization number, from the approved authorization.
   const authFix: Fix | undefined = member ? { label: 'Open authorizations', path: `/o/member/${member.id}?group=coverage&tab=rel-authorization-member_id` } : undefined;
   out['authorization.service_auth'] = authorization?.plan_reference ? { value: String(authorization.plan_reference), ok: true, fix: authFix } : { value: null, ok: false, why: authorization ? 'The approved authorization has no payer reference number.' : 'No approved authorization is on file.', fix: authFix };
+
+  if (member) {
+    const digitsOf = (v: string) => v.replace(/\D/g, '').slice(-10); const plain = (v: string) => v.normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const cov = payer ? await first<Row>(`select subscriber_name, subscriber_phone, subscriber_address from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(subscriber_relationship, 'self') = 'self' order by updated_at desc limit 1`, [A, member.id, payer.id]) : null;
+    const line = [str(person.street), str(person.unit), str(person.city), str(person.state), str(person.zip)].filter(Boolean).join(' ');
+    const other = (path: string, name: string, have: string | null, said: Array<[unknown, string]>, o: { shut?: boolean; phone?: boolean; take?: boolean } = {}) => {
+      if (o.shut || !have) return; const same = o.phone ? digitsOf : plain;
+      for (const [v, from] of said) { const value = str(v); if (value && !same(have).includes(same(value)) && !same(value).includes(same(have)) && !s.suggestions.some((x) => x.path === path && same(x.value) === same(value))) s.suggestions.push({ path, label: name, now: have, value, from, take: o.take === true, fix: memberFix }); }
+    };
+    other('member.full_name', 'Name', full[0] && full[1] ? `${full[0]} ${full[1]}` : null, [[[str(referral?.person_first_name), str(referral?.person_last_name)].filter(Boolean).join(' ') || null, 'the referral'], [cov?.subscriber_name, 'the coverage']]);
+    other('member.phone', 'Phone', str(member.phone), [[referral?.person_phone, 'the referral'], [cov?.subscriber_phone, 'the coverage']], { shut: Boolean(reach.phoneWhy), phone: true, take: true });
+    other('member.address.full', 'Address', noFixed ? null : line || null, [[referral?.person_address, 'the referral'], [cov?.subscriber_address, 'the coverage']], { shut: Boolean(hidden) });
+    other('member.language', 'Language', str(label('language', member.spoken_language)), [[label('language', referral?.person_language), 'the referral']]);
+  }
 
   // The agency and the lead care manager.
   out['ecm_org.name'] = { value: ctx.agency.legal_name ?? ctx.agency.name, ok: true };
@@ -239,6 +263,9 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   return out;
 }
 
+/** Whether the 9-character check of the CIN belongs on this plan's forms. CenCal Health's forms ask for it; for another plan it is a setting of the payer, off until the plan confirms it. */
+export const checksCin = (s: Pick<Subject, 'payer' | 'set'>): boolean => (typeof s.payer?.form_cin_check === 'boolean' ? s.payer.form_cin_check : !s.payer || s.set?.planId === 'P06' || s.set === null);
+
 /** The three AB 133 answers recorded on the case, or null until all three are answered. */
 export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean } | null {
   const e = s.episode;
@@ -248,6 +275,30 @@ export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services:
 
 /** The one program a form is for, or null when it is for all. The plan's set says it for a form that does not. */
 export function formProgram(form: FormDef, owner: FormSet): string | null { const p = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program); return p === 'any' ? null : p ?? null; }
+/** Why the edition is not the one for this person, referrer, county, service or product line, or null when it is. `unknown`: the fact that decides is not recorded, which is never read as a match. */
+export function misfit(s: Subject, form: FormDef): { why: string; unknown: boolean } | null {
+  const no = (why: string) => ({ why, unknown: false }); const open = (why: string) => ({ why, unknown: true }); const w = form.when;
+  if (form.age) {
+    if (s.age === null) return open('The date of birth is not recorded, so the adult and child forms cannot be told apart.');
+    const [lo, hi] = form.age; if (s.age < lo || s.age > hi) return no(`This form covers ages ${lo}${hi >= 200 ? ' and over' : ` to ${hi}`}. The member was ${s.age} at referral.`);
+  }
+  if (w?.referrer) {
+    const said = str(s.referral?.referrer_contracted); if (said !== 'yes' && said !== 'no') return open('Record on the referral whether the referrer has a contract with the health plan. The plan has a form for each.');
+    if ((said === 'yes') !== (w.referrer === 'contracted')) return no(w.referrer === 'contracted' ? 'This form is for referrers under contract with the plan.' : 'This form is for referrers without a contract with the plan.');
+  }
+  if (w?.counties?.length) {
+    const name = (v: string) => getPicklist('county_ca')?.options.find((o) => o.value === v)?.label ?? v; if (!s.county) return open('The member’s county is not recorded. The plan has a form of its own for some counties.');
+    if (!w.counties.includes(s.county)) return no(`This form is for ${w.counties.map(name).join(', ')}.`);
+  }
+  if (w?.service) { if (!s.service) return open('The service is not recorded. The plan has a form for each service.'); if (w.service !== s.service) return no(`This form is for ${planService(w.service)?.label ?? 'another service'}.`); }
+  if (w?.product) { const type = str(s.payer?.type); if (!type) return open('The type of the health plan is not recorded on the payer.'); if (type !== w.product) return no('This form is for another product of the plan.'); }
+  return null;
+}
+/** A Community Supports referral goes to the plan only with the member's recorded yes. No answer is no yes (PROG-135). */
+export function noAgreement(s: Subject, form: FormDef): string | null {
+  if (form.kind !== 'referral' || s.program !== 'cs') return null; const said = str(s.referral?.member_agrees);
+  return said === 'yes' ? null : said === 'no' ? 'The member did not agree to this referral.' : 'The member’s answer to the referral is not recorded.';
+}
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {
   if (!s.payer) return 'No payer is on this case, so the plan’s forms do not apply yet.';
@@ -265,11 +316,7 @@ export function refusal(s: Subject, form: FormDef): string | null {
       if (form.consentType !== right) return right === 'ascmi_ab133' ? 'This member meets an AB 133 condition, so the AB 133 form (DHCS 0303) is the one to use.' : 'This member meets none of the AB 133 conditions, so the Non-AB 133 form (DHCS 0309) is the one to use.';
     }
   }
-  if (form.age) {
-    if (s.age === null) return 'The date of birth is not recorded, so the adult and child forms cannot be told apart.';
-    const [lo, hi] = form.age;
-    if (s.age < lo || s.age > hi) return `This form covers ages ${lo}${hi >= 200 ? ' and over' : ` to ${hi}`}. The member was ${s.age} at referral.`;
-  }
+  const other = misfit(s, form); if (other) return other.why;
   if (form.kind !== 'referral' && form.kind !== 'screening' && !s.member) return 'Link the referral to a member first.';
   if (form.needsAuth && !s.authorization) return `This form needs ${plan}’s approved service authorization, and none is on file.`;
   return null;

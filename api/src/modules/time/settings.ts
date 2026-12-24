@@ -48,7 +48,7 @@ export async function savePeople(ctx: Ctx, userIds: string[], patch: Partial<Omi
   admin(ctx);
   const staff = new Map((await staffRows(ctx.agency.id)).map((s) => [s.user_id, s])); const before = await setupOf(ctx.agency.id, userIds); const today = agencyToday(ctx);
   if (userIds.some((id) => !staff.has(id))) throw badRequest('Choose staff of this agency.');
-  if (patch.payroll_id && userIds.length > 1) throw badRequest('A payroll ID belongs to one person.');
+  if (patch.payroll_id && userIds.length > 1) throw badRequest('Each payroll ID can belong to only one person.');
   if (patch.payroll_id) { const [taken] = await query(`select 1 from time_person where agency_id = $1 and lower(payroll_id) = lower($2) and user_id <> $3`, [ctx.agency.id, patch.payroll_id, userIds[0]]); if (taken) throw badRequest('Another staff member has this payroll ID.'); }
   for (const date of [patch.waiver_first_on, patch.waiver_second_on]) if (date && date > today) throw badRequest('A waiver date cannot be in the future.');
   if (patch.clock === false) { const [open] = await query(`select 1 from o_time_entry where agency_id = $1 and user_id = any($2::text[]) and status = 'open' and deleted_at is null`, [ctx.agency.id, userIds]); if (open) throw badRequest('This person is clocked in. Turn the time clock off after they clock out.'); }
@@ -72,7 +72,7 @@ export async function mayApprove(ctx: Ctx, userId: string): Promise<boolean> {
 export async function approverFor(agencyId: string, userId: string): Promise<string | null> {
   const [row] = await query<{ id: string }>(
     `select m.user_id as id from membership m join role r on r.id = m.role_id left join staff_account s on s.agency_id = m.agency_id and s.user_id = $2
-      where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and (m.user_id = s.supervisor_user_id or 'time.manage' = any(r.permissions)) order by (m.user_id = s.supervisor_user_id) desc nulls last, m.created_at limit 1`, [agencyId, userId]);
+      where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and (m.user_id = s.supervisor_user_id or 'time.manage' = any(held_permissions(m.agency_id, m.user_id))) order by (m.user_id = s.supervisor_user_id) desc nulls last, m.created_at limit 1`, [agencyId, userId]);
   return row?.id ?? null;
 }
 /** The people whose time this person may open besides their own. */

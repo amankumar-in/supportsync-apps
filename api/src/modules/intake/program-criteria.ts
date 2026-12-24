@@ -1,6 +1,7 @@
 // An agency's own eligibility categories for a program other than ECM (MEMB-131): which criteria passed and which did
 // not, each marked by a person, and an override by a named reviewer with a reason. ECM keeps the state's tables
 // (criteria.ts). Precedent: an eligibility screening with determination and override in a human services case system.
+import { heldIds, isTrainee } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -33,7 +34,7 @@ async function view(ctx: Ctx, r: RecordRow) {
   const marks = mapOf<Mark>(r.program_criteria);
   // Without reviewer roles on the program, a supervisor or administrator overrides.
   const reviewers = p?.reviewers ?? [];
-  const mayOverride = reviewers.length ? reviewers.includes(ctx.role.id) : ['supervisor', 'agency_admin'].includes(ctx.role.key ?? '');
+  const mayOverride = reviewers.length ? heldIds(ctx).some((r) => reviewers.includes(r)) : ['supervisor', 'agency_admin'].includes(ctx.role.key ?? '');
   return {
     categories: categories.map((c) => {
       const items = c.items.map((text) => ({ key: `${c.name}: ${text}`, text, mark: marks[`${c.name}: ${text}`] ?? null }));
@@ -45,7 +46,7 @@ async function view(ctx: Ctx, r: RecordRow) {
 
 async function forMark(ctx: Ctx, id: string): Promise<RecordRow> {
   if (assistantScope()) throw forbidden('A person marks eligibility. Open the referral and do it there.');
-  if (ctx.role.key === 'trainee') throw forbidden('A trainee cannot mark eligibility.');
+  if (isTrainee(ctx)) throw forbidden('A trainee cannot mark eligibility.');
   return getRecord(ctx, 'referral', id);
 }
 
@@ -76,7 +77,7 @@ defineAction({
 defineAction({
   name: 'override_program_eligibility', title: 'Override the program eligibility result', effect: 'final', permission: ['referral.edit'],
   description: 'Accepts the referral as eligible for the program although not every criterion is met, in your name with a reason.',
-  input: z.object({ referral_id: referralId, reason: z.string().trim().min(1, 'Say why.').max(1000).describe('Why.') }),
+  input: z.object({ referral_id: referralId, reason: z.string().trim().min(1, 'Enter a reason.').max(1000).describe('Why.') }),
   run: async (ctx, i) => {
     const r = await forMark(ctx, i.referral_id);
     const v = await view(ctx, r);

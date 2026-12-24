@@ -254,6 +254,9 @@ export interface TriggerEvent {
 export function matchesTrigger(trigger: Trigger, event: TriggerEvent, stageField?: string): boolean {
   switch (trigger.type) {
     case 'record_created': return event.type === 'created';
+    case 'record_deleted': return event.type === 'deleted';
+    // Whether they were met before is asked in automation.ts, which can read linked records.
+    case 'conditions_met': return event.type === 'created' || (event.type === 'updated' && Object.keys(event.changes).length > 0);
     case 'record_updated': return event.type === 'updated' && Object.keys(event.changes).length > 0;
     case 'field_changed': {
       // On create, a field "changes" from empty to its first value.
@@ -286,8 +289,8 @@ export const MAX_CHAIN_DEPTH = 5;
  * A rule never runs twice on the same record in one chain, and a chain never goes deeper than MAX_CHAIN_DEPTH.
  */
 export function loopCheck(chain: ChainLink[], ruleId: string, recordId: string, maxDepth = MAX_CHAIN_DEPTH): { allowed: boolean; reason?: string } {
-  if (chain.some((link) => link.ruleId === ruleId && link.recordId === recordId)) return { allowed: false, reason: 'This rule already ran on this record in the same chain of changes, so it was not run again.' };
-  if (chain.length >= maxDepth) return { allowed: false, reason: `Rules set each other off ${maxDepth} levels deep, so the chain was stopped.` };
+  if (chain.some((link) => link.ruleId === ruleId && link.recordId === recordId)) return { allowed: false, reason: 'This rule already ran on this record for this change, so it didn’t run again.' };
+  if (chain.length >= maxDepth) return { allowed: false, reason: `Rules triggered each other ${maxDepth} levels deep, so they were stopped.` };
   return { allowed: true };
 }
 

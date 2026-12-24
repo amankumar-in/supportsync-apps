@@ -9,6 +9,7 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import { Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
+import { Added } from './AddedRegistry';
 
 interface KnownForm { id: string; title: string; mapped: boolean; confirmedBy: string | null }
 interface Research { key: string; planId: string; program: string; status: 'not_researched' | 'partial' | 'complete'; forms: KnownForm[]; note?: string | null }
@@ -27,7 +28,7 @@ export function ReadinessSetupPage() {
       <QueryState query={query}>
         {(d) => <Tabs items={[
           { key: 'forms', label: 'Health plan forms', children: <Forms d={d} /> }, { key: 'statewide', label: 'Statewide parts', children: <Statewide d={d} /> },
-          { key: 'checklist', label: 'Go-live checklist', children: <Checklist key={JSON.stringify(d.checklist)} initial={d.checklist} /> }, { key: 'questions', label: 'Questionnaire', children: <Questions d={d} /> },
+          { key: 'checklist', label: 'Go-live checklist', children: <Checklist key={JSON.stringify(d.checklist)} initial={d.checklist} /> }, { key: 'questions', label: 'Questionnaire', children: <Questions d={d} /> }, { key: 'added', label: 'Added plans and programs', children: <Added /> },
         ]} />}
       </QueryState>
     </Page>
@@ -150,7 +151,7 @@ function QuestionDrawer({ value, d, onClose }: { value: Question | null; d: Setu
       <Problem error={problem} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={value ? { ...value, options: value.options?.map((o) => o.label) ?? [] } : { section: d.sections[0], type: 'text', required: true, blocksGoLive: false }}>
         <Form.Item name="text" label="Question" rules={[{ required: true, whitespace: true, message: 'Question is required.' }]}><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
-        <Form.Item name="why" label="Why it is asked"><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
+        <Form.Item name="why" label="Reason for asking"><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
         {!standard && <>
           <Form.Item name="section" label="Section" required><Select options={d.sections.map((s) => ({ value: s, label: s }))} /></Form.Item>
           <Form.Item name="type" label="Answer" required><Select options={d.types.filter((t) => t !== 'table').map((t) => ({ value: t, label: TYPES[t] }))} /></Form.Item>

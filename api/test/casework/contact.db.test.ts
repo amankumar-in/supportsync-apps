@@ -35,7 +35,7 @@ describe.skipIf(!url)('one contact log', () => {
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
-    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'CenCal Health', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Contacto', date_of_birth: '1980-02-02', phone: '8055550111', ok_text: true, best_time: 'Mornings', spoken_language: 'spanish' }, { system: true });
     memberId = member.id;
     await engine.createRecord(admin, 'member_contact', { member_id: memberId, first_name: 'Hilda', last_name: 'Contacto', relationship: 'sibling', phone: '8055550112', may_discuss: false }, { system: true });
@@ -72,9 +72,19 @@ describe.skipIf(!url)('one contact log', () => {
     expect(wrong.next.map((n) => n.label)).toEqual(['Correct the member’s phone number']);
   });
 
+  it('counts an outcome the agency added as the built-in one it was added as, and keeps its own name', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/setup/picklist-actions.js');
+    await (runAction(admin, 'add_picklist_values', { key: 'outreach_outcome', labels: ['Phone turned off'], counts_as: 'no_answer' }));
+    const who = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Propio', date_of_birth: '1982-04-04', phone: '8055550133' }, { system: true })).id);
+    const { attempt } = await contact.logContact(admin, who, { method: 'phone', outcome: 'phone_turned_off' });
+    expect(attempt).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
+    const direct = await engine.createRecord(admin, 'outreach_attempt', { member_id: who, method: 'phone', outcome: 'phone_turned_off' });
+    expect(direct).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
+  });
+
   it('records a contact made without consent only with its reason, and never counts it as an attempt', async () => {
     const other = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Sinpermiso', date_of_birth: '1981-03-03', phone: '8055550122', phone_no_calls: true }, { system: true })).id);
-    await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did take place, say why/);
+    await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did happen, explain why/);
     await expect(engine.createRecord(admin, 'outreach_attempt', { member_id: other, method: 'phone', outcome: 'reached' })).rejects.toThrow(/do not call/);
     const { attempt } = await contact.logContact(admin, other, { method: 'text', outcome: 'reached', consentException: 'The member texted first' });
     expect(attempt).toMatchObject({ consent_exception: 'The member texted first', billable: false, not_billable_reason: 'no_contact_consent' });
@@ -130,7 +140,7 @@ describe.skipIf(!url)('one contact log', () => {
     // Returned: the proposer gets a task with what was asked, and may propose again later.
     contact.installContactLog();
     await supervision.decideReview(supervisor, reviewId, 'returned', 'Try the emergency contact first.');
-    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach asked%'`, [admin.agency.id, e2.id]);
+    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach requested%'`, [admin.agency.id, e2.id]);
     expect(task).toMatchObject({ description: 'Try the emergency contact first.', assignee_id: admin.user.id });
     expect((await engine.getRecord(admin, 'episode', e2.id, { system: true })).stage).toBe('outreach');
     // Approved: closing starts with the DHCS reason "unable to connect after multiple attempts".
