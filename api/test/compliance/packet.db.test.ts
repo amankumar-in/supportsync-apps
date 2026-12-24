@@ -44,6 +44,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     expect(theirs.filter((i) => i.record_id === secret.id || i.object === 'authorization').map((i) => i.state)).toEqual(['left_out', 'left_out']);
   });
 
+  it('sends the files of the member’s messages with the packet', async () => {
+    const m = await person(); const svc = await import('../../src/modules/messaging/service.js'); const { keepFile } = await import('../../src/modules/messaging/files.js');
+    const thread = await svc.createThread(f.officer, { memberId: m, person: { object: 'member', id: m }, subject: 'ZZTEST papers' });
+    const file = await keepFile(f.agencyId, { name: 'ZZTEST sheet.csv', mime: 'text/csv', data: Buffer.from('a,b'), object: 'conversation', recordId: thread.id, uploadedBy: f.officer.user.id });
+    await f.db.query(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, created_at) values ($1,$2,'out','secure','staff',$3,'ZZTEST Officer','Here it is.','sent',$4,now())`, [f.agencyId, thread.id, f.officer.user.id, JSON.stringify([file])]);
+    const r = await ask(m); await gathered(r.id); const built = await packet.buildPacket(f.officer, await f.get('records_request', r.id), 'Zztest Packet');
+    expect(built.extension).toBe('zip'); expect(built.data.includes(Buffer.from('ZZTEST sheet.csv'))).toBe(true);
+  });
+
   it('gives a representative only what the contact on file allows, and never the confidential address', async () => {
     const m = await person({ street: '77 Quiet Lane', city: 'Lompoc', state: 'CA', zip: '93436', phone: '8055550177', confidential_address: true, confidential_phone: true, confidential_reason: 'ZZTEST reason', location_notes: 'Behind the 77 Quiet Lane gate' });
     await make('allergy', { member_id: m, allergen: 'Penicillin', reaction: 'Call 805-555-0177 or go to 77 Quiet Lane' }); await make('coverage', { member_id: m, member_number_text: '90000000A', effective_date: '2026-01-01', status: 'active' }).catch(() => null);
