@@ -14,6 +14,7 @@ import '../modules/billing/prebill-coverage.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as papers from '../modules/billing/member-papers.js';
+import { costEstimate } from '../modules/billing/estimate.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -187,6 +188,8 @@ export async function billingRoutes(app: FastifyInstance) {
     return mb.closeTill(await requireMember(request), { day: body.day, counted: body.counted, explanation: body.explanation, siteId: body.site_id });
   });
 
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/estimate/pdf', async (request, reply) => { const ctx = await requireMember(request);
+    return paper(reply, ctx, await papers.estimatePdf(ctx, await costEstimate(ctx, params(request))), 'member', params(request)); });
   // ----- Member statements and superbills -----
   app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview', async (request) => {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query);
