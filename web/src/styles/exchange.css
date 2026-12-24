@@ -17,3 +17,4 @@
 .exch-from { color: var(--ant-color-text-secondary); text-decoration: line-through; }
 @media (max-width: 600px) { .exch-values { grid-template-columns: minmax(0, 1fr); } }
 .exch-add { display: flex; gap: 8px; } .exch-add > :first-child { flex: 1; }
+.exch-gaps { margin: 0; padding: 0; list-style: none; }
