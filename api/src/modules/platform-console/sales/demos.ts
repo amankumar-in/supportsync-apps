@@ -197,7 +197,7 @@ export type Hours = Partial<Record<(typeof WEEK)[number], Array<{ start: string;
 export async function settings(sales: Sales) {
   const { company, page } = sales;
   const types = await query<{ id: string; name: string; default_duration: number; offered: boolean }>(
-    `select id, name, default_duration, id = any($2::uuid[]) as offered from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and online_booking is true order by position nulls last, name`,
+    `select id, name, default_duration, id = any($2::uuid[]) as offered from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and online_bookable is true order by position nulls last, name`,
     [company.id, page.appointment_type_ids ?? []]);
   const team = await people(sales);
   const hours = await query<{ staff_id: string; hours: Hours | null }>(
