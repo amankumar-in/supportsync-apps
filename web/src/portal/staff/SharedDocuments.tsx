@@ -38,7 +38,8 @@ export function SharedDocuments({ memberId, canEdit }: { memberId: string; canEd
       <Modal open={adding} title="Share a document" okText="Share" okButtonProps={{ disabled: !pick, loading: busy }} onOk={() => void share()} onCancel={() => { setAdding(false); setPick(undefined); }}>
         <label className="ps-block" htmlFor="ps-share">Document from this member’s record</label>
         <Select id="ps-share" className="ss-full" showSearch optionFilterProp="label" value={pick} onChange={setPick} options={all.filter((d) => !d.shared_at).map((d) => ({ value: d.id, label: `${d.name} · ${formatDateTime(d.created_at)}` }))} notFoundContent="No documents on this record" />
-        <Typography.Paragraph type="secondary">The member can open and download it. TheThe member can open and download it. They are told a new document is there, not what it is.
+        <Typography.Paragraph type="secondary">The member can open and download it. They are told a new document is there, not what it is.</Typography.Paragraph>
+      </Modal>
     </section>
   );
 }

@@ -71,7 +71,7 @@ export async function receive(ctx: Ctx, deviceId: string | null, item: { id: str
 }
 
 defineAction({
-  name: 'send_offline_items', title: 'Sync offline work', effect: 'change', permission: [], description: 'Sync offline work'kept while it had no connection. Each item is saved exactly once with the rights the person has now.',
+  name: 'send_offline_items', title: 'Sync offline work', effect: 'change', permission: [], description: 'Receives what a device kept while it had no connection. Each item is saved exactly once with the rights the person has now.',
   input: z.object({ ...deviceInput, items: z.array(z.object({ id: z.uuid(), kind: z.string().max(40), made_at: z.iso.datetime({ offset: true }), data: z.unknown() })).min(1).max(50).describe('The items in the order they were made.') }),
   run: async (ctx, i) => { const d = await myDevice(ctx, i.device_id, i.device_token); const items: Answer[] = []; for (const item of i.items) items.push(await receive(ctx, d.id, { ...item, data: item.data })); return { items }; },
 });
