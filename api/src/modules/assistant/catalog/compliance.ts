@@ -1,5 +1,5 @@
 // Assistant catalog: Compliance registers and program (/api/compliance).
-import { YES, card, route } from '../catalog.js';
+import { FILE, YES, card, route, takes } from '../catalog.js';
 
 route('GET /api/compliance/items', 'list_compliance_items', 'List open compliance items', 'read', 'Lists open grievances, incidents, privacy incidents, records requests and corrective actions.', { fields: { mine: 'true for mine only' } });
 route('GET /api/compliance/case/:object/:id', 'get_compliance_item', 'Get a compliance item', 'read', 'Returns an item with its history, open steps and what each asks. object: grievance, incident_report, privacy_incident, records_request or corrective_action; id: the record.');
@@ -33,6 +33,7 @@ route('PUT /api/compliance/settings', 'update_compliance_settings', 'Change comp
 card('POST /api/compliance/policies/:id/acknowledge', 'acknowledge_policy', 'Acknowledge a policy', 'The person confirms that they read a policy in effect. Open it first. id: the policy.', { does: 'sign', button: 'Acknowledge', asks: [{ ...YES('attest', 'I read this policy.'), local: true }] });
 card('POST /api/compliance/access-reviews/:id/sign', 'sign_access_review', 'Sign an access review', 'Signs a finished review of who has access. It cannot be changed afterwards. id: the access review.', { does: 'sign', button: 'Sign' });
 card('POST /api/compliance/downtime-kit', 'print_downtime_kit', 'Print the downtime kit', 'One PDF to print before an outage: the procedure, log sheets, blank notes, blank forms and what is due. parts: which of them; sheets: how many log sheets and notes.', { does: 'file', button: 'Download' });
+card('POST /api/compliance/grievance-layout/read', 'read_grievance_layout_file', 'Read a plan’s grievance log template', 'Reads the headings of a health plan’s blank grievance log and proposes what fills each column. Nothing is saved: the layout is finished on the health plan requirement, under Grievance log.', { does: 'upload', button: 'Read file', asks: [FILE('Plan’s template', '.csv,.xlsx')] }, { input: takes({}) });
 card('POST /api/compliance/reports/grievance-log', 'download_grievance_log', 'Download the grievance log', 'The grievances of a period as a file that names people. The app asks for the password.', { does: 'file', button: 'Download' });
 card('POST /api/compliance/privacy/:id/affected/report', 'download_affected_people', 'Download the people affected by a privacy incident', 'The list of affected people. The app asks for the password. id: the privacy incident.', { does: 'file', button: 'Download' });
 card('POST /api/compliance/privacy/:id/evidence/:row', 'download_privacy_evidence', 'Download evidence of a privacy incident', 'One file kept as evidence. The app asks for the password. id: the privacy incident; row: the evidence.', { does: 'file', button: 'Download' });

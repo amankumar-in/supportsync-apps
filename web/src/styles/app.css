@@ -371,6 +371,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
 .ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
+/* A link inside a sentence is told apart by more than its color (WCAG 1.4.1). */
+.ant-form-item-extra a { text-decoration: underline; }
 .ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
 /* A label over its value stands close to it, and well away from the value above. */
 .ant-descriptions tr > th.ant-descriptions-item { padding-bottom: 0 !important; }
@@ -695,6 +697,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
 .ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child { display: inline; }
 .ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span) { margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] small, .ss-stack tbody > tr > td[data-place='value'] .cp-due > * { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
 /* A lone menu stands level with the name. */

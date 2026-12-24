@@ -22,7 +22,7 @@ import { AnswerReport } from './AnswerReport';
 
 const ReportAnswer = lazy(() => import('../reports/ReportAnswer').then((m) => ({ default: m.ReportAnswer })));
 
-export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
+export interface Overview { problem: string | null; dictation: boolean; /** Support access: questions about rules only. */ library_only?: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
 export const Spark = () => <Icon name="ai" size={20} className="ss-icon-ai" />;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
@@ -147,7 +147,7 @@ function blocksOf(items: Item[]): Block[] {
   return out;
 }
 
-function History({ list, onOpen, onChanged }: { list: Overview['conversations']; onOpen: (id: string) => void; onChanged: (deleted?: string) => void }) {
+function History({ list, library, onOpen, onChanged }: { library: boolean; list: Overview['conversations']; onOpen: (id: string) => void; onChanged: (deleted?: string) => void }) {
   const { modal, message } = App.useApp();
   const rename = (c: { id: string; title: string }) => {
     let name = c.title;
@@ -159,7 +159,7 @@ function History({ list, onOpen, onChanged }: { list: Overview['conversations'];
     <ul className="as-history">{list.map((c) => (
       <li key={c.id}>
         <button type="button" onClick={() => onOpen(c.id)}><span>{c.title}</span><small>{fromNow(c.updated_at)}</small></button>
-        <Dropdown trigger={['click']} menu={{ items: [{ key: 'name', label: 'Rename', onClick: () => rename(c) }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(c) }] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${c.title}`} /></Dropdown>
+        {!library && <Dropdown trigger={['click']} menu={{ items: [{ key: 'name', label: 'Rename', onClick: () => rename(c) }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(c) }] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${c.title}`} /></Dropdown>}
       </li>
     ))}</ul>
   );
@@ -172,6 +172,7 @@ const widen = (panel: HTMLElement | null, width: number) => {
   panel?.style.setProperty('--as-width', `${w}px`); localStorage.setItem(PANEL_WIDTH, String(w));
 };
 
+const RULE_IDEAS = ['What must an ECM care plan contain?', 'When does a grievance have to be acknowledged?'];
 /** What people ask most on the kind of page that is open. */
 function ideasFor(path: string): string[] {
   if (/^\/o\/member\//.test(path)) return ['Summarize this member’s last three notes', 'What is due for this member?', 'Start a care plan from the notes'];
@@ -196,7 +197,7 @@ function AboutRules() {
   );
 }
 
-function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation: boolean; asking: boolean; dropped: { files: FileList } | null }) {
+function Composer({ chat, dictation, library, asking, dropped }: { chat: Chat; dictation: boolean; library: boolean; asking: boolean; dropped: { files: FileList } | null }) {
   const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]); const [listening, setListening] = useState(false);
   const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const capture = useRef<{ stream: MediaStream; stop: SpeechCapture } | null>(null); const counter = useRef(0);
   const uploading = files.some((f) => !f.id); const ready = !chat.busy && !uploading && (text.trim() !== '' || files.length > 0);
@@ -226,12 +227,12 @@ function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation:
     <div className="as-foot">
       <div className="as-box">
         {files.length > 0 && <div className="as-files">{files.map((f) => <Tag key={f.key} closable onClose={() => setFiles((all) => all.filter((x) => x.key !== f.key))} icon={f.id ? <PaperClipOutlined /> : <LoadingOutlined />}>{f.name}</Tag>)}</div>}
-        <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : 'Ask a question or give an instruction'}
+        <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : library ? 'Ask about a rule' : 'Ask a question or give an instruction'}
           onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="as-tools">
           <input ref={chooser} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
-          <Tooltip title="Attach a file"><Button type="text" shape="circle" icon={<PaperClipOutlined />} aria-label="Attach a file" onClick={() => chooser.current?.click()} /></Tooltip>
-          <Tooltip title={dictation ? (listening ? 'Stop' : 'Speak') : 'Speech to text is not connected'}><Button type={listening ? 'primary' : 'text'} shape="circle" icon={<AudioOutlined />} aria-label={listening ? 'Stop listening' : 'Speak'} disabled={!dictation} onClick={() => void listen()} /></Tooltip>
+          {!library && <><Tooltip title="Attach a file"><Button type="text" shape="circle" icon={<PaperClipOutlined />} aria-label="Attach a file" onClick={() => chooser.current?.click()} /></Tooltip>
+          <Tooltip title={dictation ? (listening ? 'Stop' : 'Speak') : 'Speech to text is not connected'}><Button type={listening ? 'primary' : 'text'} shape="circle" icon={<AudioOutlined />} aria-label={listening ? 'Stop listening' : 'Speak'} disabled={!dictation} onClick={() => void listen()} /></Tooltip></>}
           <span className="ss-toolbar-spacer" />
           {chat.busy ? <Tooltip title="Stop"><Button shape="circle" className="as-stop" icon={<span className="as-square" />} aria-label="Stop" onClick={chat.stop} /></Tooltip> : <Button type="primary" shape="circle" icon={<ArrowUpOutlined />} aria-label="Send" disabled={!ready} onClick={send} />}
         </div>
@@ -251,8 +252,9 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
   const [dropped, setDropped] = useState<{ files: FileList } | null>(null);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { const saved = Number(localStorage.getItem(PANEL_WIDTH)); if (saved) widen(panel.current, saved); }, []);
+  const library = overview.data?.library_only === true;
   return (
-    <aside ref={panel} className="as-panel" aria-label="Assistant" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDropped({ files: e.dataTransfer.files }); } }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
+    <aside ref={panel} className="as-panel" aria-label="Assistant" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length && !overview.data?.library_only) { e.preventDefault(); setDropped({ files: e.dataTransfer.files }); } }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
       <div className="as-resize" role="separator" aria-orientation="vertical" aria-label="Width of the assistant" tabIndex={0}
         onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId) && panel.current) widen(panel.current, panel.current.getBoundingClientRect().right - e.clientX); }}
@@ -263,18 +265,18 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
         <Tooltip title="Conversations"><Button type="text" className={past ? 'is-active' : undefined} icon={<ClockCircleOutlined />} aria-label="Conversations" aria-pressed={past} onClick={() => { if (!past) refreshList(); setPast(!past); }} /></Tooltip>
         <Tooltip title="Close"><Button type="text" icon={<CloseOutlined />} aria-label="Close the assistant" onClick={onClose} /></Tooltip>
       </header>
-      {past ? <div className="as-scroll"><History list={overview.data?.conversations ?? []} onOpen={(c) => { chat.open(c); setPast(false); follow.current = true; }} onChanged={(gone) => { if (gone && gone === chat.id) chat.open(null); refreshList(); }} /></div> : (
+      {past ? <div className="as-scroll"><History list={overview.data?.conversations ?? []} library={library} onOpen={(c) => { chat.open(c); setPast(false); follow.current = true; }} onChanged={(gone) => { if (gone && gone === chat.id) chat.open(null); refreshList(); }} /></div> : (
         <>
           <div className="as-scroll" ref={scroller} onScroll={() => { const s = scroller.current; if (s) follow.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
             {chat.loading ? <Skeleton active paragraph={{ rows: 4 }} title={false} /> : !chat.items.length && !chat.busy ? (
-              <div className="as-ideas">{ideasFor(pathname).map((x) => <Button key={x} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
+              <div className="as-ideas">{(overview.data?.library_only ? RULE_IDEAS : ideasFor(pathname)).map((x) => <Button key={x} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
             ) : (
               <div className="as-talk" role="log" aria-live="polite">
                 {blocks.map((b, i) => {
                   if ('steps' in b) { const next = blocks[i + 1]; const after = blocks[i + 2]; const card = [next, after].some((x) => x && 'item' in x && x.item.kind === 'confirm'); return <Steps key={b.key} items={b.steps} working={i === blocks.length - 1 && !chat.live ? chat.working : null} card={card} />; }
                   const x = b.item;
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
-                  if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
+                  if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !overview.data?.library_only && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
                   if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
                   if (x.kind === 'report') return <Suspense key={b.key} fallback={<Skeleton active />}><ReportAnswer source={x} /></Suspense>;
                   if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
@@ -288,7 +290,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
             )}
             <div ref={end} />
           </div>
-          <Composer chat={chat} dictation={overview.data?.dictation === true} asking={asking} dropped={dropped} />
+          <Composer chat={chat} dictation={overview.data?.dictation === true} library={overview.data?.library_only === true} asking={asking} dropped={dropped} />
         </>
       )}
     </aside>

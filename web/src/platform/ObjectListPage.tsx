@@ -44,8 +44,8 @@ const MOST_CHOSEN = 5000;
 
 /** Built-in views every list has, before any saved ones. */
 function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name: string; config: ViewConfig }> {
-  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${def.plural.toLowerCase()}` : `All ${def.plural.toLowerCase()}`, config: {} }];
-  views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
+  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${(def.rows ?? def.plural).toLowerCase()}` : `All ${(def.rows ?? def.plural).toLowerCase()}`, config: {} }];
+  views.push({ id: 'mine', name: `My ${(def.rows ?? def.plural).toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
   if (team) views.push({ id: 'team', name: 'My team', config: { filters: [{ field: 'owner_id', op: 'in', value: ['my_team'] }] } });
   views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
   views.push(...listViewsFor(def.key));
@@ -377,7 +377,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
       {/* A handful of rows needs no search. */}
-      {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
+      {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${(def.rows ?? def.plural).toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
@@ -428,7 +428,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={`No ${(def.rows ?? def.plural).toLowerCase()}`} action={embedded && !fixedFilters ? <Space size={8}>{more}{create}</Space> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
@@ -451,7 +451,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
               <Nothing
-                title={q || filterCount ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()} yet`}
+                title={q || filterCount ? `No ${(def.rows ?? def.plural).toLowerCase()} found` : `No ${(def.rows ?? def.plural).toLowerCase()} yet`}
                 action={q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); setWithin([]); }}>Clear filters</Button> : begin}
               >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? def.description : undefined}</Nothing>
             ),

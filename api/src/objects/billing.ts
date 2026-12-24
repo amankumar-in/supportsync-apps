@@ -483,7 +483,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
+  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', rows: 'Fee schedule charges', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
   description: 'Agency standard charges',
   nameTemplate: '{service_code} {modifier_1} {amount}',
   fields: [

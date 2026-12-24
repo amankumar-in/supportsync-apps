@@ -224,7 +224,11 @@ function noteMembers(c: Caller, url: string, body: unknown): void {
 }
 
 const CARD_WORDS: Record<CardSpec['does'], string> = { file: 'The person downloads the file. You never see it.', link: 'The person sees the link or code. You never see it.', sign: 'The person signs. You only prepare it.', decide: 'The person decides.', upload: 'The person chooses the file.', secret: 'The person types what is secret.', go: 'It opens for the person.' };
+/** Somebody from SupportSync inside an agency's records asks about rules only (PLAT-175): these two steps and nothing else, whatever the access opens. */
+const LIBRARY = ['search_guidance', 'read_guidance_pages'];
+export const toolsFor = (ctx: Ctx): ToolSpec[] => (ctx.support ? TOOLS.filter((t) => ['search_guidance', 'run_action'].includes(t.function.name)) : TOOLS);
 export async function runTool(c: Caller, name: string, raw: string, all: Map<string, Doable>): Promise<Outcome> {
+  if (c.ctx.support && name !== 'search_guidance' && !(name === 'run_action' && LIBRARY.some((l) => { try { return (JSON.parse(raw) as { name?: unknown }).name === l; } catch { return false; } }))) return failed('Tried a step', 'Closed during support access. Only the rules library can be read.');
   const zone = c.ctx.agency.timezone; const answer = answerIn(zone);
   let args: Record<string, any>; try { args = noDashes(obj(JSON.parse(raw || '{}'))); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
   const type = String(args.record_type ?? ''); const objects = await objectsFor(c.ctx); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();

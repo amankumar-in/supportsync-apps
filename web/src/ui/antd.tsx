@@ -91,5 +91,14 @@ function OneNumber<T extends string | number = string | number>(props: InputNumb
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;
 
-const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+// 11. Beside the tabs stands the button for those that do not fit, and a list of tabs may hold nothing but tabs (ARIA 1.2): the row of tabs itself is the list.
+function OneTabs(props: TabsProps): ReactElement {
+  const strip = useRef<{ nativeElement: unknown }>(null); const way = props.tabPlacement === 'start' || props.tabPlacement === 'end' ? 'vertical' : 'horizontal';
+  useEffect(() => {
+    const at = strip.current?.nativeElement; const nav = at instanceof HTMLElement ? at.querySelector<HTMLElement>(':scope > .ant-tabs-nav') : null; const row = nav?.querySelector<HTMLElement>('.ant-tabs-nav-list'); if (!nav || !row) return;
+    for (const name of ['aria-label', 'aria-labelledby']) { const said = nav.getAttribute(name); if (said) { row.setAttribute(name, said); nav.removeAttribute(name); } }
+    nav.removeAttribute('role'); nav.removeAttribute('aria-orientation'); row.setAttribute('role', 'tablist'); row.setAttribute('aria-orientation', way);
+  });
+  return <Strip {...props} ref={strip as never} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+}
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;

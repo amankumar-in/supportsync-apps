@@ -14,6 +14,7 @@ import { closeTask } from '../modules/clinical/common.js';
 import * as affected from '../modules/compliance/affected.js';
 import { logRead, manages, openSteps, runStep, type Register, type Step } from '../modules/compliance/flow.js';
 import { grievanceExtras, grievanceSteps } from '../modules/compliance/grievances.js';
+import { readLayout } from '../modules/compliance/grievance-layout.js';
 import { GRIEVANCE_BY, grievanceLog, grievanceReport } from '../modules/compliance/grievance-report.js';
 import { heldAbout } from '../modules/compliance/keeping.js';
 import * as evidence from '../modules/compliance/evidence.js';
@@ -133,7 +134,9 @@ export async function complianceRoutes(app: FastifyInstance) {
   app.get('/api/compliance/reports/grievances', async (request) => { const ctx = await requireMember(request); const q = z.object({ from: day, to: day, by: z.enum(GRIEVANCE_BY).default('category') }).parse(request.query); return grievanceReport(ctx, q.by, q.from, q.to, agencyToday(ctx)); });
   app.get('/api/compliance/reports/incidents', async (request) => { const ctx = await requireMember(request); const q = z.object({ from: day, to: day, by: z.enum(INCIDENT_BY).default('type') }).parse(request.query); return incidentReport(ctx, q.by, q.from, q.to); });
   // The log names members, so the password is asked for first (RELEASE_ROUTES).
-  app.post('/api/compliance/reports/grievance-log', async (request, reply) => { const b = z.object({ from: day, to: day }).parse(request.body); return file(reply, await grievanceLog(await requireMember(request), b.from, b.to)); });
+  app.post('/api/compliance/reports/grievance-log', async (request, reply) => { const b = z.object({ from: day, to: day, payer_id: z.uuid().nullish() }).parse(request.body); const f = await grievanceLog(await requireMember(request), b.from, b.to, b.payer_id ?? null); return reply.header('content-type', f.mime).header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${f.name}"`).send(f.bytes); });
+  // The plan's own blank: only its headings are read, nothing is kept.
+  app.post('/api/compliance/grievance-layout/read', async (request) => { const ctx = await requireMember(request); if (!request.isMultipart()) throw badRequest('Choose the plan’s file.'); const part = await request.file(); if (!part) throw badRequest('Choose the plan’s file.'); const data = await part.toBuffer(); if (part.file.truncated) throw badRequest('This file is too large.'); return readLayout(ctx, data, part.filename || 'file'); });
   app.get('/api/compliance/breach-log', async (request) => { const ctx = await requireMember(request); return { rows: await work.breachLog(ctx, z.object({ year: z.coerce.number().int().min(2000).max(2100) }).parse(request.query).year) }; });
   // The kit to print before an outage: procedure, log sheets, blank forms and what is due.
   app.post('/api/compliance/downtime-kit', async (request, reply) => {

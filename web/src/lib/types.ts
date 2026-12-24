@@ -26,7 +26,7 @@ export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
 export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
-  key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
+  key: string; label: string; plural: string; /** What the rows are called, where the plural is the name of the whole list. */ rows?: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
   numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }

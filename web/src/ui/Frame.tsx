@@ -125,7 +125,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
   return (
     <div className={['ss-shell fr', rail && 'is-rail', beside && 'has-assistant', className].filter(Boolean).join(' ')}>
       <a href={`#${mainId}`} className="ss-skip-link">Skip to main content</a>
-      <aside className="ss-sider fr-menu">
+      <aside className="ss-sider fr-menu" aria-label="Menu">
         <Link to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Link>
         {brand.place && <div className="fr-place">{brand.place}</div>}
         <nav aria-label={menu.label} className="fr-nav"><MenuList menu={menu} /></nav>

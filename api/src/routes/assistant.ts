@@ -14,6 +14,7 @@ import { decide, isRunning, publicStep, reportCard, say, stopRun, takeCard, type
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
 import { speechHealth, SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';
+import { audit } from '../platform/audit.js';
 
 /** What of the person's request goes along with the assistant's own requests: who they are and which agency. */
 const passed = (request: FastifyRequest): Record<string, string> => Object.fromEntries(['cookie', 'authorization', AGENCY_HEADER, 'x-activity-at', 'x-window', 'user-agent', 'x-forwarded-for'].flatMap((k) => (typeof request.headers[k] === 'string' ? [[k, request.headers[k] as string]] : [])));
@@ -31,7 +32,7 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.get('/api/assistant', async (request) => {
     const ctx = await requireMember(request); const problem = await assistantProblem(ctx);
     // Sound is turned into words only by the agency's own speech service. No outside service hears it.
-    return { problem, dictation: problem ? false : (await speechHealth()).ok, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
+    return { problem, /** Support access: questions about rules, without files, pages or sound. */ library_only: Boolean(ctx.support), dictation: problem || ctx.support ? false : (await speechHealth()).ok, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
   });
   app.get('/api/assistant/conversations/:id', async (request) => {
     const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and (effect = 'final' or card is not null) order by created_at`, [c.id]);
@@ -42,11 +43,13 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.post('/api/assistant/say', async (request, reply) => {
     const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid().nullish(), text: z.string().trim().min(1, 'Write something first.').max(20_000, 'Use 20,000 characters or fewer.'), about: z.object({ plan: z.string().max(80).nullish(), program: z.string().max(40).nullish() }).nullish(), page: z.object({ path: z.string().max(500).nullish(), title: z.string().max(200).nullish() }).nullish(), documents: z.array(z.uuid()).max(5, 'Attach up to 5 files.').optional() }).parse(request.body);
     // Only files the person may open are passed on.
-    const files = await Promise.all((b.documents ?? []).map(async (d) => { const r = await getRecord(ctx, 'document', d); return { id: r.id, name: String(r.name ?? r._name ?? 'File') }; }));
+    const files = await Promise.all((ctx.support ? [] : b.documents ?? []).map(async (d) => { const r = await getRecord(ctx, 'document', d); return { id: r.id, name: String(r.name ?? r._name ?? 'File') }; }));
     await assertAssistant(ctx); let cid = b.conversation_id ?? null;
     if (!cid) cid = (await query<Conversation>(`insert into assistant_conversation (agency_id, user_id, title, created_at, updated_at) values ($1, $2, $3, $4, $4) returning id`, [ctx.agency.id, ctx.user.id, b.text.replace(/\s+/g, ' ').slice(0, 80), now()]))[0]!.id;
+    // Each use during a support access stands in the agency's audit trail, with the number of the access.
+    if (ctx.support) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', summary: 'Asked the assistant about a rule during support access', ip: ctx.ip, userAgent: ctx.userAgent });
     reply.header('x-conversation', cid).header('access-control-expose-headers', 'x-conversation');
-    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files, b.about ?? null));
+    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, ctx.support ? null : b.page ?? null, emit, files, b.about ?? null));
   });
   app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));
   // One stretch of speech into words, for the message box. Neither the sound nor the words are kept here.

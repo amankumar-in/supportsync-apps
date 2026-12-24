@@ -699,7 +699,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'health_history', label: 'History entry', plural: 'Health history', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
+  key: 'health_history', label: 'History entry', plural: 'Health history', rows: 'History entries', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
   description: 'Surgeries and procedures, family history and social history', nameTemplate: '{name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Type', 'health_history_kind', { required: true }), text('name', 'Name', { required: true, searchable: true, maxLength: 200 }), text('code', 'Code', { maxLength: 20 }), pick('topic', 'Topic', 'social_history_topic'),
@@ -1028,7 +1028,7 @@ defineObject({
 
 list('disclosure_delivery', 'Delivery', [c('waiting', 'Not confirmed', 'gold'), c('received', 'Received', 'green'), c('failed', 'Failed', 'red')], true);
 defineObject({
-  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
+  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', rows: 'Disclosures', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
   nameTemplate: '{number} {recipient_name}',
   fields: [
