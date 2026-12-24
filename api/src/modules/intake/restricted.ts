@@ -43,7 +43,7 @@ export async function checkRecordTag(ctx: HookContext, next: Values, existing: V
 export type Early = 'referral' | 'lead';
 const KIND: Record<Early, { table: string; second: string; page: (id: string) => string; from: string; over: string[]; work: string }> = {
   referral: { table: 'o_referral', second: 'backup_owner_id', page: (id) => `/referrals/${id}`, from: 'Open it from the referral inbox with a reason.', over: ['converted', 'declined', 'duplicate'], work: 'referral.edit' },
-  lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it with a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
+  lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it, and enter a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
 };
 /** The approved staff who can work on one of these, intake first. */
 const workers = (agencyId: string, kind: Early, may: Set<string>) => query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and (ro.permissions @> array[$3] or '*' = any(ro.permissions)) order by (ro.key = 'intake_coordinator') desc, m.created_at`, [agencyId, [...may], KIND[kind].work]);
