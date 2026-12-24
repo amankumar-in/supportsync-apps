@@ -39,6 +39,10 @@ describe.skipIf(!url)('missed appointments and ending access on My Work', () => 
       const work = await myWork({ ...ctx, user: { ...ctx.user, id: me } });
       expect(work.sections.missed.map((r) => r.member_id)).toEqual([mine]);
       expect(work.sections.proxies.map((r) => r.member_id)).toEqual([mine]);
+      // The supervisor's table counts the same cases per person.
+      const { supervisorDashboard } = await import('../../src/modules/casework/supervisor.js');
+      const row = (await supervisorDashboard({ ...ctx, user: { ...ctx.user, id: me } }, 'all')).workload.find((w) => w.user_id === me);
+      if (row) expect([row.holds, row.clocks_at_risk]).toEqual([0, 0]);
     });
   }, 60_000);
 });
