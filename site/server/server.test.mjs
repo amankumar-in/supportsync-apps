@@ -142,6 +142,12 @@ test('a message becomes one record in the app, tried again with the same id', as
   await send(); await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(asked.length, 3); assert.equal(new Set(asked.map((one) => one.body.id)).size, 1); assert.equal(asked[2].body.need, good.need); assert.equal(mails.length, 1)
 })
+test('a phone number the app does not take is told in the message', async () => {
+  const asked = await withApp(() => [201, { ok: true }])
+  for (const [phone, kept, more] of [['+1 805-555-0142', '805-555-0142', ''], ['(805) 555-0142 ext. 12', '(805) 555-0142', '\nPhone: (805) 555-0142 ext. 12'], ['+44 20 7946 0958', '', '\nPhone: +44 20 7946 0958'], ['', '', '']]) {
+    await send({ phone }); const { body } = asked.at(-1); assert.equal(body.phone, kept); assert.equal(body.need, good.need + more)
+  }
+})
 test('without the address of the app there are no times and nothing is sent there', async () => {
   assert.equal((await call('/demo/open')).status, 404); await send(chosen); assert.equal(mails.length, 1)
 })
