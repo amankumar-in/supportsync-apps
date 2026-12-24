@@ -55,7 +55,7 @@ describe.skipIf(!url)('health record', () => {
     const adult = await person(); await engine.createRecord(clinician, 'vital_sign', { member_id: adult.id, taken_at: '2026-12-01T18:00:00Z', systolic: 150, diastolic: 70, pulse: 72, respirations: 25 });
     const a = await chart(cm, adult.id); expect(Object.values(a.vitals.readings)[0]).toMatchObject({ flags: { systolic: 'high', respirations: 'high' }, percentiles: null }); expect(a.vitals.ranges.every((r: any) => r.source)).toBe(true);
     const child = await person({ date_of_birth: '2020-12-01', sex_at_birth: 'F' }); await engine.createRecord(clinician, 'vital_sign', { member_id: child.id, taken_at: '2026-12-02T18:00:00Z', respirations: 25, pulse: 110, weight_lb: 45 });
-    await db.query(`delete from growth_reference`); const before = await chart(cm, child.id); expect(before.vitals).toMatchObject({ minor: true, growth_loaded: false }); expect(Object.values(before.vitals.readings)[0]).toMatchObject({ flags: {}, percentiles: { weight: null } });
+    const before = await chart(cm, child.id); expect(before.vitals).toMatchObject({ minor: true, growth_source: 'CDC growth charts (2000), ages 2 to 20', growth_missing: null }); const share = (Object.values(before.vitals.readings)[0] as any).percentiles.weight; expect(share).toBeGreaterThan(20); expect(share).toBeLessThan(65);
     // Made-up lines, only to check the arithmetic: at the median the share is one half.
     await db.query(`insert into growth_reference values ('weight', 'F', 72, 1, $1, 0.1, 'ZZTEST')`, [45 * 0.45359237]); expect(Object.values((await chart(cm, child.id)).vitals.readings)[0]).toMatchObject({ percentiles: { weight: 50 } });
     await db.query(`delete from growth_reference`);

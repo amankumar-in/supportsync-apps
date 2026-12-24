@@ -65,8 +65,9 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(requests.decideItem(officer, r.id, contact.id, { action: 'leave_out' })).rejects.toThrow(/whole record/);
     await requests.decideItem(officer, r.id, contact.id, { action: 'ask', reason: 'Names another person', reviewer: reviewer.user.id });
     await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/not open/);
-    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/license number/);
-    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person', license: 'ZZ-100' });
+    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/No professional license/);
+    await f.db.query(`insert into o_staff_credential (agency_id, subject, user_id, type, name, identifier, expiry_date, license_type, license_standing, verification_status) values ($1, 'staff', $2, 'professional_license', 'ZZTEST license', 'ZZ-100', '2027-12-01', 'physician', 'licensed', 'verified')`, [f.agencyId, reviewer.user.id]);
+    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' });
     const built = await steps(officer, 'records_request', r.id, 'packet');
     expect(built).toMatchObject({ status: 'ready', some_withheld: true });
     const doc = await get('document', String(built.packet_id));

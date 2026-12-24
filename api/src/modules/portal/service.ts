@@ -18,6 +18,8 @@ import { query, queryAs } from '../../db/client.js';
 import { across, enterAgency, inAgency, enterTags } from '../../db/scope.js';
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { approvedWords } from '../platform-console/wording-review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -355,6 +357,8 @@ export async function describeMe(request: FastifyRequest) {
     terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
     welcome_text: (view.lang === 'es' ? (spanishApproved(view.settings) ? view.settings.welcome_text_es : null) : view.settings.welcome_text) || null,
+    /** The Spanish about a member's rights that a named person read. A real agency shows only those words; made-up records see everything. */
+    rights_spanish: isFictionalOnly(view.agency) ? 'any' : await approvedWords('rights'),
     confirm_contact: view.self && !account.contact_confirmed_at,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
