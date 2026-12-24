@@ -825,18 +825,21 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
 }
 
 /** The members with a scheduled or confirmed visit in the coming business days, by the month of the visit. */
-async function upcomingVisits(agency: { id: string; timezone: string }, days: number, at: Date): Promise<Map<string, Set<string>>> {
+async function upcomingVisits(agency: { id: string; timezone: string }, days: number, at: Date): Promise<Map<string, Map<string, string | null>>> {
   // The days are business days: on a Friday, one day ahead is Monday.
   const { addBusinessDays } = await import('../workflow/calendar.js'); const { agencySetup } = await import('../workflow/store.js');
   const last = addBusinessDays(todayIn(agency.timezone, at), days, (await agencySetup(agency.id)).calendar); const to = new Date(Date.parse(`${last}T00:00:00Z`) + 2 * 86_400_000);
   const { loadRows, expandRows } = await import('../scheduling/events.js');
   const rows = await loadRows(agency.id, at, to, { where: `t.kind = 'appointment' and t.status in ('scheduled', 'confirmed')` });
   const { instances } = await expandRows(agency.id, rows, at, to, agency.timezone);
-  const visits = new Map<string, Set<string>>();
+  const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter(Boolean))] as string[];
+  const asks = new Map((typeIds.length ? await query<{ id: string; codes: string }>(`select id, eligibility_service_types as codes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and eligibility_service_types is not null`, [agency.id, typeIds]) : []).map((t) => [t.id, t.codes]));
+  // Per month of the visit, each member with the service types their first visit's type asks about, or none.
+  const visits = new Map<string, Map<string, string | null>>();
   for (const i of instances) {
     const day = todayIn(agency.timezone, i.start);
     if (day > last) continue;
-    for (const m of [i.row.member_id, ...(i.row.roster ?? []).filter((r) => r.status === 'enrolled').map((r) => r.member_id)]) if (m) visits.set(day.slice(0, 7), (visits.get(day.slice(0, 7)) ?? new Set()).add(m));
+    for (const m of [i.row.member_id, ...(i.row.roster ?? []).filter((r) => r.status === 'enrolled').map((r) => r.member_id)]) if (m) { const month = visits.get(day.slice(0, 7)) ?? new Map<string, string | null>(); visits.set(day.slice(0, 7), month); month.set(m, month.get(m) ?? asks.get(String(i.row.appointment_type_id)) ?? null); }
   }
   return visits;
 }
@@ -861,7 +864,7 @@ export async function runRecheckRules(at: Date = now(), deps: ServiceDeps = {}, 
               and ($4::uuid[] is null or c.member_id = any($4::uuid[]))
               and ($5::uuid is null or exists (select 1 from o_episode e where e.agency_id = c.agency_id and e.member_id = c.member_id and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and e.program_id = $5))
               and not exists (select 1 from o_eligibility_check k where k.agency_id = c.agency_id and k.member_id = c.member_id and k.deleted_at is null and k.active is not null and to_char(k.service_date, 'YYYY-MM') = $6 and k.created_at > $7)`,
-          [agency.id, rule.payerId, today, members ? [...members] : null, rule.programId, month, new Date(at.getTime() - 86_400_000)])).map((r) => r.id);
+          [agency.id, rule.payerId, today, members ? [...members.keys()] : null, rule.programId, month, new Date(at.getTime() - 86_400_000)])).map((r) => r.id);
           if (!ids.length) continue;
           const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Scheduled: ${payer.name}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
           started.push(batch.id);
@@ -888,11 +891,14 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
       await query(`delete from startup_step where agency_id = $1 and key like 'appointment_eligibility:%' and done_at < $2`, [agency.id, new Date(at.getTime() - 30 * 86_400_000)]);
       const visits = await upcomingVisits(agency, days, at);
       for (const [month, members] of visits) {
-        const done = new Set((await query<{ member_id: string }>(`select distinct member_id from o_eligibility_check where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and to_char(service_date, 'YYYY-MM') = $3 and active is not null and created_at > $4`, [agency.id, [...members], month, new Date(at.getTime() - settings.freshDays * 86_400_000)])).map((r) => r.member_id));
-        const ids = (await query<{ id: string }>(`select m.id from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null and exists (select 1 from o_coverage c where c.member_id = m.id and c.deleted_at is null and coalesce(c.status, 'active') = 'active')`, [agency.id, [...members].filter((m) => !done.has(m))])).map((r) => r.id);
-        if (!ids.length) continue;
-        const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Automatic: appointments in the next ${count(days, 'day')}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
-        started.push(batch.id);
+        const done = new Set((await query<{ member_id: string }>(`select distinct member_id from o_eligibility_check where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and to_char(service_date, 'YYYY-MM') = $3 and active is not null and created_at > $4`, [agency.id, [...members.keys()], month, new Date(at.getTime() - settings.freshDays * 86_400_000)])).map((r) => r.member_id));
+        const ids = (await query<{ id: string }>(`select m.id from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null and exists (select 1 from o_coverage c where c.member_id = m.id and c.deleted_at is null and coalesce(c.status, 'active') = 'active')`, [agency.id, [...members.keys()].filter((m) => !done.has(m))])).map((r) => r.id);
+        // One run for each set of service types the visits ask about.
+        for (const codes of new Set(ids.map((id) => members.get(id) ?? null))) {
+          const mine = ids.filter((id) => (members.get(id) ?? null) === codes);
+          const batch = await createBatch(ctx, { kind: 'members', memberIds: mine, ...(codes ? { serviceTypes: codes.toUpperCase().split(/[\s,;]+/).filter(Boolean) } : {}), serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Automatic: appointments in the next ${count(days, 'day')}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
+          started.push(batch.id);
+        }
       }
     } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
   });
