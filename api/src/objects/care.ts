@@ -10,7 +10,7 @@ import { inOwnWords, picklistOptions } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { authorizationListFields, caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
-import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
+import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { careManaged, outreachGaps, refuseSecondCareManagement, standInFor } from '../modules/casework/care-rules.js';
@@ -231,7 +231,8 @@ defineObject({
       if (next.first_name !== undefined || next.last_name !== undefined || !existing) {
         const [tenant] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
-        if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('Real member records need a signed business associate agreement on file with SupportSync. Until then, only fictional members: start the first name with ZZTEST.');
+        // Not in a demo or trial: people show those to customers, type ordinary names, and nothing leaves them (outside.ts).
+        if (tenant && mustBeFictional(tenant) && !['demo', 'trial'].includes(platformInfo(tenant).kind) && !/\bZZTEST\b/.test(name)) throw badRequest('Real member records need a signed business associate agreement on file with SupportSync. Until then, only fictional members: start the first name with ZZTEST.');
       }
       // A phone number or email is how a member gets back into the member website, so staff who change one for a member with an
       // account record how they checked who asked (PORT-037). Each change needs its own check.

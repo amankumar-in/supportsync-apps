@@ -1,5 +1,4 @@
 // Files for the import wizard: uploading one, the template of a record type, and the rows that failed. Everything else is an action.
-import { assertNoFileImport } from '../modules/platform-console/fictional.js';
 import type { FastifyInstance } from 'fastify';
 import { env } from '../env.js';
 import { query } from '../db/client.js';
@@ -15,7 +14,7 @@ import { assertMayImport, loadBatch, startBatch, startImportJobs, tableFromFile,
 const guard = (v: string) => (/^[=+\-@\t]/.test(v) ? `'${v}` : v); // A spreadsheet program must never run a cell as a formula.
 export async function importRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string }; Querystring: { sheet?: string } }>('/api/imports/upload/:object', async (request, reply) => {
-    const ctx = await requireMember(request); await assertMayImport(ctx, request.params.object); assertNoFileImport(ctx.agency);
+    const ctx = await requireMember(request); await assertMayImport(ctx, request.params.object);
     const file = await request.file(); if (!file) throw badRequest('File is required.'); const data = await file.toBuffer(); if (file.file.truncated) throw badRequest('The file is larger than 50 MB.');
     const table = await tableFromFile(data, file.filename, request.query.sheet); const b = await startBatch(ctx, { object: request.params.object, fileName: file.filename, table, sha256: sha256Of(data) });
     return reply.code(201).send({ import_id: b.id, sheets: table.sheetNames ?? [], sheet: table.sheet ?? null });
