@@ -5,6 +5,7 @@
 import type { Ctx } from '../../lib/context.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import { openTags } from '../../db/scope.js';
 import { fieldError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -92,7 +93,7 @@ export async function takeInboundReferral(ctx: Ctx, input: InboundReferral): Pro
     [ctx.agency.id, input.programId, person.first_name, person.last_name, person.dob, input.arrivedBy, referrer.email ?? '', (referrer.phone ?? '').replace(/\D/g, '').slice(-10), input.reason, new Date(now().getTime() - 86_400_000)]));
   if (again) return { reference: again.number, repeat: true };
   const record = await createRecord(ctx, 'referral', {
-    direction: 'in', status: 'new', program_id: input.programId, origin: input.origin, arrived_by: input.arrivedBy, received_at: now().toISOString(), owner_id: input.ownerId, reason: input.reason,
+    direction: 'in', status: 'new', program_id: input.programId, origin: input.origin, arrived_by: input.arrivedBy, received_at: now().toISOString(), referral_date: agencyToday(ctx), owner_id: input.ownerId, reason: input.reason,
     person_first_name: person.first_name, person_last_name: person.last_name, person_dob: person.dob, person_cin: person.cin, person_phone: person.phone, person_language: person.language, member_aware: person.aware,
     referrer_name: referrer.name, referrer_relationship: referrer.relationship, referrer_phone: referrer.phone, referrer_email: referrer.email, source_organization_id: referrer.organizationId, source_contact_id: referrer.contactId,
   }, { system: true, incomplete: true });
