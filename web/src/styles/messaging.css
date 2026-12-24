@@ -423,3 +423,4 @@
 .notice-more { flex-basis: 100%; order: 1; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .notice-more summary { min-height: 24px; cursor: pointer; }
 .msg-uses { display: grid; gap: var(--ant-margin-xxs); margin: 0; padding: 0; list-style: none; }
+.notice-group { display: block; padding-block-start: var(--ss-12); font-family: var(--ss-font-display); }
