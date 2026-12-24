@@ -18,6 +18,8 @@ const schema = z.object({
   BETTER_AUTH_URL: z.url(),
   /** Minutes a member's or helper's proof of who they are lasts before signing, sending records out or changing how to reach them. */
   STEP_UP_MINUTES: z.coerce.number().int().min(5).max(720).default(30),
+  /** SupportSync's own website and address for questions, at the foot of the emails that are about SupportSync itself. Without them the foot is left out. */
+  PUBLIC_SITE_URL: z.url().optional(), PUBLIC_SITE_EMAIL: z.email().optional(),
   WEB_ORIGINS: list('http://localhost:5183'),
   /** Where uploaded documents are stored (a persistent volume in production). */
   UPLOAD_DIR: z.string().default('./uploads'),

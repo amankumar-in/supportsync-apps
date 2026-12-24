@@ -223,13 +223,13 @@ export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agency
 /** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
 export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un mensaje nuevo de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `${agencyName} le envió un mensaje seguro. Inicie sesión para leerlo y responder.${link ? `\n\nLeer el mensaje: ${link}` : ''}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `${agencyName} sent you a secure message. Sign in to read it and reply.${link ? `\n\nRead message: ${link}` : ''}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
   const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}. ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do. ${link}`;
-  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'pendiente' : 'pendientes'}.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'thing' : 'things'} to do.\n\nSign in to review: ${link}` };
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */

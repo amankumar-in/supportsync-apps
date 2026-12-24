@@ -1,6 +1,7 @@
 // Who can see and change what on a calendar. A person always sees their own calendar. Everyone
 // else goes through the calendar's sharing, and private events show only as "Busy" unless the
 // viewer is part of the event or may make changes on that calendar.
+import { env } from '../../env.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { query } from '../../db/client.js';
@@ -291,4 +292,6 @@ export const titleFor = (row: Parameters<typeof titleOutside>[0] & { id?: unknow
 export const titleInEmail = (row: { kind?: string | null; title?: unknown; group_service?: unknown; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): string => (aboutPerson(row) ? (row.kind === 'appointment' ? 'Appointment' : 'Calendar entry') : titleOutside(row));
 export const aboutPerson = (row: { kind?: string | null; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): boolean => row.kind === 'appointment' || Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
 
+/** The address of the server itself, for a file or picture in an email. */
+export const apiBaseUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replace(/\/api\/auth$/, '');
 export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');
