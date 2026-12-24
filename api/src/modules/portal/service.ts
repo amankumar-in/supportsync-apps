@@ -4,6 +4,7 @@ import { count, keepTally, type Door, type Tally } from './visibility.js';
 import { refuseWhileReadOnly } from '../platform-console/read-only.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { typedKey } from '../../lib/typed-key.js';
+import { factOf, onlyFor } from '../../auth/devices.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
@@ -282,6 +283,7 @@ export async function viewOfConnection(agencyId: string, accountId: string, memb
 }
 async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
+  if (onlyFor(await factOf(request.staff!.sessionId))) throw new HttpError(403, 'sso_elsewhere', 'Sign in with your own password or passkey to open the member website.');
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);

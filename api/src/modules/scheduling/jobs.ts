@@ -187,4 +187,5 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   every(guarded('rule documents', async () => { await import('../guidance/library.js').then((m) => m.allSources()); await import('../guidance/changed.js').then((m) => m.tellChanges()); }), 60 * 60_000);
   every(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000);
   every(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000);
+  every(guarded('single sign-on', async () => { const { tendSignOn } = await import('../security/single-sign-on.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => tendSignOn(x)).catch((e) => console.error('Single sign-on:', e instanceof Error ? e.message : 'failed')); }), 12 * 3_600_000);
 }

@@ -83,9 +83,9 @@ export async function endAllSessions(userId: string): Promise<number> {
   return ended.length;
 }
 
-/** Removes every way a person signs in beside the password: passkeys, authenticator app and backup codes. They set up a new one at the next sign-in. */
+/** Removes every way a person signs in beside the password: passkeys, authenticator app, backup codes and the link to an account at an identity provider. They set up a new one at the next sign-in. */
 export async function resetTwoStep(userId: string): Promise<void> {
-  await queryAs('sign-in', `delete from two_factor where user_id = $1`, [userId]); await queryAs('sign-in', `delete from passkey where user_id = $1`, [userId]);
+  await queryAs('sign-in', `delete from two_factor where user_id = $1`, [userId]); await queryAs('sign-in', `delete from passkey where user_id = $1`, [userId]); await queryAs('sign-in', `delete from sso_link where user_id = $1`, [userId]);
   await query(`update "user" set two_factor_enabled = false where id = $1`, [userId]);
 }
 

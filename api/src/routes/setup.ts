@@ -17,7 +17,8 @@ import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancel
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
-import { devicesOf, removeDevice, factOf, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { boundKey, devicesOf, removeDevice, factOf, mayChangeWays, onlyFor, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { askAgain } from '../auth/sso.js';
 import { countryOf } from '../auth/events.js';
 import { idleOn, policyOf, sessionLimitsFor } from '../auth/policy.js';
 import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
@@ -31,6 +32,7 @@ import { auth } from '../auth/auth.js';
 import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires } from '../auth/passwords.js';
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
+import '../modules/security/single-sign-on.js';
 import '../modules/security/match-access.js';
 import '../modules/security/sensitive-records.js';
 import '../modules/security/signals.js';
@@ -110,7 +112,13 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
-  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id) }; });
+  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id), sso: await askAgain(request.staff!.sessionId) }; });
+  /** After a sign-in through an identity provider that asked for no second factor: the person's own passkey is one. */
+  app.get('/api/session/confirm', async (request) => { const user = await requireUser(request); const fact = await factOf(request.staff!.sessionId); return { name: user.name, needed: onlyFor(fact) !== null, passkey: (await proofWays(request)).passkey, may_add: (await mayChangeWays({ id: request.staff!.sessionId, userId: user.id })) === null }; });
+  app.post('/api/session/confirm', async (request) => {
+    await requireUser(request); const b = z.object({ passkey: z.looseObject({ id: z.string() }) }).parse(request.body); await prove(request, { passkey: b.passkey });
+    await queryAs('sign-in', `update session_fact set second = 'passkey', key_bound = $2, fresh = true where session_id = $1 and method = 'sso'`, [request.staff!.sessionId, await boundKey(b.passkey.id)]); return { ok: true };
+  });
   app.post('/api/session/unlock', async (request) => {
     const user = await requireUserLocked(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200).optional(), passkey: z.record(z.string(), z.unknown()).optional() }).refine((v) => v.password || v.passkey, 'Password is required.').parse(request.body);
     if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
@@ -118,7 +126,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   /** Where this account may go: the staff app, the member website, the Operator console. Asked after signing in. */
-  app.get('/api/session/places', async (request) => ({ places: await placesOf((await requireUser(request)).id) }));
+  app.get('/api/session/places', async (request) => { const user = await requireUser(request); return { places: onlyFor(await factOf(request.staff!.sessionId)) ? ['staff'] : await placesOf(user.id) }; });
 
   // ----- People -----
   app.get('/api/setup/users', async (request) => {
@@ -366,8 +374,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
-    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
-      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sso: boolean; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
+      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from sso_link l join sso_provider sp on sp.id = l.provider_id where l.user_id = u.id and l.agency_id = $1 and sp.status = 'on') as sso, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
@@ -383,7 +391,8 @@ export async function setupRoutes(app: FastifyInstance) {
     if (Number(asked.idleMinutes) > 15) throw guarded('session_limits', 'The screen locks after 15 minutes at the latest.', 'idleMinutes');
     if (Number(asked.maxHours) > 12) throw guarded('session_limits', 'A sign-in ends after 12 hours at the latest.', 'maxHours');
     if (asked.requireTwoStep !== undefined && asked.requireTwoStep !== 'everyone' && twoStepAlways(ctx.agency)) throw guarded('two_steps', 'Two-step sign-in cannot be turned off at an agency with real records.', 'requireTwoStep');
-    const patch = policySchema.parse(asked);
+    // Single sign-on has its own checks (modules/security/single-sign-on.ts).
+    const { ssoRequired: _required, ssoLocalAdmins: _admins, ...patch } = policySchema.parse(asked);
     const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
     const next = { ...before, ...patch };
@@ -408,9 +417,9 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
     const rows = await queryAs('sign-in', 
-      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place
-         from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
-        where true ${where} order by e.at desc limit 200`, params);
+      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place, e.detail
+         from auth_event e left join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
+        where (m.user_id is not null or e.through_agency = $1) and (e.through_agency is null or e.through_agency = $1) ${where} order by e.at desc limit 200`, params);
     return { events: rows };
   });
   app.get('/api/me/access-hours', async (request) => {

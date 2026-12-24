@@ -76,7 +76,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
-    if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
+    // Single sign-on without a second step at the provider: the person's passkey is asked for on a page of its own.
+    if (response.status === 403 && body?.code === 'sso_confirm' && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
+    if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.

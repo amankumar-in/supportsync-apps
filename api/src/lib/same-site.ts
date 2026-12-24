@@ -21,6 +21,8 @@ export function fromElsewhere(headers: FastifyRequest['headers']): boolean {
 /** Asked before anything else. A live connection starts as a GET, and no rule of the browser keeps another page from opening it, so it counts as a change. */
 export function dropForeignCookie(request: FastifyRequest): void {
   const signIn = request.url.startsWith('/api/auth/'); if (!request.headers.cookie && !signIn) return;
+  // The answer of a SAML provider is a form that its own page sends. It reads no cookie, and the browser that asked finishes the sign-in (auth/sso.ts).
+  if (request.method === 'POST' && /^\/api\/auth\/sso\/acs\/[0-9a-f-]{36}$/.test(request.url)) { delete request.headers.cookie; return; }
   const changes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method) || first(request.headers.upgrade) === 'websocket';
   if (!changes || !fromElsewhere(request.headers)) return;
   if (signIn) throw otherSite();

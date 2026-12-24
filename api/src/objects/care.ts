@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { holdersOf } from '../platform/by-role.js';
 import { taskOfCase, taskSeenSql } from '../modules/tasks/sensitive.js';
 import { HOLD_DAY_SQL } from '../platform/trainee-grants.js';
 import { ageOn } from '../modules/portal/access.js';
@@ -525,15 +526,15 @@ defineObject({
         if (!next.owner_id || !next.backup_owner_id) {
           const [program] = next.program_id ? await ctx.query<{ intake: string[] | null; supervise: string[] | null }>(`select intake_role_ids as intake, supervisor_role_ids as supervise from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, next.program_id]) : [];
           const people = fit(await ctx.query<{ user_id: string; open: number }>(
-            `select m.user_id, (select count(*)::int from o_referral r where r.agency_id = $1 and r.owner_id = m.user_id and r.deleted_at is null and r.status in ('new','in_review','waiting')) as open
-               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'intake_coordinator' else ro.id::text = any($2) end) order by 2, m.created_at`, [ctx.agencyId, program?.intake ?? []]));
-          const supervisors = fit(await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'supervisor' else ro.id::text = any($2) end) order by m.created_at`, [ctx.agencyId, program?.supervise ?? []]));
+            `select w.user_id, (select count(*)::int from o_referral r where r.agency_id = $1 and r.owner_id = w.user_id and r.deleted_at is null and r.status in ('new','in_review','waiting')) as open
+               from unnest($2::text[]) with ordinality w(user_id, n) order by 2, w.n`, [ctx.agencyId, (await holdersOf(ctx.agencyId, program?.intake?.length ? { ids: program.intake } : 'intake_coordinator')).map((h) => h.user_id)]));
+          const supervisors = fit(await holdersOf(ctx.agencyId, program?.supervise?.length ? { ids: program.supervise } : 'supervisor'));
           // The intake coordinator with the fewest open referrals owns it; the next one (or a supervisor) is the backup.
           if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
           if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
         }
         // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
-        if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
+        if (!next.owner_id || !next.backup_owner_id) { const admins = await holdersOf(ctx.agencyId, 'agency_admin'); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
         // A person cannot save an ECM referral that nobody stands behind (PROG-043). One that arrives by itself is kept, and an administrator is asked for a backup below.
         if (!ctx.system && next.program_id && (!next.owner_id || !next.backup_owner_id) && (await ctx.query(`select 1 from o_program p where p.id = $1 and p.agency_id = $2 and ${(await import('../modules/casework/program-rules.js')).isEcmSql('p')}`, [next.program_id, ctx.agencyId])).length) throw fieldError(next.owner_id ? 'backup_owner_id' : 'owner_id', `${next.owner_id ? 'Backup owner' : 'Owner'} is required. No second person is set up to work on referrals.`);
         if (!next.acknowledge_by && next.payer_id) {
@@ -985,7 +986,7 @@ defineObject({
 
 /** Administrators always may; others only where the agency says so. */
 async function mayDeleteOthers(ctx: { agencyId: string; userId: string; query: <T>(sql: string, params?: unknown[]) => Promise<T[]> }): Promise<boolean> {
-  const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; key: string | null }>(`select a.settings, r.key from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
+  const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; key: string | null }>(`select a.settings, coalesce(r.based_on, r.key) as key from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
   return row?.settings?.todo?.deleteOthers === true || row?.key === 'agency_admin';
 }
 

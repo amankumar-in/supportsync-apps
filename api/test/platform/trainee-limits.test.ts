@@ -43,9 +43,9 @@ describe('a role the agency copied', () => {
   // coalesce(r.based_on, r.key) or held_role_keys, and a person's own role is asked with hasRole (platform/by-role.ts).
   it('gets the tasks and notices of the role it is a copy of', () => {
     const keys = roleTemplates.map((r) => r.key).join('|');
-    const sql = new RegExp(`(\\br\\.key|(?<!held_)role_key) ?(=|<>|in|not in|= any) ?\\(?'(${keys})'`); const code = new RegExp(`(role\\.key|role_key|roleKey|r_key) (===|!==) '(${keys})'|'(${keys})'\\]\\.includes\\((ctx|p|person|who|m)\\.(role\\.key|role_key|roleKey)`);
+    const sql = new RegExp(`(\\b[a-z]\\w{0,2}\\.key|(?<!held_)role_key) ?(=|<>|in|not in|= any) ?\\(?'(${keys})'`); const code = new RegExp(`(role\\.key|role_key|roleKey|r_key) (===|!==) '(${keys})'|'(${keys})'\\]\\.includes\\((ctx|p|person|who|m)\\.(role\\.key|role_key|roleKey)`);
     const slips = ['modules', 'routes', 'platform', 'objects', 'lib', 'auth'].flatMap((d) => files(`src/${d}`)).flatMap((f) => readFileSync(f, 'utf8').replaceAll(/coalesce\(\w+\.based_on, \w+\.key\)/g, '').split('\n').flatMap((l, i) => (sql.test(l) || code.test(l) ? [`${f}:${i + 1}`] : [])));
-    // Both read the standard role behind the role already (`role_key` there is coalesce(r.based_on, r.key), and `roleKind` stands beside `roleKey`).
-    expect(slips.filter((s) => !/billing.store\.ts|clinical.rules\.ts/.test(s))).toEqual([]);
+    // role-sync.ts changes the standard roles themselves, once. The others read the standard role behind the role already (`role_key` there is coalesce(r.based_on, r.key), and `roleKind` stands beside `roleKey`).
+    expect(slips.filter((s) => !/billing.store\.ts|clinical.rules\.ts|compliance.role-sync\.ts/.test(s))).toEqual([]);
   });
 });

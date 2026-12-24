@@ -24,6 +24,7 @@ export const LOCKS = {
   viewers: 81613,
   'own domains': 81614,
   'email logging': 81615,
+  'single sign-on': 81616,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

@@ -30,6 +30,8 @@ const WHY: Record<string, string> = {
   'modules/documents/sealer.ts': 'The seal service gets a hash and nothing it could be read from',
   'modules/documents/public-files.ts': 'Sends an invited person their code; only documents about no member can be shared this way',
   'modules/partners/access.ts': NOTHING, 'modules/partners/users.ts': NOTHING, 'modules/partners/links.ts': 'The link names nobody; clinical/referrals.ts sends the referral and writes the entry', 'modules/intake/web-referral.ts': 'A receipt with a number to whoever filled in the form', 'modules/visits/phone-line.ts': 'Rings a phone; the call names no member and no agency',
+  'auth/sso-protocols.ts': 'Asks the agency’s own identity provider who a staff member is', 'modules/eligibility/batch-files.ts': PAYMENT, 'modules/messaging/notify.ts': 'Staff only', 'modules/messaging/template-tools.ts': 'A test with made-up facts, to the person who asks', 'modules/platform-console/service.ts': 'Tells the Operator on call',
+  'modules/setup/features.ts': 'Only says whether a feature can be used',
   'modules/planforms/methods.ts': 'Only says which way a plan takes; the send is in planforms/steps.ts',
   'modules/scheduling/guests.ts': NOTHING, 'modules/scheduling/classes.ts': NOTHING, 'modules/scheduling/notify.ts': NOTHING, 'modules/scheduling/requests.ts': NOTHING, 'modules/scheduling/jobs.ts': NOTHING, 'modules/scheduling/tables.ts': NOTHING, 'modules/scheduling/booking.ts': NOTHING, 'modules/scheduling/booking-verify.ts': NOTHING,
   'modules/edi/collect-job.ts': 'Fetches files that payers left; nothing is sent', 'modules/integrations/catalog.ts': 'Only asks whether fax is connected', 'modules/messaging/service.ts': 'Only asks whether texts leave; sender.ts sends them',

@@ -21,6 +21,7 @@ import './lib/zod-messages.js';
 import './objects/index.js';
 import { checkSession } from './auth/sessions.js';
 import { auth } from './auth/auth.js';
+import { ssoRoutes } from './auth/sso.js';
 import { query } from './db/client.js';
 import { across, enterWay, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
@@ -45,7 +46,7 @@ const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWi
 export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
   'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket'];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
-const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|ok$|error)/;
+const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -148,6 +149,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return { status: 'ok' };
   });
 
+  ssoRoutes(app);
   app.route({
     method: ['GET', 'POST'],
     url: '/api/auth/*',

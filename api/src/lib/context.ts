@@ -130,11 +130,13 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const policy = await (await import('../modules/platform-console/two-step.js')).policyHere(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
   const admin = ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p));
-  if (!settingUp && request.staff && policy.requireTwoStep !== 'off') {
-    const lacks = await signInLacks(policy, admin, user.id, await factOf(request.staff.sessionId), (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true);
-    if (lacks) throw new HttpError(403, lacks.code, lacks.message);
+  let viaSso = false;
+  if (request.staff) {
+    const fact = await factOf(request.staff.sessionId); const lacks = await signInLacks(policy, admin, user.id, fact, (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true, agency.id); viaSso = fact.method === 'sso';
+    // The wrong way in opens nothing at all; a missing second step leaves the screens that set it up.
+    if (lacks && (!settingUp || lacks.code === 'sso_needed' || lacks.code === 'sso_elsewhere')) throw new HttpError(403, lacks.code, lacks.message);
   }
-  if (policy.passwordExpiryDays !== null && !settingUp) {
+  if (policy.passwordExpiryDays !== null && !settingUp && !viaSso) {
     const due = await passwordExpires(user.id);
     if (due && due <= now()) throw new HttpError(403, 'password_expired', 'Your password has expired. Change it in Settings › Password and security to continue.');
   }

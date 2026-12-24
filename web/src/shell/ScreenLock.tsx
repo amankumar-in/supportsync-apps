@@ -11,6 +11,7 @@ import { askPasskey, passkeysWork, type PasskeyRequest } from '../lib/passkey';
 import { leave, people, useAlone } from '../lib/offline';
 import { dropTyped, holdTyped, keepTyped } from '../lib/typed';
 import { useOnline } from '../lib/connection';
+import { askSso } from '../lib/sso';
 import '../styles/lock.css';
 
 export function ScreenLock() {
@@ -35,7 +36,7 @@ export function ScreenLock() {
   </Modal>;
 }
 
-interface Ways { name: string; passkey: PasskeyRequest | null; password: boolean }
+interface Ways { name: string; passkey: PasskeyRequest | null; password: boolean; sso: { id: string; name: string } | null }
 function Locked() {
   const client = useQueryClient(); const [ways, setWays] = useState<Ways | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm<{ password: string }>();
   const gone = () => { const to = signInUrl('session_expired'); void keepTyped().finally(() => { screenUnlocked(); location.assign(to); }); };
@@ -54,6 +55,7 @@ function Locked() {
     finally { setBusy(false); }
   };
   const touch = async () => { try { const answer = await askPasskey(ways!.passkey!); if (answer) await open({ passkey: answer }); } catch (e) { setProblem((e as Error).message); } };
+  const work = async () => { setBusy(true); setProblem(null); try { const a = await askSso(ways!.sso!, 'unlock'); if (a?.ok) { markActivity(); screenUnlocked(); void client.invalidateQueries(); } else if (a) setProblem(a.message); } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); } };
   const other = async () => { dropTyped(); await leave(false); await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); activeAgency.clear(); screenUnlocked(); location.assign('/sign-in'); };
   // Without a connection nobody can unlock the app. The offline work of this device opens alone, with its own password, and the app behind it stays locked.
   const online = useOnline(); const [kept, setKept] = useState(false); useEffect(() => { if (!online) void people().then((list) => setKept(list.length > 0), () => undefined); else void load(); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps -- asked again when the connection is back
@@ -66,11 +68,12 @@ function Locked() {
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         {!online && kept && <Button type="primary" size="large" block onClick={() => location.assign('/offline')} className="ss-gap-bottom">Open offline work</Button>}
         {byKey && <Button type="primary" size="large" block autoFocus loading={busy} onClick={() => void touch()} className="ss-gap-bottom">Unlock with passkey</Button>}
-        {ways && !ways.password && !passkeysWork() && <Alert type="info" showIcon title="This browser cannot use your passkey. Sign out, or open SupportSync in a current version of Chrome, Edge, Safari or Firefox." />}
+        {ways && !ways.password && !ways.sso && !passkeysWork() && <Alert type="info" showIcon title="This browser cannot use your passkey. Sign out, or open SupportSync in a current version of Chrome, Edge, Safari or Firefox." />}
         {ways?.password && <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void open(v)}>
           <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required.' }]}><Input.Password size="large" autoComplete="current-password" autoFocus={!byKey} maxLength={200} /></Form.Item>
           <Button type={byKey ? 'default' : 'primary'} size="large" block htmlType="submit" loading={busy}>Unlock</Button>
         </Form>}
+        {ways?.sso && <Button type={byKey || ways.password ? 'default' : 'primary'} size="large" block className="ss-gap-top" loading={busy} onClick={() => void work()}>{`Unlock with ${ways.sso.name}`}</Button>}
         <Button type="link" className="ss-lock-other" onClick={() => void other()}>Sign out</Button>
       </div>
     </div>, document.body);
