@@ -35,7 +35,9 @@ function Locked() {
   const client = useQueryClient(); const [ways, setWays] = useState<Ways | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm<{ password: string }>();
   const gone = () => { screenUnlocked(); location.assign(signInUrl('session_expired')); };
   const load = () => api<Ways>('/api/session/unlock').then(setWays).catch((e: unknown) => { if (e instanceof ApiError && e.status === 401) gone(); else setProblem(e instanceof Error ? e.message : 'Could not reach the server.'); });
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps -- asked once, when the lock appears */ }, []);
+  // Asked once, when the lock appears.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, []);
   useEffect(() => {
     // Everything else on the page is out of sight and out of reach, also for a screen reader and for printing.
     const root = document.documentElement; const title = document.title; root.classList.add('ss-is-locked'); document.title = 'Locked';

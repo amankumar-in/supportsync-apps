@@ -180,7 +180,10 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     // The agency gets real records: not before the clause is on file, and the clause stays while the mode is on.
     const { changeTenant } = await import('../../src/modules/platform-console/tenants/provision.js'); const op: any = { user: { id: 'zz-operator', name: 'ZZTEST Operator', email: 'zz@example.test' }, ip: '', scopeAgencyId: null, can: () => true, keys: new Set() }; const real = { baaReference: 'ZZ-1' }; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agencyId, { kind: 'production' });
     await expect(changeTenant(agencyId, real, op)).rejects.toThrow('service organization clause'); await expect(changeTenant(agencyId, { agreements: { part2Reference: 'ZZ-2' } }, op)).rejects.toThrow('Date signed is required'); await expect(changeTenant(agencyId, { agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2999-01-01' } }, op)).rejects.toThrow('future');
-    await changeTenant(agencyId, { ...real, agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2026-01-05' } }, op); expect((await call('officer', 'GET', '/api/compliance/settings')).b.part2_clause).toEqual({ reference: 'ZZ-2', signed_on: '2026-01-05', needed: true });
+    await changeTenant(agencyId, { ...real, agreements: { part2Reference: 'ZZ-2', part2SignedOn: '2026-01-05' } }, op);
+    // An agency with real records asks everybody for a passkey: these people signed in with one.
+    await raw.query(`insert into session_fact (session_id, user_id, method, at) select id, user_id, 'passkey', now() from session on conflict (session_id) do update set method = 'passkey'`);
+    expect((await call('officer', 'GET', '/api/compliance/settings')).b.part2_clause).toEqual({ reference: 'ZZ-2', signed_on: '2026-01-05', needed: true });
     await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null } }, op)).rejects.toThrow('Reason'); await expect(changeTenant(agencyId, { agreements: { part2Reference: null, part2SignedOn: null }, reason: 'ZZTEST' }, op)).rejects.toThrow('Part 2 mode');
   });
 
