@@ -41,11 +41,11 @@ export interface Check extends RecordRow {
 
 export interface CheckResult { check: Check; statusLabel: string; summary: Summary | null; changes: Change[]; duplicate?: boolean; taskId?: string | null; previous?: Check | null }
 
-export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; steps?: { lines: string[]; source: string } | null }
+export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; takesFiles?: boolean; steps?: { lines: string[]; source: string } | null }
 export interface RecheckRule { id: string; payerId: string; programId: string | null; every: 'none' | 'daily' | 'weekly' | 'monthly' | 'before_visit'; day: number | null; daysBefore: number | null; hour: number; intervalDays: number | null; on: boolean }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[] };
+  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[]; answerHours: number };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
@@ -63,13 +63,16 @@ export interface CoverageRow {
 export type ChangeRow = RecordRow & { urgent: boolean };
 export interface MemberHistory { memberId: string; coverage: CoverageRow[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
 
-export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
+export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'waiting' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
 export interface Batch extends RecordRow {
-  number: string; title: string | null; kind: string; status: 'queued' | 'running' | 'completed' | 'completed_with_problems' | 'cancelled';
+  number: string; title: string | null; kind: string; status: string;
   service_date: string | null; payer_id: string | null; total: number; done: number; active_count: number; inactive_count: number; not_found_count: number;
   failed_count: number; skipped_count: number; changed_count: number; requested_by: string | null; started_at: string | null; finished_at: string | null; items?: BatchItem[];
 }
-export interface BatchDetail { batch: Batch; progress: { total: number; done: number; percent: number; finished: boolean } }
+export interface BatchFile { id: string; payer_id: string; payer_name: string; route: string; file_name: string; inquiries: number; state: string; test_file: boolean; simulated: boolean; problem: string | null; built_at: string; sent_at: string | null; envelope_at: string | null; format_at: string | null; answered_at: string | null; overdue_at: string | null }
+export interface BatchMessage { id: string; file_id: string | null; direction: 'out' | 'in'; kind: string; file_name: string; route: string; at: string; unmatched: string | null }
+export interface UnmatchedAnswer { id: string; at: string; file_name: string; kind: string; unmatched: string; payer_name: string | null; reviewed_at: string | null; review_note: string | null }
+export interface BatchDetail { batch: Batch; progress: { total: number; done: number; percent: number; finished: boolean }; files: BatchFile[]; messages: BatchMessage[] }
 
 export interface Envelope { senderId: string; receiverId: string; date: string | null; controlNumber: string; usage: string }
 export interface ParseResult {

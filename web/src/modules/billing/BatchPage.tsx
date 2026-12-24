@@ -73,7 +73,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       <Columns side={<>
         <Side title="Files">{(files.data?.files ?? []).length ? <ul className="bl-files">{files.data!.files.map((f) => <li key={`${f.source}-${f.id}`}>{mayOpen ? <button type="button" onClick={() => setFile(f)}>{FILE_KIND[f.kind] ?? f.kind}</button> : <b>{FILE_KIND[f.kind] ?? f.kind}</b>}<span className="ss-quiet">{f.direction === 'in' ? 'Received' : batch.sent_at ? 'Sent' : 'Made'} {formatDateTime(f.at)}</span>{f.direction === 'in' && <span className={f.attention ? 'bl-attention' : 'ss-quiet'}>{f.result}</span>}</li>)}</ul> : <p className="ss-quiet">{files.isLoading ? 'Loading' : 'None'}</p>}</Side>
         <Side title="Details"><Facts items={[
-          ['Goes by', pick('billing_transport', batch.transport)], ['Files are', test ? 'Tests' : 'Production'], ['Made by', label(batch, 'created_by', 'The system')], batch.sent_at && ['Sent by', label(batch, 'sent_by', '')], batch.transport_reference && ['Confirmation', <span key="r" className="bl-break">{batch.transport_reference}</span>], batch.ack_ta1_result && !now.refused && ['Envelope (TA1)', batch.ack_ta1_result],
+          ['Sent by', pick('billing_transport', batch.transport)], ['Files are', test ? 'Tests' : 'Production'], ['Made by', label(batch, 'created_by', 'The system')], batch.sent_at && ['Sent by', label(batch, 'sent_by', '')], batch.transport_reference && ['Confirmation', <span key="r" className="bl-break">{batch.transport_reference}</span>], batch.ack_ta1_result && !now.refused && ['Envelope (TA1)', batch.ack_ta1_result],
           ['Format', String(batch.file_name ?? '').includes('837I') ? '837I, 005010X223A2' : '837P, 005010X222A1'], ['Interchange number', <span key="i" className="bl-code">{batch.interchange_control ?? 'None'}</span>], ['Group number', <span key="g" className="bl-code">{batch.group_control ?? 'None'}</span>], ['Fingerprint', <span key="f" className="bl-code bl-break">{batch.file_sha256 ?? 'None'}</span>],
         ]} /></Side>
       </>}>
@@ -98,7 +98,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       </FormDialog>}
       {ask === 'way' && <FormDialog<{ transport: string }> title="Send another way" ok="Make new batch" wide disabled={!others.some((w) => w.ok)} about="A new batch is made with the same claims, and this one is canceled. Nothing is sent yet." initial={others.filter((w) => w.ok).length === 1 ? { transport: others.find((w) => w.ok)!.key } : {}} onClose={() => setAsk(null)}
         onSave={async (v) => { const r = await act<{ batch: Batch }>('send_batch_another_way', { batch_id: batch.id, transport: v.transport }); refresh(); void navigate(paths.batch(r.batch.id)); }}>
-        <Form.Item name="transport" label="Goes by" rules={[{ required: true, message: 'Goes by is required.' }]}><Choose options={others.map((w) => ({ value: w.key, label: w.label, note: w.message, disabled: !w.ok }))} /></Form.Item>
+        <Form.Item name="transport" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Choose options={others.map((w) => ({ value: w.key, label: w.label, note: w.message, disabled: !w.ok }))} /></Form.Item>
       </FormDialog>}
     </>
   );

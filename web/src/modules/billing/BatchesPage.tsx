@@ -66,7 +66,7 @@ function BatchList() {
     { title: 'Made', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
     ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <><span className="bl-nowrap">{formatDateTime(b.sent_at)}</span><span className="bl-under">{label(b, 'sent_by', '')}</span></> }]),
     ...(tab === 'waiting' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, b: Batch) => <AgeTag since={b.sent_at} /> }] : []),
-    { title: 'Goes by', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
+    { title: 'Sent by', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
     { title: 'Charged', key: 't', align: 'right', render: (_, b) => <Money value={b.total_charge} /> },
   ];
@@ -86,7 +86,7 @@ function BatchList() {
       <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
       <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
         unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: can('eligibility.run') ? <Button size="small" loading={checking} onClick={() => void checkAll()}>Check eligibility</Button> : undefined }]} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'With the payer', waiting), tabOf('answered', 'Answered'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
@@ -97,7 +97,7 @@ function BatchList() {
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
-          cards={tab === 'ready' ? ['Payer', 'Problem', 'Goes by', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
+          cards={tab === 'ready' ? ['Payer', 'Problem', 'Sent by', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
           locale={{ emptyText: <Nothing title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}

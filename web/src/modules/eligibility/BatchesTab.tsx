@@ -13,6 +13,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Facts, Lead, MoreActions, Nothing, Notice, Status } from '../../ui/Page';
 import { act as actOn } from '../cards/data';
+import { BatchFiles } from './BatchFiles';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
 import { batchKindLabel, BatchStatusTag, count, errorText, saveCsv, StatusTag } from './shared';
 import type { Batch, BatchItem } from './types';
@@ -75,7 +76,7 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
       const body = {
         kind: values.kind, title: values.title || undefined, serviceDate: values.serviceDate || undefined, payerId: (values.kind === 'unverified' || values.kind === 'monthly') && values.payerId ? values.payerId : undefined,
         days: values.kind === 'unverified' || values.kind === 'appointments' ? values.days ?? undefined : undefined, memberIds: values.kind === 'members' ? memberIds : undefined,
-        serviceTypes: (values.serviceTypes as string[] | undefined)?.length ? values.serviceTypes : undefined,
+        serviceTypes: (values.serviceTypes as string[] | undefined)?.length ? values.serviceTypes : undefined, way: values.way || undefined,
       };
       const { batch } = await api<{ batch: Batch }>('/api/eligibility/batches', { json: body });
       message.success(`Batch ${batch.number} started`);
@@ -94,13 +95,14 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
         {kind === 'members' && <Form.Item required label="Chosen members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
         {(kind === 'unverified' || kind === 'monthly') && <Form.Item name="payerId" label="Payer"><Select allowClear showSearch={searchBox(options.data?.payers.length ?? 0)} placeholder="All payers" options={(options.data?.payers ?? []).filter((p) => !p.manual).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <div className="elig-two"><Form.Item name="serviceDate" label="Date of service"><DateInput /></Form.Item><Form.Item name="title" label="Name"><Input maxLength={120} autoComplete="off" /></Form.Item></div>
+        {(options.data?.payers ?? []).some((p) => p.takesFiles) && <Form.Item name="way" label="Where a payer takes batch files" initialValue="file"><Choose options={[{ value: 'file', label: 'Send a file' }, { value: 'live', label: 'Ask one at a time' }]} /></Form.Item>}
         <Form.Item name="serviceTypes" label="Service types"><Select mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
       </Form>
     </Drawer>
   );
 }
 
-const STATE_WORDS: Record<BatchItem['state'], string> = { queued: 'Waiting', done: 'Checked', failed: 'No answer', skipped: 'Could not be checked' };
+const STATE_WORDS: Record<BatchItem['state'], string> = { queued: 'Waiting', waiting: 'With the payer', done: 'Checked', failed: 'No answer', skipped: 'Could not be checked' };
 
 function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null; onClose: () => void; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta();
@@ -123,7 +125,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
     } catch (e) { message.error(errorText(e, 'Action failed.')); } finally { setBusy(null); }
   };
   const items = batch?.items ?? [];
-  const counts = { all: items.length, changed: items.filter((i) => i.changed).length, done: 0, failed: 0, skipped: 0, queued: 0 };
+  const counts = { all: items.length, changed: items.filter((i) => i.changed).length, done: 0, failed: 0, skipped: 0, queued: 0, waiting: 0 };
   for (const item of items) counts[item.state] += 1;
   const shown = items.filter((i) => (show === 'all' ? true : show === 'changed' ? i.changed : show === 'problems' ? i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active') : i.state === show));
   const exportRows = () => saveCsv(
@@ -132,13 +134,13 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
     items.map((i) => [i.member_name, STATE_WORDS[i.state], i.result_label ?? '', i.message ?? '', i.changed ? 'Yes' : 'No']),
   );
 
-  const open = items.filter((i) => i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active')); const waiting = batch ? items.filter((i) => i.state === 'queued').length : 0;
+  const open = items.filter((i) => i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active')); const waiting = batch ? items.filter((i) => i.state === 'queued').length : 0; const withPayer = batch ? items.filter((i) => i.state === 'waiting').length : 0;
   const assign = async (assignee?: string) => { setBusy('assign'); try { const r = await actOn<{ made: number }>('assign_eligibility_follow_up', { batch_id: batchId, member_ids: picked, assignee_id: assignee ?? null }); message.success(`${count(r.made, 'task')} added`); setPicked([]); setAssigning(false); } catch (e) { message.error(errorText(e, 'The tasks were not added.')); } finally { setBusy(null); } };
   return (
     <><Drawer open={Boolean(batchId) && !assigning} onClose={onClose} size={960} destroyOnHidden title={batch ? `Run ${batch.number}` : 'Run'}>
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? <Nothing title="This run could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, '')}</Nothing> : <>
-        <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
-          actions={<><MoreActions items={[{ key: 'csv', label: 'Export results', onClick: exportRows }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
+        <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished && !['queued', 'running'].includes(batch.status) ? `${count(withPayer, 'member')} waiting for the payer’s answer` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
+          actions={<><MoreActions items={[{ key: 'csv', label: 'Export results', onClick: exportRows }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: withPayer ? `${count(waiting, 'member')} not asked about yet will be left out. Answers already asked for are still recorded.` : `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
           {[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, formatDateTime(batch.started_at ?? batch.created_at)].join(' · ')}
           {!finished && <Progress percent={data.progress.percent} showInfo={false} aria-label="Progress" />}
         </Lead>
@@ -151,6 +153,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
             { title: 'Result', render: (_, item) => (item.result ? <StatusTag status={item.result} /> : <Status tone={item.state === 'failed' ? 'warn' : 'none'}>{STATE_WORDS[item.state]}</Status>) },
             { title: 'Details', render: (_, item) => <>{more(item.message)}{item.changed && <> <Status tone="warn">Changed</Status></>}</> },
           ]} />
+        <BatchFiles batchId={batch.id} files={data.files} messages={data.messages} mayRun={can('eligibility.run')} onChanged={() => { void refetch(); refresh(); }} />
       </>}
     </Drawer>
       <Modal title="Add follow-up tasks" open={assigning} onCancel={() => setAssigning(false)} okText="Add tasks" confirmLoading={busy === 'assign'} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { assignee?: string }) => void assign(v.assignee)}><p>{count(picked.length, 'task')} will be added.</p><Form.Item name="assignee" label="Assigned to" extra="Left empty, each task goes to the member’s care manager."><UserInput /></Form.Item></Form></Modal></>
