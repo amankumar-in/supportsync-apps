@@ -680,7 +680,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
 
   // ----- Unsubscribe from email (public; opened from the link at the bottom of an email) -----
-  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
+  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"><style>body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2433;background:#fff}main{max-width:26rem;margin:0 auto;padding:3rem 1.25rem}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;overflow-wrap:anywhere}button{font:inherit;font-weight:600;width:100%;min-height:44px;padding:.6rem 1rem;border:0;border-radius:8px;background:#2a5bd7;color:#fff;cursor:pointer}@media (prefers-color-scheme:dark){body{background:#141821;color:#e8eaf0}}</style></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
   const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   app.get<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
     const parsed = svc.readUnsubscribeToken(request.params.token);
