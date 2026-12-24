@@ -100,7 +100,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
     onError: failed,
   });
   const change = async (entry: Entry, json: object) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
-  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note kept' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note saved' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const remove = (entry: Entry) => modal.confirm({ title: 'Delete this entry?', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');
   // The copies the software files of finished records are one line, at the day of the newest, so that they never push out what people did.

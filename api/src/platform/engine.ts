@@ -909,7 +909,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
     case 'user': {
       const id = raw === 'me' ? ctx.user.id : String(raw);
       const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-      if (!found.length) return fail('choose a person in this agency.');
+      if (!found.length) return fail('choose a staff member.');
       return id;
     }
     case 'json':
@@ -1076,15 +1076,15 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       }
     }
     if (existing?.program_id && next.program_id !== undefined && !options.system && def.fields.some((f) => f.key === 'member_id')) {
-      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. Only someone who opened the restricted records can change it.');
+      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. To change it, open the restricted records first.');
     }
     // The same for what says as much as its name: a form that never had it sends it back empty.
     if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
-      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only someone who opened the restricted records, or billing, can change it.`); delete next[field.key];
+      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only billing staff or someone who opened the restricted records can change it.`); delete next[field.key];
     }
     const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
-      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
+      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. To change it, open the restricted records first.`); delete next[field.key];
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
@@ -1130,7 +1130,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const owner = next.owner_id === null || next.owner_id === '' ? null : next.owner_id === 'me' ? ctx.user.id : String(next.owner_id);
       if (owner) {
         const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [owner, ctx.agency.id]);
-        if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a person in this agency.' });
+        if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a staff member.' });
       }
       if ((existing?.owner_id ?? null) !== owner) { columns.owner_id = owner; changes.owner_id = { from: existing?.owner_id ?? null, to: owner }; }
     } else if (!existing) columns.owner_id = personId(ctx);
@@ -1250,7 +1250,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
   if (!ctx.can('data.restore')) throw forbidden();
   await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
   const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
-  if (!rows.length) throw since ? badRequest('The time to restore this record is over.') : notFound(object.label);
+  if (!rows.length) throw since ? badRequest('This record can no longer be restored.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: key, recordId: id, recordLabel: String(record._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'restored', ctx, object: key, record, previous: null, changes: {} });

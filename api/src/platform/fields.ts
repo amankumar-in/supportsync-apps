@@ -67,7 +67,7 @@ export function linkComputed<T extends Linked>(objects: Map<string, T>, options:
     state.set(field, 'open'); const needs = { types: new Set<string>(), fields: [] as FieldDef[] }; field.needs = () => needs;
     try {
       field.sql = field.formula ? formula(o, field) : total(o, field, field.rollup!);
-      if (field.sql('t').length > MOST_SQL) throw new FormulaError('This is too long to work out. Use fewer fields.');
+      if (field.sql('t').length > MOST_SQL) throw new FormulaError('This formula is too long to calculate. Use fewer fields.');
     } catch (error) { if (!(error instanceof FormulaError)) throw error; field.problem = error.message; field.sql = () => nullOf(field.type); }
     state.set(field, 'done');
   };
@@ -75,7 +75,7 @@ export function linkComputed<T extends Linked>(objects: Map<string, T>, options:
     const e = env(o); const tree = parseFormula(field.formula!);
     for (const f of fieldsIn(field.formula!, e)) {
       const holder = objects.get(f.object.key)!;
-      if (f.via) { source(field, o, f.via, o); if (closedType(holder) || holder.base.restrictedField) throw new FormulaError(`${holder.plural} are not open to every role, so other records cannot show their fields.`); }
+      if (f.via) { source(field, o, f.via, o); if (closedType(holder) || holder.base.restrictedField) throw new FormulaError(`Not every role can access ${holder.plural}, so other records can’t show their fields.`); }
       source(field, holder, f.field, o);
     }
     const { kind } = compileFormula(tree, e); if (!TYPES_OF_KIND[kind]?.includes(field.type)) throw new FormulaError(`The formula gives ${RESULT[kind] ?? 'a value that cannot be shown'}, not ${RESULT_OF_TYPE[field.type] ?? 'this kind of value'}.`);
@@ -83,14 +83,14 @@ export function linkComputed<T extends Linked>(objects: Map<string, T>, options:
   };
   const total = (o: T, field: FieldDef, r: NonNullable<FieldDef['rollup']>) => {
     const child = objects.get(r.object); if (!child) throw new FormulaError('The linked record type is no longer there.');
-    if (closedType(child)) throw new FormulaError(`${child.plural} are not open to every role, so they cannot be counted here.`);
+    if (closedType(child)) throw new FormulaError(`Not every role can access ${child.plural}, so they can’t be counted here.`);
     const link = child.fieldMap.get(r.field); if (link?.type !== 'lookup' || link.ref !== o.key) throw new FormulaError(`${child.plural} do not link to ${o.plural.toLowerCase()} through this field.`);
     const of = r.op === 'count' ? undefined : child.fieldMap.get(r.of ?? ''); if (r.op !== 'count' && !of) throw new FormulaError('Choose the field to add up.');
     if (of && !(NUMBERS.includes(of.type) || (DATES.includes(of.type) && (r.op === 'min' || r.op === 'max')))) throw new FormulaError(`“${of.label}” cannot be used for this.`);
-    if (field.type !== (of && DATES.includes(of.type) ? of.type : field.type) || (!of && field.type !== 'number') || (of && NUMBERS.includes(of.type) && !NUMBERS.includes(field.type))) throw new FormulaError('The kind of the total does not fit its field.');
+    if (field.type !== (of && DATES.includes(of.type) ? of.type : field.type) || (!of && field.type !== 'number') || (of && NUMBERS.includes(of.type) && !NUMBERS.includes(field.type))) throw new FormulaError('The total type doesn’t match this field.');
     source(field, child, link, o); if (of) source(field, child, of, o); for (const f of r.filters ?? []) { const x = child.fieldMap.get(f.field); if (x) source(field, child, x, o); }
     return (alias: string) => {
-      const c = `${alias}c`; if (c.length > 50) throw new FormulaError('This has too many steps to work out.');
+      const c = `${alias}c`; if (c.length > 50) throw new FormulaError('This formula is too complex to calculate.');
       const value = !of ? 'count(*)::numeric' : r.op === 'sum' ? `coalesce(sum(${columnExpr(of, c)}), 0)` : r.op === 'avg' ? `round(avg(${columnExpr(of, c)}), 6)` : `${r.op}(${columnExpr(of, c)})`;
       const where = [`${columnExpr(link, c)} = ${alias}.id`, `${c}.agency_id = ${alias}.agency_id`, `${c}.deleted_at is null`, ...(child.base.restrictedField ? [`${c}."${child.base.restrictedField}" is not true`] : [])];
       const rules = (r.filters ?? []).map((f) => filterSql(child, f, c)); if (rules.length) where.push(`(${rules.join(r.match === 'or' ? ' or ' : ' and ')})`);
@@ -151,7 +151,7 @@ export function settingProblems(fields: FieldDef[], s: Saving): Array<{ path: st
     const v = s.value(f.key); const say = (message: string) => out.push({ path: f.key, message: `${f.label}: ${message}` }); if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) continue;
     const day = (x: unknown) => (typeof x === 'string' && x.length > 10 ? s.dayOf(x) : x instanceof Date ? s.dayOf(x.toISOString()) : String(x));
     if (s.changed.has(f.key)) {
-      if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v)) say(`use the form ${f.pattern.replace(/9/g, '0')}.`);
+      if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v)) say(`use the format ${f.pattern.replace(/9/g, '0')}.`);
       if (f.decimals !== undefined && typeof v === 'number' && Math.abs(v * 10 ** f.decimals - Math.round(v * 10 ** f.decimals)) > 1e-6) say(f.decimals ? `use ${count(f.decimals, 'decimal')} or fewer.` : 'enter a whole number.');
       if (f.dates === 'not_future' && day(v) > s.today) say('enter today or an earlier date.');
       if (f.dates === 'not_past' && day(v) < s.today) say('enter today or a later date.');
@@ -160,7 +160,7 @@ export function settingProblems(fields: FieldDef[], s: Saving): Array<{ path: st
     if (f.dependsOn && s.person && (s.changed.has(f.key) || s.changed.has(f.dependsOn.field))) {
       const parent = fields.find((x) => x.key === f.dependsOn!.field); if (!parent) continue; const at = s.value(parent.key);
       if (at === null || at === undefined || at === '') { say(`choose ${parent.label} first.`); continue; }
-      const allowed = choicesFor(f, at); const wrong = allowed && [v].flat().map(String).find((x) => !allowed.includes(x)); if (wrong) say(`“${s.labelOf(f, wrong)}” does not go with this ${parent.label}. Choose another.`);
+      const allowed = choicesFor(f, at); const wrong = allowed && [v].flat().map(String).find((x) => !allowed.includes(x)); if (wrong) say(`“${s.labelOf(f, wrong)}” isn’t valid for this ${parent.label}. Choose another.`);
     }
   }
   return out;
