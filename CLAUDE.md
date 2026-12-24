@@ -291,6 +291,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **A service that a plan and a grant share** (`workforce/funding/double-funding.ts`) gets a flag; one person proposes one of four outcomes and a second decides. It changes no claim. A charge a grant pays for is held (`paidElsewhere` in `billing/lines.ts`).
   Every cost on a grant passes `awardProblem` (`award-room.ts`): the period, the budget line and the award. A report already sent whose figures change is marked with `markReports`.
+- **Who may give a preventive benefit** (`workforce/worker-rules.ts`, `worker-files.ts`): how a community health worker, doula or asthma worker qualifies is one record, `program_qualification`; certificates, CPR, training and enrollments are read from where they are kept.
+  The staff page, the assignment dialog and the charge check ask there. A picker that offers only the records of a person chosen in the same form sets `offers` on the field.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
