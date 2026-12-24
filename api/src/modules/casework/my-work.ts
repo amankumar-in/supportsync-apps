@@ -8,7 +8,8 @@ import { taskSeenSql } from '../tasks/sensitive.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
+import { authEndingSql, caseOfAuthSql, contactsSql, lastContactSql, noContactSql } from './standing.js';
+import { isEcmSql } from './program-rules.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { restrictedReferrals } from '../intake/restricted.js';
@@ -89,6 +90,10 @@ export async function myWork(ctx: Ctx) {
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
     caseCounts(A, [me]),
   ]);
+  // The state expects an average of three or more encounters a month across members: one figure for the caseload, never a mark on one member (TASK-228).
+  const enrolled = await query<Record<string, unknown>>(
+    `select e.id as episode_id, ${contactsSql('e', '$3::date', '$4::date')}::int as contacts from o_episode e join o_program p on p.id = e.program_id
+      where e.id in (${caseload}) and e.stage = 'enrolled' and ${isEcmSql('p')}`, [A, me, monthStart, today]);
   // Each list again through the access rules: what this person may not open is neither listed nor counted (TASK-232).
   const openOnly = async (object: string, rows: Array<Record<string, unknown>>, key = 'id') => {
     const ids = [...new Set(rows.map((r) => r[key]).filter((id): id is string => typeof id === 'string'))];
@@ -97,8 +102,10 @@ export async function myWork(ctx: Ctx) {
     const seen = await visibleIds(ctx, object, ids);
     return rows.filter((r) => typeof r[key] !== 'string' || seen.has(r[key] as string));
   };
+  const counted = await openOnly('episode', enrolled, 'episode_id');
   return {
     today, monthStart, weekStart,
+    encounters: counted.length ? { members: counted.length, average: Math.round((counted.reduce((sum, r) => sum + Number(r.contacts), 0) / counted.length) * 10) / 10 } : null,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: {
       tasks: await openOnly('task', tasks), clocks: await openOnly('episode', clocks, 'episode_id'), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),

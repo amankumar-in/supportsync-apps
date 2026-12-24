@@ -20,6 +20,7 @@ import { hideName, usePrivacy } from '../lib/privacy';
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
   today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
+  encounters: { members: number; average: number } | null;
   sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[] };
   week: Row[];
 }
@@ -139,6 +140,7 @@ export function MyWork() {
             ))}
           </section>
         ))}
+        {w.encounters && <p className="dy-none">ECM encounters this month: {w.encounters.average} on average across {count(w.encounters.members, 'member')}. The state expects an average of 3 or more.</p>}
         {all.length === 0 ? <p className="dy-none">No work items</p> : empty.length > 0 && <p className="dy-none">{empty.map((g) => g.empty).join('. ')}.</p>}
       </Section>
     </>
