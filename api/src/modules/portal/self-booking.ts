@@ -28,13 +28,13 @@ export async function bookingChoices(view: View): Promise<{ on: boolean; pages: 
   const pages: Choice[] = [];
   for (const raw of await pagesFor(view)) {
     const page = memberPage(raw);
-    const types = page.appointment_type_ids?.length ? await query<{ id: string; name: string; description: string | null; minutes: number }>(`select id, name, description, default_duration::int as minutes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [view.agency.id, page.appointment_type_ids]) : [];
+    const types = page.appointment_type_ids?.length ? await query<{ id: string; name: string; description: string | null; minutes: number; name_es: string | null }>(`select id, name, name_es, description, default_duration::int as minutes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [view.agency.id, page.appointment_type_ids]) : [];
     if (!types.length || !page.staff_ids?.length) continue;
     const staff = page.show_staff_names ? await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
     const [site] = page.site_id ? await query<{ name: string }>(`select name from o_site where id = $1`, [page.site_id]) : [];
     const words = view.lang === 'es' ? (page.translations as { es?: { title?: string; description?: string; types?: Record<string, string>; type_descriptions?: Record<string, string> } } | null)?.es : undefined;
     pages.push({ page_id: page.id, slug: page.slug, title: words?.title || page.name, description: words?.description || page.description, site: site?.name ?? null,
-      types: types.map((t) => ({ ...t, name: words?.types?.[t.id] || t.name, description: words?.type_descriptions?.[t.id] || t.description })), staff: staff.map((s) => ({ ...s, favorite: favorites.has(s.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)) });
+      types: types.map(({ name_es, ...t }) => ({ ...t, name: words?.types?.[t.id] || (view.lang === 'es' && name_es) || t.name, description: words?.type_descriptions?.[t.id] || t.description })), staff: staff.map((s) => ({ ...s, favorite: favorites.has(s.id) })).sort((a, b) => Number(b.favorite) - Number(a.favorite)) });
   }
   return { on: pages.length > 0, pages, groups: await openGroups(view) };
 }

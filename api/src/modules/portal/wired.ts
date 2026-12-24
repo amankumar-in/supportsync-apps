@@ -70,10 +70,10 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
     const roleOf = await teamRole(view);
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
-    const types = typeIds.length ? await query<{ id: string; name: string; member_prep: string | null; member_prep_es: string | null }>(`select id, name, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
+    const types = typeIds.length ? await query<{ id: string; name: string; name_es: string | null; member_prep: string | null; member_prep_es: string | null }>(`select id, name, name_es, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
     const prepareFrom = view.settings.prepare_days ?? 0;
-    const typeName = new Map(types.map((t) => [t.id, t.name]));
+    const typeName = new Map(types.map((t) => [t.id, (view.lang === 'es' && t.name_es?.trim()) || t.name]));
     const waiting = await (await import('./waitlist.js')).waitingTypes(view);
     const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
     const rules = await episodeRules(view);
