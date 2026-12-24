@@ -1,6 +1,7 @@
 // Community health worker, doula and asthma services on a member: the proof they need (a licensed provider's recommendation, a written plan of
 // care, a plan's exception), what was used before this agency, and how much of each limit is used. The charge check reads the same facts, so
 // the card on the member and the hold on the charge never disagree. Precedent: the authorization panel with units used against units approved.
+import { stateCodes, stateNumber } from '../../lib/state-values.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -92,7 +93,7 @@ export async function benefitLimits(ctx: Ctx, line: Row, programType: string | n
 }
 /** Which home the assessment or remediation was in: a fingerprint of the address kept on the charge, so that a later move does not change it and the address itself is not copied. */
 export async function addressFor(line: Row): Promise<string | null> {
-  if (line.service_address || !['T1028', 'S5165'].includes(String(line.service_code))) return null;
+  if (line.service_address || ![...stateCodes('codes_home_assessment'), ...stateCodes('codes_remediation')].includes(String(line.service_code))) return null;
   const [m] = await query<Row>(`select street, unit, city, zip from o_member where id = $1`, [line.member_id]); const t = [m?.street, m?.unit, m?.city, m?.zip].filter(Boolean).join(', ').toLowerCase(); return m?.street ? createHash('sha256').update(`${String(line.member_id)}:${t}`).digest('hex').slice(0, 32) : null;
 }
 
@@ -100,10 +101,10 @@ export interface Meter { key: string; label: string; used: number; limit: number
 function metersFor(benefit: Benefit, list: Service[], prior: Facts['prior'], evidence: Evidence[], today: string, pregnancyId: string | null, numbers: Numbers): Meter[] {
   const { chw, doula, asthma } = numbers;
   const total = (l: Service[], f: (s: Service) => number) => l.reduce((n, s) => n + f(s), 0); const has = (k: EvidenceKind) => evidence.some((e) => e.kind === k && e.from <= today && (!e.to || e.to >= today) && (!e.pregnancy_id || e.pregnancy_id === pregnancyId));
-  if (benefit === 'chw') { const std = list.filter((s) => ['98960', '98961', '98962'].includes(s.code)); const year = std.length ? chwYear(std[0]!.on, today) : null; const used = year ? total(std.filter((s) => s.on >= year.from && s.on <= year.to), (s) => s.units) + (year.from === std[0]!.on ? prior.chw_units : 0) : prior.chw_units; return [{ key: 'chw', label: year ? `Units since ${year.from}` : 'Units this year', used, limit: has('chw_plan') ? null : chw.planFrom - 1, note: has('chw_plan') ? 'A plan of care is on file' : `A plan of care is needed from unit ${chw.planFrom}` }]; }
-  if (benefit === 'doula') { const mine = list.filter((s) => s.pregnancy_id === pregnancyId); const n = mine.filter((s) => ['Z1034', 'Z1038'].includes(s.code)).length + prior.doula_visits; return [{ key: 'first', label: 'Initial visit', used: mine.filter((s) => s.code === 'Z1032').length, limit: 1 }, { key: 'visits', label: 'Prenatal and postpartum visits', used: n, limit: has('doula_additional') ? doula.visits + doula.more : doula.visits }, { key: 'long', label: 'Extended postpartum visits', used: new Set(mine.filter((s) => s.code === 'T1032').map((s) => s.on)).size, limit: doula.longDates }]; }
+  if (benefit === 'chw') { const std = list.filter((s) => stateCodes('codes_education').includes(s.code)); const year = std.length ? chwYear(std[0]!.on, today) : null; const used = year ? total(std.filter((s) => s.on >= year.from && s.on <= year.to), (s) => s.units) + (year.from === std[0]!.on ? prior.chw_units : 0) : prior.chw_units; return [{ key: 'chw', label: year ? `Units since ${year.from}` : 'Units this year', used, limit: has('chw_plan') ? null : chw.planFrom - 1, note: has('chw_plan') ? 'A plan of care is on file' : `A plan of care is needed from unit ${chw.planFrom}` }]; }
+  if (benefit === 'doula') { const mine = list.filter((s) => s.pregnancy_id === pregnancyId); const n = mine.filter((s) => stateCodes('codes_doula_regular').includes(s.code)).length + prior.doula_visits; return [{ key: 'first', label: 'Initial visit', used: mine.filter((s) => s.code === 'Z1032').length, limit: 1 }, { key: 'visits', label: 'Prenatal and postpartum visits', used: n, limit: has('doula_additional') ? doula.visits + doula.more : doula.visits }, { key: 'long', label: 'Extended postpartum visits', used: new Set(mine.filter((s) => s.code === 'T1032').map((s) => s.on)).size, limit: stateNumber('doula_long_dates') }]; }
   const from = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`; const year = list.filter((s) => s.on > from); const days = (codes: string[]) => new Set(year.filter((s) => codes.includes(s.code)).map((s) => s.on)).size;
-  return [{ key: 'education', label: 'Education days in 12 months', used: days(['98960', '98961', '98962']), limit: asthma.occasions }, { key: 'home', label: 'Home assessments in 12 months', used: days(['T1028']), limit: asthma.assessments }, { key: 'money', label: 'Remediation in a lifetime', used: total(list.filter((s) => s.code === 'S5165'), (s) => s.amount) + prior.remediation, limit: asthma.lifetime, money: true }];
+  return [{ key: 'education', label: 'Education days in 12 months', used: days(stateCodes('codes_education')), limit: stateNumber('asthma_occasions') }, { key: 'home', label: 'Home assessments in 12 months', used: days(['T1028']), limit: asthma.assessments }, { key: 'money', label: 'Remediation in a lifetime', used: total(list.filter((s) => s.code === 'S5165'), (s) => s.amount) + prior.remediation, limit: asthma.lifetime, money: true }];
 }
 
 const BENEFIT = z.enum(['chw', 'doula', 'asthma']);

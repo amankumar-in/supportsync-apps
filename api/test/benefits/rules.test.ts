@@ -66,7 +66,7 @@ describe('asthma services', () => {
 
 describe('numbers that change over time', () => {
   it('follows the numbers it is given in place of the built-in ones', () => {
-    const numbers = { chw: { ...CHW, dayUnits: 2 }, doula: DOULA, asthma: ASTHMA };
+    const numbers = { chw: { ...CHW, day: 2 }, doula: DOULA, asthma: ASTHMA };
     expect(codes('chw', svc('2026-03-01', '98960', { units: 3 }))).toEqual([]);
     expect(codes('chw', svc('2026-03-01', '98960', { units: 3 }), [], { numbers })).toEqual(['chw_day']);
   });

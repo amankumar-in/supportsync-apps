@@ -2,6 +2,7 @@
 // Source: DHCS Population Health Management Policy Guide, July 2026, sections F.2 to F.5. The plan stays accountable; these
 // clocks are for the agency whose care manager leads. A person confirms every path; missing answers never mean "lower risk".
 import { addDays, daysBetween } from './rules.js';
+import { stateNumber } from '../../lib/state-values.js';
 
 export const TCS_SOURCE = 'DHCS Population Health Management Policy Guide, July 2026, section F';
 /** A stay that moves the member from one care setting to another. An emergency visit alone is followed up on its own. */
@@ -64,27 +65,27 @@ export function stayClocks(f: StayFacts): Clock[] {
   const lower = f.path === 'lower';
   const contact = lower
     ? clock('contact', 'Contact with the member', f.discharge, f.agencyContactDays, f.contactOn, f.today, false, 'Agency goal')
-    : clock('contact', 'Live contact with the member', f.discharge, 7, f.contactOn, f.today);
-  const visit = clock('visit', lower ? 'Completed ambulatory visit' : 'Completed provider follow-up visit', f.discharge, lower ? 30 : 7, f.visitOn, f.today);
-  const list = [contact, ...(lower ? [clock('checkpoint', 'Visit checkpoint', f.discharge, 14, f.visitOn, f.today, false, 'Encouraged, not required')] : []),
+    : clock('contact', 'Live contact with the member', f.discharge, stateNumber('tcs_contact_days', f.discharge), f.contactOn, f.today);
+  const visit = clock('visit', lower ? 'Completed ambulatory visit' : 'Completed provider follow-up visit', f.discharge, stateNumber(lower ? 'tcs_lower_visit_days' : 'tcs_visit_days', f.discharge), f.visitOn, f.today);
+  const list = [contact, ...(lower ? [clock('checkpoint', 'Visit checkpoint', f.discharge, stateNumber('tcs_checkpoint_days', f.discharge), f.visitOn, f.today, false, 'Encouraged, not required')] : []),
     f.movedTo && !f.visitOn ? { ...visit, state: 'moved' as const, note: `Counts from the later discharge, ${f.movedTo}` } : visit];
-  const support = clock('support', 'Earliest end of support', f.discharge, 30, null, f.today);
+  const support = clock('support', 'Earliest end of support', f.discharge, stateNumber('tcs_support_days', f.discharge), null, f.today);
   return [...list, { ...support, done: f.closedOn, state: !support.due ? 'waiting' : f.closedOn ? 'met' : 'due' }];
 }
 /** A second high-risk discharge within 7 days: the provider visit counts from the last one. */
-export const movesVisit = (first: string, second: string): boolean => second >= first && daysBetween(first, second) <= 7;
+export const movesVisit = (first: string, second: string): boolean => second >= first && daysBetween(first, second) <= stateNumber('tcs_repeat_days', second);
 
 export interface PregnancyFacts { path: Path; identifiedOn: string; dueDate: string | null; endedOn: string | null; contactOn: string | null; closedOn: string | null; laterDischarge: string | null; today: string }
 export interface PregnancyClock { key: 'start' | 'contact' | 'support' | 'plan'; label: string; due: string | null; done: string | null; state: ClockState; required: boolean; note: string | null }
 /** The third trimester starts at 28 weeks: 84 days before the estimated due date (40 weeks). */
-export const thirdTrimester = (dueDate: string): string => addDays(dueDate, -84);
+export const thirdTrimester = (dueDate: string): string => addDays(dueDate, -stateNumber('preg_trimester_days', dueDate));
 export function pregnancyClocks(f: PregnancyFacts & { startedOn: string | null }): PregnancyClock[] {
   const moderate = f.path === 'maternal_moderate';
   const startDue = moderate && f.dueDate ? [thirdTrimester(f.dueDate), f.identifiedOn].sort().at(-1)! : moderate && !f.endedOn ? null : f.identifiedOn;
   const as = (due: string | null, done: string | null): ClockState => (done ? (due && done > due ? 'met_late' : 'met') : !due ? 'waiting' : f.today > due ? 'late' : 'due');
-  const contactDue = f.endedOn ? addDays(f.endedOn, moderate ? 21 : 7) : null;
+  const contactDue = f.endedOn ? addDays(f.endedOn, stateNumber(moderate ? 'preg_moderate_contact_days' : 'preg_contact_days', f.endedOn)) : null;
   // The longest support period wins: 60 days after the pregnancy ended, and 30 days after a later unrelated discharge.
-  const floors = [f.endedOn ? addDays(f.endedOn, 60) : null, !moderate && f.laterDischarge ? addDays(f.laterDischarge, 30) : null].filter((d): d is string => Boolean(d)).sort();
+  const floors = [f.endedOn ? addDays(f.endedOn, stateNumber('preg_support_days', f.endedOn)) : null, !moderate && f.laterDischarge ? addDays(f.laterDischarge, stateNumber('preg_later_discharge_days', f.laterDischarge)) : null].filter((d): d is string => Boolean(d)).sort();
   const support = f.endedOn ? floors.at(-1) ?? null : null;
   return [
     { key: 'start', label: 'Support started', due: startDue, done: f.startedOn, state: as(startDue, f.startedOn), required: true, note: moderate && !f.dueDate && !f.endedOn ? 'Enter the estimated due date' : null },

@@ -15,6 +15,7 @@ import { capabilityList, catalogEntry, entitlementsOf, MODULE_CATALOG } from './
 import { holding, STATUSES } from './holdings.js';
 import { planById, PLANS, programByKey } from './registry.js';
 import { planOfPayer } from './send-gate.js';
+import { stateRuleRoutes } from './state-rules.js';
 import { AI_FEATURES, archiveFlag, FLAG_SCOPES, FLAG_TYPES, listFlags, listSwitches, saveFlag, setSwitch, SWITCHES, type AiFeature, type SwitchKey } from './switches.js';
 import { loadAgency, patchPlatformInfo, platformInfo } from './tenant-info.js';
 import { cancelScheduled, comparePackages, grantModule, packageVersions, previewPackage } from './tenants/packages.js';
@@ -23,6 +24,7 @@ type P = { Params: Record<string, string>; Querystring: Record<string, string | 
 const flagBody = z.object({ name: z.string().trim().min(2, 'Name is required.').max(120), description: z.string().max(1000).nullish(), type: z.enum(keys(FLAG_TYPES)), owner_name: z.string().trim().min(2, 'Owner is required.').max(120), on_for_all: z.boolean().default(false), percent: z.number().int().min(0).max(100).default(0), remove_by: day.nullish(), rules: z.array(z.object({ scope: z.enum(keys(FLAG_SCOPES)), value: z.string().trim().min(1).max(200), is_on: z.boolean() })).max(500).default([]) });
 const cellName = (plan: string, program: string) => `${planById(plan)?.shortName ?? plan}, ${programByKey(program)?.name ?? program}`;
 export async function controlRoutes(app: FastifyInstance) {
+  await app.register(stateRuleRoutes);
   const forAgency = async (request: FastifyRequest<P>, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); assertAgencyScope(o, z.uuid().parse(request.params.id)); return o; }; const sure = async (request: FastifyRequest<P>, key: string) => { const o = await forAgency(request, key); await requireConfirmed(request, o); return o; };
   app.post('/api/console/confirm', async (request) => { const o = await requireOperator(request); await confirmOperator(request, o, z.object({ password: z.string().min(1, 'Password is required.').max(200) }).parse(request.body).password); return { ok: true }; });
 

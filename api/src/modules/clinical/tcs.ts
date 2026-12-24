@@ -20,6 +20,7 @@ import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js'
 import { notify as notifyFrom, systemCtx } from '../workflow/store.js';
 import { closeTask, createTask, notify, settingsOf, supervisorOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, ageOn, dayIn, toDay } from './rules.js';
+import { stateNumber } from '../../lib/state-values.js';
 import {
   BIRTH_SUPPORTS, CRITERIA, firstLiveContact, firstVisit, LIVE, LIVE_METHODS, MATERNAL_CRITERIA, movesVisit, PREGNANCY, pregnancyClocks, QUALIFYING, screenPregnancy, screenStay, settled, STAY_SUPPORTS, stayClocks, TCS_SOURCE, thirdTrimester, withinYear,
   type Clock, type ContactRow, type Path, type PregnancyClock, type Support, type SupportLine, type SupportStatus,
@@ -114,9 +115,9 @@ export async function refreshStay(ctx: Ctx, id: string): Promise<void> {
   if (!qualifies(r)) return;
   if (r.visit_due && !r.pcp_visit_on && !r.visit_moved_to_id) await ask(ctx, STAY, r, 'visit', 'Confirm the provider visit after discharge took place', String(toDay(r.visit_due)), { description: `${String(r.number)}. A booked visit does not count until it is completed.` });
   else await done(ctx, STAY, id, 'visit');
-  if (pathOf(r) === 'lower' && !r.pcp_visit_on) await ask(ctx, STAY, r, 'checkpoint', 'Check on the provider visit after discharge', addDays(discharge, 14), { priority: 'normal' }); else await done(ctx, STAY, id, 'checkpoint');
-  if (!r.summary_received_on) await ask(ctx, STAY, r, 'summary', 'Get the discharge summary', addDays(discharge, 30), { priority: 'normal', type: 'to_do' });
-  await ask(ctx, STAY, r, 'close', 'Review the transition for closing', addDays(discharge, 30), { priority: 'normal', type: 'to_do' });
+  if (pathOf(r) === 'lower' && !r.pcp_visit_on) await ask(ctx, STAY, r, 'checkpoint', 'Check on the provider visit after discharge', addDays(discharge, stateNumber('tcs_checkpoint_days', discharge)), { priority: 'normal' }); else await done(ctx, STAY, id, 'checkpoint');
+  if (!r.summary_received_on) await ask(ctx, STAY, r, 'summary', 'Get the discharge summary', addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
+  await ask(ctx, STAY, r, 'close', 'Review the transition for closing', addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
 }
 
 /** A new high-risk discharge: the manager stays the same within 30 days, and within 7 days the provider visit counts from the later one. */
@@ -325,7 +326,7 @@ export const staySteps: Step<S>[] = [
     run: async (ctx, r, v) => { checkedDate(v.on, eventDay(r), 'Date'); await done(ctx, STAY, r.id, 'med_rec'); return { patch: { licensed_med_review_on: v.on, licensed_med_review_by: v.by, med_barriers: v.barriers ?? null } }; } },
   { key: 'team', label: 'Record care team contact given', open: (r, ctx) => inStay(r, ctx) && !r.team_told_on, asks: (_r, ctx) => [{ ...date('on', 'Date', { required: true, max: 0 }), initial: todayOf(ctx) }, text('how', 'Delivery method', { required: true, maxLength: 200 })],
     run: async (_ctx, r, v) => ({ patch: { team_told_on: checkedDate(v.on, toDay(r.admit_date), 'Date'), team_told_how: v.how } }) },
-  ...closeSteps(STAY, (r, ctx) => { const from = eventDay(r); if (!from) return false; return qualifies(r) ? todayOf(ctx) >= addDays(from, 30) : Boolean(r.follow_up_done_on) || !TREATED_ELSEWHERE.includes(String(r.type)); }),
+  ...closeSteps(STAY, (r, ctx) => { const from = eventDay(r); if (!from) return false; return qualifies(r) ? todayOf(ctx) >= addDays(from, stateNumber('tcs_support_days', from)) : Boolean(r.follow_up_done_on) || !TREATED_ELSEWHERE.includes(String(r.type)); }),
 ];
 /** Leaves only the choices that fit this step. */
 function only(f: Ask, values: string[]): Ask { return { ...f, choices: values } as Ask; }
@@ -405,7 +406,7 @@ export async function careDetail(ctx: Ctx, kind: Kind, id: string) {
   const pregnancy = stay ? (await query<{ id: string; number: string }>(`select id, number from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open' limit 1`, [ctx.agency.id, r.member_id]))[0] : undefined;
   const mayPregnancy = pregnancy ? await getRecord(ctx, PREG, pregnancy.id).then(() => true, () => false) : false;
   const moved = r.visit_moved_to_id ? related.find((x) => x.id === r.visit_moved_to_id)?.number ?? 'a later transition' : null;
-  const told = r.manager_told_at ?? r.acknowledged_at; const noticeDue = r.plan_aware_at ? new Date(new Date(String(r.plan_aware_at)).getTime() + 24 * 3_600_000) : null;
+  const told = r.manager_told_at ?? r.acknowledged_at; const noticeDue = r.plan_aware_at ? new Date(new Date(String(r.plan_aware_at)).getTime() + stateNumber('tcs_notice_hours') * 3_600_000) : null;
   return {
     record: r, steps, can_edit: works(ctx, kind) && isOpen(r), contacts, notes, today, source: TCS_SOURCE, qualifies: !stay || qualifies(r), path: pathOf(r),
     clocks: stay ? clocksOf(r, today, settingsOf(ctx).transitionFollowUpDays, moved) : [...pregnancyClocks(factsOf(r, today)), ...(await planClock(ctx, r, today))],
