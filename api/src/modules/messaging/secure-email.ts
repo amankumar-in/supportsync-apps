@@ -16,7 +16,7 @@ import { filesById } from './files.js';
 import { type Lang } from './rules.js';
 import { threadFor } from './service.js';
 
-export const secureShape = z.object({ days: z.number().int().min(1).max(365), password: z.string().min(6, 'The password needs 6 characters or more.').max(100) });
+export const secureShape = z.object({ days: z.number().int().min(1).max(365), password: z.string().min(6, 'The password must be at least 6 characters.').max(100) });
 export type SecureInput = z.infer<typeof secureShape>;
 
 export function newSecureEmail(input: SecureInput, agency: { name: string; phone: string | null; lang: Lang }, zone: string, at: Date) {

@@ -43,9 +43,9 @@ export async function checkVisit(ctx: HookContext, next: Row, existing: RecordRo
   if (end && new Date(iso(end)) <= start) throw badRequest('End must be after start.');
   const status = val(next, existing, 'status');
   if (status === 'held') {
-    if (start > now()) throw badRequest('A visit in the future cannot be marked held.');
+    if (start > now()) throw badRequest('You can’t mark a future visit as held.');
     for (const [key, label] of [['present', 'People present'], ['summary', 'Summary']] as const) if (!String(val(next, existing, key) ?? '').trim()) throw badRequest(`${label} is required.`);
-    if (String(val(next, existing, 'concerns') ?? '').trim() && !String(val(next, existing, 'resolution') ?? '').trim()) throw badRequest('How concerns were resolved is required.');
+    if (String(val(next, existing, 'concerns') ?? '').trim() && !String(val(next, existing, 'resolution') ?? '').trim()) throw badRequest('Describe how the concerns were resolved.');
   }
   if ((status === 'missed' || status === 'cancelled') && !val(next, existing, 'missed_reason')) throw badRequest('Reason is required.');
 }

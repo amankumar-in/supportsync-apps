@@ -50,7 +50,7 @@ function TemplatePanel({ template, canShare, onClose }: { template: ChargeTempla
     <PanelForm<TemplateValues> wide title={template ? 'Change template' : 'Add template'} ok="Save template" disabled={locked} extra={template && !locked ? <Button type="text" danger onClick={remove}>Delete</Button> : undefined} onClose={onClose}
       initial={template ? { ...template, lines: template.lines.map((l) => ({ ...l, modifiers: l.modifiers.join(' ') })) } : { active: true, lines: [{ service_code: '' }] }}
       onSave={(v) => done(act('save_charge_template', { ...(template ? { template_id: template.id } : {}), name: v.name, program_id: v.program_id ?? null, shared: v.shared ?? template?.shared ?? false, active: v.active !== false, lines: v.lines.map((l) => ({ service_code: l.service_code.trim().toUpperCase(), modifiers: (l.modifiers ?? '').toUpperCase().split(/[\s,]+/).filter(Boolean), units: l.units ?? null, place_of_service: l.place_of_service ?? null, telehealth: l.telehealth === true, pointers: l.pointers ?? [] })) }), 'Template saved')}>
-      {locked && <Notice of={[{ tone: 'info', title: 'This template is shared', why: 'Someone who may change billing setup keeps it.' }]} />}
+      {locked && <Notice of={[{ tone: 'info', title: 'This template is shared', why: 'Maintained by users who can change billing setup.' }]} />}
       <div className="bl-form-row"><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={120} disabled={locked} /></Form.Item><Form.Item name="program_id" label="Program"><LookupInput object="program" initialLabel={template?.program ?? undefined} disabled={locked} /></Form.Item></div>
       <h3>Services</h3>
       <Form.List name="lines">{(fields, { add, remove: drop }) => (

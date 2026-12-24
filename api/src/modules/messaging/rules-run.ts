@@ -80,7 +80,7 @@ export async function unansweredRules(agencyId: string): Promise<void> {
     const rule = matchAssignRule(rules, { trigger: 'unanswered', tags: thread.tags ?? [], kind: person?.kind, time: timeAt(await zoneOf(agencyId)), waited: (at.getTime() - new Date(thread.waiting_since!).getTime()) / 60_000, channel: thread.channel ?? '', body: last?.body ?? '', from: last?.from_address ?? null, subject: thread.subject, category: thread.category, language: person?.language, hasMember: Boolean(thread.member_id), careManagerId: person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
     if (!rule || thread.done === `${rule.id}:${thread.waiting_key}`) continue;
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('rule_waited', $2::text) where id = $1`, [thread.id, `${rule.id}:${thread.waiting_key}`]);
-    await act(agencyId, thread, rule, person, thread.channel ?? '', thread.waiting_key).catch(logFailure('Rule for a message that waits'));
+    await act(agencyId, thread, rule, person, thread.channel ?? '', thread.waiting_key).catch(logFailure('Rule for a held message'));
   }
 }
 

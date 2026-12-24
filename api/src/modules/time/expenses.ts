@@ -56,7 +56,7 @@ export async function trips(ctx: Ctx) {
 }
 export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput): Promise<Row> {
   const s = await timeSettings(ctx.agency.id); if (!s.expenses) throw badRequest('Expenses are off for this agency.');
-  const old = id ? await find(ctx, id) : null; if (old && old.user_id !== ctx.user.id) throw forbidden('Only the person who entered an expense changes it.');
+  const old = id ? await find(ctx, id) : null; if (old && old.user_id !== ctx.user.id) throw forbidden('Only the person who entered an expense can change it.');
   if (old && !['draft', 'returned'].includes(old.status)) throw conflict('This expense has been submitted. Withdraw it to change it.');
   if (!(await picklistOptions(ctx.agency.id, 'staff_expense_type')).some((o) => o.value === v.type)) throw badRequest('Type is required.');
   if (v.date > agencyToday(ctx)) throw badRequest('Date cannot be in the future.');
@@ -80,7 +80,7 @@ export async function removeExpense(ctx: Ctx, id: string): Promise<void> {
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'staff_expense', recordId: id, recordLabel: String(e.number), summary: 'Deleted an expense' });
 }
 export async function saveReceipt(ctx: Ctx, id: string, file: { name: string; data: Buffer }): Promise<void> {
-  const e = await find(ctx, id); if (e.user_id !== ctx.user.id || !['draft', 'returned'].includes(e.status)) throw forbidden('A receipt is added before the expense is submitted.');
+  const e = await find(ctx, id); if (e.user_id !== ctx.user.id || !['draft', 'returned'].includes(e.status)) throw forbidden('Add receipts before you submit the expense.');
   const { mime } = checkFileType(file.name, file.data.subarray(0, 8192)); if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw badRequest('A receipt is a PDF or a picture.');
   const kept = await keepBuffer(ctx.agency.id, file.data, mime); await sysUpdate(ctx, 'staff_expense', id, { receipt_name: cleanName(file.name), receipt_sha256: kept.sha256, receipt_mime: mime });
 }
@@ -97,7 +97,7 @@ export async function submitExpenses(ctx: Ctx, ids: string[]): Promise<void> {
 }
 export async function withdrawExpense(ctx: Ctx, id: string): Promise<void> { const e = await find(ctx, id); if (e.user_id !== ctx.user.id) throw forbidden(); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.'); await sysUpdate(ctx, 'staff_expense', id, { status: 'draft', submitted_at: null }); await closeTask(ctx, key(id)); }
 export async function decideExpense(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null; budget_line_id?: string | null }): Promise<void> {
-  const e = await find(ctx, id); if (!(await mayApprove(ctx, e.user_id))) throw forbidden('Another person approves your expenses.'); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.');
+  const e = await find(ctx, id); if (!(await mayApprove(ctx, e.user_id))) throw forbidden('You can’t approve your own expenses.'); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   let posted: string | null = null;
   if (input.approve && input.budget_line_id) {

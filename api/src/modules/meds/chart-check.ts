@@ -23,7 +23,7 @@ registerDdl(
   `create index if not exists restricted_match_record_idx on restricted_match (agency_id, record_id) where record_id is not null`,
 );
 
-export const RESTRICTED_MATCH = 'Restricted information on this chart matters for this order. Review it before you continue.';
+export const RESTRICTED_MATCH = 'Restricted information on this chart affects this order. Review it before you continue.';
 export interface Taking { object: 'medication' | 'med_order' | 'prescription'; id: string; name: string; number: string; medication_id: string | null; sensitive: boolean; mine: boolean; /** Carries a sensitive tag: open only to who opened it, whatever their role. */ tagged: boolean }
 /** What the new order renews, replaces or comes from: it is not a second medication. */
 export interface Same { medication_id?: string | null; order_id?: string | null; prescription_ids?: Array<string | null | undefined> }
@@ -55,7 +55,7 @@ async function keepMatch(ctx: Ctx, memberId: string, name: string, hidden: Takin
     `insert into restricted_match (agency_id, user_id, member_id, day, name_key, matches, first_at, last_at) values ($1,$2,$3,$4,$5,$6,$7,$7)
      on conflict (agency_id, user_id, member_id, day, name_key) do update set last_at = excluded.last_at, matches = excluded.matches returning id, (xmax = 0) as fresh`,
     [ctx.agency.id, ctx.user.id, memberId, agencyToday(ctx), keyOf(name), JSON.stringify(hidden.map((t) => ({ object: t.object, id: t.id }))), now()]);
-  if (row!.fresh) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_match', object: 'member', recordId: memberId, summary: 'A new order matched restricted information. It was not named', ip: ctx.ip, userAgent: ctx.userAgent });
+  if (row!.fresh) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_match', object: 'member', recordId: memberId, summary: 'A new order matched restricted information, which wasn’t identified', ip: ctx.ip, userAgent: ctx.userAgent });
   return row!.id;
 }
 /** The order was saved in spite of the match: why, and which order it was. */

@@ -12,7 +12,7 @@ describe('agency rules', () => {
   ])('%j is %s', (rule, met) => { expect(conditionMet(rule, facts)).toBe(met); });
   it('never reads a missing number as zero', () => { expect(conditionMet(c('units', 'less_than', '5'), { ...facts, units: null })).toBe(false); expect(conditionMet(c('units', 'is_empty'), { ...facts, units: null })).toBe(true); expect(conditionMet(c('units', 'is_empty'), { ...facts, units: 0 })).toBe(false); });
   it('refuses a condition that makes no sense', () => {
-    expect(conditionProblem(c('code', 'is'))).toBe('Enter a value.'); expect(conditionProblem(c('code', 'more_than', '5'))).toContain('numbers only'); expect(conditionProblem(c('units', 'more_than', 'many'))).toBe('Enter one number.'); expect(conditionProblem(c('units', 'more_than', '8'))).toBeNull(); expect(conditionProblem(c('diagnosis', 'is_empty'))).toBeNull();
+    expect(conditionProblem(c('code', 'is'))).toBe('Enter a value.'); expect(conditionProblem(c('code', 'more_than', '5'))).toContain('only with numbers'); expect(conditionProblem(c('units', 'more_than', 'many'))).toBe('Enter one number.'); expect(conditionProblem(c('units', 'more_than', '8'))).toBeNull(); expect(conditionProblem(c('diagnosis', 'is_empty'))).toBeNull();
   });
   it('speaks only when every condition is met, and never without one', () => {
     const rule = (conditions: RuleCondition[]): AgencyRule => ({ id: 'r1', name: 'Long calls', conditions, level: 'hold', message: 'Check the call log.', owner: 'supervisor', version: 2, applies: ['charge'] });

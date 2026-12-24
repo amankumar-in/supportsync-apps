@@ -146,7 +146,7 @@ export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolea
 export async function decideRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }): Promise<void> {
   const [r] = await query<Record<string, unknown>>(`select *, day::text as day from time_request where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
   if (!r) throw notFound('Request'); if (r.status !== 'pending') throw conflict('This was already decided.');
-  if (!(await mayApprove(ctx, String(r.user_id)))) throw forbidden('This person’s supervisor or a time card manager decides this.');
+  if (!(await mayApprove(ctx, String(r.user_id)))) throw forbidden('Only the supervisor or a time card manager can decide this.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   if (input.approve) await apply(ctx, { action: r.action as Change['action'], entry_id: r.entry_id as string | null, user_id: String(r.user_id), day: String(r.day), kind: r.kind as 'work' | 'meal', start_at: r.start_at ? new Date(r.start_at as string).toISOString() : null, end_at: r.end_at ? new Date(r.end_at as string).toISOString() : null, reason: `${String(r.reason)} (requested by the staff member)` }, 'staff');
   await query(`update time_request set status = $3, decided_by = $4, decided_by_name = $5, decided_at = $6, note = $7 where agency_id = $1 and id = $2`, [ctx.agency.id, id, input.approve ? 'approved' : 'declined', ctx.user.id, ctx.user.name, now(), input.note?.trim() || null]);

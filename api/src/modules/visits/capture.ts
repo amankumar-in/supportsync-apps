@@ -108,7 +108,7 @@ export async function aiChoice(agency: Pick<AgencyRow, 'id' | 'timezone'>, membe
 /** Whether the case, the note or the calendar entry of a session has a sensitive tag. Then no AI hears it, writes from it or translates it, whatever was allowed for the member (COMP-175). */
 export const sessionTagged = async (visit: Pick<VisitRow, 'agency_id' | 'event_id' | 'episode_id' | 'note_id'>): Promise<boolean> => openTags('ai check', async () => (await query<{ on: boolean }>(`select exists (select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null)
   or exists (select 1 from o_note where agency_id = $1 and deleted_at is null and (id = $3 or episode_id = $2) and sensitive_tags is not null) as on`, [visit.agency_id, visit.episode_id, visit.note_id]))[0]!.on);
-export const AI_CLOSED = 'AI cannot be used for this session. Write the note by hand.';
+export const AI_CLOSED = 'AI can’t be used for this session. Write the note yourself.';
 
 export interface Session { tagged: boolean; visit: VisitRow; programId: string | null; noteType: string; members: Person[]; tags: Tag[] }
 /** What the rules need to know about a session. */
@@ -129,8 +129,8 @@ export async function askerOf(agencyId: string, userId: string | null): Promise<
   return { roleId: r?.id ?? null, roleKey: r?.key ?? null, seesTags: r?.permissions.includes('phi.sensitive') ?? false };
 }
 /** A reason with what to do instead, said once: some reasons already say it. */
-export const byHand = (why: string): string => (/write the note/i.test(why) ? why : `${why} Write the note by hand.`);
-const NEUTRAL = 'This session cannot be recorded. Write the note by hand.';
+export const byHand = (why: string): string => (/write the note/i.test(why) ? why : `${why} Write the note yourself.`);
+const NEUTRAL = 'This session can’t be recorded. Write the note yourself.';
 
 /** What stops a draft from words that staff dictated themselves. Nobody is recorded, so no recording agreement is asked for; the services and the member's no still count. */
 export async function dictationStops(agency: AgencyRow, memberId: string | null, who: Asker): Promise<Stop[]> {
@@ -138,7 +138,7 @@ export async function dictationStops(agency: AgencyRow, memberId: string | null,
   if (who.roleId && settings.capture.except.notes.roles.includes(who.roleId)) out.push({ key: 'role', text: `${NAMES.notes} is turned off for your role.` }); if (!memberId) return out;
   const [m] = await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agency.id]); if (!m) return [{ key: 'member', text: 'That member is not on file.' }];
   if ((await aiChoice(agency, m.id)).state === 'declined') out.push({ key: 'ai_consent', text: 'The member said no to AI note-taking.', to: `/o/member/${m.id}?tab=consents` });
-  const closed = (await tagsOf(agency.id, [m], null, null)).filter((t) => { const a = settings.capture.tags[t]; return !a?.ai || (t === 'part2' && !a.lawyer); }); if (closed.length) out.push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${closed.map((t) => TAGS[t]).join(', ')}.` : 'AI cannot be used for this member. Write the note by hand.' });
+  const closed = (await tagsOf(agency.id, [m], null, null)).filter((t) => { const a = settings.capture.tags[t]; return !a?.ai || (t === 'part2' && !a.lawyer); }); if (closed.length) out.push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${closed.map((t) => TAGS[t]).join(', ')}.` : 'AI can’t be used for this member. Write the note yourself.' });
   return out;
 }
 
@@ -163,9 +163,9 @@ export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker
     const choice = await aiChoice(agency, m.id);
     if (choice.state !== 'agreed') for (const k of ['transcription', 'notes'] as const) out[k].push({ key: 'ai_consent', text: choice.state === 'declined' ? 'The member said no to AI note-taking.' : 'The member’s consent to AI note-taking is not on file.', to: `/o/member/${m.id}?tab=consents` });
   }
-  if (visit.private) for (const k of CAPTURES) out[k].push({ key: 'private', text: 'End-to-end encryption is on, so nothing can be recorded, captioned or written down.' });
+  if (visit.private) for (const k of CAPTURES) out[k].push({ key: 'private', text: 'End-to-end encryption is on, so this session can’t be recorded, captioned, or transcribed.' });
   const no = visit.capture_declined;
-  if (no) for (const k of CAPTURES) out[k].push({ key: 'declined', text: `${no.name} said no to recording, so this session is not recorded. Write the note by hand.` });
+  if (no) for (const k of CAPTURES) out[k].push({ key: 'declined', text: `${no.name} declined recording, so this session isn’t recorded. Write the note yourself.` });
   // Words come from the recording, and a draft from the words: what stops the first stops the rest.
   const add = (to: Capture, from: Capture) => { for (const stop of out[from]) if (!out[to].some((x) => x.text === stop.text || x.key === stop.key)) out[to].push(stop); };
   add('transcription', 'recording'); add('notes', 'transcription');

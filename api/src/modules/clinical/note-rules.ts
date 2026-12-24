@@ -242,7 +242,7 @@ export function freezeDue(ctx: Ctx, note: Row): boolean {
 export async function freezeIfDue<T extends RecordRow>(ctx: Ctx, note: T): Promise<T> {
   if (!freezeDue(ctx, note)) return note;
   const at = now().toISOString();
-  await sysUpdate(ctx, 'note', note.id, { frozen_at: at }, 'Not signed within the agency’s days');
+  await sysUpdate(ctx, 'note', note.id, { frozen_at: at }, 'Not signed by the agency’s deadline');
   await createTask(ctx, {
     subject: `Unsigned note ${String(note.number)} is frozen`, priority: 'high', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null)) ?? String(note.author_id),
     member_id: note.member_id as string, episode_id: note.episode_id as string | null, type: 'review', source: 'Notes', source_key: `note:${note.id}:frozen`, description: 'Ask the author to sign it, or reopen it so that it can be finished.',

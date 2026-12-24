@@ -128,7 +128,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), text('name_es', 'Name in Spanish', { help: 'Members who read Spanish see this on the member website and when booking.' }), text('color', 'Color'), area('description', 'Description', { }),
-    area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Written by a qualified person.' }),
+    area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Must be written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('eligibility_service_types', 'Eligibility service type codes', { maxLength: 40, help: 'For example, 30 or MH. Leave empty to use the payer’s or the agency’s default.' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
@@ -423,7 +423,7 @@ defineObject({
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Asked by', { readOnly: true, maxLength: 200 }),
+    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Requested by', { readOnly: true, maxLength: 200 }),
     pick('status', 'Status', 'appointment_request_status', { default: 'open', required: true, readOnly: true }), ref('event_id', 'Appointment', 'calendar_event', { readOnly: true }),
     pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }), text('answer_note', 'Note', { maxLength: 1000 }), user('answered_by', 'Answered by', { readOnly: true }), datetime('answered_at', 'Answer date', { readOnly: true }),
   ],
@@ -471,5 +471,5 @@ defineObject({
   sections: [{ key: 'main', label: 'Feedback', columns: 2, fields: ['rating', 'given_at', 'comment', 'staff_id', 'appointment_type_id', 'member_id', 'event_id', 'language'] }],
   listColumns: ['given_at', 'rating', 'comment', 'staff_id', 'appointment_type_id', 'member_id'],
   defaultSort: { field: 'given_at', dir: 'desc' },
-  hooks: { beforeSave: (ctx) => { if (!ctx.system) throw badRequest('Feedback is given by the member and is not changed.'); } },
+  hooks: { beforeSave: (ctx) => { if (!ctx.system) throw badRequest('Member feedback can’t be edited.'); } },
 });

@@ -95,7 +95,7 @@ function Worklist() {
         {filtered && <Button type="text" onClick={() => { setText(''); update(cleared); }}>Clear</Button>}
       </div>
       {chosen.length > 0 && (
-        <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen items">
+        <div className="ss-bulk-bar" role="region" aria-label="Actions for selected items">
           <b>{chosen.length} selected, {formatMoney(sum)}</b>
           {canEdit && <Button size="small" onClick={() => setAsk('assign')}>Assign</Button>}{canEdit && <Button size="small" onClick={() => setAsk('note')}>Add note</Button>}
           {tab !== 'closed' && (can('billing.correct') || can('billing.request_write_off')) && <Dropdown trigger={['click']} menu={{ items: [...(can('billing.correct') ? [{ key: 'rebill', label: 'Rebill', onClick: () => void rebill() }] : []), ...(can('billing.request_write_off') ? [{ key: 'off', label: 'Request write-off', onClick: () => setAsk('write-off') }] : [])] }}><Button size="small" loading={busy}>More steps<Icon name="down" size={12} /></Button></Dropdown>}

@@ -20,8 +20,8 @@ export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
   return (
     <>
       <Facts items={[
-        ['Records', how.records], how.only.length > 0 && ['Only', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Any of them is enough' : `Combined as ${how.logic}`],
-        how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Reader sees', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
+        ['Records', how.records], how.only.length > 0 && ['Only', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
+        how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Shown to reader', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
       ]} />
       {how.measures.map((m) => (
         <Section key={m.id} title={m.label} extra={m.metric && <Status tone="none">{m.metric.basis_label}</Status>}>

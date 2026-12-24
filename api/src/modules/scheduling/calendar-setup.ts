@@ -39,7 +39,7 @@ defineAction({
   }),
   run: async (ctx, { id, ...i }) => {
     if (!i.staff_ids.length && !i.resource_ids.length) throw fieldError('staff_ids', 'Choose at least one person or room.');
-    if (i.shared_with === 'agency' && !canManageOthers(ctx)) throw forbidden('Only people who manage others’ calendars can share a set with the agency.');
+    if (i.shared_with === 'agency' && !canManageOthers(ctx)) throw forbidden('Only calendar managers can share a calendar set with the agency.');
     if (i.shared_with === 'team' && !ctx.membership.team_id) throw fieldError('shared_with', 'You are not on a team.');
     const values = { ...i, team_id: i.shared_with === 'team' ? ctx.membership.team_id : null };
     if (!id) return { set: await createRecord(ctx, 'schedule_set', { ...values, owner_id: ctx.user.id }, { system: true }) };

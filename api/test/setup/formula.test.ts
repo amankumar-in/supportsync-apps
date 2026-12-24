@@ -18,7 +18,7 @@ describe('formulas of a field', () => {
   });
   it('says in words what is wrong', () => {
     expect(says('[Beds] + "x"')).toBe('Join text with &.'); expect(says('[Nothing]')).toBe('Referral has no field “Nothing”.'); expect(says('[Same] + 1')).toMatch(/more than one field called “Same”/); expect(says('[Status] = "Lost"')).toBe('“Lost” is not a value of Status.');
-    expect(says('IF([Beds], 1, 2)')).toBe('A condition is needed here, not a number.'); expect(says('IF([Beds] > 1, 1, "x")')).toBe('The values must be of one kind, not a number and text.'); expect(says('[Program] = 1')).toMatch(/ISBLANK/); expect(says('SLEEP(1)')).toMatch(/no function/); expect(says('PERCENT_OF_TOTAL([Beds])')).toMatch(/no function/); expect(says('')).toBe('Type a formula.'); expect(says('BLANK')).toBe('The formula has no value.');
+    expect(says('IF([Beds], 1, 2)')).toBe('A condition is needed here, not a number.'); expect(says('IF([Beds] > 1, 1, "x")')).toBe('The values must be the same type, not a number and text.'); expect(says('[Program] = 1')).toMatch(/ISBLANK/); expect(says('SLEEP(1)')).toMatch(/no function/); expect(says('PERCENT_OF_TOTAL([Beds])')).toMatch(/no function/); expect(says('')).toBe('Type a formula.'); expect(says('BLANK')).toBe('The formula has no value.');
   });
   it('knows the kind of what comes out', () => {
     expect(says('[Beds] / 2')).toBe('number'); expect(says('[Start date] + 3')).toBe('date'); expect(says('TODAY() - [Start date]')).toBe('number'); expect(says('[Status]')).toBe('text'); expect(says('INCLUDES([Needs], "Active now") and [Beds] > 1')).toBe('boolean'); expect(says('IF([Beds] > 1, [Start date], BLANK)')).toBe('date'); expect(says('[Start date] > "2026-01-01"')).toBe('boolean');

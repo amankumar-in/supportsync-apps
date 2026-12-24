@@ -41,7 +41,7 @@ import { configureConnection, disconnect, externalCalendars, finishConnect, list
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
-const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
+const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
 const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
@@ -102,7 +102,7 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
   // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
-  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. You need permission to manage other people’s calendars to change theirs.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -586,7 +586,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const { event } = await getEvent(ctx, ref.id, null);
     if (!event.can_edit) throw forbidden('You can see this entry but not change it.');
     const row = (await loadEventRow(ctx.agency.id, ref.id))!;
-    if (row.rrule) throw badRequest('Open the single occurrence to ask for its confirmation.');
+    if (row.rrule) throw badRequest('Open a single appointment in the series to request confirmation.');
     return requestConfirmation(ctx, row, body.channel);
   });
   app.post('/api/calendar/undo', async (request) => {

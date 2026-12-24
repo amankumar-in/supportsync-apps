@@ -68,7 +68,7 @@ function AddDrawer({ labels, sources, onClose }: { labels: Record<string, string
         <Form.Item name="label" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><Select options={Object.entries(labels).map(([value, label]) => ({ value, label }))} /></Form.Item><Form.Item name="issuer" label="Issuer" rules={[{ required: true, message: 'Issuer is required.' }]}><Input maxLength={120} /></Form.Item>
         <Form.Item name="number" label="Number"><Input maxLength={60} /></Form.Item><Form.Item name="edition" label="Edition, as printed" rules={[{ required: true, message: 'Edition is required.' }]}><Input maxLength={160} /></Form.Item><Form.Item name="plan" label="Health plan"><Input maxLength={80} placeholder="Leave empty for all plans" /></Form.Item>
         <Form.Item name="url" label="Original address"><Input placeholder="https://" /></Form.Item><Form.Item name="landing_page" label="Publisher’s page"><Input placeholder="https://" /></Form.Item><Form.Item name="method" label="How it was fetched"><Input maxLength={80} placeholder="Downloaded by hand" /></Form.Item><Form.Item name="checked_on" label="Checked on"><DayInput /></Form.Item><Form.Item name="check_due" label="Next check"><DayInput /></Form.Item>
-        <Form.Item name="restricted" valuePropName="checked"><Checkbox>The publisher limits copying: show only short passages</Checkbox></Form.Item>
+        <Form.Item name="restricted" valuePropName="checked"><Checkbox>Publisher limits copying: show short excerpts only</Checkbox></Form.Item>
       </Form>
     </Drawer>
   );

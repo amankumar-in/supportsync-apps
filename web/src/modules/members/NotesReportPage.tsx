@@ -57,7 +57,7 @@ export function NotesReportPage() {
           <Form.Item label="Author"><PersonFilter placeholder="Anyone" value={author} onChange={setAuthor} /></Form.Item>
           <Button onClick={save} disabled={!rows.length}>Export CSV</Button>
         </Form>
-        {notes.data.total > LIMIT && <Alert type="warning" showIcon title={`Only the first ${LIMIT} of ${notes.data.total} notes are here. Narrow the dates.`} />}
+        {notes.data.total > LIMIT && <Alert type="warning" showIcon title={`Only the first ${LIMIT} of ${notes.data.total} notes are shown. Narrow the date range.`} />}
       </div>
       <PrintPage title="Notes report" back={`/o/member/${id}?group=care&tab=chart-notes`} sub={<><span>{String(member.data._name ?? '')}</span><span>{String(member.data.number ?? '')}</span><span>{count(rows.length, 'note')}</span></>}>
         {rows.length ? rows.map((n) => (

@@ -35,7 +35,7 @@ const scopeNote = (notApplied: string[]) => [notApplied.includes('date range') ?
 function TasksWidget() {
   const { can, object: getObject } = useMeta(); const allowed = can('task.view') && Boolean(getObject('task')); const today = agencyToday();
   const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, allowed);
-  if (!allowed) return <p className="ss-chart-empty">Your role does not open tasks</p>;
+  if (!allowed) return <p className="ss-chart-empty">Your role can’t open tasks</p>;
   if (tasks.error) return <WidgetFailed retry={() => void tasks.refetch()} />;
   if (tasks.isLoading) return <Skeleton active />;
   if (!tasks.data?.records.length) return <p className="ss-chart-empty">No open tasks</p>;
@@ -126,7 +126,7 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     catch (error) { void message.error((error as Error).message); return false; } finally { setSaving(false); }
   }, [dashboard.id, client, message, onChanged]);
   const changed = JSON.stringify(draft) !== JSON.stringify(dashboard.definition) || JSON.stringify(filters) !== JSON.stringify(dashboard.definition.filters ?? {}) || compare !== (dashboard.definition.compare ?? null);
-  const stop = () => { const leave = () => { setDraft(dashboard.definition); setEditing(false); }; if (changed) void modal.confirm({ title: 'Discard changes?', content: 'What you changed on this dashboard is lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: leave }); else leave(); };
+  const stop = () => { const leave = () => { setDraft(dashboard.definition); setEditing(false); }; if (changed) void modal.confirm({ title: 'Discard changes?', content: 'Your changes to this dashboard will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: leave }); else leave(); };
   const place = (widget: Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> & Partial<Pick<WidgetSpec, 'w' | 'h'>>) => {
     setDraft((now) => {
       const old = now.widgets.find((w) => w.id === widget.id); if (old) return { ...now, widgets: now.widgets.map((w) => (w.id === widget.id ? { ...widget, x: old.x, y: old.y, w: old.w, h: old.h } as WidgetSpec : w)) };

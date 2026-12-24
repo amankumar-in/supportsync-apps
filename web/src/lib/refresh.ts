@@ -6,7 +6,7 @@ import type { QueryClient } from '@tanstack/react-query';
 const CHANGED = 'supportsync:changed';
 /** This tab saved something itself: what was typed is no longer only on the screen (ui/antd.tsx, 8). */
 export const SAVED = 'supportsync:saved';
-const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/reports\/schedules\/recipients$/;
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$/;
 
 // What a panel asks to fill itself (`useQuery`) is a question, also when it is sent as a POST. Without this its own answer would reload the page, which asks again, without end.
 let filling = false;

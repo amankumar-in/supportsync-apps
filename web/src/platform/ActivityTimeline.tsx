@@ -94,7 +94,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
     onError: failed,
   });
   const change = async (entry: Entry, json: object) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
-  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note kept' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note saved' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const failedTo = (e: unknown) => void message.error(e instanceof Error ? e.message : 'Could not save.');
   const remove = (entry: Entry) => modal.confirm({ title: entry.subject ? `Delete “${entry.subject}”?` : 'Delete this entry?', content: 'Its words, replies and reactions leave this record for everybody.', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');

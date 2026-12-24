@@ -35,7 +35,7 @@ export function ReassessmentCard({ memberId, recording, onRecorded }: { memberId
         </Section>
       )}
       <Modal open={recording} title="Record change in needs" okText="Record change" onCancel={close} destroyOnHidden onOk={async () => { const v = await form.validateFields(); await run('record_needs_change', { member_id: memberId, detail: v.detail }, 'Reassessment offered'); }}>
-        <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="detail" label="What changed" rules={[{ required: true, whitespace: true, message: 'What changed is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 3, maxRows: 6 }} /></Form.Item></Form>
+        <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="detail" label="What changed" rules={[{ required: true, whitespace: true, message: 'Describe what changed.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 3, maxRows: 6 }} /></Form.Item></Form>
       </Modal>
       <Modal open={Boolean(dismissing)} title="Dismiss reassessment offer" okText="Dismiss offer" onCancel={close} destroyOnHidden onOk={async () => { const v = await form.validateFields(); await run('answer_reassessment_offer', { offer_id: dismissing, answer: 'dismiss', reason: v.reason }, 'Offer dismissed'); }}>
         <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item></Form>

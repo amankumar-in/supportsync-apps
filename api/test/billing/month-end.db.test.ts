@@ -66,12 +66,12 @@ describe.skipIf(!url)('month end', () => {
       expect(lines.length).toBe(4); expect(total(debit)).toBeCloseTo(total(credit), 2); expect(total(debit)).toBeGreaterThan(0); expect(lines[0]!.join()).toContain('11/30/2026'); expect(lines[0]!.join()).toContain('"=ECM"');
     }
     await expect(ends.monthFile(without('rate.view'), '2026-11', { kind: 'packet' })).rejects.toThrow('does not show amounts');
-    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('does not open every record');
+    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('open every record');
     expect((await b.sql(`select 1 from audit_log where agency_id = $1 and action = 'export' and object = 'billing_period'`, [b.ctx.agency.id])).length).toBe(6);
   });
   it('never deletes billing evidence, whoever asks', async () => {
     const { KEPT_BILLING } = await import('../../src/objects/billing.js'); const { classOf } = await import('../../src/modules/compliance/keeping.js'); expect(KEPT_BILLING.length).toBeGreaterThan(25); for (const key of KEPT_BILLING) expect([key, classOf(key)]).toEqual([key, 'billing']);
-    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('A claim is kept.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('A charge is kept.');
+    await expect(b.engine.deleteRecord(b.ctx, 'claim', november.claim.id)).rejects.toThrow('Claims can’t be deleted.'); await expect(b.engine.deleteRecord(b.ctx, 'service_line', november.line.id)).rejects.toThrow('Charges can’t be deleted.');
     expect(figures.nextMonth('2026-12')).toBe('2027-01');
   });
 });

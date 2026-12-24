@@ -17,7 +17,7 @@ export function FieldPanel({ refused, box, boxes, recipients, pages, onPatch, on
   const red = (empty: boolean) => (refused && empty ? ('error' as const) : undefined);
   const fixed = box.type === 'signature' || box.type === 'date' || box.type === 'note';
   /** The answers a box can give, when it can only give some: nobody types a stored value to set a condition. */
-  const answersOf = (name?: string) => { const b = others.find((o) => o.name === name); return b?.type === 'checkbox' ? [{ value: 'true', label: 'Ticked' }] : b?.type === 'approval' ? ['Approved', 'Not approved'].map((v) => ({ value: v, label: v })) : b?.type === 'radio' || b?.type === 'dropdown' ? (b.props.options ?? []).map((v) => ({ value: v, label: v })) : null; };
+  const answersOf = (name?: string) => { const b = others.find((o) => o.name === name); return b?.type === 'checkbox' ? [{ value: 'true', label: 'Checked' }] : b?.type === 'approval' ? ['Approved', 'Not approved'].map((v) => ({ value: v, label: v })) : b?.type === 'radio' || b?.type === 'dropdown' ? (b.props.options ?? []).map((v) => ({ value: v, label: v })) : null; };
   return (
     <div className="sg-props" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
       <label>For<Select size="small" value={box.signer} onChange={(v) => onPatch({ signer: v })} options={recipients} /></label>
@@ -34,7 +34,7 @@ export function FieldPanel({ refused, box, boxes, recipients, pages, onPatch, on
         <label>Fill from record<Select size="small" allowClear value={box.props.prefill || undefined} onChange={(v) => set({ prefill: v, writeback: false })} options={PREFILL} /></label>
         {!box.props.prefill && <label>Starts with<Input size="small" value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /></label>}
         <Checkbox checked={Boolean(box.props.readOnly)} onChange={(e) => set({ readOnly: e.target.checked })}>Read-only</Checkbox>
-        {WRITABLE.includes(box.props.prefill ?? '') && <Checkbox checked={Boolean(box.props.writeback)} onChange={(e) => set({ writeback: e.target.checked })}>Offer changes back to the record</Checkbox>}
+        {WRITABLE.includes(box.props.prefill ?? '') && <Checkbox checked={Boolean(box.props.writeback)} onChange={(e) => set({ writeback: e.target.checked })}>Offer to save changes to the record</Checkbox>}
         {(box.type === 'text' || box.type === 'company' || box.type === 'title') && <>
           <label>Check<Select size="small" allowClear value={box.props.validation ?? undefined} onChange={(v) => set({ validation: v ?? null })} options={CHECKS} /></label>
           {box.props.validation === 'pattern' && <label>Pattern<Input size="small" status={red(!box.props.pattern)} value={box.props.pattern ?? ''} onChange={(e) => set({ pattern: e.target.value })} /><Miss on={Boolean(refused) && !box.props.pattern} text="Pattern is required." /></label>}

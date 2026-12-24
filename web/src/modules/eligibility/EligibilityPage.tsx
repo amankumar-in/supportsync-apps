@@ -32,7 +32,7 @@ export function EligibilityPage() {
         { key: 'check', label: 'Check', children: <CheckPanel key={params.get('member') ?? 'none'} initialMemberId={params.get('member')} onOpenCheck={openCheck} /> },
         ...(can('coverage.view') ? [{ key: 'changes', label: <>Coverage changes {overview?.open_changes ? <Count n={overview.open_changes} tone="late" /> : null}</>, children: <ChangesTab /> }] : []),
         ...(can('eligibility_batch.view') ? [{ key: 'batches', label: 'Batch checks', children: <>
-          <Notice of={[late > 0 && can('eligibility.run') && { tone: 'warn', title: `${count(late, 'coverage')} not checked in the last ${count(overview!.recheckDays, 'day')}`, why: overview!.never_checked ? `${overview!.never_checked} never checked.` : undefined, action: <Button size="small" onClick={() => update({ start: 'unverified' })}>Check them</Button> }]} />
+          <Notice of={[late > 0 && can('eligibility.run') && { tone: 'warn', title: `${count(late, 'coverage')} not checked in the last ${count(overview!.recheckDays, 'day')}`, why: overview!.never_checked ? `${overview!.never_checked} never checked.` : undefined, action: <Button size="small" onClick={() => update({ start: 'unverified' })}>Check now</Button> }]} />
           <BatchesTab startKind={start} onStartHandled={clearStart} batchId={batchId} onOpenBatch={(id) => update({ batch: id })} onOpenCheck={openCheck} /></> }] : []),
         { key: 'history', label: 'All checks', children: <HistoryTab preset={(show === 'changes' || show === 'unanswered' || show === 'problems' ? show : null) as HistoryPreset} memberId={params.get('member')} counts={overview} /> },
       ]} />

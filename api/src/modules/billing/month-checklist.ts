@@ -24,7 +24,7 @@ export interface MonthItem {
   /** clear: nothing open. accepted: with a note this month. carried: accepted before, and nothing was added. open: to work or to accept. */
   state: 'clear' | 'accepted' | 'carried' | 'open'; note: ItemNote | null; done: boolean;
 }
-export const month = z.string({ error: 'Month is required.' }).regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Give the month as YYYY-MM.').describe('The month, YYYY-MM.');
+export const month = z.string({ error: 'Month is required.' }).regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Enter the month as YYYY-MM.').describe('The month, YYYY-MM.');
 /** Submissions get the file acknowledgment within a day or two. */
 const ACK_DAYS = 2; const COMPARED_DAYS = 60;
 
@@ -64,7 +64,7 @@ async function counted(ctx: Ctx, from: string, to: string): Promise<Array<Pick<M
 export async function monthRecord(ctx: Ctx, period: string): Promise<Row | null> { return (await rows(ctx, 'billing_period', 't.period = $2', [period], 'limit 1'))[0] ?? null; }
 /** The checklist of a month. A closed month shows it as it was closed. */
 export async function periodChecklist(ctx: Ctx, period: string) {
-  if (!month.safeParse(period).success) throw badRequest('Give the month as YYYY-MM, for example 2026-12.');
+  if (!month.safeParse(period).success) throw badRequest('Enter the month as YYYY-MM, for example 2026-12.');
   const from = `${period}-01`; const to = lastDay(period); const record = await monthRecord(ctx, period);
   const base = { period, from, to, status: String(record?.status ?? 'open'), closedAt: (record?.closed_at as string) ?? null, closedBy: (record?.closed_by as string) ?? null, acceptedExceptions: (record?.accepted_exceptions as string) ?? null };
   if (record?.status === 'closed') { const items = ((record.checklist ?? []) as MonthItem[]).map((i) => ({ ...i, state: i.state ?? (i.done ? 'clear' : 'accepted'), note: i.note ?? null, earlier: i.earlier ?? 0 })) as MonthItem[]; return { ...base, ready: true, items }; }
@@ -86,14 +86,14 @@ defineAction({
   name: 'accept_month_item', title: 'Accept an open item of a month', effect: 'change', permission: ['billing.close_period'], description: 'Accepts an open item of the month-end checklist as it stands, with a note. If more is added after that, it needs a new note.',
   input: z.object({ period: month, item: z.string({ error: 'Item is required.' }).max(60).describe('The key of the checklist item.'), note: z.string({ error: 'Note is required.' }).trim().min(3, 'Note is required.').max(1000).describe('Why the item can stay open.') }),
   run: async (ctx, i) => {
-    await mayWork(ctx, i.period); if (`${i.period}-01` > today(ctx)) throw badRequest('This month has not started.'); const item = (await periodChecklist(ctx, i.period)).items.find((x) => x.key === i.item); if (!item) throw badRequest('This is not an item of the checklist.'); if (!item.count) throw badRequest('Nothing is open here any more.');
+    await mayWork(ctx, i.period); if (`${i.period}-01` > today(ctx)) throw badRequest('This month has not started.'); const item = (await periodChecklist(ctx, i.period)).items.find((x) => x.key === i.item); if (!item) throw badRequest('This is not an item of the checklist.'); if (!item.count) throw badRequest('Nothing is open for this item.');
     await query(`insert into billing_month_note (agency_id, period, item, note, open_count, by_id, by_name, at) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (agency_id, period, item) do update set note = excluded.note, open_count = excluded.open_count, by_id = excluded.by_id, by_name = excluded.by_name, at = excluded.at`, [ctx.agency.id, i.period, i.item, i.note, item.count, ctx.user.id, ctx.user.name, now()]);
     await logBilling(ctx, `Accepted for ${usMonth(`${i.period}-01`)}: ${item.label} (${item.count})`, 'billing_period', undefined, i.note); return { item: i.item, count: item.count };
   },
 });
 defineAction({
-  name: 'reopen_month_item', title: 'Take back an accepted item', effect: 'change', permission: ['billing.close_period'], description: 'Takes back the note of an accepted item, so that it has to be worked or accepted again.',
+  name: 'reopen_month_item', title: 'Undo an accepted item', effect: 'change', permission: ['billing.close_period'], description: 'Takes back the note of an accepted item, so that it has to be worked or accepted again.',
   input: z.object({ period: month, item: z.string({ error: 'Item is required.' }).max(60).describe('The key of the checklist item.') }),
-  run: async (ctx, i) => { await mayWork(ctx, i.period); const [gone] = await query<{ note: string }>(`delete from billing_month_note where agency_id = $1 and period = $2 and item = $3 returning note`, [ctx.agency.id, i.period, i.item]); if (!gone) throw badRequest('This item was not accepted this month.'); await logBilling(ctx, `Acceptance taken back for ${usMonth(`${i.period}-01`)}: ${i.item.replace(/_/g, ' ')}`, 'billing_period', undefined, gone.note); return { item: i.item }; },
+  run: async (ctx, i) => { await mayWork(ctx, i.period); const [gone] = await query<{ note: string }>(`delete from billing_month_note where agency_id = $1 and period = $2 and item = $3 returning note`, [ctx.agency.id, i.period, i.item]); if (!gone) throw badRequest('This item was not accepted this month.'); await logBilling(ctx, `Acceptance withdrawn for ${usMonth(`${i.period}-01`)}: ${i.item.replace(/_/g, ' ')}`, 'billing_period', undefined, gone.note); return { item: i.item }; },
 });
 export { nextMonth };

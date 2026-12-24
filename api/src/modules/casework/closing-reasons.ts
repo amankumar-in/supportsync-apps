@@ -37,7 +37,7 @@ export const reasonByCode = (code: unknown): ClosingReason | undefined => [...EC
  *  an institution where the member is no longer eligible (c), mail returned with no forwarding address (d), Medicaid accepted elsewhere (e) and the member's own signed statement (b). A lost Medi-Cal and a switched plan are not in it. */
 export interface EndedFact { ask: string; /** One of these is known, or none is. */ known?: string[]; none?: string; rule: string | null }
 export const ENDED_FACTS: Partial<Record<Means, EndedFact>> = {
-  deceased: { ask: 'What confirms the death, and its date', rule: '42 CFR 431.213(a)' },
+  deceased: { ask: 'Proof of death and date', rule: '42 CFR 431.213(a)' },
   incarcerated: { ask: 'Name of the facility, and the date of entry', rule: '42 CFR 431.213(c)' },
   moved: { ask: 'Date, and where this is written', known: ['Accepted for Medicaid in another place', 'Mail returned with no forwarding address', 'Signed statement of the member'], none: 'How staff learned of the move, and the date of the last contact', rule: '42 CFR 431.213(b), (d) and (e)' },
   coverage_lost: { ask: 'Date coverage ended, and how staff learned of it', rule: null },

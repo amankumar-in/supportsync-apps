@@ -108,6 +108,6 @@ describe.skipIf(!url)('overdue tasks', () => {
     const [existing] = await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [admin.agency.id, ana.user.id]);
     const profile = existing?.id ?? (await engine.createRecord(admin, 'staff_profile', { user_id: ana.user.id, display_name: 'Ana', status: 'active' }, { system: true })).id;
     await engine.updateRecord(admin, 'staff_profile', profile, { supervisor_id: ben.user.id }, { system: true });
-    await expect.poll(async () => (await notices(ben)).map((n) => n.title)).toContain('An overdue task is now yours to follow');
+    await expect.poll(async () => (await notices(ben)).map((n) => n.title)).toContain('You’re now following an overdue task');
   });
 });

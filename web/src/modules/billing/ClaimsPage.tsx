@@ -130,11 +130,11 @@ function ClaimList() {
     { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
   ];
   const tabOf = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
-  const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Ask for all statuses</Button> : null;
+  const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
   return (
     <Page className="ss-list">
       <Head title="Claims" actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
-        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Check these again', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
+        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('draft', 'Drafts', countOf('draft')), tabOf('approved', 'Approved', countOf('approved')), tabOf('submitted', 'With the payer', countOf(...WITH_PAYER)), tabOf('rejected', 'Rejected', countOf('rejected'), true), tabOf('no_response', 'No answer', silent.data?.total, true), tabOf('balance', 'Open balance', owing.data?.total), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
@@ -143,12 +143,12 @@ function ClaimList() {
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ q: null, ...Object.fromEntries(KEYS.map((k) => [k, null])) }); }}>Clear</Button>}
       </div>
       {chosen.length > 0 && (
-        <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen claims">
+        <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
           {canSubmit && drafts.length > 0 && <Button size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
           {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
-          {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Check again{part(unsent.length)}</Button>}
-          {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Ask for status{part(answered.length)}</Button>}
+          {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
+          {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}
           <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'}>More steps<Icon name="down" size={12} /></Button></Dropdown>
           <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>

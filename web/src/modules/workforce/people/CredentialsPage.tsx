@@ -86,7 +86,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     { title: 'Expiration date', key: 'exp', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.expiry_date ?? '9999').localeCompare(String(b.expiry_date ?? '9999')), render: (_, c) => (c.expiry_date ? <>{formatDate(c.expiry_date)}{c.days_left != null && c.days_left <= 90 ? <Typography.Text type="secondary"> · {c.days_left < 0 ? `${count(-c.days_left, 'day')} ago` : count(c.days_left, 'day')}</Typography.Text> : null}</> : '') },
     { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
     { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : pick('wf_verification_status', c.verification_status)) },
-    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Status> : '') },
+    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warning only' : 'Blocks'}</Status> : '') },
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
   return (

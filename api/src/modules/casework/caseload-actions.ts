@@ -11,7 +11,7 @@ defineAction({
   description: 'Adds the same task to each chosen case, given to that case’s care manager.',
   input: z.object({
     episode_ids: z.array(z.uuid()).min(1, 'Choose a case.').max(200).describe('The cases.'),
-    subject: z.string().trim().min(1, 'Say what to do.').max(200).describe('What to do.'),
+    subject: z.string().trim().min(1, 'Enter what to do.').max(200).describe('What to do.'),
     due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date is required.').describe('By when.'),
   }),
   run: async (ctx, i) => {

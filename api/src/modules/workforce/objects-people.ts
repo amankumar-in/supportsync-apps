@@ -458,7 +458,7 @@ defineObject({
     { key: 'text', label: 'Description', columns: 1, fields: ['description', 'note', 'attestation_text'] },
   ],
   listColumns: ['title', 'issuer', 'owner_type', 'category', 'format', 'hours', 'credit_hours', 'recurrence_months', 'version', 'status'],
-  related: [{ object: 'training_requirement', field: 'course_id', label: 'Who it is required for' }, { object: 'training_completion', field: 'course_id', label: 'Completions' }],
+  related: [{ object: 'training_requirement', field: 'course_id', label: 'Required for' }, { object: 'training_completion', field: 'course_id', label: 'Completions' }],
   defaultSort: { field: 'title', dir: 'asc' },
   hooks: {
     beforeSave: (ctx, next, existing) => {
@@ -487,7 +487,7 @@ defineObject({
     bool('candidate_required', 'Proposed requirement', { }),
     multi('roles', 'Roles', 'wf_role', { }), ref('program_id', 'Program', 'program'), ref('payer_id', 'Health plan', 'payer'),
     num('due_days', 'Due after start (days)', { min: 0, max: 730 }), num('recurrence_months', 'Repeats every (months)', { min: 1, max: 120, help: 'Leave empty to follow the course.' }), multi('proof_types', 'Accepted proof', 'wf_proof_type', { help: 'Leave empty to accept any.' }), bool('due_before_first_contact', 'Due before first member contact'),
-    bool('gate_blocking', 'Needed before a case is assigned', { help: 'Whoever assigns a case is told when it is missing. Only for a requirement with a confirmed source.' }),
+    bool('gate_blocking', 'Needed before a case is assigned', { help: 'Warns whoever assigns a case if this is missing. Requires a confirmed source.' }),
     user('gate_approved_by', 'Blocking approved by', { readOnly: true }), datetime('gate_approved_at', 'Blocking approval date', { readOnly: true }),
     pick('source_type', 'Source type', 'wf_source_type'), text('source_title', 'Source title'), text('source_section', 'Source section'), text('source_url', 'Source reference'),
     date('source_checked_on', 'Source check date'), user('source_checked_by', 'Source checked by'), user('source_verified_by', 'Source verified by', { readOnly: true }), date('source_verified_on', 'Source verification date', { readOnly: true }),
@@ -571,8 +571,8 @@ defineObject({
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       const own = takeInternal(next);
-      if (existing && !own) throw badRequest('A completion record is kept as it was entered. To fix a mistake, use "Correct this entry" and give the reason.');
-      if (!existing && !own) throw badRequest('Record a completion from the Training page so the proof and the next due date are handled together.');
+      if (existing && !own) throw badRequest('Completion records can’t be edited. To fix a mistake, use “Correct this entry” and enter a reason.');
+      if (!existing && !own) throw badRequest('Record completions from the Training page so the proof and next due date are saved too.');
     },
     beforeDelete: () => { throw badRequest('Training records are kept for at least six years and cannot be deleted. Use "Correct this entry" instead.'); },
   },
@@ -641,7 +641,7 @@ defineObject({
   hooks: {
     beforeSave: (ctx, next, existing) => {
       const own = takeInternal(next); if (own) return;
-      if (String(next.user_id ?? existing?.user_id) !== ctx.userId) throw badRequest('Everybody logs their own hours.');
+      if (String(next.user_id ?? existing?.user_id) !== ctx.userId) throw badRequest('You can log only your own hours.');
       if (existing?.status === 'approved' || existing?.status === 'corrected') throw badRequest('Approved hours are locked. Use “Correct”.');
       if (existing?.status === 'submitted') throw badRequest('This week is waiting for approval. Ask the supervisor to return it if something is wrong.');
     },

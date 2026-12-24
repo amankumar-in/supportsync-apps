@@ -124,7 +124,7 @@ export async function correctHours(ctx: Ctx, id: string, i: { date: string; hour
   const old = await getRecord(ctx, 'supervision_hours', id, SYS); const settings = await loadWorkforceSettings(ctx.agency.id); const mine = old.user_id === ctx.user.id; const day = dayOf(old.date)!;
   const supervises = !mine && (await supervisorsOn(ctx.agency.id, String(old.user_id), day)).some((a) => a.supervisor_id === ctx.user.id) && (!settings.supervisionCategories.includes(String(old.category)) || old.supervisor_id === ctx.user.id);
   if (!mine && !supervises) throw forbidden('Only the supervisee, or the supervisor who gave this supervision, can correct it.');
-  if (old.status !== 'approved') throw badRequest('Only approved hours are corrected. Change this entry instead.');
+  if (old.status !== 'approved') throw badRequest('Only approved hours can be corrected. Edit this entry instead.');
   if (i.date > agencyToday(ctx)) throw fieldError('date', 'The date can’t be in the future.');
   if (i.date === day && i.hours === Number(old.hours)) throw fieldError('hours', 'Change the date or the hours.');
   if ((await query(`select 1 from o_supervision_hours where agency_id = $1 and corrects_id = $2 and deleted_at is null and status in ('submitted', 'returned', 'draft')`, [ctx.agency.id, id])).length) throw badRequest('A correction of this entry is already waiting.');

@@ -46,7 +46,7 @@ export function MissingCharges() {
       <div className="ss-list-toolbar"><Select className="bl-filter" aria-label="Period" value={days} onChange={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months'], ['365', 'Last 12 months']].map(([value, label]) => ({ value: value!, label: label! }))} /></div>
       {!d ? <Skeleton active /> : !d.visits.length && !d.notes.length && !d.late.length && !d.classes.length && !d.classes_hidden ? <Nothing title="Nothing is missing" /> : (
         <>
-          {d.visits.length > 0 && <Section title="Kept appointments without a charge" count={d.visits.length}>
+          {d.visits.length > 0 && <Section title="Attended appointments without a charge" count={d.visits.length}>
             <DataTable rowKey="id" dataSource={d.visits} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Date', 'What is missing', 'Staff']} opens={{ to: (v) => (v.note_id ? `/notes/${v.note_id}` : `/calendar?date=${v.date}&event=${v.id}`) }} columns={[
               { title: 'Member', render: (_, v) => <b>{v.member}</b> }, { title: 'Date', render: (_, v) => formatDate(v.date) }, { title: 'Appointment', dataIndex: 'title' }, { title: 'Staff', dataIndex: 'staff' },
               { title: 'What is missing', render: (_, v) => (!v.note_id ? 'Note' : v.note_status === 'signed' || v.note_status === 'amended' ? 'Charge' : `Signature on note ${v.note}`) },
@@ -61,9 +61,9 @@ export function MissingCharges() {
             {d.classes.length > 0 && <DataTable rowKey="id" dataSource={d.classes} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Class', 'Date', 'Attendance', 'Units']} opens={{ to: (c) => `/calendar?date=${c.date}&event=${c.event_id}` }} columns={[
               { title: 'Member', render: (_, c) => <b>{c.member}</b> }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Class', dataIndex: 'title' }, { title: 'Attendance', dataIndex: 'attendance' }, { title: 'Units', align: 'right', dataIndex: 'units' }, ...(can('service_line.create') ? [{ title: '', key: 'do', render: (_: unknown, c: Missing['classes'][number]) => <Button size="small" onClick={() => setCharging(c)}>Enter charge</Button> }] : []),
             ]} />}
-            {d.classes_hidden > 0 && <p>{`${count(d.classes_hidden, 'class', 'classes')} of a protected group. Someone with access to these groups enters the charge.`}</p>}
+            {d.classes_hidden > 0 && <p>{`${count(d.classes_hidden, 'class', 'classes')} for a restricted group. Someone with access must enter the charge.`}</p>}
           </Section>}
-          {d.late.length > 0 && <Section title={`Ready for more than ${count(d.target_days, 'day')}, on no claim`} count={d.late.length}>
+          {d.late.length > 0 && <Section title={`Ready over ${count(d.target_days, 'day')}, not on a claim`} count={d.late.length}>
             <DataTable rowKey="id" dataSource={d.late} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'Since the service', 'Payer']} opens={{ to: (c) => `${paths.charges}?tab=missing&charge=${c.id}` }} columns={[
               { title: 'Charge', render: (_, c) => <b>{c.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Since the service', render: (_, c) => count(c.days, 'day') }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Charge amount', align: 'right', render: (_, c) => <Money value={c.charge} /> },
             ]} />
@@ -113,11 +113,11 @@ export function GroupHolds() {
 function AddHold({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh();
   return (
-    <FormDialog<{ scope: Scope; target: string; reason: string; note?: string; until?: string | null }> title="Add hold" ok="Add hold" about="Every open and later charge of this group stays off claims until the hold ends." initial={{ scope: 'payer' }} onClose={onClose}
+    <FormDialog<{ scope: Scope; target: string; reason: string; note?: string; until?: string | null }> title="Add hold" ok="Add hold" about="All open and future charges in this group stay off claims until the hold is released." initial={{ scope: 'payer' }} onClose={onClose}
       onSave={async (v) => { const r = await act<{ held: number }>('place_group_hold', { scope: v.scope, target: v.target.trim(), reason: v.reason, note: v.note?.trim() || null, until: v.until || null }); message.success(`Hold added on ${count(r.held, 'charge')}`); refresh(); }}>
       {(form) => (
         <>
-          <Form.Item name="scope" required label="Hold charges of a"><Choose options={[...SCOPES]} onChange={() => form.setFieldsValue({ target: undefined as never })} /></Form.Item>
+          <Form.Item name="scope" required label="Hold charges by"><Choose options={[...SCOPES]} onChange={() => form.setFieldsValue({ target: undefined as never })} /></Form.Item>
           <Form.Item noStyle dependencies={['scope']}>{() => { const scope = (form.getFieldValue('scope') ?? 'payer') as Scope; const name = SCOPES.find((s) => s.value === scope)!.label; return <Form.Item key={scope} name="target" label={name} rules={[required(name)]}>{scope === 'code' ? <Input maxLength={5} className="bl-mono" /> : scope === 'staff' ? <UserInput /> : <LookupInput object={scope} />}</Form.Item>; }}</Form.Item>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="hold_reason" /></Form.Item>
           <Form.Item name="note" label="Waiting for"><Input maxLength={200} /></Form.Item>
@@ -147,12 +147,12 @@ export function StaffReview() {
           { title: 'Staff member', render: (_, p) => <b>{p.name}</b> }, { title: 'Services', align: 'right', dataIndex: 'services' }, { title: 'On hold', align: 'right', dataIndex: 'held' }, { title: 'Review', render: (_, p) => (p.reviewed_at ? `${formatDate(p.reviewed_at)}, ${p.reviewed_by}` : <Status tone="none">Not reviewed</Status>) },
         ]} />
       ) : (
-        <DataTable<Service> rowKey="id" loading={q.isLoading} dataSource={d?.services ?? []} pagination={{ pageSize: 100, hideOnSinglePage: true }} scroll={phone ? undefined : { x: 'max-content' }} cards={['Date', 'To look at', 'Code']} opens={{ to: (s) => (s.note_id ? `/notes/${s.note_id}` : `${paths.charges}?tab=all&charge=${s.id}`) }} locale={{ emptyText: <Nothing title={`No services in ${monthWords(month)}`} /> }} columns={[
+        <DataTable<Service> rowKey="id" loading={q.isLoading} dataSource={d?.services ?? []} pagination={{ pageSize: 100, hideOnSinglePage: true }} scroll={phone ? undefined : { x: 'max-content' }} cards={['Date', 'To review', 'Code']} opens={{ to: (s) => (s.note_id ? `/notes/${s.note_id}` : `${paths.charges}?tab=all&charge=${s.id}`) }} locale={{ emptyText: <Nothing title={`No services in ${monthWords(month)}`} /> }} columns={[
           { title: 'Member', render: (_, s) => <b>{s.member}</b> }, { title: 'Date', render: (_, s) => formatDate(s.date) }, { title: 'Code', render: (_, s) => <Service row={s} short /> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Minutes', align: 'right', dataIndex: 'minutes' }, { title: 'Note', render: (_, s) => s.note && <Link to={`/notes/${s.note_id}`}>{s.note}{s.note_corrected ? ' (corrected)' : ''}</Link> },
-          { title: 'To look at', render: (_, s) => { const all = [...s.missing, ...s.mismatches]; return all.length ? <span className="bl-needs">{all.join('. ')}</span> : null; } }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
+          { title: 'To review', render: (_, s) => { const all = [...s.missing, ...s.mismatches]; return all.length ? <span className="bl-needs">{all.join('. ')}</span> : null; } }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
         ]} />
       )}
-      {finishing && <FormDialog<{ note?: string }> title={`Finish review of ${me?.name ?? ''}`} ok="Finish review" about={`${count(d?.services.length ?? 0, 'service')} in ${monthWords(month)}${flawed ? `, ${flawed} with something to look at` : ''}.`} onClose={() => setFinishing(false)} onSave={async (v) => { await act('finish_staff_review', { month, user_id: person, note: v.note?.trim() || null }); message.success('Review finished'); refresh(); }}><Form.Item name="note" label="What was found"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={500} /></Form.Item></FormDialog>}
+      {finishing && <FormDialog<{ note?: string }> title={`Finish review of ${me?.name ?? ''}`} ok="Finish review" about={`${count(d?.services.length ?? 0, 'service')} in ${monthWords(month)}${flawed ? `, ${flawed} with items to review` : ''}.`} onClose={() => setFinishing(false)} onSave={async (v) => { await act('finish_staff_review', { month, user_id: person, note: v.note?.trim() || null }); message.success('Review finished'); refresh(); }}><Form.Item name="note" label="What was found"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={500} /></Form.Item></FormDialog>}
     </>
   );
 }

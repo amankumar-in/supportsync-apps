@@ -149,7 +149,7 @@ function DueDatesTab() {
         {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
       </Form>
     </Card>
-    <Card title="When an ending date shows on My work" className="ss-gap-top">
+    <Card title="Show ending dates on My work" className="ss-gap-top">
       <Form layout="vertical" initialValues={{ consentDays: data.consentDays ?? 30, authDays: data.authDays ?? 30 }} onFinish={(v: { consentDays: number; authDays: number }) => void saveLead(v)} disabled={!data.canEdit}>
         <div className="todo-due">
           <Form.Item name="consentDays" label="Consent expiring" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
@@ -184,17 +184,17 @@ function EscalationTab() {
     value={rows[value]?.[who] ?? null} onChange={(n) => setRows({ ...rows, [value]: { ...rows[value], [who]: n ?? undefined } })} />;
   const without = (value: string) => Object.fromEntries(Object.entries(rows).filter(([k]) => k !== value));
   return (
-    <Card title="When an overdue task is passed up">
+    <Card title="When an overdue task is escalated">
       <dl className="todo-escalation"><dt>Tell the backup after</dt><dd>{cell('backup', '*', 'All types')}</dd><dt>Tell the supervisor after</dt><dd>{cell('supervisor', '*', 'All types')}</dd></dl>
       {own.length > 0 && <DataTable opens={null} rowKey="value" dataSource={own} pagination={false} size="small"
         columns={[
-          { title: 'Task type that differs', key: 'l', render: (_, o) => o.label },
+          { title: 'Task type exceptions', key: 'l', render: (_, o) => o.label },
           { title: 'Tell the backup after', key: 'b', width: 180, render: (_, o) => cell('backup', o.value, o.label) },
           { title: 'Tell the supervisor after', key: 's', width: 200, render: (_, o) => cell('supervisor', o.value, o.label) },
           { title: '', key: 'x', width: 90, render: (_, o) => data.canEdit && <Button size="small" type="text" onClick={() => setRows(without(o.value))}>Remove</Button> },
         ]} />}
       {data.canEdit && <div className="ss-gap-top"><Space wrap>
-        <Select placeholder="Add a task type that differs" aria-label="Add a task type that differs" value={null} popupMatchSelectWidth={false} options={types.filter((o) => !rows[o.value])} onChange={(value: string | null) => value && setRows({ ...rows, [value]: { ...rows['*'] } })} />
+        <Select placeholder="Add task type exception" aria-label="Add task type exception" value={null} popupMatchSelectWidth={false} options={types.filter((o) => !rows[o.value])} onChange={(value: string | null) => value && setRows({ ...rows, [value]: { ...rows['*'] } })} />
         <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
       </Space></div>}
     </Card>

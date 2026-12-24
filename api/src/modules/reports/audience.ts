@@ -49,7 +49,7 @@ export function totalsProblem(def: ReportDefinition, objects: Map<string, Resolv
   if (def.blocks?.length) return 'A report with several kinds of records side by side is only for people who may open the records.';
   if (!(def.rows ?? []).length && !(def.cols ?? []).length) return 'Group the report first, so that it shows totals and not individual records.';
   const closed = [...objectsRead(def, objects)].map((key) => objects.get(key)?.base).find((o) => o?.ownAccessRule);
-  return closed ? `${closed.plural} are open only to the people named on them, so they can’t be in a report of agency totals.` : null;
+  return closed ? `${closed.plural} are visible only to people named on them, so agency total reports can’t include them.` : null;
 }
 export function assertTotals(def: ReportDefinition, objects: Map<string, ResolvedObject>): void { const problem = totalsProblem(def, objects); if (problem) throw badRequest(problem); }
 

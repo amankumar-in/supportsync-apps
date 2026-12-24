@@ -68,7 +68,7 @@ export async function findRemittanceFor(ctx: Ctx, deposit: Row): Promise<{ remit
   const byTrace = open.filter((r) => r.payment_reference && String(r.payment_reference).length >= 5 && text.includes(String(r.payment_reference).toUpperCase().replace(/\s+/g, '')));
   if (byTrace.length === 1) return { remittance: byTrace[0]!, how: `Trace number ${byTrace[0]!.payment_reference} is in the bank description.` };
   const byAmount = open.filter((r) => Math.abs(n(r.total_paid) - n(deposit.amount)) < 0.005 && daysApart(String(r.payment_date).slice(0, 10), String(deposit.deposit_date).slice(0, 10)) <= DATE_WINDOW_DAYS);
-  if (byAmount.length === 1) return { remittance: byAmount[0]!, how: `Same amount, paid within ${DATE_WINDOW_DAYS} days, and no other remittance fits.` };
+  if (byAmount.length === 1) return { remittance: byAmount[0]!, how: `Same amount, paid within ${DATE_WINDOW_DAYS} days, and the only matching remittance.` };
   return { remittance: null, how: byAmount.length > 1 ? `${count(byAmount.length, 'remittance')} have this amount; choose the right one.` : null };
 }
 

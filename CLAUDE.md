@@ -155,7 +155,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
-- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in. A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
+- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in (only our own sales workspace, which holds no members, follows `OPERATOR_TWO_STEP=off` with the console: `policyHere` in `platform-console/two-step.ts`). A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
 - **Signing in** (`auth/devices.ts`, `auth/policy.ts`, `auth/sessions.ts`): staff of a real agency use a passkey, or a password with an authenticator where the administrator allows it (`signInLacks`). A screen of staff locks after its idle time and keeps the session: a locked session opens
   only `/api/session` and signing out (`OPEN_AUTH` in `app.ts`), so every area with a sign-in mounts `ScreenLock`. Whatever changes a way to sign in asks `mayChangeWays` and tells the person (`tellStaff`).
 - **Support access** (`platform-console/support-access.ts`): an Operator opens an agency's records only with that agency's approval, a passkey and an end within 4 hours. Operators need the same second step at sign-in as staff (`secondStepLacks`). `ctx.support` then only reads: `supportMay` lets through reads and lists, never a file, export, setup page or the AI, and `supportAnswers` stops every answer that is
@@ -438,6 +438,10 @@ The console (`web/src/console`, `api/src/modules/platform-console`) is for Opera
 happens in an ordinary agency marked as the company's, with the same CRM. A booked demo makes the lead, organization,
 contact and opportunity; a request from the opportunity makes the agency; the agency gets an onboarding plan, a
 questionnaire and a go-live checklist per health plan and program.
+Demos are run from the console (`platform-console/sales/demos.ts`) and nothing is kept twice: a demo is the appointment in the sales workspace,
+its hours are the hosts' working hours, days off are that workspace's holidays and changed days, length and notice stand on the booking page "demo".
+The public website books through `/api/public/booking/…` and posts its forms to `/api/public/website/messages` (`sales/website.ts`, one ID makes one entry).
+Someone who booked online and is no member is emailed when staff move or cancel their time (`emailBooker` in `scheduling/notify.ts`).
 
 ## Checking and shipping
 - `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).

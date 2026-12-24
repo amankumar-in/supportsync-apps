@@ -200,7 +200,7 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   const line = await get(ctx, 'service_line', lineId);
   if (line.claim_id) throw badRequest('This charge is on a claim. Take it off the claim first.');
   if (!['ready', 'held', 'encounter_only'].includes(String(line.status))) throw badRequest('Only a charge that has not been billed can be billed to the member.');
-  if (!input.reason.trim()) throw badRequest('Say why this service is billed to the member (for example: no coverage on the date, the member chose to pay).');
+  if (!input.reason.trim()) throw badRequest('Enter why this service is billed to the member (for example, no coverage on the date, or the member chose to pay).');
   await assertLineBillable(ctx, { ...line, self_pay: true }, input.financialClass);
   // A Medicare member is billed for a service only with a signed Advance Beneficiary Notice on file for it.
   const { abnOnFile, medicareCoverageOn } = await import('./medicare.js');
@@ -209,7 +209,7 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   // Where the agency has scales, a sliding fee is what the member was measured at for the date of service, and never a typed amount.
   const { hasScales, slidingFeeOn, slidingShare } = await import('./sliding-fee.js'); const found = input.financialClass === 'sliding_fee' ? await slidingFeeOn(ctx, String(line.member_id), day) : null;
   if (input.financialClass === 'sliding_fee' && !found && (await hasScales(ctx))) throw badRequest(`The member has no sliding fee for ${onDay(day, 'en-US')}. Set it on their account first.`);
-  if (found && !(n(line.charge) > 0)) throw badRequest('The charge has no amount, so the sliding fee cannot be worked out. Enter its price first.');
+  if (found && !(n(line.charge) > 0)) throw badRequest('The charge has no amount, so the sliding fee can\'t be calculated. Enter the price first.');
   const worked = found ? slidingShare(found.band, n(line.charge)) : null;
   if (worked !== null && input.amount !== null && input.amount !== undefined && Math.abs(input.amount - worked) > 0.005) throw fieldError('amount', `The member’s sliding fee for this charge is ${dollars(worked)} (${found!.number}).`);
   const amount = worked ?? input.amount ?? n(line.charge);
@@ -227,7 +227,7 @@ export async function undoSelfPay(ctx: Ctx, lineId: string, reason: string): Pro
   if (!line.self_pay) throw badRequest('This charge is not billed to the member.');
   const paid = await rows(ctx, 'billing_transaction', `t.service_line_id = $2 and t.status = 'posted'`, [lineId]);
   if (Math.abs(paid.reduce((s, t) => s + n(t.amount), 0)) > 0.005) throw badRequest('Money has been posted to this charge. Void the receipt or move the payment to the member’s credit first.');
-  if (!reason.trim()) throw badRequest('Say why.');
+  if (!reason.trim()) throw badRequest('Enter a reason.');
   const overrides = (Array.isArray(line.overrides) ? (line.overrides as Row[]) : []).filter((o) => o.code !== 'manual_price');
   await update(ctx, 'service_line', lineId, { self_pay: false, financial_class: null, status: 'held', hold_detail: 'Being checked.', overrides }, `No longer billed to the member: ${reason.trim()}`);
   const { recheckLine } = await import('./lines.js');
@@ -275,7 +275,7 @@ async function allocate(ctx: Ctx, memberId: string, amount: number, asked: Recei
     for (const a of asked.filter((x) => x.amount > 0)) {
       const line = account.lines.find((l) => l.id === a.lineId);
       if (!line) { const real = await find(ctx, 'service_line', a.lineId); if (real && real.member_id === memberId) await assertLineBillable(ctx, real); throw badRequest('One of the charges chosen has nothing owed by this member.'); }
-      if (a.amount > line.owes + 0.005) throw badRequest(`${line.number} has ${dollars(line.owes)} owed by the member; ${dollars(a.amount)} is more than that. Put the rest toward another charge or leave it as credit.`);
+      if (a.amount > line.owes + 0.005) throw badRequest(`${line.number} has a member balance of ${dollars(line.owes)}, less than ${dollars(a.amount)}. Apply the rest to another charge or leave it as credit.`);
       if (a.amount > left + 0.005) throw badRequest('The amounts put toward charges add up to more than the payment.');
       applied.push({ line_id: line.id, number: line.number, amount: round2(a.amount) }); left = round2(left - a.amount);
     }
@@ -327,7 +327,7 @@ async function makeReceipt(ctx: Ctx, input: ReceiptInput): Promise<RecordRow> {
   // Money with no charge to go to is held as credit, which is only allowed when the member could be billed at all on that day.
   const { applied, unapplied } = await allocate(ctx, input.memberId, input.amount, input.apply ?? null);
   for (const a of applied) await assertLineBillable(ctx, await get(ctx, 'service_line', a.line_id));
-  if (unapplied > 0.005) { const why = await whyNotMemberBillable(ctx, { memberId: input.memberId, date: receivedOn, financialClass: 'self_pay' }); if (why?.code === 'medi_cal') throw badRequest(`${why.message} No payment can be taken that does not go to a charge the member may be billed for.`); }
+  if (unapplied > 0.005) { const why = await whyNotMemberBillable(ctx, { memberId: input.memberId, date: receivedOn, financialClass: 'self_pay' }); if (why?.code === 'medi_cal') throw badRequest(`${why.message} Payments can be applied only to charges the member can be billed for.`); }
   const receipt = await create(ctx, 'member_receipt', {
     member_id: input.memberId, received_on: receivedOn, amount: round2(input.amount), method: input.method, reference: input.reference?.trim() || null, payment_for: input.paymentFor ?? (applied.length ? 'balance' : 'prepayment'),
     site_id: input.siteId ?? null, provider_id: input.providerId ?? null, event_id: input.eventId ?? null, comment: input.comment?.trim() || null, received_by: ctx.user.id, status: 'open', applied, unapplied: round2(unapplied), processor_reference: input.processorReference ?? null, deliveries: [],
@@ -342,7 +342,7 @@ export const updateReceipt = async (ctx: Ctx, id: string, patch: ReceiptPatch): 
 async function changeReceipt(ctx: Ctx, id: string, patch: ReceiptPatch): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
-  if (receipt.status !== 'open') throw badRequest(receipt.status === 'voided' ? 'A voided receipt cannot be changed.' : 'This receipt was given to the member, so it can no longer be changed. Void it and make a new one.');
+  if (receipt.status !== 'open') throw badRequest(receipt.status === 'voided' ? 'A voided receipt cannot be changed.' : 'This receipt was issued to the member, so it can\'t be changed. Void it and create a new one.');
   const data: Row = {};
   if (patch.method !== undefined) data.method = patch.method;
   if (patch.reference !== undefined) data.reference = patch.reference?.trim() || null;
@@ -368,7 +368,7 @@ async function changeReceipt(ctx: Ctx, id: string, patch: ReceiptPatch): Promise
     const saved = await update(ctx, 'member_receipt', id, data, 'Receipt changed');
     await post(ctx, saved, applied, unapplied);
     // Thrown inside the transaction, so nothing of the change stays.
-    if ((await memberAccount(ctx, String(receipt.member_id))).unapplied_credit < -0.005 && unapplied < n(receipt.unapplied)) throw badRequest('Credit from this receipt was already used, or a refund of it was asked for. Take that back first.');
+    if ((await memberAccount(ctx, String(receipt.member_id))).unapplied_credit < -0.005 && unapplied < n(receipt.unapplied)) throw badRequest('Credit from this receipt has been used or has a refund request. Reverse that first.');
     return saved;
   }
   const method = String(data.method ?? receipt.method); const reference = data.reference === undefined ? receipt.reference : data.reference;
@@ -387,7 +387,7 @@ const receiptWords = (receipt: Row) => ({
 export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' | 'text'): Promise<RecordRow & { not_sent?: string }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
-  if (receipt.status === 'voided') throw badRequest('A voided receipt cannot be given out.');
+  if (receipt.status === 'voided') throw badRequest('A voided receipt can\'t be issued.');
   let messageId: string | null = null; let waits: string | null = null;
   if (how !== 'print') {
     const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
@@ -395,7 +395,7 @@ export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' 
     messageId = answer.messageId; waits = answer.waits;
   }
   const deliveries = [...((receipt.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, message_id: messageId, ...(waits ? { waits } : {}) }];
-  return update(ctx, 'member_receipt', id, { status: 'issued', issued_at: receipt.issued_at ?? now().toISOString(), deliveries }, `Receipt given to the member (${how})`);
+  return update(ctx, 'member_receipt', id, { status: 'issued', issued_at: receipt.issued_at ?? now().toISOString(), deliveries }, `Receipt issued to the member (${how})`);
 }
 
 /** Voids a receipt: it keeps its number and every ledger entry it made is reversed. */
@@ -404,11 +404,11 @@ async function voidIt(ctx: Ctx, id: string, comment: string): Promise<RecordRow>
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
   if (receipt.status === 'voided') throw badRequest('This receipt is already voided.');
-  if (!comment.trim()) throw badRequest('Say why the receipt is voided.');
+  if (!comment.trim()) throw badRequest('Reason is required.');
   // Money that was really handed over and is now given back is a refund, which needs a second person; a void is for a receipt made in error.
   if (receipt.status === 'issued' && twoPeopleRequired(ctx) && receipt.received_by === ctx.user.id) throw forbidden('You took this payment and the receipt was given to the member, so someone else must void it.');
   await assertTillOpen(ctx, String(receipt.method), String(isoDate(receipt.received_on)), String(receipt.received_by ?? ctx.user.id));
-  const back = (await standing(ctx, receipt)).get('')?.total ?? 0; if (back > (await memberAccount(ctx, String(receipt.member_id))).unapplied_credit + 0.005) throw badRequest('Credit from this receipt was already used, or a refund of it was asked for. Take that back first.');
+  const back = (await standing(ctx, receipt)).get('')?.total ?? 0; if (back > (await memberAccount(ctx, String(receipt.member_id))).unapplied_credit + 0.005) throw badRequest('Credit from this receipt has been used or has a refund request. Reverse that first.');
   await unpost(ctx, receipt, `receipt voided: ${comment.trim()}`);
   return update(ctx, 'member_receipt', id, { status: 'voided', voided_at: now().toISOString(), voided_by: ctx.user.id, void_reason: comment.trim().slice(0, 300), unapplied: 0 }, `Receipt voided: ${comment.trim()}`);
 }
@@ -420,7 +420,7 @@ async function takeOff(ctx: Ctx, lineId: string, amount: number, reason: string)
   const line = await get(ctx, 'service_line', lineId);
   const [paid] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and service_line_id = $2 and status = 'posted' and type in ('patient_payment', 'refund')`, [ctx.agency.id, lineId]);
   if (!(amount > 0) || amount > round2(paid?.total ?? 0) + 0.005) throw badRequest(`The member has paid ${dollars(round2(paid?.total ?? 0))} on this charge. Enter an amount up to that.`);
-  if (!reason.trim()) throw badRequest('Say why the payment is taken off this charge.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   const day = today(ctx); await assertPeriodOpen(ctx, day);
   await entry(ctx, { type: 'patient_payment', amount: round2(-amount), posted_on: day, member_id: line.member_id, service_line_id: line.id, claim_id: line.claim_id ?? null, reason_text: `Moved to the member’s credit: ${reason.trim()}`.slice(0, 250) });
   await entry(ctx, { type: 'member_credit', amount: round2(amount), posted_on: day, member_id: line.member_id, reason_text: `From ${line.number}: ${reason.trim()}`.slice(0, 250) });
@@ -489,7 +489,7 @@ const TILL_METHODS = ['cash', 'check', 'money_order'] as const;
 export async function assertTillOpen(ctx: Ctx, method: string, day: string, userId: string = ctx.user.id): Promise<void> {
   if (!(TILL_METHODS as readonly string[]).includes(method)) return;
   const [count] = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at desc limit 1');
-  if (count?.status === 'closed') throw badRequest(`The till for ${onDay(day, 'en-US')} is counted and closed (${count.number}). A supervisor can reopen it; otherwise date the receipt on the next open day.`);
+  if (count?.status === 'closed') throw badRequest(`The till for ${onDay(day, 'en-US')} is closed (${count.number}). A supervisor can reopen it, or date the receipt on the next open day.`);
 }
 
 /** A second person reopens a closed till so a receipt can be added or corrected; it is then counted and closed again. */
@@ -498,7 +498,7 @@ export async function reopenTill(ctx: Ctx, countId: string, reason: string): Pro
   const count = await get(ctx, 'till_count', countId);
   if (count.status !== 'closed') throw badRequest('This till is not closed.');
   if (twoPeopleRequired(ctx) && count.user_id === ctx.user.id) throw forbidden('You counted this till, so someone else must reopen it.');
-  if (!reason.trim()) throw badRequest('Say why the till is reopened.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   return update(ctx, 'till_count', countId, { status: 'open', explanation: [count.explanation, `Reopened by ${ctx.user.name}: ${reason.trim()}`].filter(Boolean).join('\n').slice(0, 2000) }, `Till reopened: ${reason.trim()}`);
 }
 
@@ -525,11 +525,11 @@ export async function closeTill(ctx: Ctx, input: { day?: string | null; counted:
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const till = await tillFor(ctx, { day: input.day });
   if (till.count?.status === 'closed') throw badRequest('This day’s till is already closed.');
-  if (till.day > today(ctx)) throw badRequest('A till cannot be closed for a day that has not come.');
-  for (const m of TILL_METHODS) if (!(input.counted[m] >= 0)) throw badRequest('Enter what was counted for cash, checks and money orders (0 where there was none).');
+  if (till.day > today(ctx)) throw badRequest('You can\'t close a till for a future date.');
+  for (const m of TILL_METHODS) if (!(input.counted[m] >= 0)) throw badRequest('Enter the counted cash, checks, and money orders. Enter 0 if there were none.');
   const counted = round2(input.counted.cash + input.counted.check + input.counted.money_order);
   const difference = round2(counted - till.expected_total);
-  if (Math.abs(difference) > 0.005 && !input.explanation?.trim()) throw badRequest(`The count is ${dollars(Math.abs(difference))} ${difference > 0 ? 'over' : 'short of'} what the receipts say. Explain the difference before closing.`);
+  if (Math.abs(difference) > 0.005 && !input.explanation?.trim()) throw badRequest(`The count is ${dollars(Math.abs(difference))} ${difference > 0 ? 'over' : 'short of'} the receipt total. Explain the difference before closing.`);
   return create(ctx, 'till_count', {
     user_id: ctx.user.id, day: till.day, site_id: input.siteId ?? null, status: 'closed', expected_cash: till.expected.cash, expected_check: till.expected.check, expected_money_order: till.expected.money_order,
     counted_cash: round2(input.counted.cash), counted_check: round2(input.counted.check), counted_money_order: round2(input.counted.money_order), difference, explanation: input.explanation?.trim() || null, receipt_count: till.receipts.length, closed_by: ctx.user.id, closed_at: now().toISOString(),

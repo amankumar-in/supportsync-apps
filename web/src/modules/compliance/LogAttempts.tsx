@@ -17,13 +17,13 @@ function Attempts({ onClose }: { onClose: () => void }) {
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
   return (
     <Drawer open title="Log attempts" size={960} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Log attempts</Button></div>}>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="Only attempts that reached no member information. Report anything else as a concern." />
+      <Alert type="info" showIcon className="ss-gap-bottom" title="Log only attempts that didn’t reach member information. For anything else, use Report a concern." />
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ rows: [line] }} onValuesChange={() => setDirty(true)} onFinish={(v) => void save(v)}>
         <Form.List name="rows">{(fields, { add, remove }) => <>
           {fields.map((f, i) => (
             <div key={f.key} className="cp-attempt">
-              <Form.Item name={[f.name, 'what_happened']} label="What was tried" rules={[{ required: true, whitespace: true, message: 'What was tried is required.' }]}><Input maxLength={500} placeholder="Failed sign-ins from one address" /></Form.Item>
+              <Form.Item name={[f.name, 'what_happened']} label="Attempts made" rules={[{ required: true, whitespace: true, message: 'Description is required.' }]}><Input maxLength={500} placeholder="Failed sign-ins from one address" /></Form.Item>
               <Form.Item name={[f.name, 'from']} label="First" rules={[{ required: true, message: 'First is required.' }]}><DateInput /></Form.Item><Form.Item name={[f.name, 'to']} label="Last"><DateInput /></Form.Item>
               <Form.Item name={[f.name, 'attempts']} label="Attempts" rules={[{ required: true, message: 'Attempts is required.' }]}><InputNumber min={1} max={100_000_000} precision={0} className="ss-full" /></Form.Item>
               {fields.length > 1 && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove line ${i + 1}`} onClick={() => remove(f.name)} />}

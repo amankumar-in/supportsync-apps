@@ -21,7 +21,7 @@ export function PsychotherapyTab({ writing, onClose }: { writing: boolean; onClo
   return (
     <>
       {list.error ? <Nothing title="Could not load notes" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />
-        : !list.isPending && !notes.length ? <Nothing title="No psychotherapy notes">Only you can open the ones you write. They are not part of the chart.</Nothing>
+        : !list.isPending && !notes.length ? <Nothing title="No psychotherapy notes">Only you can open your psychotherapy notes. They aren’t part of the chart.</Nothing>
         : (
           <DataTable<Note> opens={{ run: setOpen }} rowKey="id" size="middle" loading={list.isPending} dataSource={notes} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Session date']}
             columns={[

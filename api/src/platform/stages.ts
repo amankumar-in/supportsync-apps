@@ -18,8 +18,8 @@ export function stageListProblem(key: string, options: PicklistOption[]): string
   if (!RESULT_LISTS[key]) return null;
   const on = options.filter((o) => o.active !== false); const has = (r: string) => on.some((o) => resultOf(o) === r);
   if (key === 'lead_status') {
-    if (options.some((o) => resultOf(o) === 'won' && o.value !== 'converted') || resultOf(on.find((o) => o.value === 'converted')) !== 'won') return 'Only Converted counts as converted, and it stays on. A lead gets it by being converted.';
-    return !on.some((o) => o.value === 'new') ? 'New stays on. Every lead starts with it.' : has('lost') ? null : 'Keep at least one closed status.';
+    if (options.some((o) => resultOf(o) === 'won' && o.value !== 'converted') || resultOf(on.find((o) => o.value === 'converted')) !== 'won') return 'Converted is the only converted status, and it’s always on. Converting a lead sets it.';
+    return !on.some((o) => o.value === 'new') ? 'New is always on. Every lead starts with it.' : has('lost') ? null : 'Keep at least one closed status.';
   }
   return has('open') && has('won') && has('lost') ? null : 'Keep at least one open, one won and one lost stage.';
 }

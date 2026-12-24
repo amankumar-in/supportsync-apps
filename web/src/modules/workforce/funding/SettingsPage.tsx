@@ -21,6 +21,6 @@ function Reminders({ s, canEdit }: { s: FundingSettings; canEdit: boolean }) {
     <Notice of={[canEdit && !s.reminderDaysConfirmed && { tone: 'warn', title: 'The reminder days are not confirmed yet', why: 'They are a starting value until your agency saves its own.', action: <Button size="small" onClick={() => setOpen(true)}>Set reminder days</Button> }]} />
     <Section title="Reminders" extra={canEdit && s.reminderDaysConfirmed && <Button onClick={() => setOpen(true)}>Change</Button>}><Facts items={[['Owner of a deliverable is reminded', words]]} /></Section>
     {open && <FormDialog<{ reminderDays?: string[] }> title="Set reminder days" ok="Save reminders" initial={{ reminderDays: s.reminderDays.map(String) }} onClose={() => setOpen(false)} onSave={save}>
-      <Form.Item name="reminderDays" label="Days before it is due" extra="Press Enter after each number. Empty turns reminders off." rules={[{ validator: async (_, v: string[] = []) => { if (v.some((x) => !/^\d{1,3}$/.test(x))) throw new Error('Enter whole days, such as 14.'); } }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} /></Form.Item></FormDialog>}
+      <Form.Item name="reminderDays" label="Days before it is due" extra="Press Enter after each number. Leave empty to turn reminders off." rules={[{ validator: async (_, v: string[] = []) => { if (v.some((x) => !/^\d{1,3}$/.test(x))) throw new Error('Enter whole days, such as 14.'); } }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} /></Form.Item></FormDialog>}
   </>;
 }

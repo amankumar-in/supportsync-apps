@@ -12,7 +12,7 @@ describe.skipIf(!url)('picklists', () => {
 
   it('lists every picklist with where it is used, for those who may change the setup', async () => {
     const { lists } = (await at.act(admin, 'list_picklists', {})) as any; const pronouns = lists.find((l: any) => l.key === 'pronouns'); expect(pronouns).toMatchObject({ locked: false, changed: false, own: false, used_in: ['Members'] }); expect(lists.find((l: any) => l.key === 'claim_status').locked).toBe(true);
-    await expect(at.act(worker, 'list_picklists', {})).rejects.toThrow(/permission/);
+    await expect(at.act(worker, 'list_picklists', {})).rejects.toThrow(/does not allow/);
   });
   it('gives every locked list a reason, and refuses each change of one', async () => {
     const { LOCK_LISTS, LIST_PLACES, lockReason } = await import('../../src/modules/setup/picklist-facts.js'); const { allPicklists } = await import('../../src/platform/registry.js'); const all = allPicklists();

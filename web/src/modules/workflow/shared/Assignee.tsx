@@ -62,13 +62,13 @@ export function Assignee({ object, value, onChange, options, responsibilities, a
       {(rule.type === 'round_robin' || rule.type === 'least_loaded' || rule.type === 'match') && <PoolFields value={rule.pool ?? {}} options={options} wrong={check} onChange={(p) => onChange({ ...rule, pool: p })} />}
       {rule.type === 'match' && <div className="au-two">
         <Form.Item label="Same" required><Choose label="Same" value={rule.on} onChange={(o) => onChange({ ...rule, on: o })} options={[{ value: 'language', label: 'Language' }, { value: 'county', label: 'County' }, { value: 'territory', label: 'Territory' }]} /></Form.Item>
-        <Form.Item label="As this field" required validateStatus={wrong(!rule.recordField)}><Select placeholder="Field" value={rule.recordField || undefined} onChange={(recordField: string) => onChange({ ...rule, recordField })} options={matches} showSearch={searchBox(matches.length)} /></Form.Item>
+        <Form.Item label="Same as this field" required validateStatus={wrong(!rule.recordField)}><Select placeholder="Field" value={rule.recordField || undefined} onChange={(recordField: string) => onChange({ ...rule, recordField })} options={matches} showSearch={searchBox(matches.length)} /></Form.Item>
         <Form.Item label="When several match" required><Choose label="When several match" value={rule.then ?? 'least_loaded'} onChange={(then) => onChange({ ...rule, then })} options={[{ value: 'least_loaded', label: 'Fewest open tasks' }, { value: 'round_robin', label: 'Next in turn' }]} /></Form.Item>
       </div>}
       {rule.type === 'supervisor_of' && <Form.Item label="Supervisor of" required><Assignee {...more} label="Supervisor of" value={rule.of} onChange={(of) => onChange({ ...rule, of })} /></Form.Item>}
       {(rule.type === 'match' || rule.type === 'supervisor_of') && depth < 2 && <>
-        <Checkbox checked={Boolean(rule.fallback)} onChange={(e) => onChange({ ...rule, fallback: e.target.checked ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })}>When nobody is found, choose somebody else</Checkbox>
-        {rule.fallback && <Assignee {...more} label="Somebody else" value={rule.fallback} onChange={(fallback) => onChange({ ...rule, fallback })} />}
+        <Checkbox checked={Boolean(rule.fallback)} onChange={(e) => onChange({ ...rule, fallback: e.target.checked ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })}>When no one is found, choose someone else</Checkbox>
+        {rule.fallback && <Assignee {...more} label="Someone else" value={rule.fallback} onChange={(fallback) => onChange({ ...rule, fallback })} />}
       </>}
     </div>
   );

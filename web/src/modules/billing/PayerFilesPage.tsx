@@ -35,7 +35,7 @@ function Files() {
   const mayOpen = can('billing.submit') || can('billing.post'); const filtered = Boolean(q || KEYS.some((k) => p[k])); const kinds = Object.entries(FILE_KIND).filter(([k]) => can('eligibility.run') || !['270', '271'].includes(k));
   const go = (f: PayerFileRow) => { if (mayOpen) setOpen(f); else { const to = aboutPath(f); if (to) navigate(to); } };
   const main = [<Select key="kind" allowClear className="bl-filter" placeholder="File type" aria-label="File type" value={p.kind ?? undefined} onChange={(v?: string) => narrow({ kind: v })} showSearch={searchBox(kinds.length)} options={kinds.map(([value, label]) => ({ value, label }))} />,
-    <Select key="direction" allowClear className="bl-filter" placeholder="Sent or received" aria-label="Sent or received" value={p.attention ? 'attention' : p.direction ?? undefined} onChange={(v?: string) => narrow({ direction: v === 'attention' ? null : v, attention: v === 'attention' ? 'yes' : null })} options={[{ value: 'out', label: 'Sent' }, { value: 'in', label: 'Received' }, { value: 'attention', label: 'Received, needs attention' }]} />];
+    <Select key="direction" allowClear className="bl-filter" placeholder="Sent or received" aria-label="Sent or received" value={p.attention ? 'attention' : p.direction ?? undefined} onChange={(v?: string) => narrow({ direction: v === 'attention' ? null : v, attention: v === 'attention' ? 'yes' : null })} options={[{ value: 'out', label: 'Sent' }, { value: 'in', label: 'Received' }, { value: 'attention', label: 'Received with errors' }]} />];
   const rest = [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />,
     <DatePicker.RangePicker key="dates" aria-label="Dates" format={DATE_FORMATS} placeholder={['From', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
   return (
@@ -54,9 +54,9 @@ function Files() {
             { title: 'File', key: 'file', render: (_, f) => <><b className="bl-file-name">{fileName(f)}</b>{f.name && f.number && <span className="bl-under">{f.number}</span>}</> },
             { title: 'Type', key: 'type', render: (_, f) => FILE_KIND[f.kind] ?? f.kind },
             { title: 'Result', key: 'result', render: (_, f) => <span className={f.attention ? 'bl-needs bl-attention' : 'bl-needs'}>{f.result}</span> },
-            { title: 'Date', key: 'at', render: (_, f) => <><span className="bl-nowrap">{f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Made'} {formatDateTime(f.at)}</span>{f.who && <span className="bl-under">{f.who}</span>}</> },
+            { title: 'Date', key: 'at', render: (_, f) => <><span className="bl-nowrap">{f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} {formatDateTime(f.at)}</span>{f.who && <span className="bl-under">{f.who}</span>}</> },
             { title: 'Payer', key: 'payer', render: (_, f) => <span className="bl-nowrap">{f.payer}</span> },
-            { title: '', key: 'more', width: 48, render: (_, f) => { const to = aboutPath(f); return to && mayOpen ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'about', label: <Link to={to}>{ABOUT[f.about!]}</Link> }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More for ${fileName(f)}`} /></Dropdown> : null; } },
+            { title: '', key: 'more', width: 48, render: (_, f) => { const to = aboutPath(f); return to && mayOpen ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'about', label: <Link to={to}>{ABOUT[f.about!]}</Link> }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${fileName(f)}`} /></Dropdown> : null; } },
           ]} />
       )}
       <PayerFileDrawer file={open} onClose={() => setOpen(null)} />

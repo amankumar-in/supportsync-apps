@@ -11,7 +11,7 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { reachesOutside, vendorProblem } from '../platform-console/outside.js';
+import { isSalesWorkspace, reachesOutside, vendorProblem } from '../platform-console/outside.js';
 import { startDueWording } from './template-tools.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
@@ -139,7 +139,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       if (problems.size) {
         const stays = (c: Copy) => !problems.has(c.address); copies = { cc: copies.cc.filter(stays), bcc: copies.bcc.filter(stays) };
         await query(`update msg_message set cc = $2, bcc = $3 where id = $1`, [row.meta.message_id, JSON.stringify(copies.cc), JSON.stringify(copies.bcc)]);
-        if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A copy was left out when the email went. ${[...problems.values()].join(' ')}`, null);
+        if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A Cc recipient was left off when the email was sent. ${[...problems.values()].join(' ')}`, null);
       }
     }
   }
@@ -152,7 +152,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');
       else {
         const words = discreetWords(channel, row.kind === 'booking_code' ? 'code' : 'link', { text: body, name: settings.discreetName, phone: settings.helpPhone, onSite: asked.memberId ? await readsMessages(row.agency_id, { object: 'member', id: asked.memberId }) : false, lang: langOf(asked.lang), unsubscribeUrl: channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}` : null });
-        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? NO_NAME : 'The member has discreet notifications, and nothing in this message can go without its words.' }); body = words.body; subject = words.subject;
+        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? NO_NAME : 'The member has discreet notifications, and this message can’t be sent without its original content.' }); body = words.body; subject = words.subject;
       }
     }
   }
@@ -164,7 +164,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (testing) copies = { cc: copies.cc.filter((c) => listed(c.address)), bcc: copies.bcc.filter((c) => listed(c.address)) };
   const adapter = held && !testing ? simulators[channel] : adapterFor(channel);
   // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
-  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
+  const ownSales = channel === 'email' && !row.member_id && await isSalesWorkspace(row.agency_id);
+  if (!held && !ownSales && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
     const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel) ?? await vendorProblem(row.agency_id, channel === 'sms' ? 'texting' : 'email', adapter.key);
     if (without) return finish(row, 'blocked', { error: without });
   }
@@ -176,8 +177,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};
   const oneClick = copies.cc.length + copies.bcc.length === 0;
   const kept = Array.isArray(row.meta.files) ? await filesById(row.agency_id, row.meta.files as string[]) : []; const files: NonNullable<OutboundMessage['attachments']> = [];
-  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
-  if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
+  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file in this message couldn’t be read. Attach it again and send.' }); }
+  if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file in this message is missing. Attach it again and send.' });
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true && typeof row.meta.broadcast_id === 'string' ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : answers;
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
@@ -276,11 +277,11 @@ export async function housekeeping(): Promise<void> {
     const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;
     if (t.member_id) await query(`update o_conversation set escalated_at = $2 where id = $1`, [t.id, at]);
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
-    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
+    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member is waiting past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
   });
-  await urgentFollowUps().catch(logFailure('Urgent messages without an answer'));
+  await urgentFollowUps().catch(logFailure('Unanswered urgent messages'));
   const ruled = await query<{ agency_id: string }>(`select distinct agency_id from msg_rule where active and "when"->>'trigger' = 'unanswered'`);
-  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for messages that wait'));
+  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for waiting messages'));
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
   for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);

@@ -35,9 +35,9 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
     <section>
       <h2>Care domains reviewed</h2>
       {goals.length > 0 && <p>Goals were set for {inWords(goals.map((d) => small(d.label)))}.</p>}
-      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Take back: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
+      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Undo: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
       {missing.length > 0 && !view.can.edit && <p>Not covered in this version: {inWords(missing.map((d) => small(d.label)))}.</p>}
-      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need</Button></span></li>)}</ul>}
+      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need identified</Button></span></li>)}</ul>}
     </section>
   );
 }
@@ -54,7 +54,7 @@ function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: 
           <div><b>{t.name}</b><span>{[label('care_team_role', t.role), t.is_primary && 'primary', t.kind === 'internal' ? meta.agency.name : t.organization_name || t._labels?.organization_id].filter(Boolean).join(', ')}</span></div>
           <div>{t.phone && <a href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>}{t.fax && <span>Fax {formatPhone(t.fax)}</span>}{t.email && <a href={`mailto:${t.email}`}>{t.email}</a>}</div>
           <div className="pl-share"><span>{label('sharing_basis', t.sharing_basis) || 'No sharing basis'}{t.consent_status && `, consent ${label('consent_status', t.consent_status).toLowerCase()}${t.consent_expires_on ? ` until ${formatDate(t.consent_expires_on)}` : ''}`}</span>{t.sharing_note && <span>{t.sharing_note}</span>}</div>
-          {(edit || t.kind === 'outside') && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(t.kind === 'outside' ? [{ key: 'c', label: 'Log call', onClick: () => setCalling(t) }] : []), ...(edit ? [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] : [])] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More for ${t.name}`} /></Dropdown>}
+          {(edit || t.kind === 'outside') && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(t.kind === 'outside' ? [{ key: 'c', label: 'Log call', onClick: () => setCalling(t) }] : []), ...(edit ? [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] : [])] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown>}
         </li>
       ))}</ul>
       {can('care_team_member.create') && <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={onAdd}>Care team member</Button></div>}

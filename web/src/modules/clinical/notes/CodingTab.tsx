@@ -65,7 +65,7 @@ function CodeNote({ id, onClose }: { id: string; onClose: () => void }) {
             n.diagnosis_code ? ['Author’s diagnosis code', n.diagnosis_code] : null,
           ]} />
           <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ diagnosis_codes: n.billing_diagnosis_codes ?? (n.diagnosis_code ? [n.diagnosis_code] : []), social_need_codes: n.social_need_codes ?? [], confirm_units: Boolean(n.units_confirmed_at) }}>
-            <Form.Item name="diagnosis_codes" label="Diagnosis codes" extra="The first one is primary." rules={[{ required: true, message: 'Diagnosis codes is required.' }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffix={null} placeholder="E11.9" /></Form.Item>
+            <Form.Item name="diagnosis_codes" label="Diagnosis codes" extra="The first code is primary." rules={[{ required: true, message: 'Diagnosis codes are required.' }]}><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffix={null} placeholder="E11.9" /></Form.Item>
             <Form.Item name="social_need_codes" label="Social need codes"><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffix={null} placeholder="Z59.0" /></Form.Item>
             {units.units !== null && <Form.Item name="confirm_units" valuePropName="checked"><Checkbox>I checked the units against the plan’s rule</Checkbox></Form.Item>}
           </Form>

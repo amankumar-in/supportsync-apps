@@ -171,7 +171,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
       planName: z.string().max(200).nullish(), managedCarePlan: z.string().max(200).nullish(), coverageStart: isoDate.nullish(), coverageEnd: isoDate.nullish(),
       aidCode: z.string().max(4).nullish(), countyCode: z.string().max(4).nullish(), shareOfCost: z.number().min(0).max(100000).nullish(),
       primaryCareProvider: z.string().max(200).nullish(), otherCoverage: z.string().max(500).nullish(), medicare: z.boolean().nullish(),
-      evidenceNote: z.string().trim().min(3, 'Describe what you looked at and what it showed.').max(4000), evidenceReference: z.string().max(500).nullish(),
+      evidenceNote: z.string().trim().min(3, 'What you checked and the result are required.').max(4000), evidenceReference: z.string().max(500).nullish(),
     }).parse(request.body);
     const result = await recordManualCheck(ctx, body);
     reply.code(201);

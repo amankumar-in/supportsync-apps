@@ -35,7 +35,7 @@ export function CreateDocument({ record, onClose }: { record: { object: string; 
         await refresh(); onClose(draft.document_id);
       } else {
         const made = await api<{ document: { id: string } }>(`/api/documents/templates/${id}/generate`, { json: { ...subject, ...(held.length ? { without_held: true } : {}) } });
-        void message.success('Document made');
+        void message.success('Document created');
         await refresh(); onClose(made.document.id);
       }
     } catch (error) { setProblem(errorText(error)); }

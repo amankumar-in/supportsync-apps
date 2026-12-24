@@ -51,8 +51,8 @@ export interface Search { user_id?: string | null; ip?: string | null; object?: 
 /** Members whose records were opened, changed or shared in a period, by a person, from an address, or of one kind (45 CFR 164.404 needs the people affected, not a guess). */
 export async function findAffected(ctx: Ctx, input: Search): Promise<Array<{ member_id: string; number: string; name: string; times: number; last_at: string }>> {
   if (!manages(ctx) || !ctx.can('audit.view')) throw badRequest('Your role cannot search the audit trail.');
-  if (!input.user_id && !input.ip && !input.object) throw badRequest('Choose a staff member, a network address or a kind of record.'); if (input.from > input.to) throw badRequest('From date must be before To date.');
-  const kind = input.object ? getObject(input.object) : null; if (input.object && !kind) throw badRequest('Choose a kind of record from the list.');
+  if (!input.user_id && !input.ip && !input.object) throw badRequest('Choose a staff member, a network address, or a record type.'); if (input.from > input.to) throw badRequest('From date must be before To date.');
+  const kind = input.object ? getObject(input.object) : null; if (input.object && !kind) throw badRequest('Choose a record type from the list.');
   const withMember = allObjects().filter((o) => (!kind || o.key === kind.key) && o.fields.some((f) => f.key === 'member_id' && f.ref === 'member'));
   const joins = withMember.map((o) => `select id, member_id from o_${o.key} where agency_id = $1 and member_id is not null`).join(' union all ') || 'select null::uuid as id, null::uuid as member_id where false';
   const rows = await query<{ member_id: string; number: string; name: string; times: number; last_at: string }>(

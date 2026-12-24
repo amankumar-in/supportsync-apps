@@ -621,7 +621,7 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
           const outcome = await runRule(rule, record, { triggerType: 'schedule', dedupeKey: `${record.id}:${today}` });
           if (outcome.runId) ran += 1;
         }
-        await query(`update auto_run set status = 'success', finished_at = $2, steps = $3 where id = $1`, [marker, now(), JSON.stringify([{ index: 0, type: 'schedule', status: 'done', detail: `Looked at ${list.records.length} of ${list.total} records and ran on ${ran}.${list.total > list.records.length ? ' Only the first 1,000 were looked at; narrow the conditions.' : ''}` }])]);
+        await query(`update auto_run set status = 'success', finished_at = $2, steps = $3 where id = $1`, [marker, now(), JSON.stringify([{ index: 0, type: 'schedule', status: 'done', detail: `Checked ${list.records.length} of ${list.total} records and ran on ${ran}.${list.total > list.records.length ? ' Only the first 1,000 were looked at; narrow the conditions.' : ''}` }])]);
         result.scheduleRuns += ran;
       }
     } catch (error) {
@@ -667,7 +667,7 @@ registerNotificationEvent({ key: 'automation.failed', group: 'Automation', label
 
 export const starterRules: SeedRule[] = [
   {
-    seedKey: 'lead_website_round_robin', name: 'New website lead: share out to intake and call within 1 business day', object: 'lead', category: 'assignment', enabled: true,
+    seedKey: 'lead_website_round_robin', name: 'New website lead: assign to intake and call within 1 business day', object: 'lead', category: 'assignment', enabled: true,
     description: 'Each new lead from the website goes to the next intake coordinator in turn, with a task to call within one business day.',
     body: {
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'source', op: 'eq', value: 'website_form' }] },
@@ -679,7 +679,7 @@ export const starterRules: SeedRule[] = [
   },
   {
     seedKey: 'referral_not_acknowledged', name: 'Referral not acknowledged in 2 business days: tell the supervisor', object: 'referral', category: 'escalation', enabled: true,
-    description: 'Two business days after a referral arrives, if nobody has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
+    description: 'Two business days after a referral arrives, if no one has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
     body: {
       trigger: { type: 'date_reached', field: 'received_at', offset: { amount: 2, unit: 'business_days', direction: 'after' } },
       conditions: { match: 'all', conditions: [{ field: 'acknowledged_at', op: 'is_empty' }, { field: 'status', op: 'in', value: ['new', 'in_review'] }, { field: 'direction', op: 'ne', value: 'out' }] },
@@ -688,7 +688,7 @@ export const starterRules: SeedRule[] = [
   },
   {
     seedKey: 'referral_new_review', name: 'New referral: give to the least busy intake coordinator with a review task', object: 'referral', category: 'assignment', enabled: false,
-    description: 'Turned off to begin with. When on, each new incoming referral goes to the intake coordinator with the fewest open tasks.',
+    description: 'Off by default. When on, assigns each new referral to the intake coordinator with the fewest open tasks.',
     body: {
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'direction', op: 'ne', value: 'out' }] },
       actions: [

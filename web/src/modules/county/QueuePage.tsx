@@ -30,7 +30,7 @@ export function QueuePage() {
       <div className="cy-filters">
         <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear aria-label="Service" placeholder="Service" value={service ?? undefined} onChange={(v) => put({ service: v ?? null })} options={d?.services ?? []} />
-        <Choose label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => put({ mine: v === 'mine' ? '1' : null })} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />
+        <Choose label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => put({ mine: v === 'mine' ? '1' : null })} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />
       </div>
       {list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : list.error || !d ? <Nothing title="County referrals could not be loaded." action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : (
         <DataTable<Row> rowKey="id" dataSource={d.rows} opens={{ to: (r) => `/county-referrals/${r.id}` }} cards={['service', 'step']} pagination={d.total > 50 ? { current: page, pageSize: 50, total: d.total, showSizeChanger: false, onChange: (n) => setParams((p) => { const x = new URLSearchParams(p); x.set('page', String(n)); return x; }) } : false}

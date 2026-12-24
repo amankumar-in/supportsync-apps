@@ -74,7 +74,7 @@ describe.skipIf(!url)('the member’s own permission', () => {
   });
   it('sends the member’s own only to a phone or email no helper has', async () => {
     const f = await family(); await engine.updateRecord(ana, 'member_contact', f.parent.id, { phone: f.member.phone, email: f.member.email }, { system: true });
-    await expect(give(f, 'member', { delivery: 'send' })).rejects.toThrow(/also a helper’s. Choose In person/);
+    await expect(give(f, 'member', { delivery: 'send' })).rejects.toThrow(/also used by a helper. Choose In person/);
     const g = await family(); await engine.updateRecord(ana, 'member_contact', g.parent.id, { phone: g.member.phone }, { system: true });
     expect(await send.ownContact(agencyId, g.member.id)).toMatchObject({ sms: false, email: true, problem: null });
     await (await import('../../src/modules/messaging/service.js')).setVerified(ana, { object: 'member', id: g.member.id, channel: 'email', verified: true, how: 'ZZTEST' });

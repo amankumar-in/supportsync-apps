@@ -44,13 +44,13 @@ export function RequiredReportsPage() {
       <Head title="Required reports" tab="Required reports" actions={d?.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>} />
       <Tabs activeKey={tab} onChange={(t) => setParams(t === 'due' ? {} : { tab: t }, { replace: true })} items={[{ key: 'due', label: `Due${n(d?.due)}` }, { key: 'sent', label: `Sent${n(d?.sent)}` }, { key: 'all', label: `All reports${n(d?.reports)}` }]} />
       {q.error ? <Nothing title="Could not load the required reports" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : !d ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'all' ? (
-        <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'How often', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
-          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Goes to', dataIndex: 'goes_to', width: 200 }, { title: 'How often', dataIndex: 'every', width: 150 },
+        <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'Frequency', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
+          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Frequency', dataIndex: 'every', width: 150 },
           { title: 'Source of the date', key: 's', width: 300, render: (_, r) => <div className="rq-source">{r.source}{!r.confirmed && <Status tone="warn">Not confirmed</Status>}</div> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
         ]} />
       ) : (
         <DataTable<Line> rowKey="key" dataSource={sent ? d.sent : d.due} opens={{ to: (r) => r.path }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={sent ? ['Period', 'Sent', 'Status'] : ['Period', 'Due', 'Status']} locale={{ emptyText: sent ? 'No sent reports' : 'No reports due' }} columns={[
-          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link"><b>{v}</b></Link> }, { title: 'Goes to', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
+          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link"><b>{v}</b></Link> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
           { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => <div className="rq-due">{formatDate(v)}{' '}{!sent && v < d.today && <Status tone="bad">Overdue</Status>}{' '}{!sent && !r.confirmed && <Status tone="none">Date not confirmed</Status>}</div> },
           ...(sent ? [{ title: 'Sent', dataIndex: 'sent_on', width: 200, render: (v: string | null, r: Line) => <div className="rq-due">{v ? formatDate(v) : ''}{' '}{v && v > r.due && <Status tone="warn">Late</Status>}</div> }] : []),
           { title: 'Status', key: 'st', width: 190, render: (_, r) => <StateTag s={r.status} /> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
@@ -87,11 +87,11 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
         <Form.Item name="name" label="Report" rules={[{ required: true, whitespace: true, min: 3, message: 'Report is required.' }]}><Input maxLength={160} /></Form.Item>
         <div className="rp-pair">
           <Form.Item name="payer_id" label="Health plan" extra="Figures then count only this plan’s members."><LookupInput object="payer" onPick={(name) => { if (name) form.setFieldValue('goes_to', name); }} /></Form.Item>
-          <Form.Item name="goes_to" label="Goes to" rules={[{ required: true, whitespace: true, message: 'Goes to is required.' }]}><Input maxLength={160} /></Form.Item>
+          <Form.Item name="goes_to" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={160} /></Form.Item>
         </div>
         <Form.Item name="figures" label="Figures"><Select allowClear placeholder="No figures" showSearch={searchBox(figures.length)} options={figures.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
         <Form.Item name="sections" label="Sections" rules={[{ required: true, message: 'Sections are required.' }]} extra="Type a name and press Enter."><Select mode="tags" open={false} suffix={null} /></Form.Item>
-        <Form.Item name="every" label="How often" rules={[{ required: true, message: 'How often is required.' }]}><Choose options={EVERY} /></Form.Item>
+        <Form.Item name="every" label="Frequency" rules={[{ required: true, message: 'Frequency is required.' }]}><Choose options={EVERY} /></Form.Item>
         {once ? (
           <div className="rp-pair">
             {counted && <Form.Item name="period" label="Period" rules={[{ required: true, message: 'Period is required.' }]}><DatePicker.RangePicker className="ss-full" format={DATE_FORMATS} /></Form.Item>}
@@ -104,7 +104,7 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
           </div>
         )}
         <Form.Item name="edition" label="Guide and edition"><Input maxLength={200} placeholder="ECM Policy Guide, September 2026" /></Form.Item>
-        <Form.Item name="confirmed" valuePropName="checked"><Checkbox>The source names this date</Checkbox></Form.Item>
+        <Form.Item name="confirmed" valuePropName="checked"><Checkbox>The source states this date</Checkbox></Form.Item>
         <Form.Item name="source" label="Source" dependencies={['confirmed']} rules={[{ required: sure, whitespace: true, message: 'Source is required.' }]}><Input maxLength={400} placeholder="Contract, law or guide, with the page" /></Form.Item>
         <Form.Item name="owner_id" label="Owner"><UserInput /></Form.Item>
         {rule && <Form.Item name="active" label="On the schedule" valuePropName="checked"><Switch /></Form.Item>}

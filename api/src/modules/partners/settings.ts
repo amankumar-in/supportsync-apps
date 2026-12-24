@@ -37,7 +37,7 @@ defineAction({
     programs: z.array(z.uuid()).max(50).optional().describe('Programs that partner organizations may refer to on the partner page. Left out: unchanged.'),
   }),
   run: async (ctx, i) => {
-    if (i.without_agreement.answer !== 'not_confirmed' && !i.without_agreement.source) throw fieldError('source', 'Name who answered, and where it is written.');
+    if (i.without_agreement.answer !== 'not_confirmed' && !i.without_agreement.source) throw fieldError('source', 'Name of who answered and where it’s documented are required.');
     const before = await stateOf(ctx); const was = referralSettings({ referrals: before }).without_agreement; const same = was.answer === i.without_agreement.answer && was.source === (i.without_agreement.source ?? null);
     const next = { link_days: i.link_days, verify_days: i.verify_days, networks: i.networks, programs: i.programs ?? referralSettings({ referrals: before }).programs, without_agreement: i.without_agreement.answer === 'not_confirmed' ? DEFAULTS.without_agreement : same ? was : { answer: i.without_agreement.answer, source: i.without_agreement.source!, by: ctx.user.name, on: agencyToday(ctx) } };
     await put(ctx, next); await recordSetupChange(ctx, { kind: 'referral_settings', item: 'referrals', label: 'Referral settings', before, after: next }); return next;

@@ -16,11 +16,23 @@ import { longDay, slotWords } from '../../../platform/slot-words';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
 
-interface Appt { language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
+interface Appt { /** Set for a time booked with SupportSync itself, which the page calls a demo (or a call) and says with whom. */ demo?: { call: boolean; host: string | null } | null; language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
 
 const W = {
   en: { gone: 'This link is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', directions: 'Directions', video: 'Video visit', join: 'Join the video visit', phone: 'Phone call', changeTitle: 'Change your appointment', current: 'Current time', keepTime: 'Keep current time', change: 'Change time', title: 'Your appointment', cancelled: 'Canceled', confirmed: 'Confirmed', notConfirmed: 'Not confirmed', yes: 'I’ll be there', cancel: 'Cancel appointment', add: 'Add to my calendar', call: 'To change this appointment, please call', agency: 'the agency', sure: 'Cancel this appointment?', keep: 'Keep appointment', late: (h: number) => `Canceling less than ${h} hours before may count as a late cancellation.`, reason: 'Reason', offered: 'We can offer you this time', accept: 'Accept', decline: 'Decline', declined: 'You declined this time. We will contact you about another one.' },
   es: { gone: 'Este enlace no está disponible', goneSub: 'Puede que haya vencido. Llame a la agencia.', wrong: 'Algo salió mal. Inténtelo de nuevo.', directions: 'Cómo llegar', video: 'Visita por video', join: 'Entrar a la visita por video', phone: 'Llamada telefónica', changeTitle: 'Cambie su cita', current: 'Hora actual', keepTime: 'Dejar la hora actual', change: 'Cambiar la hora', title: 'Su cita', cancelled: 'Cancelada', confirmed: 'Confirmada', notConfirmed: 'Sin confirmar', yes: 'Ahí estaré', cancel: 'Cancelar la cita', add: 'Agregar a mi calendario', call: 'Para cambiar esta cita, llame al', agency: 'la agencia', sure: '¿Cancelar esta cita?', keep: 'Conservar la cita', late: (h: number) => `Si cancela con menos de ${h} horas de anticipación, puede contar como cancelación tardía.`, reason: 'Motivo', offered: 'Podemos ofrecerle este horario', accept: 'Aceptar', decline: 'Rechazar', declined: 'Usted rechazó este horario. Nos comunicaremos con usted para ofrecerle otro.' },
+};
+
+/** The words that name the appointment, for a demo and for a call with SupportSync. */
+const DEMO = {
+  en: {
+    demo: { title: 'Your demo', with: 'With', video: 'Video demo', join: 'Join the video demo', changeTitle: 'Change your demo', cancel: 'Cancel demo', call: 'To change this demo, please call', sure: 'Cancel this demo?', keep: 'Keep demo' },
+    call: { title: 'Your call', with: 'With', video: 'Video call', join: 'Join the video call', changeTitle: 'Change your call', cancel: 'Cancel call', call: 'To change this call, please call', sure: 'Cancel this call?', keep: 'Keep call' },
+  },
+  es: {
+    demo: { title: 'Su demostración', with: 'Con', video: 'Demostración por video', join: 'Entrar a la demostración por video', changeTitle: 'Cambie su demostración', cancel: 'Cancelar la demostración', call: 'Para cambiar esta demostración, llame a', sure: '¿Cancelar esta demostración?', keep: 'Conservar la demostración' },
+    call: { title: 'Su llamada', with: 'Con', video: 'Llamada por video', join: 'Entrar a la llamada por video', changeTitle: 'Cambie su llamada', cancel: 'Cancelar la llamada', call: 'Para cambiar esta llamada, llame a', sure: '¿Cancelar esta llamada?', keep: 'Conservar la llamada' },
+  },
 };
 
 export function AppointmentPublicPage() {
@@ -36,7 +48,7 @@ export function AppointmentPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone(); const dark = useDark();
   const a = data ?? q.data;
-  const lang = picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
+  const lang = picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const named = a?.demo ? DEMO[lang][a.demo.call ? 'call' : 'demo'] : null; const t = { ...W[lang], ...named };
   const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [to, setTo] = useState<Slot | null>(null);
   if (q.isPending) return <div className="calb"><Skeleton active /></div>;
@@ -58,7 +70,7 @@ export function AppointmentPublicPage() {
         ) : (
         <div className="calb-intro">
           <h1>{a.proposed ? t.offered : t.title}</h1>
-          <p className="calb-when"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}{a.place && <span>{a.place} · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></span>}</p>
+          <p className="calb-when"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}{named && a.demo?.host && <span>{named.with} {a.demo.host}</span>}{a.place && <span>{a.place} · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></span>}</p>
           <div className="ss-gap-top">{refused ? <Typography.Paragraph>{t.declined}</Typography.Paragraph> : a.proposed ? null : cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>{t.confirmed}</Tag> : <Tag>{t.notConfirmed}</Tag>}</div>
           {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
           {a.proposed && <Space wrap className="calp-actions"><Button type="primary" size="large" loading={busy} onClick={() => void act('accept')}>{t.accept}</Button><Button size="large" loading={busy} onClick={() => void act('decline').then((ok) => setRefused(ok))}>{t.decline}</Button></Space>}

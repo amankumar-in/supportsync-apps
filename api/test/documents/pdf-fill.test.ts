@@ -58,7 +58,7 @@ describe('filling a PDF form from a mapping', () => {
     const result = byControl(fields);
     expect(result.Text5).toMatchObject({ status: 'blank' });
     expect(result.Text5!.reason).toMatch(/Invalid value.*9 letters and digits/);
-    expect(result.Text6!.reason).toMatch(/Missing fact/);
+    expect(result.Text6!.reason).toMatch(/Missing: not recorded/);
     expect(result.Text11!.reason).toMatch(/valid 10-digit NPI/);
     const values = await read(bytes);
     expect(values.Text5 ?? '').toBe('');
@@ -77,9 +77,9 @@ describe('filling a PDF form from a mapping', () => {
   it('refuses a mapping that maps a signature, and one with an unknown format or no source', () => {
     expect(() => checkMapping([{ control: 'Text16', label: 'Signature of staff member', rule: 'mapped', source: 'staff.name' }])).toThrow(/never fills/);
     expect(() => checkMapping([{ control: 'Sig1', label: 'Member initials', rule: 'mapped', source: 'member.first_name' }])).toThrow(/never fills/);
-    expect(() => checkMapping([{ control: 'Text1', rule: 'mapped' }])).toThrow(/where the value comes from/);
+    expect(() => checkMapping([{ control: 'Text1', rule: 'mapped' }])).toThrow(/Source field is required/);
     expect(() => checkMapping([{ control: 'Text1', rule: 'mapped', source: 'a.b', transform: 'rot13' }])).toThrow(/not a known format/);
-    expect(() => checkMapping([{ control: 'Text1', rule: 'mapped', source: 'a.b', blank_when: 'a ==' }])).toThrow(/leave blank when/);
+    expect(() => checkMapping([{ control: 'Text1', rule: 'mapped', source: 'a.b', blank_when: 'a ==' }])).toThrow(/Row 1 \(Text1\): The “Leave blank when” rule is invalid/);
     expect(() => checkMapping([{ control: 'Text1', rule: 'mapped', source: 'a.b' }, { control: 'Text1', rule: 'never_fill' }])).toThrow(/twice/);
     expect(checkMapping(SAMPLE_MAPPING)).toHaveLength(17);
   });
@@ -118,7 +118,7 @@ describe('filling a PDF form from a mapping', () => {
   });
 
   it('fails the whole fill when the mapping names a control the form does not have', async () => {
-    await expect(fillForm({ blank: await buildSampleForm(), mapping: [...SAMPLE_MAPPING, { control: 'Text99', rule: 'mapped', source: 'member.first_name' }], data: data(), today: TODAY })).rejects.toThrow(/does not have/);
+    await expect(fillForm({ blank: await buildSampleForm(), mapping: [...SAMPLE_MAPPING, { control: 'Text99', rule: 'mapped', source: 'member.first_name' }], data: data(), today: TODAY })).rejects.toThrow(/Field “Text99” isn’t on this form/);
   });
 
   it('gives the same field values for the same facts', async () => {

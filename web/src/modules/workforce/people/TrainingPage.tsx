@@ -339,7 +339,7 @@ function CoursesTab() {
     { title: 'Missing', key: 'm', responsive: ['md'], render: (_, r) => { const m = missingOf(r); return m.length ? <Typography.Text type="secondary" className="wf-missing">{m.join(', ')}</Typography.Text> : r.source_verified_by ? '' : <Typography.Text type="secondary">Pending second verification</Typography.Text>; } },
     { title: 'Applies to', key: 'w', render: (_, r) => [r._labels?.payer_id, r._labels?.program_id].filter(Boolean).join(', ') || 'All programs' },
     { title: 'Roles', key: 'r', responsive: ['lg'], render: (_, r) => (Array.isArray(r.roles) ? (r.roles as string[]).map((x) => pick('wf_role', x)).join(', ') : '') },
-    { title: 'Before a case', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? 'Needed' : '') },
+    { title: 'Required before case access', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? 'Needed' : '') },
     { title: '', key: 'a', align: 'right', render: (_, r) => {
       const missing = missingOf(r);
       const mine = r.source_checked_by === meta.user.id;

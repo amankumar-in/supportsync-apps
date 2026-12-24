@@ -147,7 +147,7 @@ defineObject({
     const me = p(ctx.user.id); const mine = `t.owner_id = ${me} or t.created_by = ${me}`;
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
-  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role may not export leads with health information. Filter the list to partner leads.' },
+  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role can’t export leads with health information. Filter the list to partner leads.' },
   related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'type', 'rating', 'phone', 'owner_id', 'source', 'created_at', 'interests'],
   hooks: {
@@ -174,7 +174,7 @@ defineObject({
       const hours = responseHours(crmSettings(agency?.settings), { source: next.source, rating: next.rating });
       if (hours > 0) next.response_due_at = new Date(now().getTime() + hours * 3_600_000).toISOString();
     },
-    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('A converted lead is kept as the source of the record it became.'); },
+    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('You can’t delete a converted lead. It’s the source of its new record.'); },
   },
 });
 

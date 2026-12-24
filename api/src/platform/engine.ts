@@ -452,18 +452,20 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
-export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const reach = reachSql(ctx, sql, def, alias, asIf); if (!ctx.ownMembers?.length || !def) return reach;
   // Nobody opens their own record, or that of a person they act for, with their staff sign-in, whatever their role.
   const f = def.key === 'member' ? 'id' : def.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; if (!f) return reach;
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
 }
-function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
+  // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
+  const holdsApply = def ? traineeHoldClause(def, alias, '$0', '$0', '$0') !== null : false;
   // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
-  if (sees === 'all') return isTrainee(ctx) && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id), sql.p(agencyToday(ctx))) : null;
+  if (sees === 'all') return isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id), sql.p(agencyToday(ctx))) : null;
   if (!asIf && ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `${alias}.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
   const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
@@ -482,7 +484,7 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
-  const held = isTrainee(ctx) && def && linked ? traineeHoldClause(def, alias, agency, me, sql.p(agencyToday(ctx))) : null;
+  const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;
   const limits = [held, def?.key === 'referral' ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 
@@ -1005,7 +1007,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
     case 'user': {
       const id = raw === 'me' ? ctx.user.id : String(raw);
       const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-      if (!found.length) return fail('choose a person in this agency.');
+      if (!found.length) return fail('choose a staff member.');
       return id;
     }
     case 'json':
@@ -1191,15 +1193,15 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       }
     }
     if (existing?.program_id && next.program_id !== undefined && !options.system && def.fields.some((f) => f.key === 'member_id')) {
-      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. Only someone who opened the restricted records can change it.');
+      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. To change it, open the restricted records first.');
     }
     // The same for what says as much as its name: a form that never had it sends it back empty.
     if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
-      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only someone who opened the restricted records, or billing, can change it.`); delete next[field.key];
+      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only billing staff or someone who opened the restricted records can change it.`); delete next[field.key];
     }
     const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
-      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
+      if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. To change it, open the restricted records first.`); delete next[field.key];
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
@@ -1253,7 +1255,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const owner = next.owner_id === null || next.owner_id === '' ? null : next.owner_id === 'me' ? ctx.user.id : String(next.owner_id);
       if (owner) {
         const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [owner, ctx.agency.id]);
-        if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a person in this agency.' });
+        if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a staff member.' });
       }
       if ((existing?.owner_id ?? null) !== owner) { columns.owner_id = owner; changes.owner_id = { from: existing?.owner_id ?? null, to: owner }; }
     } else if (!existing) columns.owner_id = personId(ctx);
@@ -1388,7 +1390,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
   if (!ctx.can('data.restore')) { const [own] = await query(`select 1 as ok from ${tableOf(object.base)} where id = $1 and agency_id = $2 and updated_by = $3 and deleted_at > $4`, [id, ctx.agency.id, ctx.user.id, new Date(now().getTime() - 10 * 60_000)]); if (!own) throw forbidden(); }
   await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
   const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
-  if (!rows.length) throw since ? badRequest('The time to restore this record is over.') : notFound(object.label);
+  if (!rows.length) throw since ? badRequest('This record can no longer be restored.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: key, recordId: id, recordLabel: String(record._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'restored', ctx, object: key, record, previous: null, changes: {} });

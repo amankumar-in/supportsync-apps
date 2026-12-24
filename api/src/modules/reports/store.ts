@@ -189,7 +189,7 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   // Only the owner (or someone who manages roles) may change who a private report is shared with.
   if ((patch.visibility !== undefined || patch.sharedRoles !== undefined) && existing.owner_id && existing.owner_id !== ctx.user.id && !ctx.can('setup.roles')) throw forbidden('Only the owner can change who this report is shared with.');
   const folderId = patch.folderId === undefined && sharing.visibility === existing.visibility ? existing.folder_id : await checkFolder(ctx, patch.folderId === undefined ? existing.folder_id : patch.folderId, sharing.visibility === 'shared');
-  if (existing.preset && patch.definition !== undefined) throw badRequest('This view counts like its report. Edit the report, or make a copy.');
+  if (existing.preset && patch.definition !== undefined) throw badRequest('This view counts the same as its report. Edit the report or copy it.');
   const definitionChanged = patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition);
   const audience = audienceOf(patch) ?? existing.audience;
   const nameChanged = patch.name !== undefined && patch.name.trim() !== existing.name;

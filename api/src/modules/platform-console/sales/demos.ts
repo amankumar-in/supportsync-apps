@@ -239,6 +239,11 @@ export async function saveRules(sales: Sales, input: Rules): Promise<void> {
   }, { system: true });
 }
 
+export async function setHosts(sales: Sales, hosts: string[]): Promise<void> {
+  for (const id of hosts) await assertHost(sales, id);
+  await updateRecord(sales.ctx, 'booking_page', sales.page.id, { staff_ids: hosts }, { system: true });
+}
+
 export async function saveHours(sales: Sales, staffId: string, hours: Hours): Promise<void> {
   const { company, ctx } = sales;
   await assertHost(sales, staffId);

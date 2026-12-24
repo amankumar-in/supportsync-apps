@@ -23,9 +23,9 @@ export function MemberAppSettingsPage() {
     <div className="ss-page">
       <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Member website</Typography.Title></header>
       <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
-      {data.spanish.waiting && <Card className="pa-card" title="Spanish words waiting for approval">
-        <p>Members who read Spanish see the standard words until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
-        {!data.spanish.mine && <Button loading={busy} onClick={() => void approve()}>Approve the Spanish words</Button>}
+      {data.spanish.waiting && <Card className="pa-card" title="Spanish text pending approval">
+        <p>Members who read Spanish see the standard text until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
+        {!data.spanish.mine && <Button loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
       </Card>}
       <Form layout="vertical" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)}>
         <Card title="What members see" className="pa-card">
@@ -56,11 +56,11 @@ export function MemberAppSettingsPage() {
               </div>
             ))}
           </details>
-          <Form.Item name="review_skip" label="Member changes that need no review" extra="Phone, email and anything not chosen here wait on the record until staff verify them." className="ss-gap-top"><Select mode="multiple" options={[{ value: 'preferred_name', label: 'Preferred name' }, { value: 'pronouns', label: 'Pronouns' }, { value: 'home_address', label: 'Home address' }, { value: 'mailing_address', label: 'Mailing address' }]} /></Form.Item>
+          <Form.Item name="review_skip" label="Member changes that need no review" extra="Phone, email, and anything not selected here are held until staff verify them." className="ss-gap-top"><Select mode="multiple" options={[{ value: 'preferred_name', label: 'Preferred name' }, { value: 'pronouns', label: 'Pronouns' }, { value: 'home_address', label: 'Home address' }, { value: 'mailing_address', label: 'Mailing address' }]} /></Form.Item>
           <Form.Item name="refill_to" label="Refill requests go to" extra="Without a choice, the member’s care manager gets them." className="ss-gap-top"><Select allowClear showSearch optionFilterProp="label" options={[{ label: 'Staff', options: data.staff }, ...(data.queues.length ? [{ label: 'Task queues', options: data.queues }] : [])]} /></Form.Item>
           <Form.Item name="show_conditions" valuePropName="checked" noStyle><Checkbox>Members can read their list of conditions</Checkbox></Form.Item>
           <Form.Item name="show_notes" valuePropName="checked" noStyle><Checkbox>Members can read signed notes</Checkbox></Form.Item>
-          <Form.Item name="notes_off_types" label="Kinds of note not shown" extra="To keep back one note, a clinician holds it on the note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
+          <Form.Item name="notes_off_types" label="Kinds of note not shown" extra="To hold back a single note, a clinician does it from the note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
           <Form.Item name="notes_off_programs" label="Programs whose notes are not shown"><Select mode="multiple" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
           <Form.Item name="note_delay_days" label="Days after signing before a note is shown" extra="0 shows it at once."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
           <details className="ps-why"><summary>A different wait for one kind of note</summary>
@@ -69,7 +69,7 @@ export function MemberAppSettingsPage() {
           <details className="ps-why"><summary>A longer wait for one program</summary>
             {data.programs.map((x) => <Form.Item key={x.value} name={['note_delay_programs', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} /></Form.Item>)}
           </details>
-          <Form.Item name="notes_off_reason" label="Why they are left out or held back" extra="Members have a right to read their notes, so an exception needs its reason."><Input maxLength={500} /></Form.Item>
+          <Form.Item name="notes_off_reason" label="Reason for excluding or delaying notes" extra="Members have a right to read their notes, so an exception needs its reason."><Input maxLength={500} /></Form.Item>
           <Typography.Title level={5}>Scores members see</Typography.Title>
           <p>Choose a questionnaire and say in plain words what its total means. Members see the total and its history.</p>
           <Form.List name="score_forms">
@@ -86,7 +86,7 @@ export function MemberAppSettingsPage() {
             </>}
           </Form.List>
           <Form.Item name="todo_templates_only" valuePropName="checked" noStyle><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
-          <Form.Item name="prepare_days" label="Check-in before a visit" extra="This many days ahead, members can check their details, insurance, medicines and papers. 0 is off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
+          <Form.Item name="prepare_days" label="Check-in before a visit" extra="This many days ahead, members can check their details, insurance, medicines, and papers. Enter 0 to turn off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
         </Card>
         <Card title="Messages" className="pa-card"><Form.Item name="message_topics" valuePropName="checked" extra="The member picks a question about care, an appointment, a bill or papers. Set which team takes each one under Admin, in Team inboxes."><Checkbox>Members choose a topic for a new message</Checkbox></Form.Item><div className="pa-two">
           <Form.Item name="privacy_notice" label="Privacy notice, English" extra="Members can always read it from Documents and Settings."><Input.TextArea rows={4} maxLength={20000} /></Form.Item><Form.Item name="privacy_notice_es" label="Privacy notice, Spanish"><Input.TextArea rows={4} maxLength={20000} /></Form.Item>

@@ -193,7 +193,7 @@ function verdict(check: Check | null, summary: Summary | null, from: string | nu
   if (status === 'active') { const outside = day && ((from && from > day) || (to && to < day)); return outside ? { title: `Active, but the payer’s dates leave out ${formatDate(day)}`, why: `The payer shows ${dateRange(from, to)}. Ask the payer before billing this day.`, tone: 'warn', icon: 'warning', next: null } : { title: `Active${on}`, why: from || to ? `The payer’s dates include this day: ${dateRange(from, to)}.` : '', tone: 'good', icon: 'ok', next: null }; }
   if (status === 'inactive') return { title: `Inactive${on}`, why: from && to ? `The payer’s dates are ${dateRange(from, to)}.` : to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
   if (status === 'not_found') return { title: 'The payer could not find this member', why: fix || 'Compare the member ID, name and date of birth with the insurance card.', tone: 'warn', icon: 'warning', next: 'correct' };
-  if (status === 'pending') return { title: 'Waiting for the payer’s answer', why: 'It appears here by itself.', icon: 'clock', next: null };
+  if (status === 'pending') return { title: 'Waiting for the payer’s answer', why: 'The result will appear here automatically.', icon: 'clock', next: null };
   if (status === 'rejected') return { title: reason || 'The payer did not accept the request', why: `${fix ? `${fix} ` : ''}Coverage is not known yet.`, tone: 'warn', icon: 'warning', next: 'correct' };
   if (status === 'payer_unavailable') return { title: 'The payer did not answer', why: 'Coverage is not known yet. Try again later, or look it up on the payer’s website.', tone: 'warn', icon: 'warning', next: 'again' };
   return { title: check?.headline || summary?.headline || 'The check did not finish', why: 'Coverage is not known yet.', tone: 'warn', icon: 'warning', next: 'again' };
@@ -213,7 +213,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
     <section aria-label="Eligibility answer">
       <Lead icon={v.icon} tone={v.tone} title={v.title} actions={<><MoreActions items={more} />{main}</>}>
         {v.why && <div>{v.why}</div>}
-        {(named || simulated || justAsked) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, justAsked && 'Checked a moment ago, so the payer was not asked again', simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
+        {(named || simulated || justAsked) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, justAsked && 'Recent result shown. The payer wasn’t contacted again.', simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
       </Lead>
       <Notice of={[check?.replaced_by_id && { tone: 'warn', title: 'This check was corrected', why: 'It no longer counts as evidence of coverage.', action: onOpenCheck ? <Button size="small" onClick={() => onOpenCheck(check.replaced_by_id!)}>Open the correction</Button> : undefined }]} />
       {changes.length > 0 && (
@@ -244,14 +244,14 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect
             ...([['Copay', 'copay'], ['Coinsurance', 'coinsurance'], ['Deductible', 'deductible'], ['Deductible remaining', 'deductibleLeft'], ['Out-of-pocket maximum', 'outOfPocket'], ['Out-of-pocket remaining', 'outOfPocketLeft']] as const).filter(([, key]) => benefits.some((b) => b[key].length)).map(([title, key]) => ({ title, render: (_: unknown, b: BenefitRow) => lines(b[key]) })),
             ...(showNotes ? [{ title: 'Limits and notes', render: (_: unknown, b: BenefitRow) => lines(b.other) }] : []),
           ]} />}
-          {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Also covered' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
+          {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Other covered services' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
         </Section>
       )}
       {(summary?.messages.length ?? 0) > 0 && <Section title="Messages from the payer"><ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Section>}
       {check?.evidence_note && <Section title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Section>}
       {check && (
-        <Folds><Fold title="About this check" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
-          <Facts items={[['Number', check.number], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Also', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
+        <Folds><Fold title="Check details" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
+          <Facts items={[['Number', check.number], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Additional', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
           {check.request_x12 && <RawMessage title="Request (270)" text={check.request_x12} name={`${check.number}-270.txt`} />}{check.response_x12 && <RawMessage title="Answer (271)" text={check.response_x12} name={`${check.number}-271.txt`} />}
         </Fold></Folds>
       )}

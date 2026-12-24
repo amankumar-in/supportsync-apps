@@ -28,15 +28,15 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
     <div className="bl-setup-form">
       <Form form={form} layout="vertical" disabled={disabled} initialValues={data.settings}>
         <Section title="Bill members">
-          {flip('on', 'Member billing', false, 'Covered Medi-Cal services are never billed to a member, whatever is chosen here.')}
+          {flip('on', 'Member billing', false, 'Members are never billed for covered Medi-Cal services, regardless of these settings.')}
           {on && <Form.Item name="classes" label="What may be billed" rules={[{ required: true, type: 'array', min: 1, message: 'Choose at least one.' }]}><Checkbox.Group className="bl-check-col" options={data.classes.map((c) => ({ value: c, label: CLASS_LABEL[c] ?? c }))} /></Form.Item>}
         </Section>
         {on && <>
           <Section title="Card payments">
-            <Form.Item name="processor" label="Processor" extra="Card and bank account numbers never reach this system. The test processor moves no money." rules={[required('Processor')]}><Select className="bl-filter" options={[{ value: 'none', label: 'None' }, { value: 'test', label: 'Test processor' }]} /></Form.Item>
+            <Form.Item name="processor" label="Processor" extra="Card and bank account numbers never reach SupportSync. Test mode moves no money." rules={[required('Processor')]}><Select className="bl-filter" options={[{ value: 'none', label: 'None' }, { value: 'test', label: 'Test processor' }]} /></Form.Item>
             {card && <>{flip('payLinks', 'Payment links by text', false, 'The page asks for the date of birth before it shows an amount.')}{links && <Form.Item name="payLinkName" label="Name in the text and on the page" extra="Choose one that says nothing about care." rules={[required('Name')]}><Input maxLength={60} /></Form.Item>}
               {flip('memberPlans', 'Members start payment plans on the member website')}
-              <div className="bl-form-row">{amount('planMinPayment', 'Smallest payment of a plan', 0.01)}{amount('planMinTotal', 'Smallest balance for a plan')}</div><Form.Item name="planMaxMonths" label="Longest plan, in months" extra={plans ? undefined : 'These limits also hold for plans that staff set up.'} rules={[{ required: true, message: 'Longest plan is required.' }]}><InputNumber min={1} max={60} precision={0} className="bl-filter" /></Form.Item></>}
+              <div className="bl-form-row">{amount('planMinPayment', 'Smallest payment of a plan', 0.01)}{amount('planMinTotal', 'Smallest balance for a plan')}</div><Form.Item name="planMaxMonths" label="Longest plan, in months" extra={plans ? undefined : 'These limits also apply to plans staff set up.'} rules={[{ required: true, message: 'Longest plan is required.' }]}><InputNumber min={1} max={60} precision={0} className="bl-filter" /></Form.Item></>}
           </Section>
           <Section title="Statements">
             <div className="bl-form-row"><Form.Item name="statementCycleDays" label="Days between statements" rules={[{ required: true, message: 'Days between statements is required.' }]}><InputNumber className="ss-full" min={1} max={120} precision={0} /></Form.Item>{amount('minimumBalance', 'Smallest balance for a statement')}</div>

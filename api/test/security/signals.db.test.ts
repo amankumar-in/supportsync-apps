@@ -86,7 +86,7 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
   it('shows a signal about the officer to the backup only, and nothing to anyone else', async () => {
     for (let i = 0; i < 5; i += 1) expect((await call('pat', 'POST', '/api/security/signing/check', { secret: 'not-the-password' })).s).toBeGreaterThanOrEqual(400);
     expect(await about('Repeated wrong identity checks')).toEqual([]);
-    const [seen] = (await signals('bo')).filter((s) => s.title === 'Repeated wrong identity checks'); expect(seen).toMatchObject({ user_name: 'ZZTEST Pat Privacy', facts: [{ name: 'Wrong entries in a row', value: 5 }] });
+    const [seen] = (await signals('bo')).filter((s) => s.title === 'Repeated failed identity checks'); expect(seen).toMatchObject({ user_name: 'ZZTEST Pat Privacy', facts: [{ name: 'Wrong entries in a row', value: 5 }] });
     expect((await call('pat', 'POST', '/api/actions/review_privacy_signal', { signal_id: seen!.id, outcome: 'explained', note: 'Mine' })).s).toBe(404);
     expect((await call('ana', 'POST', '/api/actions/list_privacy_signals', {})).s).toBe(403);
   });

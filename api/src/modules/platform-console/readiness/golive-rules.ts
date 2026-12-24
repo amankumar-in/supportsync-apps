@@ -77,12 +77,12 @@ export class GoLiveRecord {
 
   /** One approver types their own name in their own session. The second approval completes the sign-off. */
   approve(side: 'agency' | 'supportsync', approver: AgencyApprover | SupportSyncApprover, context: { level: number; at: string }): { approved: boolean } {
-    if (this.state.status === 'approved') throw new Refused('This cell is already approved for go-live.');
+    if (this.state.status === 'approved') throw new Refused('This plan and program is already approved for go-live.');
     const open = openItems(this.itemIds, this.state.checks);
     if (open.length) throw new Refused(`Checklist items still open: ${open.join(', ')}.`);
     if (context.level < 3) throw new Refused(`This health plan is at readiness level ${context.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
     if (!approver.typedName?.trim()) throw new Refused('Type your own name to approve.');
-    if (!same(approver.typedName, approver.accountName)) throw new Refused('Type your own name exactly as it appears on your account. Nobody can enter a name for someone else.');
+    if (!same(approver.typedName, approver.accountName)) throw new Refused('Type your own name exactly as it appears on your account. No one can enter a name for someone else.');
     if (side === 'agency') {
       const a = approver as AgencyApprover;
       if (a.isPlatformAdmin) throw new Refused('The agency-side approver cannot be someone from SupportSync. One approver must be from the agency.');
@@ -105,19 +105,19 @@ export class GoLiveRecord {
 
   /** A separate, explicit action by a named person. Refused unless the cell is approved and the agency's BAA is on file. */
   switchOn(input: { by: string; goAheadRef: string; confirmed: boolean; baaReference: string | null; level: number; at: string }): void {
-    if (this.state.status !== 'approved') throw new Refused('Production can be switched on only for a cell that is approved for go-live.');
-    if (this.state.production === 'on') throw new Refused('Production is already on for this cell.');
+    if (this.state.status !== 'approved') throw new Refused('Production can be turned on only for a plan and program approved for go-live.');
+    if (this.state.production === 'on') throw new Refused('Production is already on for this plan and program.');
     if (!input.baaReference?.trim()) throw new Refused('The agency has no business associate agreement on file. Record its reference before switching production on.');
-    if (input.level < 3) throw new Refused(`The cell is now at readiness level ${input.level}. Production needs level 3.`);
+    if (input.level < 3) throw new Refused(`This plan and program is now at readiness level ${input.level}. Production needs level 3.`);
     if (!input.by?.trim() || !input.goAheadRef?.trim()) throw new Refused('Record your name and the reference of the owner’s written go-ahead.');
-    if (!input.confirmed) throw new Refused('Confirm that you want to switch production on for this one cell.');
+    if (!input.confirmed) throw new Refused('Confirm that you want to turn on production for this plan and program.');
     this.state.production = 'on';
     this.log({ kind: 'production_on', by: input.by.trim(), goAhead: input.goAheadRef.trim(), at: input.at });
   }
 
   /** Reopening clears every check and both approvals and returns production to hold. The chain keeps the history. */
   reopen(input: { by: string; reason: string; at: string }): void {
-    if (!input.by?.trim() || !input.reason?.trim()) throw new Refused('Record who is reopening the cell and why.');
+    if (!input.by?.trim() || !input.reason?.trim()) throw new Refused('Name of who is reopening and the reason are required.');
     this.state.status = 'reopened';
     this.state.production = 'hold';
     this.state.checks = {};

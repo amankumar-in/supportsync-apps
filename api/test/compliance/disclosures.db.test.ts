@@ -29,7 +29,7 @@ describe.skipIf(!url)('disclosure log', () => {
     expect(await db.query(`select 1 from o_disclosure where agency_id = $1`, [agencyId])).toHaveLength(0);
     // Only the people who manage compliance read the list, and nobody edits it.
     expect((await engine.listRecords(worker, 'disclosure_refusal', {}).catch(() => ({ records: [] }))).records).toHaveLength(0);
-    await expect(engine.updateRecord(officer, 'disclosure_refusal', rows[0]!.id, { reason: 'x' })).rejects.toThrow(/cannot be changed|not allow/);
+    await expect(engine.updateRecord(officer, 'disclosure_refusal', rows[0]!.id, { reason: 'x' })).rejects.toThrow(/Refused disclosures are recorded automatically and can’t be changed/);
   });
 
   it('sends substance use treatment records only with the notice, and says whom the consent names', async () => {
@@ -62,8 +62,8 @@ describe.skipIf(!url)('disclosure log', () => {
 
   it('corrects an entry with a new one, once, and never edits or deletes', async () => {
     const { disclosure: d } = await say({ requiredByLaw: 'Penal Code 11166' });
-    await expect(engine.updateRecord(officer, 'disclosure', d.id, { description: 'x' })).rejects.toThrow(/cannot be changed/);
-    await expect(engine.deleteRecord({ ...officer, can: () => true }, 'disclosure', d.id)).rejects.toThrow(/cannot be deleted/);
+    await expect(engine.updateRecord(officer, 'disclosure', d.id, { description: 'x' })).rejects.toThrow(/Disclosure log entries can’t be edited/);
+    await expect(engine.deleteRecord({ ...officer, can: () => true }, 'disclosure', d.id)).rejects.toThrow(/Disclosure log entries can’t be deleted/);
     await expect(engine.createRecord(officer, 'disclosure', { member_id: member, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'required_by_law' })).rejects.toThrow();
     await expect(log.correctDisclosure(worker, d.id, { reason: 'x' })).rejects.toThrow();
     const next = await log.correctDisclosure(officer, d.id, { reason: 'Sent to another office', recipient_name: 'ZZTEST County Office', recipient_state: 'CA' });

@@ -72,7 +72,7 @@ import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js'
 
 const id = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
-const reason = z.string().trim().min(3, 'Say why, in a few words.').max(500);
+const reason = z.string().trim().min(3, 'Enter a short reason.').max(500);
 const adjustment = z.object({ group: z.enum(['CO', 'PR', 'OA', 'PI', 'CR']), reason: z.string().min(1).max(5), amount: z.number() });
 
 /** Who asks, and that the records the request names are in their caseload (modules/billing/access.ts). */
@@ -177,7 +177,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/void', async (request) => mb.voidReceipt(await requireMember(request), params(request), z.object({ comment: z.string().max(300) }).parse(request.body).comment));
   // The papers of an account as PDF: the same file that is printed, saved and shown on the member website.
   app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/pdf', async (request, reply) => { const ctx = await requireMember(request); return paper(reply, ctx, await papers.receiptPdf(ctx, await getRecord(ctx, 'member_receipt', params(request))), 'member_receipt', params(request)); });
-  app.get<{ Params: { id: string } }>('/api/billing/statements/:id/pdf', async (request, reply) => { const ctx = await requireMember(request); const s = await stm.getStatement(ctx, params(request)); if (!s.content?.charges) throw badRequest('Nothing was kept of what this statement said. Make a new one.'); return paper(reply, ctx, await papers.statementPdf(ctx, s.content, String(s.number)), 'member_statement', String(s.id)); });
+  app.get<{ Params: { id: string } }>('/api/billing/statements/:id/pdf', async (request, reply) => { const ctx = await requireMember(request); const s = await stm.getStatement(ctx, params(request)); if (!s.content?.charges) throw badRequest('This statement wasn’t saved. Create a new one.'); return paper(reply, ctx, await papers.statementPdf(ctx, s.content, String(s.number)), 'member_statement', String(s.id)); });
   app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview/pdf', async (request, reply) => {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query); const ctx = await requireMember(request);
     return paper(reply, ctx, await papers.statementPdf(ctx, await stm.buildStatement(ctx, params(request), { message: q.message, withReasons: q.reasons === '1' }), null), 'member', params(request));
@@ -509,7 +509,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/secondary', async (request) => {
     const ctx = await member(request, 'claim.create');
     const claim = await claims.createSecondaryClaim(ctx, params(request), { afterCrossover: z.object({ after_crossover: z.boolean().optional() }).parse(request.body ?? {}).after_crossover });
-    return { claim, message: claim ? null : 'The member has no later payer on record for these dates, or the first payer left nothing to pass on.' };
+    return { claim, message: claim ? null : 'No later payer is on record for these dates, or the first payer left no balance to bill.' };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/837', async (request, reply) => {
@@ -647,7 +647,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing_provider.create');
     const body = { ...((request.body ?? {}) as Row) };
     const source = typeof body.change_source === 'string' ? body.change_source.trim() : '';
-    if (!source) throw badRequest('Name the document and page this billing provider’s name, NPI, tax ID and address come from (for example “IRS CP-575 letter, page 1; NPPES record printed 12/01/2026”) in “Source for this change”.');
+    if (!source) throw badRequest('In “Source for this change”, name the document and page for the billing provider’s name, NPI, tax ID, and address (for example, “IRS CP-575 letter, page 1”).');
     delete body.change_source;
     for (const k of Object.keys(body)) if (k.startsWith('_')) delete body[k];
     reply.code(201);
@@ -923,7 +923,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/amendment', async (request, reply) => {
     const ctx = await member(request, 'work_item.edit');
     reply.code(201);
-    return denials.askForAmendment(ctx, params(request), z.object({ what: z.string().trim().min(10, 'Say what needs to change.').max(1000) }).parse(request.body).what);
+    return denials.askForAmendment(ctx, params(request), z.object({ what: z.string().trim().min(10, 'Enter what needs to change.').max(1000) }).parse(request.body).what);
   });
   app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/reverse', async (request) => ({ entry: await posting.reverseWriteOff(await member(request, 'billing.write_off'), params(request), z.object({ reason }).parse(request.body).reason) }));
 
@@ -937,7 +937,7 @@ export async function billingRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/billing/overpayments/:id/return', async (request) => {
     const ctx = await member(request, 'billing.post');
-    return { case: await denials.recordReturn(ctx, params(request), z.object({ method: z.string().trim().min(2).max(120), on: date, proof: z.string().trim().min(2, 'Say where the proof of return is: a check number, a confirmation number or the document’s name.').max(250) }).parse(request.body)) };
+    return { case: await denials.recordReturn(ctx, params(request), z.object({ method: z.string().trim().min(2).max(120), on: date, proof: z.string().trim().min(2, 'Enter where the proof of return is: a check number, confirmation number, or document name.').max(250) }).parse(request.body)) };
   });
 
   const report = async (request: FastifyRequest) => member(request, 'reports.view', 'claim.view');

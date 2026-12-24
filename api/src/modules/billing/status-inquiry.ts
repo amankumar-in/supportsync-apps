@@ -159,7 +159,7 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   for (const id of [...new Set(claimIds)]) claims.push(await get(ctx, 'claim', id));
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
-  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
+  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Check one payer at a time. These claims went to different payers.');
   // One question names one billing provider, so claims of several providers are asked in turn.
   const billers = [...new Set(claims.map((c) => (c.billing_provider_id as string | null) ?? ''))];
   if (billers.length > 1) { const got = []; for (const b of billers) got.push(...(await inquireStatus(ctx, claims.filter((c) => (c.billing_provider_id ?? '') === b).map((c) => String(c.id)))).results); return { results: got }; }

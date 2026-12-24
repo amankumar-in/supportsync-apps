@@ -319,7 +319,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post('/api/exchange/profiles', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.create');
-    const body = z.object({ name: z.string().trim().min(1, 'Give the setup a name.').max(120), payerId: uuid('a plan').nullish(), from: z.union([z.enum(['statewide', 'blank', 'sample']), z.object({ copy: uuid('a setup to copy') })]).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1, 'Name is required.').max(120), payerId: uuid('a plan').nullish(), from: z.union([z.enum(['statewide', 'blank', 'sample']), z.object({ copy: uuid('a setup to copy') })]).optional() }).parse(request.body);
     reply.code(201);
     return { profile: await createProfile(ctx, body) };
   });
@@ -333,7 +333,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/confirm', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullish(), deliveryRoute: z.enum(['sftp', 'portal', 'secure_email'], { error: 'Delivery route is required.' }), documentId: uuid('a file').nullish(), cites: z.string().trim().max(250).nullish(), columns: z.record(z.string(), z.record(z.string(), z.enum(['agreed', 'left_out']))).optional(), timing: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Enter where the plan confirmed it: who, how, and when.').max(250), confirmedOn: isoDate.nullish(), deliveryRoute: z.enum(['sftp', 'portal', 'secure_email'], { error: 'Delivery route is required.' }), documentId: uuid('a file').nullish(), cites: z.string().trim().max(250).nullish(), columns: z.record(z.string(), z.record(z.string(), z.enum(['agreed', 'left_out']))).optional(), timing: z.boolean().optional() }).parse(request.body);
     return { profile: await confirmProfile(ctx, request.params.id, body) };
   });
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/unconfirm', async (request) => {
@@ -474,12 +474,12 @@ export async function exchangeRoutes(app: FastifyInstance) {
   step('refresh', (ctx, id) => refreshOutbound(ctx, id));
   step('submit', (ctx, id, body) => submitOutbound(ctx, id, z.object({ reasons: z.record(z.string(), z.string().max(500)).optional() }).parse(body)));
   step('approve', (ctx, id, body) => decideOutbound(ctx, id, { approve: true, ...z.object({ note: z.string().max(500).optional() }).parse(body) }));
-  step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Say what needs to change.').max(500) }).parse(body) }));
+  step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Enter what needs to change.').max(500) }).parse(body) }));
   step('generate', (ctx, id) => generateOutbound(ctx, id));
   step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email'], 'Choose how the file goes.'), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional() }).parse(body)));
-  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
+  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), at: z.string().max(40).nullable().optional(), document_ids: z.array(z.uuid()).max(10).nullable().optional(), note: z.string().trim().min(10, 'Enter which template you filled in and who received it.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
-  step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being canceled.').max(500) }).parse(body).reason));
+  step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Cancellation reason is required.').max(500) }).parse(body).reason));
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'plan_files.send');
@@ -491,7 +491,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/rows/:id/protected-contact', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'plan_files.send');
-    const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether the plan gets it.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
+    const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether to send it to the plan.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
     return { row, summary: await outboundSummary(file.id) };
   });
 
@@ -513,7 +513,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     if (q.q?.trim()) add(`(f.file_name ilike ? or f.number ilike $${params.length + 1} or f.sha256 ilike $${params.length + 1})`, `%${q.q.trim().replace(/[%_\\]/g, '\\$&')}%`);
     const [count] = await query<{ n: number }>(`select count(*)::int as n from o_exchange_file f where ${where.join(' and ')}`, params);
     const rows = await query(`${FILE_SQL} where ${where.join(' and ')} order by f.created_at desc limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`, params);
-    return { files: rows, total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, note: 'An entry removed from a list stays here, marked as removed. Files and their history cannot be erased.' };
+    return { files: rows, total: count?.n ?? 0, page: q.page, pageSize: q.pageSize, note: 'Removed entries stay listed and are marked as removed. Files and history can’t be erased.' };
   });
   app.get<{ Params: { id: string } }>('/api/exchange/files/:id', async (request) => {
     const ctx = await requireMember(request);
@@ -594,7 +594,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'exchange_mapping.view');
     const { data, fileName, fields } = await upload(request);
     const { mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(fields).mappingId);
-    if (mapping.direction !== 'import') throw badRequest('This column map is for sending records out. Choose one for bringing records in.');
+    if (mapping.direction !== 'import') throw badRequest('This column map is for exports. Choose an import column map.');
     const result = await dryRun(ctx, mapping, await readForMapping(data, fileName, mapping.options));
     return { ...result, rows: result.rows.slice(0, 200) };
   });
@@ -603,17 +603,17 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.import');
     const { data, fileName, fields } = await upload(request);
     const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(fields).mappingId);
-    if (mapping.direction !== 'import') throw badRequest('This column map is for sending records out. Choose one for bringing records in.');
+    if (mapping.direction !== 'import') throw badRequest('This column map is for exports. Choose an import column map.');
     assertCan(ctx, `${mapping.object}.create`);
     const kept = await keepFile(ctx.agency.id, data);
     const [same] = await query<{ id: string; number: string }>(`select id, number from o_exchange_file where agency_id = $1 and sha256 = $2 and mapping_id = $3 and direction = 'inbound' and deleted_at is null limit 1`, [ctx.agency.id, kept.sha256, record.id]);
-    if (same) return { duplicate: true, fileId: same.id, number: same.number, message: `This exact file was already brought in with this column map (${same.number}). Nothing was changed.` };
+    if (same) return { duplicate: true, fileId: same.id, number: same.number, message: `This file was already imported with this column map (${same.number}). Nothing was changed.` };
     const result = await runImport(ctx, mapping, await readForMapping(data, fileName, mapping.options));
     const file = await createRecord(ctx, 'exchange_file', {
       kind: 'CUSTOM', direction: 'inbound', status: 'applied', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: 'upload',
       row_count: result.created + result.failed + result.skipped, error_count: result.failed + result.skipped, warning_count: 0, counts: { created: result.created, failed: result.failed, skipped: result.skipped, object: mapping.object }, received_by: ctx.user.id, applied_by: ctx.user.id, applied_at: now().toISOString(), version: 1,
     }, { system: true });
-    await logEvent(ctx, file.id, 'applied', `Brought in ${fileName} with the column map “${String(record.name)}”: ${result.created} created, ${result.skipped} left out with problems, ${result.failed} could not be saved.`, { issues: result.issues.slice(0, 100) });
+    await logEvent(ctx, file.id, 'applied', `Imported ${fileName} with the column map “${String(record.name)}”: ${result.created} created, ${result.skipped} skipped for errors, ${result.failed} not saved.`, { issues: result.issues.slice(0, 100) });
     reply.code(201);
     return { duplicate: false, fileId: file.id, number: file.number, created: result.created, failed: result.failed, skipped: result.skipped, issues: result.issues.slice(0, 200) };
   });
@@ -621,7 +621,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
     const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(request.body).mappingId);
-    if (mapping.direction !== 'export') throw badRequest('This column map is for bringing records in. Choose one for sending records out.');
+    if (mapping.direction !== 'export') throw badRequest('This column map is for imports. Choose an export column map.');
     assertExport(ctx, mapping.object);
     const out = await runExport(ctx, mapping);
     const kept = await keepFile(ctx.agency.id, out.buffer);
@@ -630,7 +630,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       kind: 'CUSTOM', direction: 'outbound', status: 'generated', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: out.contentType, source: 'download',
       row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: now().toISOString(), version: 1,
     }, { system: true });
-    await logEvent(ctx, file.id, 'made', `Made ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
+    await logEvent(ctx, file.id, 'made', `Created ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: out.rows, object: mapping.object, summary: `Exported ${count(out.rows, 'record')} with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
     reply.code(201);
     return { fileId: file.id, number: file.number, fileName, rows: out.rows };

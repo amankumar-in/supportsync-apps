@@ -208,7 +208,7 @@ export function checkStructure(segments: Segment[]): string[] {
     if (segment.id === 'SE') {
       if (!open) { issues.push('A transaction trailer (SE) has no header.'); continue; }
       const counted = segment.index - open.index + 1;
-      if (Number(el(segment, 1)) !== counted) issues.push(`The transaction says it has ${el(segment, 1)} segments but ${counted} were received.`);
+      if (Number(el(segment, 1)) !== counted) issues.push(`The transaction reports ${el(segment, 1)} segments, but ${counted} were received.`);
       if (el(segment, 2) !== el(open, 2)) issues.push('The transaction control numbers do not match.');
       open = null;
     }

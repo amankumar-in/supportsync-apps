@@ -52,7 +52,7 @@ describe.skipIf(!url)('grievances and appeals', () => {
   it('keeps a complaint about privacy, and opens one privacy incident from it', async () => {
     const id = await create({ category: 'privacy' }); expect((await get('grievance', id)).handled_by).toBe('agency');
     const r = await steps(officer, 'grievance', id, 'privacy', { category: 'other', what_happened: 'A letter went to an old address.' }); expect(r.privacy_incident_id).toBeTruthy(); expect(await open(officer, id)).not.toContain('privacy');
-    await expect(steps(officer, 'grievance', id, 'handling', { handled_by: 'agency', reason: 'x' })).rejects.toThrow(/decides it already/);
+    await expect(steps(officer, 'grievance', id, 'handling', { handled_by: 'agency', reason: 'x' })).rejects.toThrow(/is already deciding it/);
     expect(await steps(officer, 'grievance', id, 'handling', { handled_by: 'plan', payer_id: payer, reason: 'The plan asked for it.' })).toMatchObject({ handled_by: 'plan', status: 'received' });
   });
 

@@ -38,7 +38,7 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
           {d.formsReview && <Alert type="warning" showIcon className="ss-gap-bottom" title="Check the plan’s forms again" description={d.formsReview} />}
           {cell.capped && <Alert type="info" showIcon className="ss-gap-bottom" title={cell.capped} />}
           <Steps size="small" className="ss-gap-bottom" current={cell.level} items={[{ title: 'By hand' }, ...cell.steps.map((s) => ({ title: s.name }))]} />
-          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`To reach ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
+          {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`Requirements for ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
           <Section title="What the plan confirmed">
             <DataTable<PlanTerm> size="small" pagination={false} rowKey="key" cards={['Answer', 'Locked until confirmed']} opens={{ run: (r) => { if (r.key in FACTS) { if (!frozen) setAsk({ kind: 'fact', key: r.key as FactKey }); } else if (side === 'client' && r.path) navigate(r.path); } }} dataSource={d.terms}
               columns={[

@@ -14,7 +14,7 @@ import { StatusDialog } from './ReferralActions';
 import { ReferralBoard, ReferralTable } from './ReferralViews';
 
 const VIEWS = ['open', 'overdue', 'stale', 'draft', 'board', 'closed'] as const; type View = (typeof VIEWS)[number]; type Path = 'own' | 'plan';
-const EMPTY: Record<View, string> = { open: 'No open referrals', overdue: 'No overdue follow-ups', stale: 'No referrals without news', draft: 'No drafts', board: '', closed: 'No closed referrals' };
+const EMPTY: Record<View, string> = { open: 'No open referrals', overdue: 'No overdue follow-ups', stale: 'No referrals awaiting updates', draft: 'No drafts', board: '', closed: 'No closed referrals' };
 export function ReferralsOutPage() {
   const { can, picklist } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const view = (VIEWS as readonly string[]).includes(params.get('tab') ?? '') ? params.get('tab') as View : 'open';
   // Links elsewhere start one for a member (?new=1&member=&episode=). Older links opened one here (?open=).

@@ -35,7 +35,7 @@ export function FundingHome() {
       <Loaded query={query} rows={8} title="Could not load the grants">{(d) => {
         if (tab === 'due') return (
           <DataTable opens={{ to: (r) => fundingPaths.grantTab(r.grant_id, 'deliverables') }} rowKey="id" dataSource={d.upcoming} pagination={false} cards={['Due', 'Grant']} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="Nothing is due" /> }} columns={[
-            { title: 'Deliverable', key: 't', render: (_, r) => <><b>{r.title}</b><span className="bl-under"><PickTag list="grant_duty_type" value={r.type} /></span></> }, { title: 'Grant', key: 'g', render: (_, r) => r.grant_name }, { title: 'Owner', key: 'o', render: (_, r) => r.assignee_name ?? 'Nobody' }, { title: 'Due', key: 'd', render: (_, r) => <DeadlineTag date={r.due_date} /> },
+            { title: 'Deliverable', key: 't', render: (_, r) => <><b>{r.title}</b><span className="bl-under"><PickTag list="grant_duty_type" value={r.type} /></span></> }, { title: 'Grant', key: 'g', render: (_, r) => r.grant_name }, { title: 'Owner', key: 'o', render: (_, r) => r.assignee_name ?? 'No one' }, { title: 'Due', key: 'd', render: (_, r) => <DeadlineTag date={r.due_date} /> },
           ]} />
         );
         const mine = d.grants.filter((g) => IN[tab]!.includes(g.status)); const funders = [...new Map(d.grants.filter((g) => g.funder_id).map((g) => [g.funder_id!, g.funder_name ?? 'Unknown funder'])).entries()]; const words = q.trim().toLowerCase();

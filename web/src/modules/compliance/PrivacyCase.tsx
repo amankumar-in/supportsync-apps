@@ -48,7 +48,7 @@ export function PrivacyFacts({ detail, def, step, toMembers }: { detail: CaseDet
     <>
       <NoticeLines detail={detail} step={step} toMembers={toMembers} />
       <FactSection title="Report" {...of} more={[(detail.plans?.length ?? 0) > 0 && ['Health plans involved', detail.plans!.join(', ')]]} fields={['occurred_on', 'discovered_at', 'attempts', 'attempts_until', 'phi_involved', 'part2', 'california', 'subject_user_id', 'vendor_id', 'vendor_discovered_on', 'data_owner_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'reported_at', 'what_happened', 'done_so_far', 'false_alarm_reason']} />
-      {seen.length > 0 && <Section title="What was detected"><CaseFacts {...of} fields={['rule_name']} /><ul className="cp-lines">{[...seen].reverse().slice(0, 10).map((s) => <li key={s.at}><div><b>{formatDateTime(s.at)}</b><small>{[...s.facts.map((f) => `${f.name}: ${f.value}`), s.ip && `Network address ${s.ip}`].filter(Boolean).join(', ')}</small></div></li>)}</ul></Section>}
+      {seen.length > 0 && <Section title="Finding"><CaseFacts {...of} fields={['rule_name']} /><ul className="cp-lines">{[...seen].reverse().slice(0, 10).map((s) => <li key={s.at}><div><b>{formatDateTime(s.at)}</b><small>{[...s.facts.map((f) => `${f.name}: ${f.value}`), s.ip && `Network address ${s.ip}`].filter(Boolean).join(', ')}</small></div></li>)}</ul></Section>}
       {r.stage !== 'reported' && (actions.length > 0 || r.containment || detail.manages) && r.category !== 'attempt_no_access' && (
         <Section title="Containment" extra={<div className="cp-extra">{containing}</div>}>
           <CaseFacts {...of} fields={['contained_on', 'containment']} />
@@ -72,7 +72,7 @@ export function EvidenceList({ detail, step }: { detail: CaseDetail; step: StepB
       <DataTable<Evidence> rowKey="id" dataSource={detail.evidence ?? []} opens={null} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No evidence kept yet' }} cards={['Period', 'Kept']} columns={[
         { title: 'Reason', dataIndex: 'why', render: (v: string) => <strong>{v}</strong> },
         { title: 'Period', render: (_, e) => (e.from_at && e.to_at ? `${formatDate(e.from_at)} to ${formatDate(new Date(Date.parse(e.to_at) - 1000).toISOString())}` : '') },
-        { title: 'Kept', render: (_, e) => <>{e.events} audit {e.events === 1 ? 'entry' : 'entries'}, {e.versions} {e.versions === 1 ? 'record' : 'records'}{e.cut && <> <Status tone="warn">Newest 5,000 only</Status></>}</> },
+        { title: 'Kept', render: (_, e) => <>{e.events} audit {e.events === 1 ? 'entry' : 'entries'}, {e.versions} {e.versions === 1 ? 'record' : 'records'}{e.cut && <> <Status tone="warn">Showing newest 5,000 only</Status></>}</> },
         { title: 'Taken', render: (_, e) => `${formatDateTime(e.taken_at)}, ${e.taken_by_name}` },
         { title: 'Fingerprint', render: (_, e) => <code className="cp-code">{e.sha256.slice(0, 16)}</code> },
         { title: '', width: 110, render: (_, e) => <Button size="small" onClick={() => get(e)}>Download</Button> },

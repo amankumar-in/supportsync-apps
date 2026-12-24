@@ -36,7 +36,7 @@ defineAction({
   input: z.object({ claim_id: z.uuid().describe('The claim.'), document_id: z.uuid().describe('The file, uploaded on the claim.'), kind: z.enum(Object.keys(ATTACHMENT_KINDS) as [Kind, ...Kind[]]).describe('What the file is.'), way: z.enum(Object.keys(ATTACHMENT_WAYS) as [Way, ...Way[]]).describe('How it reaches the payer.') }),
   run: async (ctx, i) => {
     const claim = await get(ctx, 'claim', i.claim_id); if (['voided', 'superseded'].includes(String(claim.status))) throw badRequest('This claim was replaced or voided. Add the file to the claim in force.');
-    if (claim.status === 'approved') throw conflict('This claim is approved. Return it to draft to add an attachment, so that the claim names it.');
+    if (claim.status === 'approved') throw conflict('This claim is approved. Return it to draft to add an attachment so the claim can reference it.');
     await onClaim(ctx, claim.id, i.document_id); const have = await attachmentsOf(ctx, claim.id); if (have.some((a) => a.document_id === i.document_id)) throw conflict('This file is already an attachment of the claim.'); if (have.length >= 10) throw badRequest('A claim holds at most 10 attachments.');
     const [{ last }] = await query<{ last: number }>(`select count(*)::int as last from billing_claim_attachment where agency_id = $1 and claim_id = $2`, [ctx.agency.id, claim.id]) as [{ last: number }];
     await query(`insert into billing_claim_attachment (agency_id, claim_id, document_id, control, kind, sent_by_way, created_by, by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.agency.id, claim.id, i.document_id, `${String(claim.number)}-A${last + 1}`, i.kind, i.way, ctx.user.id, ctx.user.name, now()]);
@@ -47,7 +47,7 @@ defineAction({
   name: 'remove_claim_attachment', title: 'Take an attachment off a claim', effect: 'change', permission: ['claim.edit'], description: 'Takes a file off the list for the payer. The file stays on the claim. Refused once it was sent.', input: z.object({ attachment_id: z.uuid().describe('The attachment.') }),
   run: async (ctx, i) => {
     const a = await one(ctx, i.attachment_id); if (a.sent_on) throw conflict('This attachment was sent to the payer.'); const claim = await get(ctx, 'claim', a.claim_id);
-    if (claim.snapshot && ((claim.snapshot as Row).attachments as Row[] | undefined)?.some((x) => x.control === a.control)) throw conflict('The claim names this attachment. Return it to draft first, or send the file.');
+    if (claim.snapshot && ((claim.snapshot as Row).attachments as Row[] | undefined)?.some((x) => x.control === a.control)) throw conflict('The claim references this attachment. Return the claim to draft first, or send the file.');
     await query(`update billing_claim_attachment set removed_at = $3, removed_by = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, a.id, now(), ctx.user.id]); return { attachments: await attachmentsOf(ctx, a.claim_id) };
   },
 });
@@ -56,7 +56,7 @@ defineAction({
   input: z.object({ attachment_id: z.uuid().describe('The attachment.'), on: z.iso.date('Enter a date.').describe('The day it was sent.'), reference: z.string().trim().max(200).nullish().describe('Fax confirmation, tracking or receipt number.'), proof_document_id: z.uuid().nullish().describe('Proof, uploaded on the claim.') }),
   run: async (ctx, i) => {
     const a = await one(ctx, i.attachment_id); if (a.sent_on) throw conflict('This attachment is already recorded as sent.'); if (i.on > today(ctx)) throw fieldError('on', 'The date cannot be in the future.');
-    if (!i.reference && !i.proof_document_id) throw fieldError('reference', 'Proof is required: a number from the payer or the carrier, or a file.'); if (i.proof_document_id) await onClaim(ctx, a.claim_id, i.proof_document_id);
+    if (!i.reference && !i.proof_document_id) throw fieldError('reference', 'Proof is required: a confirmation number from the payer or carrier, or a file.'); if (i.proof_document_id) await onClaim(ctx, a.claim_id, i.proof_document_id);
     await query(`update billing_claim_attachment set sent_on = $3, sent_by = $4, reference = $5, proof_document_id = $6 where agency_id = $1 and id = $2`, [ctx.agency.id, a.id, i.on, ctx.user.id, i.reference || null, i.proof_document_id ?? null]);
     await logBilling(ctx, `Attachment ${a.control} sent to the payer`, 'claim', a.claim_id); return { attachments: await attachmentsOf(ctx, a.claim_id) };
   },

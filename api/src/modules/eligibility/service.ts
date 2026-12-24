@@ -203,7 +203,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   }
   const payerId = str(coverage?.payer_id) || str(input.payerId);
   if (!payerId && forLead) throw badRequest('Choose a payer.');
-  if (!payerId) throw badRequest('Add this member’s coverage (the payer and their member ID) before checking eligibility.');
+  if (!payerId) throw badRequest('Add the member’s coverage (payer and member ID) before checking eligibility.');
   if (!isUuid(payerId)) throw badRequest('Choose a payer.');
   const payer = await rawRecord('o_payer', ctx.agency.id, payerId);
   if (!payer) throw notFound('Payer');
@@ -211,7 +211,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   // What this payer accepts, from its own guide, checked before it is asked.
   const last = input.serviceDateTo ? dateOnly(input.serviceDateTo) : null; if (last && (!isRealDate(last) || last < serviceDate)) throw badRequest('The last date cannot be before the first.');
   const back = payer.eligibility_days_back === null || payer.eligibility_days_back === undefined ? null : Number(payer.eligibility_days_back); const ahead = payer.eligibility_days_ahead === null || payer.eligibility_days_ahead === undefined ? null : Number(payer.eligibility_days_ahead); const payerLabel = str(payer.short_name) || str(payer.name);
-  if (back !== null && serviceDate < addDays(settings.today, -back)) throw badRequest(`${payerLabel} answers only about the last ${count(back, 'day')}.`); if (ahead !== null && (last ?? serviceDate) > addDays(settings.today, ahead)) throw badRequest(ahead === 0 ? `${payerLabel} does not answer about future dates.` : `${payerLabel} answers only about the next ${count(ahead, 'day')}.`);
+  if (back !== null && serviceDate < addDays(settings.today, -back)) throw badRequest(`${payerLabel} can check eligibility only for the past ${count(back, 'day')}.`); if (ahead !== null && (last ?? serviceDate) > addDays(settings.today, ahead)) throw badRequest(ahead === 0 ? `${payerLabel} can’t check eligibility for future dates.` : `${payerLabel} can check eligibility only for the next ${count(ahead, 'day')}.`);
   const transport = transportFor(payer, settings);
   const payerType = str(payer.type);
   const medicare = payerType.startsWith('medicare');
@@ -342,16 +342,16 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const payerName = str(payer.short_name) || str(payer.name);
 
   if (transport === 'manual') {
-    throw new HttpError(409, 'manual_check', `${payerName} is checked by hand. Look the member up on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record what it shows.`);
+    throw new HttpError(409, 'manual_check', `${payerName} has no electronic check. Check eligibility on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record the result.`);
   }
   // A real agency asks a payer electronically only over a route that was approved with its evidence (ELIG-020, ELIG-021).
   if (transport !== 'simulator' && !settings.simulatorAllowed) {
     const { approvedRoute } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
-    if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No approved electronic eligibility route is on file for ${payerName}. Complete it under Billing setup, Routes. Until then, look the member up with the payer and record what it shows.`);
+    if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`);
   }
   if (transport !== 'simulator') { const gate = await sendGate(ctx.agency, { what: 'eligibility', payerId: String(payer.id) }); if (gate.go !== 'real') throw new HttpError(409, 'manual_check', gate.message ?? 'Nothing was sent.'); }
   if (transport !== 'simulator') await beforeLeaving(ctx.agency.id, 'eligibility', transport === 'stedi' ? { service: 'clearinghouse', provider: 'stedi' } : undefined);
-  if (transport !== 'simulator' && !(await served(ctx.agency.id, String(member.id)))) throw badRequest('This person has no referral, case, appointment or service at the agency. A payer is asked only about people the agency serves.');
+  if (transport !== 'simulator' && !(await served(ctx.agency.id, String(member.id)))) throw badRequest('Eligibility can be checked only for people with a referral, case, appointment, or service at your agency.');
   const practice = prepared.request.usage === 'T' && transport !== 'simulator';
   const startedAt = now();
   const problems = validate270({ ...prepared.request, controlNumber: 1, referenceId: 'CHECK', at: startedAt });
@@ -412,8 +412,8 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
     if (parsed.kind !== '271') {
-      const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer’s system rejected the request as badly formed.' : `${parsed.statusLabel}: ${parsed.note}.`;
-      const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer’s system did not accept the request, so it did not look the member up.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
+      const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer rejected the request as invalid.' : `${parsed.statusLabel}: ${parsed.note}.`;
+      const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer rejected the request and didn’t search for the member.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
 
@@ -423,7 +423,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     const differences = identityDifferences(member, coverage, prepared.subscriberId, parsed);
     const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
     if (!belongsTo(built.traceNumber, traces, differences)) {
-      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
+      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
     const previous = input.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
@@ -469,14 +469,14 @@ export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string
 /** Failures in a row, whoever asked: from the payer's own limit on an administrator hears of it (ELIG-033). */
 async function countFailures(ctx: Ctx, payer: Row, payerName: string): Promise<void> {
   const limit = Number(payer.eligibility_alert_after) || 5; const rows = await query<{ status: string }>(`select status from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and method not like 'manual%' and status <> 'pending' order by run_at desc nulls last limit $3`, [ctx.agency.id, payer.id, limit - 1]);
-  if (rows.length === limit - 1 && rows.every((r) => ['payer_unavailable', 'error'].includes(r.status))) await connectionProblem(ctx, String(payer.id), payerName, `${count(limit, 'check')} in a row had no answer.`);
+  if (rows.length === limit - 1 && rows.every((r) => ['payer_unavailable', 'error'].includes(r.status))) await connectionProblem(ctx, String(payer.id), payerName, `${count(limit, 'check')} consecutive checks got no response.`);
 }
 /** The connection is broken, not the member's coverage: an administrator hears of it once, until a payer answers again. */
 async function connectionProblem(ctx: Ctx, payerId: string, payerName: string, why: string): Promise<void> {
   try {
     const { createTask } = await import('../clinical/common.js'); const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
     if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
-  } catch (error) { console.error('The connection problem could not be reported', (error as Error).message); }
+  } catch (error) { console.error('Couldn’t send the alert about the connection problem', (error as Error).message); }
 }
 
 /** Staff looked the member up on the payer's portal (or by phone) and record what they saw. */
@@ -499,12 +499,12 @@ export interface ManualInput {
 export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<RunResult> {
   const prepared = await prepare(ctx, { memberId: input.memberId, coverageId: input.coverageId, payerId: input.payerId, serviceDate: input.serviceDate });
   const { member, coverage, payer } = prepared;
-  if (!input.evidenceNote?.trim()) throw badRequest('Describe what you looked at and what it showed.');
+  if (!input.evidenceNote?.trim()) throw badRequest('What you checked and the result are required.');
   if (input.coverageStart && input.coverageEnd && input.coverageEnd < input.coverageStart) throw badRequest('Coverage cannot end before it starts.');
   const checkedOn = input.checkedOn ?? todayIn(ctx.agency.timezone); if (!isRealDate(checkedOn)) throw badRequest('Enter a valid date checked.'); if (checkedOn > todayIn(ctx.agency.timezone)) throw badRequest('The date checked cannot be in the future.');
   if (input.evidenceDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.evidenceDocumentId, { viaRecord: true }); if (!(await query(`select 1 from doc_link where document_id = $1 and object = 'member' and record_id = $2`, [input.evidenceDocumentId, member.id])).length) throw badRequest('Upload the file on this member.'); }
   const wrong = input.correctsId ? await getRecord(ctx, 'eligibility_check', input.correctsId, { audit: false }) : null;
-  if (wrong) { if (wrong.member_id !== member.id || wrong.payer_id !== payer.id) throw badRequest('A correction is for the same member and payer.'); if (!str(wrong.method).startsWith('manual')) throw badRequest('Only a check recorded by hand can be corrected. Run the check again instead.'); if (wrong.replaced_by_id) throw badRequest('This check was already corrected.'); if (!input.correctionReason?.trim()) throw badRequest('Reason for the correction is required.'); }
+  if (wrong) { if (wrong.member_id !== member.id || wrong.payer_id !== payer.id) throw badRequest('A correction must be for the same member and payer.'); if (!str(wrong.method).startsWith('manual')) throw badRequest('Only a check recorded manually can be corrected. Run the check again instead.'); if (wrong.replaced_by_id) throw badRequest('This check was already corrected.'); if (!input.correctionReason?.trim()) throw badRequest('Reason for the correction is required.'); }
   const active = input.result === 'active';
   const summaryLike: ComparableResult = {
     status: input.result, planName: str(input.planName), coverageEnd: input.coverageEnd ?? null, aidCode: str(input.aidCode).toUpperCase(), shareOfCost: input.shareOfCost ?? null,
@@ -512,7 +512,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
     otherPayers: str(input.otherCoverage) ? str(input.otherCoverage).split(/[;\n]+/).map((name) => ({ name: name.trim(), id: '', rank: '', insuranceType: '', policyNumber: '', groupNumber: '', from: null, to: null, notes: [] })).filter((p) => p.name) : [],
     medicare: input.medicare ? { partA: true, partB: true, partAStart: null, partBStart: null, advantagePlan: '' } : null,
   };
-  const headline = active ? `Coverage is active${summaryLike.planName ? ` with ${summaryLike.planName}` : ''} (checked by hand).` : input.result === 'inactive' ? 'Coverage is not active on this date (checked by hand).' : 'The member was not found (checked by hand).';
+  const headline = active ? `Coverage is active${summaryLike.planName ? ` with ${summaryLike.planName}` : ''} (checked manually).` : input.result === 'inactive' ? 'Coverage isn’t active on this date (checked manually).' : 'Member not found (checked manually).';
   let check = await createRecord(ctx, 'eligibility_check', {
     member_id: member.id, payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: prepared.serviceDate, service_type: '30', status: input.result, active: active ? true : input.result === 'inactive' ? false : null,
     method: `manual_${input.source ?? 'portal'}`, run_by: ctx.user.id, run_at: checkedOn === todayIn(ctx.agency.timezone) ? now().toISOString() : `${checkedOn}T20:00:00.000Z`, evidence_document_id: input.evidenceDocumentId ?? null, corrects_id: wrong?.id ?? null, correction_reason: wrong ? input.correctionReason!.trim() : null, headline, plan_name: summaryLike.planName || null, managed_care_plan: summaryLike.managedCarePlan || null,
@@ -575,7 +575,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     if (!ids.length) throw badRequest('Choose at least one member.');
   } else if (input.kind === 'appointments') {
     const source = appointmentSource();
-    if (!source) throw badRequest('Appointments are not set up yet, so there is nothing to check against. Choose members instead.');
+    if (!source) throw badRequest('Appointment scheduling isn’t set up. Select members instead.');
     const days = Math.min(Math.max(1, Math.floor(input.days ?? 1)), 60);
     const rows = await query<{ member_id: string }>(
       `select distinct member_id from ${source.table} where agency_id = $1 and deleted_at is null and member_id is not null and start_at >= $2 and start_at < $3 ${source.statusField ? `and coalesce(status, '') not in ('cancelled', 'canceled', 'no_show')` : ''}`,
@@ -596,7 +596,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     ids = rows.map((r) => r.id);
     criteria = { ...criteria, ...(days !== null ? { days } : { month: input.month ?? today.slice(0, 7) }) };
   }
-  if (ids.length > MAX_BATCH) throw badRequest(`That is ${count(ids.length, 'member')}. A batch can check up to ${MAX_BATCH} at a time; narrow it by payer.`);
+  if (ids.length > MAX_BATCH) throw badRequest(`${count(ids.length, 'member')} members selected. A batch can include up to ${MAX_BATCH}; filter by payer.`);
   if (!ids.length) return { ids, criteria };
   const rows = await query<{ id: string; name: string }>(
     `select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) order by last_name, first_name`,
@@ -623,7 +623,7 @@ async function uncovered(ctx: Ctx, ids: string[]): Promise<Array<{ id: string; n
 async function tellAboutRun(ctx: Ctx, batch: Row, items: BatchItem[]): Promise<void> {
   const open = items.filter((i) => i.state === 'failed').length; if (!open || !(batch.criteria as Row | null)?.automatic) return;
   const { notifyUsers } = await import('../scheduling/notify.js'); const who = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'billing_specialist', 'billing_manager')`, [ctx.agency.id]);
-  await notifyUsers(ctx.agency.id, who.map((x) => x.user_id), { kind: 'eligibility', event: 'eligibility.change', title: `Eligibility run ${str(batch.number)}: ${count(open, 'member')} without an answer`, body: 'Open it to run them again.', link: `/eligibility?tab=batches&batch=${str(batch.id)}` });
+  await notifyUsers(ctx.agency.id, who.map((x) => x.user_id), { kind: 'eligibility', event: 'eligibility.change', title: `Eligibility run ${str(batch.number)}: ${count(open, 'member')} without an answer`, body: 'Open it to retry.', link: `/eligibility?tab=batches&batch=${str(batch.id)}` });
 }
 /** Whether a payer may be asked at this hour. */
 const askable = (s: EligibilitySettings, zone: string, at: Date): boolean => { if (s.askFrom === null && s.askTo === null) return true; const h = hourIn(zone, at); const from = s.askFrom ?? 0; const to = s.askTo ?? 24; return from < to ? h >= from && h < to : h >= from || h < to; };
@@ -634,7 +634,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput, options: { system
   if (!isRealDate(serviceDate)) throw badRequest('Enter a valid date of service.');
   if (input.payerId && !isUuid(input.payerId)) throw badRequest('Choose a payer.');
   const { ids, criteria } = await chooseMembers(ctx, input, settings, Boolean(options.system));
-  if (!ids.length) throw badRequest(input.kind === 'unverified' ? 'Everyone has been checked recently. There is nothing to run.' : input.kind === 'appointments' ? 'No members have appointments in that period.' : 'No members to check.');
+  if (!ids.length) throw badRequest(input.kind === 'unverified' ? 'All members were checked recently.' : input.kind === 'appointments' ? 'No members have appointments in that period.' : 'No members to check.');
   const names = (criteria.names ?? {}) as Record<string, string>;
   delete criteria.names;
   const items: BatchItem[] = ids.map((id) => ({ member_id: id, member_name: names[id] ?? '', state: 'queued', check_id: null, result: null, result_label: null, message: null, changed: false }));
@@ -692,7 +692,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
           const manual = error instanceof HttpError && error.code === 'manual_check';
           const expected = error instanceof HttpError && error.statusCode < 500;
           next.state = expected ? 'skipped' : 'failed';
-          next.message = expected ? (manual ? 'This payer is checked by hand.' : (error as Error).message) : 'Something went wrong while checking this member.';
+          next.message = expected ? (manual ? 'No electronic check for this payer.' : (error as Error).message) : 'Couldn’t check this member.';
           if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, (error as Error).message); }
         }
         items[index] = next;
@@ -729,7 +729,7 @@ export async function retryBatch(ctx: Ctx, batchId: string, deps: ServiceDeps = 
   if (['queued', 'running'].includes(str(batch.status))) throw badRequest('This batch is still running.');
   const items = ((batch.items ?? []) as BatchItem[]).map((i) => (i.state === 'failed' ? { ...i, state: 'queued' as const, message: null } : i));
   const again = items.filter((i) => i.state === 'queued').length;
-  if (!again) throw badRequest('There is nothing to try again in this batch.');
+  if (!again) throw badRequest('No failed checks to retry in this batch.');
   // A new key per retry, so the earlier failed check is not handed back as a duplicate.
   const saved = await updateRecord(ctx, 'eligibility_batch', batchId, { status: 'running', items, done: items.length - again, failed_count: 0, finished_at: null }, { system: true });
   await query(`update o_eligibility_check set idempotency_key = idempotency_key || ':retried:' || $3 where agency_id = $1 and batch_id = $2 and status not in ('active', 'inactive', 'not_found')`, [ctx.agency.id, batchId, String(now().getTime())]);

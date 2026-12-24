@@ -45,7 +45,7 @@ defineObject({
   nameTemplate: '{service}',
   fields: [
     pick('service', 'Service', 'plan_service', { required: true }), ref('payer_id', 'Health plan or payer', 'payer', { required: true }), multi('counties', 'Counties', 'county_ca', { help: 'Leave empty when the contract names no county.' }), ref('site_id', 'Site', 'site'), pick('product', 'Product line', 'payer_type'),
-    pick('mode', 'How the service is given', 'service_mode', { required: true, default: 'referral_only' }), ref('contract_id', 'Contract', 'payer_contract'), text('contract_evidence', 'Contract evidence', { maxLength: 200, help: 'Document, section or amendment that names this service.' }), text('approval_reference', 'Plan approval reference', { maxLength: 120 }), text('subcontractor', 'Subcontractor', { maxLength: 160 }),
+    pick('mode', 'Service delivery method', 'service_mode', { required: true, default: 'referral_only' }), ref('contract_id', 'Contract', 'payer_contract'), text('contract_evidence', 'Contract evidence', { maxLength: 200, help: 'Document, section or amendment that names this service.' }), text('approval_reference', 'Plan approval reference', { maxLength: 120 }), text('subcontractor', 'Subcontractor', { maxLength: 160 }),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'),
     pick('election', 'Plan offers this service', 'yes_no_unknown', { default: 'unknown', help: 'Whether the plan elected the benefit at all. It is not the agency’s contract.' }), pick('offer', 'In the plan’s list', 'plan_offer'), text('offer_text', 'As printed', { maxLength: 120 }), text('offer_source', 'List', { maxLength: 240 }), date('offer_date', 'Date of the list'), area('notes', 'Notes'),
     // What the plan's own guide says about limits and attachments. Shown to staff as not confirmed, never enforced (PROG-140).
@@ -83,7 +83,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { required: true }), pick('service', 'Service', 'plan_service', { readOnly: true }), pick('outcome', 'Outcome', 'delivery_outcome', { required: true, default: 'delivered' }),
     date('delivered_on', 'First day', { required: true, default: '$today' }), date('delivered_to', 'Last day'), num('quantity', 'Quantity', { min: 0 }), pick('unit', 'Unit', 'delivery_unit'), money('cost', 'Cost', { min: 0 }), user('staff_id', 'Staff', { default: '$me' }),
-    area('evidence', 'Evidence'), ref('document_id', 'Evidence document', 'document'), ref('note_id', 'Note', 'note'), text('address', 'Address of the service', { maxLength: 240 }), json('household_ids', 'Household members', { listOf: 'member' }), text('reason', 'Reason', { maxLength: 300 }), bool('need_open', 'Need still open', { readOnly: true }),
+    area('evidence', 'Evidence'), ref('document_id', 'Evidence document', 'document'), ref('note_id', 'Note', 'note'), text('address', 'Address of the service', { maxLength: 240 }), json('household_ids', 'Household members', { listOf: 'member' }), text('reason', 'Reason', { maxLength: 300 }), bool('need_open', 'Need still unmet', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Delivery', columns: 2, fields: ['member_id', 'episode_id', 'service', 'outcome', 'delivered_on', 'delivered_to', 'quantity', 'unit', 'cost', 'staff_id', 'address', 'household_ids', 'evidence', 'document_id', 'note_id', 'reason', 'need_open'] }],
   listColumns: ['number', 'member_id', 'service', 'delivered_on', 'quantity', 'unit', 'outcome', 'staff_id'],

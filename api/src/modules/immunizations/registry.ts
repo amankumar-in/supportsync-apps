@@ -87,7 +87,7 @@ export const soapOf = (message: string, who: { username: string; password: strin
 export function soapAnswer(text: string): { message: string | null; fault: string | null } {
   const plain = (v: string) => v.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/&#(?:13|x0?d);/gi, '\r').replace(/&#(?:10|x0?a);/gi, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
   const got = /<(?:\w+:)?return[^>]*>([\s\S]*?)<\/(?:\w+:)?return>/.exec(text); if (got) return { message: plain(got[1]!), fault: null };
-  const why = /<(?:\w+:)?(?:Text|Reason|faultstring)[^>]*>([^<]+)</.exec(text); return { message: null, fault: why ? plain(why[1]!) : 'The registry did not answer in the expected way.' };
+  const why = /<(?:\w+:)?(?:Text|Reason|faultstring)[^>]*>([^<]+)</.exec(text); return { message: null, fault: why ? plain(why[1]!) : 'The registry returned an unexpected response.' };
 }
 type Post = (url: string, body: string) => Promise<{ status: number; text: string }>;
 const post: Post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' }, body, signal: AbortSignal.timeout(60_000) }); return { status: r.status, text: await r.text() }; };
@@ -107,7 +107,7 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
     const [memberId, org] = key.split('|') as [string, string]; const ids = reports.map((r) => r.immunization_id); const controlId = `SS${randomBytes(8).toString('hex').toUpperCase()}`.slice(0, 20); const body = await messageFor(ctx.agency, memberId, org, reports, controlId);
     let answer: string | null = null; let problem: string | null = null;
     try { await beforeLeaving(ctx.agency.id, 'registry'); const r = await via(s.endpoint!, soapOf(body, who, s.facility!)); const a = soapAnswer(r.text); answer = a.message; problem = a.fault; } catch (e) { problem = `The registry could not be reached (${(e as Error).message}).`; }
-    const ack = answer ? readAck(answer) : null; if (ack && ack.controlId && ack.controlId !== controlId) problem = 'The answer belongs to another message.';
+    const ack = answer ? readAck(answer) : null; if (ack && ack.controlId && ack.controlId !== controlId) problem = 'The registry’s response is for a different message.';
     const [saved] = await query<{ id: string }>(`insert into immunization_message (agency_id, member_id, control_id, body, answer, code, problem, sent_by, sent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, memberId, controlId, body, answer, ack?.code ?? null, problem, ctx.user.id.startsWith('system') ? null : ctx.user.id, now()]);
     if (problem || !ack) { await query(`update immunization_report set state = 'ready', messages = $2, message_id = $3 where immunization_id = any($1::uuid[]) and state = 'sending'`, [ids, JSON.stringify([{ level: 'warning', about: 'settings', message: problem }]), saved!.id]); out.failed += ids.length; continue; }
     for (const [i, r] of reports.entries()) {
@@ -116,7 +116,7 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
       await query(`update immunization_report set state = case when state = 'sending' then $2 else state end, known = known or $3, messages = $4, sent_at = $5, message_id = $6 where immunization_id = $1`, [r.immunization_id, o.outcome, o.outcome !== 'rejected', JSON.stringify(list), now(), saved!.id]);
     }
     // Providers must report vaccines to the registry (Health and Safety Code 120440(c)). A report required by law is on the accounting a member asks for.
-    if (ids.length > 0) await writeDisclosure(ctx, { memberId, recipientName: 'California Immunization Registry (CAIR2)', recipientState: 'CA', purpose: 'legal', purposeDetail: 'Immunization registry report', categories: ['general_medical'], description: `${count(ids.length, 'vaccine')} given: name, dates, lot and who gave ${ids.length === 1 ? 'it' : 'them'}`, route: 'other', documentRef: controlId, legalBasis: 'required_by_law', basisDetail: 'Required by law: Health and Safety Code 120440(c)', by: ctx.user.id.startsWith('system') ? null : ctx.user.id });
+    if (ids.length > 0) await writeDisclosure(ctx, { memberId, recipientName: 'California Immunization Registry (CAIR2)', recipientState: 'CA', purpose: 'legal', purposeDetail: 'Immunization registry report', categories: ['general_medical'], description: `${count(ids.length, 'vaccine')} given: name, dates, lot, and who administered ${ids.length === 1 ? 'it' : 'them'}`, route: 'other', documentRef: controlId, legalBasis: 'required_by_law', basisDetail: 'Required by law: Health and Safety Code 120440(c)', by: ctx.user.id.startsWith('system') ? null : ctx.user.id });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id.startsWith('system') ? null : ctx.user.id, userName: ctx.user.name, action: 'disclosure', object: 'member', recordId: memberId, summary: `Reported ${ids.length} ${ids.length === 1 ? 'vaccine' : 'vaccines'} to the immunization registry`, ip: ctx.ip });
   }
   return out;
@@ -126,7 +126,7 @@ export async function testRegistry(ctx: Ctx, via: Post = post): Promise<{ ok: bo
   const s = registrySettings(ctx.agency); if (!s.endpoint) return { ok: false, message: 'The web service address is missing.' }; const word = randomBytes(6).toString('hex');
   try {
     await beforeLeaving(ctx.agency.id, 'registry'); const r = await via(s.endpoint, `<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:urn="urn:cdc:iisb:2011"><soap:Header/><soap:Body><urn:connectivityTest><urn:echoBack>${word}</urn:echoBack></urn:connectivityTest></soap:Body></soap:Envelope>`);
-    const a = soapAnswer(r.text); return a.message?.includes(word) ? { ok: true, message: 'The registry answered.' } : { ok: false, message: a.fault ?? 'The registry did not answer in the expected way.' };
+    const a = soapAnswer(r.text); return a.message?.includes(word) ? { ok: true, message: 'The registry answered.' } : { ok: false, message: a.fault ?? 'The registry returned an unexpected response.' };
   } catch (e) { return { ok: false, message: e instanceof HttpError ? e.message : 'The registry could not be reached.' }; }
 }
 let timer: NodeJS.Timeout | null = null;

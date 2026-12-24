@@ -75,11 +75,11 @@ list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or Afr
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
 list('housing_status', 'Housing status', ['Housed', 'At risk of losing housing', 'Staying with others', 'Shelter', 'Unsheltered', 'Vehicle', 'Institution', 'Unknown']);
 list('phone_type', 'Phone type', [c('mobile', 'Mobile'), c('home', 'Home'), c('work', 'Work'), c('shelter', 'Shelter or program'), c('other', 'Other')]);
-list('identity_check_method', 'How identity was checked', [c('photo_id', 'Saw photo ID'), c('known_to_staff', 'Known to staff'), c('agency_records', 'Answers matched our records'), c('other', 'Another way'), c('member_sent_it', 'The member sent it, signed in')]);
+list('identity_check_method', 'Identity verification method', [c('photo_id', 'Saw photo ID'), c('known_to_staff', 'Known to staff'), c('agency_records', 'Answers matched our records'), c('other', 'Other'), c('member_sent_it', 'The member sent it, signed in')]);
 // California Family Code, the sections under which a minor consents to care alone (read 24 December 2026).
 list('minor_consent_law', 'Minor consent law', [c('fc6924', 'Outpatient mental health (Family Code 6924, 12 and older)'), c('fc6925', 'Pregnancy (Family Code 6925)'), c('fc6926', 'Infectious and sexually transmitted disease (Family Code 6926, 12 and older)'), c('fc6927', 'Rape (Family Code 6927, 12 and older)'), c('fc6928', 'Sexual assault (Family Code 6928)'), c('fc6929', 'Drug and alcohol treatment (Family Code 6929, 12 and older)'), c('fc6930', 'Intimate partner violence (Family Code 6930, 12 and older)')]);
 list('member_inactive_reason', 'Reason a member is inactive', [c('moved', 'Moved out of the area'), c('closed', 'Services ended'), c('unreachable', 'Unable to reach'), c('request', 'Asked to stop'), c('duplicate', 'Entered by mistake'), c('other', 'Other')]);
-list('death_source', 'How a death was learned', [c('family', 'Family or helper'), c('hospital', 'Hospital or provider'), c('plan', 'Health plan'), c('public_record', 'Public record'), c('other', 'Other')]);
+list('death_source', 'Source of death report', [c('family', 'Family or helper'), c('hospital', 'Hospital or provider'), c('plan', 'Health plan'), c('public_record', 'Public record'), c('other', 'Other')]);
 list('member_status', 'Member status', [c('prospect', 'Prospect', 'default'), c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default'), c('deceased', 'Deceased', 'default')]);
 list('safety_flag', 'Safety flags', ['Confidential address', 'Do not leave voicemail', 'Do not send mail', 'Domestic violence concern', 'Visit in pairs', 'Interpreter needed', 'Hearing or vision support', 'No fixed address']);
 list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spouse or partner', 'Child', 'Sibling', 'Other relative', 'Friend', 'Conservator', 'Authorized representative', 'Foster parent', 'Social worker', 'Other']);
@@ -87,7 +87,7 @@ list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spo
 // ----- Referrals, episodes, outreach -----
 list('referral_direction', 'Direction', [c('in', 'Received'), c('out', 'Sent')], true);
 list('referral_origin', 'Origin', ['Plan assignment file', 'Plan portal', 'Hospital', 'Provider', 'Community partner', 'County', 'Self or family', 'Staff identified', 'Other']);
-list('referral_arrival', 'How the referral arrived', ['Paper', 'Phone', 'Fax', 'In person', 'Email', 'Web form', 'Electronic file']);
+list('referral_arrival', 'Received via', ['Paper', 'Phone', 'Fax', 'In person', 'Email', 'Web form', 'Electronic file']);
 list('referral_urgency', 'Type', [c('routine', 'Routine'), c('expedited', 'Expedited', 'red')], true);
 list('decision_outcome', 'Intake decision', [c('declined', 'Declined by the agency'), c('referred_elsewhere', 'Referred elsewhere'), c('unable_to_contact', 'Unable to contact')], true);
 list('referral_status', 'Referral status', [c('new', 'New', 'blue'), c('in_review', 'In review', 'gold'), c('waiting', 'Pending information', 'orange'), c('waitlisted', 'On the waitlist', 'purple'), c('converted', 'Accepted', 'green', true), c('declined', 'Not taken on', 'default', true), c('duplicate', 'Duplicate', 'default', true)]);
@@ -100,8 +100,8 @@ list('ecm_population', 'ECM population of focus', [
   c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
 ], true);
 list('registry_sharing', 'Immunization registry sharing', [c('share', 'Shared with other clinicians'), c('lock', 'Locked')], true);
-list('member_group_of', 'Group of', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
-list('member_group_kind', 'Group type', [c('picked', 'Picked by hand'), c('rules', 'Rules')], true);
+list('member_group_of', 'Group type', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
+list('member_group_kind', 'Group type', [c('picked', 'Selected manually'), c('rules', 'Rules')], true);
 list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('referral_type', 'Referral type', [c('community', 'Community referral'), c('plan', 'Identified by the plan')], true);
@@ -115,7 +115,7 @@ list('school_status', 'School status', [c('full_time', 'Full time'), c('part_tim
 list('engagement_status', 'Engagement status', [c('pending', 'Pending outreach'), c('outreach_initiated', 'Currently in outreach'), c('accepted', 'Enrolled'), c('declined', 'Declined'), c('excluded', 'Excluded'), c('loop_closed', 'Referral loop closed')], true);
 list('outreach_method', 'Outreach method', [c('in_person', 'In person'), c('phone', 'Phone call'), c('text', 'Text message'), c('email', 'Email'), c('mail', 'Mail'), c('video', 'Video'), c('street', 'Street outreach'), c('collateral', 'Through a provider or family'), c('mass', 'Mass communication (not billable)')]);
 // How a contact through a provider or family took place: it decides whether the state counts it as In-Person or Telephonic/electronic (MEMB-182).
-list('contact_took_place', 'How a contact took place', [c('in_person', 'In person'), c('phone', 'By phone'), c('electronic', 'Electronic (video, text or email)')], true);
+list('contact_took_place', 'Contact method', [c('in_person', 'In person'), c('phone', 'By phone'), c('electronic', 'Electronic (video, text or email)')], true);
 list('outreach_outcome', 'Outreach outcome', [c('reached', 'Reached', 'green'), c('reached_helper', 'Reached helper or family', 'cyan'), c('left_message', 'Left message', 'gold'), c('no_answer', 'No answer', 'default'), c('wrong_number', 'Wrong or disconnected number', 'red'), c('not_home', 'Not at location', 'default'), c('declined', 'Declined services', 'red'), c('do_not_call', 'Asked not to be called', 'red'), c('booked', 'Appointment booked', 'green'), c('refused_contact', 'Refused contact', 'red'), c('other', 'Other', 'default'), c('deceased', 'Member deceased', 'default')]);
 list('emancipated_basis', 'Emancipation basis', [c('marriage', 'Married, also if the marriage has ended'), c('active_duty', 'Active military duty'), c('court', 'Declared emancipated by a court')], true);
 list('declined_by', 'Who decided', [c('member', 'The member'), c('representative', 'An authorized representative')], true);
@@ -195,7 +195,7 @@ list('program_rule_key', 'Rule', RULES.map((r) => c(r.key, r.label)), true);
 list('rule_status', 'Status', [c('not_confirmed', 'Not confirmed', 'orange'), c('confirmed', 'Confirmed', 'green')], true);
 // The services a health plan or county may contract the agency for. The 14 pre-approved Community Supports, Transitional Rent and the preventive benefits (DHCS Community Supports Policy Guide; provider manual).
 list('plan_service', 'Service', PLAN_SERVICES.map((x) => c(x.key, x.label)), true);
-list('service_mode', 'How the service is given', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
+list('service_mode', 'Service delivery method', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
 list('plan_offer', 'In the plan’s list', [c('offered', 'Offered', 'green'), c('from_date', 'Offered from a later date', 'gold'), c('blank', 'Left blank', 'default')], true);
 list('participation_status', 'Participation', [c('pending', 'Application pending', 'gold'), c('waitlisted', 'Waitlisted', 'orange'), c('active', 'Active', 'green'), c('suspended', 'Suspended', 'red'), c('expired', 'Expired', 'default')], true);
 list('delivery_outcome', 'Outcome', [c('delivered', 'Delivered', 'green'), c('partial', 'Partly delivered', 'gold'), c('cancelled', 'Canceled', 'default'), c('refused', 'Refused by the member', 'orange')], true);

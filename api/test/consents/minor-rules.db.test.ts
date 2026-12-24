@@ -18,9 +18,9 @@ describe('the age rules', () => {
   it('lets a court-named person sign for a child under a safety hold only when recorded as outside it', () => {
     const today = '2026-12-23'; const authority = authorityFor({ date_of_birth: '2018-01-01', safety_hold: true }, today);
     const court: HelperFacts = { may_sign: true, authority_basis: 'Court-appointed guardian', authority_verified_on: today, valid_until: null, revoked_on: null };
-    expect(helperProblem(court, today, authority)).toMatch(/safety hold/);
+    expect(helperProblem(court, today, authority)).toMatch(/Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign/);
     expect(helperProblem({ ...court, outside_safety_hold: true }, today, authority)).toBeNull();
-    expect(helperProblem({ ...court, authority_basis: 'Parent of a minor', outside_safety_hold: true }, today, authority)).toMatch(/safety hold/);
+    expect(helperProblem({ ...court, authority_basis: 'Parent of a minor', outside_safety_hold: true }, today, authority)).toMatch(/Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign/);
     expect(helperProblem({ ...court, authority_verified_on: null, outside_safety_hold: true }, today, authority)).toMatch(/not been checked/);
   });
 });
@@ -122,7 +122,7 @@ describe.skipIf(!url)('who signs the sharing form by age', () => {
     await engine.updateRecord(ana, 'member', made.member.id, { safety_hold: true, safety_hold_reason: 'ZZTEST' }, { system: true });
     await expect.poll(open).toBe(1);
     await expect(give(made, ['helper'], {})).rejects.toThrow(/cannot sign/);
-    expect((await send.consentOptions(ana, made.member.id)).nobody).toMatch(/Nobody may sign/);
+    expect((await send.consentOptions(ana, made.member.id)).nobody).toMatch(/No one can sign for this member yet: safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign/);
     await engine.updateRecord(ana, 'member_contact', made.parent.id, { authority_verified_on: today, notes: 'ZZTEST' }, { system: true });
     expect(await open()).toBe(1);
     await engine.updateRecord(ana, 'member', made.member.id, { safety_hold: false }, { system: true });
