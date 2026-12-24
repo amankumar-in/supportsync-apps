@@ -25,6 +25,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   guidance_source: ['everyone', 'Public guidance documents'],
   guidance_passage: ['everyone', 'Pages of public guidance documents'],
   plan_form_edition_check: ['everyone', 'Whether a plan has a newer edition of its form'],
+  pf_rule: ['everyone', 'Which form each health plan asks for, and when'],
   pf_template: ['everyone', 'Library of plan and state forms'],
   pf_map: ['everyone', 'What each box of a form is filled from'],
   pf_memory: ['everyone', 'Labels a plan uses on its forms'],

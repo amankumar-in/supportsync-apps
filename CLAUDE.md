@@ -307,6 +307,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Forms of health plans and the state** live in one library (`modules/planforms/library`, console > Plan forms): each edition by its fingerprint, the boxes read from the PDF, and a map a named person decided box by box and a
   second one approved. The matcher only proposes (`matcher.ts`; its test is the quality floor). An active map never changes; a form keeps the map it was started on (`form_map_id`). What a box can be filled from is the closed list in `library/fields.ts`.
   The way to a plan is the entry "Plan forms" of the route register (`planforms/routes-register.ts`), every send goes on the one list of sent documents (`planforms/steps.ts`, `ledger`), and a form worked by hand uses the same fields and steps.
+  Which form a plan asks for, by when and with how much notice is a selection rule (`planforms/selection.ts`, console > Plan forms > Selection rules): proposed until a named person approves it, and only then used by a real agency. What another record
+  says differently and what the assistant offers stand beside a box (`suggestions`), never in it: `save` under `asAssistant` only suggests.
   A real agency gives a plan a completed copy or an electronic signature only with the plan's written word on the payer; until then it copies the values onto the plan's own form (`copy-sheet.ts`).
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is

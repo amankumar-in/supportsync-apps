@@ -10,7 +10,7 @@ import { Facts } from '../../ui/Page';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { act } from '../cards/data';
-import { errorText } from '../documents/api';
+import { errorText, fetchBytes } from '../documents/api';
 import { acknowledgeForm, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, getStatement, requestFormReview, ROUTES, sendForm, type PlanFormView } from './api';
 import { FileField, ProofFields, type ProofFile } from './ProofFields';
 
@@ -19,10 +19,10 @@ const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatm
 const FACT: Record<string, string> = { 'member.cin': 'Medi-Cal ID', 'member.dob': 'Date of birth' };
 const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const pick = (label: string) => [{ required: true, message: `${label} is required.` }];
 const notLater = (d: Dayjs) => d.isAfter(agencyDay(), 'day');
-interface Props { v: PlanFormView; ask: Ask; onPreview: () => void; unanswered: number; onClose: () => void; onDone: (next: PlanFormView | null, words: string, go?: string) => void }
+interface Props { v: PlanFormView; ask: Ask; unanswered: number; onClose: () => void; onDone: (next: PlanFormView | null, words: string, go?: string) => void }
 
-export function FormDialog({ v, ask, onPreview, unanswered, onClose, onDone }: Props) {
-  const { picklist } = useMeta(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const statement = useQuery({ queryKey: ['plan-form-statement'], queryFn: getStatement, staleTime: Infinity, enabled: ask === 'finalize' });
+export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
+  const { picklist } = useMeta(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [print, setPrint] = useState<string | null>(null); const statement = useQuery({ queryKey: ['plan-form-statement'], queryFn: getStatement, staleTime: Infinity, enabled: ask === 'finalize' });
   const signedHere = v.signing?.status === 'completed' && v.signing.current && v.signing.documentId ? v.signing : null; const upload = v.form.hasSignature || v.path === 'copy'; const plan = v.plan.name; const kind = typeof ask === 'string' ? ask : 'hold' in ask ? 'hold' : 'conflict';
   const TITLE: Record<string, [string, string]> = { finalize: ['Finalize form', 'Finalize'], send: ['Record submission', 'Record submission'], receipt: ['Record receipt', 'Record receipt'], answer: ['Record the plan’s answer', 'Record answer'], correct: ['Correct form', 'Start correction'], cancel: ['Cancel draft', 'Cancel draft'], review: ['Submit for review', 'Submit for review'], return: ['Return form', 'Return form'], other_way: ['Approve another way to send', 'Approve'], request: ['Record a request from the plan', 'Record request'], billing: ['Record billing readiness', 'Record billing readiness'], hold: ['Clear hold', 'Clear hold'], conflict: ['Decide which record is right', 'Save decision'] };
   const save = async (x: Record<string, unknown>) => {
@@ -43,6 +43,8 @@ export function FormDialog({ v, ask, onPreview, unanswered, onClose, onDone }: P
       else if (typeof ask === 'object' && 'conflict' in ask) onDone(await act('resolve_plan_form_conflict', { form_id: id, fact: ask.conflict, keep: x.keep, basis: s('basis') }), 'Decision saved');
     } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
+  // The file that is read is the file that becomes final: its fingerprint shows it.
+  const preview = async () => { try { const f = await fetchBytes(`/api/plan-forms/${v.id}/pdf`); setPrint([...new Uint8Array(await crypto.subtle.digest('SHA-256', f.data))].map((b) => b.toString(16).padStart(2, '0')).join('')); window.open(URL.createObjectURL(new Blob([f.data], { type: 'application/pdf' })), '_blank', 'noopener'); } catch (e) { setProblem(errorText(e)); } };
   const [title, ok] = TITLE[kind]!; const users = v.route?.users ?? [];
   return (
     <Modal open title={title} okText={ok} okButtonProps={{ danger: kind === 'cancel' }} cancelText={kind === 'cancel' ? 'Keep draft' : 'Cancel'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} width={kind === 'finalize' ? 640 : 480} destroyOnHidden>
@@ -52,14 +54,15 @@ export function FormDialog({ v, ask, onPreview, unanswered, onClose, onDone }: P
           <p>A final form cannot be changed. A correction makes version {v.version + 1}.</p>
           {/* What a person checks before the last step, in one place. */}
           <Facts items={[
-            ['Missing items', v.todo.length ? count(v.todo.length, 'item') : 'None'],
+            ['Missing items', v.todo.length ? count(v.todo.length, 'item') : 'None'], ...(v.suggestions.length ? [['Suggestions not used', String(v.suggestions.length)] as [string, string]] : []),
             ['Form edition', v.newer ? `A newer edition is on file (${v.newer.number})` : `Current, ${v.map.hash.slice(0, 8)}`],
+            ['Holds', v.holds.length ? count(v.holds.length, 'hold') : 'None'],
             ...(v.form.hasSignature ? [['Electronic signature', v.esign ? 'Accepted by the plan' : 'Not confirmed by the plan'] as [string, string]] : []),
             ['How it is sent', v.route ? `${v.route.label}, ${v.route.reference ? `plan confirmation ${v.route.reference}` : 'not confirmed by the plan'}` : 'Not confirmed by the plan'],
           ]} />
-          <Button type="link" className="ss-gap-bottom" onClick={onPreview}>Preview the form</Button>
+          <p><Button type="link" onClick={() => void preview()}>Preview the form</Button>{print && <small>This is the exact file: {print.slice(0, 16)}</small>}</p>
           {upload && (signedHere ? <p>Signed electronically by {signedHere.signers}. That copy is used.</p> : <Form.Item name="signed" label={v.form.hasSignature ? 'Signed copy' : `${plan}’s form, completed`} rules={[{ required: true, message: `${v.form.hasSignature ? 'Signed copy' : 'Completed form'} is required.` }]}><FileField object="plan_form" record={v.id} /></Form.Item>)}
-          {v.form.hasSignature && !signedHere && !v.form.consent && <><Form.Item name="signedHow" label="How it was signed" rules={pick('How it was signed')}><Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="signerName" label="Signed by" rules={need('Signed by')}><Input maxLength={200} /></Form.Item><Form.Item name="signerCredential" label="Credential, if staff signed"><Input maxLength={80} /></Form.Item><Form.Item name="signedOn" label="Date signed" rules={pick('Date signed')}><DateInput disabledDate={notLater} /></Form.Item></>}
+          {v.form.hasSignature && !signedHere && !v.form.consent && <><Form.Item name="signedHow" label="How it was signed" rules={pick('How it was signed')}><Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="signerName" label="Signed by" rules={need('Signed by')}><Input maxLength={200} /></Form.Item><Form.Item name="signerCredential" label="Credential or relationship to member" rules={need('Credential or relationship')}><Input maxLength={80} placeholder="RN, parent, member" /></Form.Item><Form.Item name="signedOn" label="Date signed" rules={pick('Date signed')}><DateInput disabledDate={notLater} /></Form.Item></>}
           {upload && v.todo.length > 0 && !v.form.consent && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete what is missing, or confirm that it was completed by hand.'))) }]}><Checkbox>{v.todo.length === 1 ? 'The missing item was' : `The ${v.todo.length} missing items were`} completed by hand on this copy</Checkbox></Form.Item>}
           {v.form.consent && <>
             <p>The member’s answers are taken from the boxes on this form and must match the signed copy.</p>

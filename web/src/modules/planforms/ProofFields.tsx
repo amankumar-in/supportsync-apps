@@ -2,13 +2,15 @@
 import { Alert, App, Button, Form, Input, Upload } from 'antd';
 import { useState } from 'react';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
+import { ScanDialog } from '../documents/files/Scan';
 
 export interface ProofFile { id: string; name: string }
 /** A file for one record, uploaded to it at once. Without a record it goes to the agency's own files. */
 export function FileField({ object, record, value, onChange, label = 'Select file' }: { object?: string; record?: string; value?: ProofFile; onChange?: (f: ProofFile) => void; label?: string }) {
-  const [problem, setProblem] = useState<string | null>(null);
-  return <>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Upload accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => { setProblem(null); uploadFile('/api/documents/upload', file as File, { ...(object && record ? { object, record_id: record } : {}), on_duplicate: 'keep_both' }, () => undefined).done.then((r) => { const doc = (r.results ?? []).find((x) => x.document)?.document; if (!doc) throw new Error((r.results ?? [])[0]?.message ?? 'The file was not saved.'); onChange?.({ id: doc.id, name: doc.name }); onSuccess?.(doc); }).catch((e: unknown) => { setProblem(errorText(e)); onError?.(e as Error); }); }}><Button icon={<Icon name="upload" />}>{value ? value.name : label}</Button></Upload></>;
+  const [problem, setProblem] = useState<string | null>(null); const phone = useSize() === 'phone'; const [scan, setScan] = useState(false);
+  return <>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Upload accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => { setProblem(null); uploadFile('/api/documents/upload', file as File, { ...(object && record ? { object, record_id: record } : {}), on_duplicate: 'keep_both' }, () => undefined).done.then((r) => { const doc = (r.results ?? []).find((x) => x.document)?.document; if (!doc) throw new Error((r.results ?? [])[0]?.message ?? 'The file was not saved.'); onChange?.({ id: doc.id, name: doc.name }); onSuccess?.(doc); }).catch((e: unknown) => { setProblem(errorText(e)); onError?.(e as Error); }); }}><Button icon={<Icon name="upload" />}>{value ? value.name : label}</Button></Upload>{phone && object && record && <Button icon={<Icon name="camera" />} onClick={() => setScan(true)}>Scan pages</Button>}{scan && <ScanDialog target={{ record: { object, id: record } }} onClose={(id) => { setScan(false); if (id) onChange?.({ id, name: 'Scan' }); }} />}</>;
 }
 
 /** Opens the proof that is on file. */

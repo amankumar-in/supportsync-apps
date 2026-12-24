@@ -16,7 +16,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, openReview, todayOf } from '../clinical/common.js';
+import { closeReview, closeTask, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
@@ -308,7 +308,7 @@ export async function saveHandoff(ctx: Ctx, id: string, input: { receivingServic
   if (input.receivingService !== undefined) patch.receiving_service = input.receivingService?.trim() || null;
   if (input.levelOfCare !== undefined) patch.level_of_care = input.levelOfCare?.trim() || null;
   if (input.note !== undefined) patch.handoff_note = input.note?.trim() || null;
-  if (input.shortNoticeReason !== undefined) patch.short_notice_reason = input.shortNoticeReason?.trim() || null;
+  if (input.shortNoticeReason !== undefined) { patch.short_notice_reason = input.shortNoticeReason?.trim() || null; if (patch.short_notice_reason) await closeTask(ctx, `short_notice:${row.episode_id}`); }
   if (input.endDate !== undefined) {
     const episode = await episodeOf(ctx, row.episode_id);
     const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null;

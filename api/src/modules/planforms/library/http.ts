@@ -5,6 +5,7 @@ import { badRequest, conflict } from '../../../lib/errors.js';
 import { requireOperator } from '../../platform-console/access.js';
 import { PLANS, PROGRAMS } from '../../platform-console/registry.js';
 import { RECORD_FIELDS } from './fields.js';
+import { approveRule, DUE_FROM, listRules, retireRule, RuleInput, saveRule, syncRules } from '../selection.js';
 import { ELEMENTS } from './matcher.js';
 import { freshLibrary, mapsOf, syncBuiltIn, template, templateBytes } from './store.js';
 import { check, compareFile, verifyFiles, visited } from './watch.js';
@@ -16,10 +17,16 @@ async function upload(request: FastifyRequest): Promise<{ meta: unknown; bytes: 
   for await (const part of request.parts({ limits: { fileSize: LIMIT, files: 1 } })) { if (part.type === 'file') { bytes = await part.toBuffer(); } else if (part.fieldname === 'meta') { try { meta = JSON.parse(String(part.value)); } catch { throw badRequest('The details could not be read.'); } } } if (!bytes?.length) throw badRequest('Choose the PDF.'); return { meta, bytes };
 }
 export async function formLibraryRoutes(app: FastifyInstance) {
-  app.addHook('onReady', async () => { await syncBuiltIn().then(() => freshLibrary(true)).catch((error: unknown) => app.log.warn({ err: String(error) }, 'The library of plan forms could not be brought up to date')); });
+  app.addHook('onReady', async () => { await syncBuiltIn().then(() => syncRules()).then(() => freshLibrary(true)).catch((error: unknown) => app.log.warn({ err: String(error) }, 'The library of plan forms could not be brought up to date')); });
   const base = '/api/console/plan-forms';
   app.get(base, async (request) => { await requireOperator(request); return { forms: await list(), kinds: KINDS, plans: PLANS.map((p) => ({ value: p.id, label: p.shortName })), programs: PROGRAMS.map((p) => ({ value: p.recordType, label: p.name })) }; });
   app.get(`${base}/fields`, async (request) => { await requireOperator(request); return { fields: RECORD_FIELDS.map(({ sample: _s, ...f }) => f), elements: ELEMENTS.map((e) => ({ id: e.id, label: e.label, table: e.table })) }; });
+  // Which form a plan asks for and when. Put before the address of one form, which would take it otherwise.
+  app.get(`${base}/rules`, async (request) => { await requireOperator(request); return { rules: await listRules(), dueFrom: Object.entries(DUE_FROM).map(([value, label]) => ({ value, label })) }; });
+  app.post(`${base}/rules`, async (request) => { const o = await requireOperator(request, 'forms.map'); return saveRule(o, null, RuleInput.parse(request.body)); });
+  app.put(`${base}/rules/:id`, async (request) => { const o = await requireOperator(request, 'forms.map'); return saveRule(o, idOf(request), RuleInput.parse(request.body)); });
+  app.post(`${base}/rules/:id/approve`, async (request) => { const o = await requireOperator(request, 'forms.approve'); return approveRule(o, idOf(request)); });
+  app.post(`${base}/rules/:id/retire`, async (request) => { const o = await requireOperator(request, 'forms.approve'); return retireRule(o, idOf(request)); });
   app.get(`${base}/:id`, async (request) => { await requireOperator(request); return detail(idOf(request)); });
   app.get(`${base}/:id/file`, async (request, reply) => { await requireOperator(request); const t = await template(idOf(request)); const bytes = await templateBytes(t.sha256); if (!bytes) throw conflict('The file of this edition is not stored here.'); return reply.header('content-type', 'application/pdf').header('cache-control', 'private, max-age=600').send(bytes); });
   /** The form with made-up values, to look at before it is submitted. */

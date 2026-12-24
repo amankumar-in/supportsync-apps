@@ -53,11 +53,13 @@ export const logOf = (ids: string[]) => query<{ id: number; at: Date; by_name: s
 
 /** The map as the fill engine reads it. A box nobody decided is not on it, so such a map cannot be used (library/work.ts checks it). */
 export function controlsOf(boxes: Box[], decisions: Record<string, Decision>): Control[] {
+  // On a form measured against the state's standard, a box that carries none of its elements is the plan's own addition.
+  const measured = Object.values(decisions).some((d) => d.element);
   return boxes.flatMap((b): Control[] => {
     const d = decisions[boxKey(b)]; if (!d) return []; const label = labelOf(b); const base = { page: b.page, name: b.name, x: b.x, y: b.y, w: b.w, h: b.h, label: b.type === 'check' ? b.left || b.above || label : label, ...(b.on ? { on: b.on } : {}), ...(b.type === 'check' && b.right ? { labelRight: b.right } : {}), ...(b.options ? { options: b.options } : {}), ...(b.preset ? { preset: b.preset } : {}) };
     if (b.type === 'signature' || b.type === 'button' || d.use === 'never') return [{ ...base, type: b.type === 'signature' ? 'signature' : b.type === 'check' ? 'check' : 'text', fill: 'never' }];
     if (d.use === 'plan') return [{ ...base, type: b.type === 'check' ? 'check' : 'text', fill: 'never', byHand: 'The plan’s own box. It stays empty.' }];
-    return [{ ...base, type: b.type === 'check' ? 'check' : 'text', fill: d.use, ...(d.use === 'record' ? { source: d.value ? `${d.field}=${d.value}` : d.field, transform: d.transform } : {}), ...(d.use === 'attested' ? { attests: d.attests ?? 'population_of_focus' } : {}) }];
+    return [{ ...base, type: b.type === 'check' ? 'check' : 'text', fill: d.use, ...(d.use === 'record' ? { source: d.value ? `${d.field}=${d.value}` : d.field, transform: d.transform } : {}), ...(d.use === 'attested' ? { attests: d.attests ?? 'population_of_focus' } : {}), ...(measured && d.use === 'staff' && !d.element ? { extra: true as const } : {}) }];
   });
 }
 export function formOf(t: Template, m: Pick<FormMap, 'id' | 'version' | 'decisions'>): FormDef {

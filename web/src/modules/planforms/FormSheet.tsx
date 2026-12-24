@@ -5,14 +5,14 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { agencyDay } from '../../lib/format';
+import { agencyDay, formatDateTime } from '../../lib/format';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Nothing } from '../../ui/Page';
 import { errorText } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
-import type { ControlState, PlanFormView } from './api';
+import type { ControlState, FormSuggestion, PlanFormView } from './api';
 
 export const clean = (label: string) => label.replace(/\*/g, '').replace(/^[\s:;,.)]+|:\s*$/g, '').trim();
 /** The words of one answer. What is printed beside a box can run on into the next one: then the answer's own name is used. */
@@ -22,7 +22,7 @@ function inOrder(list: ControlState[]): ControlState[] {
   const middle = (c: ControlState) => c.y + c.h / 2; const out: ControlState[] = []; let row: ControlState[] = []; const flush = () => { out.push(...row.sort((a, b) => a.x - b.x)); row = []; };
   for (const c of [...list].sort((a, b) => a.page - b.page || middle(b) - middle(a))) { if (row.length && (row[0]!.page !== c.page || middle(row[0]!) - middle(c) > 8)) flush(); row.push(c); } flush(); return out;
 }
-export interface Writing { checks: Record<string, string>; /** Drawn afresh after values were placed from elsewhere. */ version: number; editable: boolean; focus: string | null; assistant: Set<string>; text: (name: string, value: string) => void; tick: (name: string, on: string) => void; leave: () => void }
+export interface Writing { checks: Record<string, string>; /** Drawn afresh after values were placed from elsewhere. */ version: number; editable: boolean; focus: string | null; assistant: Set<string>; /** “No” or “Not sure” where the form prints only a Yes. */ said: Record<string, 'no' | 'unsure'>; say: (name: string, on: string, answer: 'yes' | 'no' | 'unsure' | '') => void; text: (name: string, value: string) => void; tick: (name: string, on: string) => void; leave: () => void; answer: (s: FormSuggestion, use: boolean) => void }
 /** The day a date box holds, read the way the form writes dates; typed another way it is understood too. */
 const dayIn = (text: string | undefined, shape: NonNullable<ControlState['date']>): Dayjs | null => { const t = (text ?? '').trim(); if (!t) return null; const d = dayjs(t, shape === 'DD/MM/YY' ? ['DD/MM/YY', 'D/M/YY', 'DD/MM/YYYY', 'D/M/YYYY', 'MM/DD/YY', ...DATE_FORMATS] : ['MM/DD/YY', 'M/D/YY', ...DATE_FORMATS], true); return d.isValid() ? d : null; };
 /** One tick takes the others under the same “choose one” away. */
@@ -33,6 +33,15 @@ function DateBox({ id, c, w }: { id: string; c: ControlState; w: Writing }) {
   return <div><DatePicker id={id} className="ss-full" value={day} maxDate={c.past ? agencyDay() : undefined} onChange={(d) => { const next = (d as Dayjs | null) ?? null; setDay(next); w.text(c.name, next ? next.format(shape) : ''); }} onBlur={() => w.leave()} />{odd && <small className="pf-odd">Now “{c.text}”, which is not a date.</small>}</div>;
 }
 const isAssistant = (w: Writing, c: ControlState) => w.assistant.has(c.name) && (c.type !== 'check' || c.on === w.checks[c.name]);
+
+/** What another record says or the assistant offers for a box. It is on no form until a person uses it. */
+export function SuggestionLine({ s, w, named }: { s: FormSuggestion; w: Pick<Writing, 'editable' | 'answer'>; named?: boolean }) {
+  return (
+    <div className="pf-suggest"><span>{named && <strong>{s.label}: </strong>}“{s.value}” <small>{s.from === 'the assistant' ? 'Suggested by AI' : `On ${s.from}${s.now ? `; the member’s record says “${s.now}”` : ''}`}</small></span>
+      {w.editable && <span className="pf-suggest-do">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={s.fix.path}><Button size="small">{s.fix.label}</Button></Link>}{s.from === 'the assistant' && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
+    </div>
+  );
+}
 
 export function FormPages({ v, data, error, zoom, w }: { v: PlanFormView; data: ArrayBuffer | null; error: unknown; zoom: number; w: Writing }) {
   const byPage = useMemo(() => { const map = new Map<number, ControlState[]>(); for (const c of v.controls) map.set(c.page, [...(map.get(c.page) ?? []), c]); return map; }, [v.controls]);
@@ -66,6 +75,9 @@ const bySection = (groups: ControlState[][]) => {
 /** Choices stand side by side only while they fit on one line. */
 const inOneLine = (g: ControlState[]) => g.length <= 4 && g.reduce((n, c) => n + c.label.length, 0) <= 40;
 
+/** A box of its own that states something about the member, such as a program they are in: No and Not sure are answers too, though the form prints only a Yes. */
+const single = (v: PlanFormView, c: ControlState) => ['referral', 'screening'].includes(v.form.kind) && !c.one;
+
 /** The boxes page by page in the order they are printed. Tick boxes that share one answer are one question. */
 export function FormList({ v, w, only }: { v: PlanFormView; w: Writing; /** Only what is still missing. */ only: boolean }) {
   const pages = useMemo(() => {
@@ -79,14 +91,17 @@ export function FormList({ v, w, only }: { v: PlanFormView; w: Writing; /** Only
         const c = g[0]!; const free = c.mode === 'entry' && w.editable; const label = (g.length > 1 ? clean(c.asks ?? '') || 'Choose one' : clean(c.label)) || 'No label printed'; const id = `box-${c.key.replace(/\W+/g, '-')}`; const chosen = g.find((x) => x.checked); const now = g.find((x) => x.on && w.checks[x.name] === x.on); const pick = (key: string) => { const x = g.find((o) => o.key === key); if (x) choose(v.controls, w, x, x.on ?? ''); };
         return (
           <div key={c.key} data-control={c.key} className={`pf-row${w.focus && g.some((x) => x.key === w.focus) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
-            {!(free && c.type === 'check' && g.length === 1) && <label htmlFor={free ? id : undefined}>{label}{c.required && ' *'}</label>}
+            {!(free && c.type === 'check' && g.length === 1) && <label htmlFor={free ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
             {!free ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{c.mode === 'record' && <small>{c.fix && why(g) && why(g) !== v.identity.why ? <>{why(g)} <Link to={c.fix.path}>{c.fix.label}</Link></> : why(g) === v.identity.why ? 'Waits for the coverage check' : why(g) ?? `From ${c.from ?? 'a record'}`}</small>}</div>
-              : c.type === 'check' ? (g.length === 1 ? <Checkbox id={id} checked={w.checks[c.name] === c.on} onChange={(e) => choose(v.controls, w, c, e.target.checked ? c.on ?? '' : '')}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</Checkbox>
+              : c.type === 'check' ? (g.length === 1 && single(v, c) ? <><span className="pf-asked" id={id}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</span><Choose label={label} value={w.checks[c.name] === c.on ? 'yes' : w.said[c.name] ?? null} onChange={(x) => w.say(c.name, c.on ?? '', (x ?? '') as 'yes')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></>
+                : g.length === 1 ? <Checkbox id={id} checked={w.checks[c.name] === c.on} onChange={(e) => choose(v.controls, w, c, e.target.checked ? c.on ?? '' : '')}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</Checkbox>
                 : inOneLine(g) ? <Choose id={id} label={label} value={now?.key ?? null} onChange={pick} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />
                   : <Radio.Group id={id} aria-label={label} className="pf-radios" value={now?.key} onChange={(e) => pick(String(e.target.value))} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />)
                 : c.date ? <DateBox key={`${c.key}-${w.version}`} id={id} c={c} w={w} />
                 : c.options ? <Select id={id} key={`${c.key}-${w.version}`} allowClear className="ss-full" defaultValue={c.text || undefined} onChange={(x) => w.text(c.name, x ?? '')} onBlur={w.leave} options={c.options.filter(Boolean).map((o) => ({ value: o, label: o }))} />
                   : <Input.TextArea id={id} key={`${c.key}-${w.version}`} autoSize={{ minRows: v.limits[c.name]?.multiline || c.h > 34 ? 3 : 1, maxRows: 10 }} maxLength={v.limits[c.name]?.maxLength} defaultValue={c.text ?? ''} onChange={(e) => w.text(c.name, e.target.value)} onBlur={w.leave} />}
+            {v.enteredBy[c.name] && (c.text || now || v.said[c.name]) && <small className="pf-by">{v.enteredBy[c.name]!.name}, {formatDateTime(v.enteredBy[c.name]!.at)}</small>}
+            {v.suggestions.filter((s) => g.some((x) => x.key === s.control)).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
             {free && c.type === 'check' && g.length > 1 && now && <Button type="text" size="small" icon={<Icon name="close" label={`Clear ${label}`} />} onClick={() => w.tick(now.name, '')} />}
           </div>
         );

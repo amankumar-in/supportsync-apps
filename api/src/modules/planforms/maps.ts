@@ -20,6 +20,8 @@ export interface Control {
   /** The form says “choose one” over boxes that the file keeps apart: the question they answer together. */
   one?: string;
   fill: Fill; source?: string; transform?: string; attests?: string;
+  /** The plan added this box to the state's standard: it may stay empty. */
+  extra?: true;
   /** Why this control is left for a pen on the printed form. */
   byHand?: string;
   /** A list: what may be chosen. */
@@ -44,6 +46,7 @@ export interface FormDef {
   /** From the form library (library/store.ts): the version of its map. Without one, the map is the one shipped with the product. */
   mapId?: string; mapVersion?: number; flatten?: boolean;
   requirement?: 'required' | 'optional' | 'conditional'; requirementSource?: string;
+  /** How many days before services end the plan wants its discontinuation form, by the plan's selection rule. */ noticeDays?: number;
 }
 
 export interface FormSet { key: string; plan: string; payerIds: string[]; program: string; retrieved: string; accepted: boolean; acceptanceNote: string; forms: FormDef[]; /** A state form set: for any payer of these types. */ statewide?: boolean; payerTypes?: string[]; /** The health plan in the console's list. */ planId?: string }

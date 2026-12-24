@@ -52,7 +52,7 @@ defineObject({
     { key: 'sent', label: 'Submission', columns: 3, fields: ['sent_at', 'sent_by', 'sent_via', 'sent_reference', 'acknowledge_by', 'acknowledged_at', 'ack_reference', 'acknowledged_by', 'proof_document_id', 'answer_by', 'answer', 'answered_on', 'answer_reference', 'answered_by', 'answer_note', 'edition_reason'] },
     { key: 'billing', label: 'Billing readiness', columns: 3, fields: ['billing_status', 'billing_by', 'billing_at', 'billing_note'] },
   ],
-  listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
+  listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'final_kind', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next) => {
