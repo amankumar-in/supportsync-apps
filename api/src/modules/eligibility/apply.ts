@@ -22,14 +22,14 @@ export async function applyAnswer(ctx: Ctx, member: Row, coverage: Row | null, p
   const today = agencyToday(ctx); const type = str(payer.type); const medicare = type.startsWith('medicare'); const definitive = ['active', 'inactive', 'not_found'].includes(a.status); const s = a.summary; const byHand = a.source === 'portal';
   const payerName = str(payer.short_name) || str(payer.name); const proposals = [...a.differences]; const kinds: string[] = []; const said: string[] = [];
   if (coverage && definitive) {
-    const patch: Row = { last_verified_on: today, last_verified_result: `${statusLabels[a.status] ?? a.status}${byHand ? ' (by hand)' : ''}`, last_check_id: a.check.id };
+    const patch: Row = { last_verified_on: today, last_verified_result: `${statusLabels[a.status] ?? a.status}${byHand ? '(manual)' : ''}`, last_check_id: a.check.id };
     // The state's word on Medi-Cal and the plan's word on enrollment are two facts with their own dates (ELIG-010).
     if (a.status === 'active') { patch.imported_unverified = false; if (type === 'medi_cal_ffs') patch.state_verified_on = today; if (type === 'medi_cal_mcp') patch.plan_verified_on = today; }
     if (a.status === 'active' && s) {
       const facts = { ...((coverage.payer_facts as Record<string, Fact> | null) ?? {}) };
       const take = (field: string, label: string, value: unknown, now_: unknown = coverage[field], isDate = false) => {
         const next = isDate ? day(value) : str(value); if (!next) return; const old = isDate ? day(now_) : str(now_);
-        facts[field] = { value: next, source: byHand ? 'Checked by hand' : payerName, on: today, check_id: a.check.id };
+        facts[field] = { value: next, source: byHand ? 'Checked manually' : payerName, on: today, check_id: a.check.id };
         const same = ['share_of_cost', 'copay', 'deductible', 'coinsurance_pct'].includes(field) ? old !== '' && old !== null && Number(old) === Number(next) : plain(old) === plain(next);
         if (old === null || old === '') patch[field] = isDate ? next : value; else if (!same) proposals.push({ key: field, on: 'coverage', field, label, from: old, to: next, state: 'open' });
       };

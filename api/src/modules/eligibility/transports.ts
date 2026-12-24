@@ -14,13 +14,13 @@ export type TransportFailure = 'timeout' | 'network' | 'sign_in' | 'not_set_up' 
 
 const failureMessages: Record<TransportFailure, string> = {
   timeout: 'The payer did not answer in time. Nothing is known about coverage from this check. Try again in a few minutes.',
-  network: 'We could not reach the payer’s system. Check again in a few minutes.',
-  sign_in: 'The payer’s system did not accept our sign-in. An administrator needs to check the connection details for this payer.',
+  network: 'Couldn’t reach the payer’s system. Try again in a few minutes.',
+  sign_in: 'The payer’s system rejected the sign-in. An administrator needs to check the connection settings.',
   not_set_up: 'The electronic connection for this payer is not set up yet.',
   payer_unavailable: 'The payer’s system is not available right now. Try again in a few minutes.',
   rejected: 'The payer’s system rejected the request.',
   unreadable: 'The payer’s reply could not be read.',
-  too_many: 'Too many checks are running at once. This one will be tried again shortly.',
+  too_many: 'Too many checks are running. This one will be retried shortly.',
 };
 
 export class TransportError extends Error {
@@ -251,7 +251,7 @@ export function getTransport(name: TransportName, deps: TransportDeps = {}): Eli
     case 'simulator': return simulatorTransport();
     case 'stedi': return stediTransport(deps);
     case 'caqh_core': return caqhCoreTransport(deps);
-    case 'manual': return { name: 'manual', send: async () => { throw new TransportError('not_set_up', 'This payer is checked by hand on its portal. Record what the portal showed.', false); } };
+    case 'manual': return { name: 'manual', send: async () => { throw new TransportError('not_set_up', 'This payer has no electronic check. Check its portal and record the result.', false); } };
   }
 }
 

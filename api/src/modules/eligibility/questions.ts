@@ -53,7 +53,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'get_payer_eligibility_health', title: 'See how the eligibility connection to a payer does', effect: 'read', permission: ['payer.view'], description: 'Last answered check, checks and failures in the last 24 hours, failures in a row and the usual time to an answer. Checks by hand do not count.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
+  name: 'get_payer_eligibility_health', title: 'Check a payer’s eligibility connection status', effect: 'read', permission: ['payer.view'], description: 'Last answered check, checks and failures in the last 24 hours, failures in a row and the usual time to an answer. Checks by hand do not count.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
   run: async (ctx, i) => {
     const rows = await query<{ status: string; run_at: Date; ms: number | null }>(`select status, run_at, duration_ms::float as ms from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(method, '') not like 'manual%' and status <> 'pending' and run_at is not null order by run_at desc limit 500`, [ctx.agency.id, i.payer_id]);
     const failed = (s: string) => ['payer_unavailable', 'error'].includes(s); const since = now().getTime() - 86_400_000; const day = rows.filter((r) => new Date(r.run_at).getTime() >= since); const good = rows.filter((r) => !failed(r.status)); const times = good.map((r) => r.ms ?? 0).filter((n) => n > 0).slice(0, 100); const at = rows.findIndex((r) => !failed(r.status));

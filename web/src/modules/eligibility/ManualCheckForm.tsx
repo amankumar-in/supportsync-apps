@@ -43,7 +43,7 @@ export function ManualCheckForm({ open, onClose, memberId, memberName, coverageI
           </>}
           {result === 'inactive' && <Form.Item name="coverageEnd" label="Coverage end"><DateInput /></Form.Item>}
         </div>
-        <Form.Item name="evidenceNote" label="What was looked at and what it showed" rules={[...REQUIRED('What was looked at'), { min: 3, message: 'Write a few more words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="evidenceNote" label="What you checked and the result" rules={[...REQUIRED('Source checked'), { min: 3, message: 'Write a few more words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
         <Form.Item name="file" label="Screenshot or file"><FileField object="member" record={memberId} /></Form.Item><Form.Item name="evidenceReference" label="Confirmation number or link"><Input maxLength={500} autoComplete="off" /></Form.Item>
       </Form>
     </Drawer>

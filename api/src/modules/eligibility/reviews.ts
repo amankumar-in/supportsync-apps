@@ -84,7 +84,7 @@ export async function openChange(ctx: Ctx, f: Found): Promise<{ id: string; task
 /** Authorizations under coverage that ended are marked for review. Nothing is closed (ELIG-124). */
 async function markAuthorizations(ctx: Ctx, memberId: string, payerId: string, on: string | null): Promise<void> {
   const list = await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and status in ('approved', 'partial', 'submitted', 'pended') and ${on ? `(end_date is null or end_date >= $4::date) and coverage_ended_on is distinct from $4::date` : 'coverage_ended_on is not null and $4::date is null'}`, [ctx.agency.id, memberId, payerId, on]);
-  for (const a of list) await sysUpdate(ctx, 'authorization', a.id, { coverage_ended_on: on }, on ? 'The coverage behind it was reported as ended' : 'Coverage confirmed');
+  for (const a of list) await sysUpdate(ctx, 'authorization', a.id, { coverage_ended_on: on }, on ? 'Its coverage was reported as ended' : 'Coverage confirmed');
 }
 /** Unbilled charges from the date are checked again, so they are held or released by what is known now. */
 async function recheckCharges(ctx: Ctx, memberId: string, payerId: string, from: string, kinds: string[]): Promise<number> {
@@ -131,7 +131,7 @@ export const changeSteps: Step<S>[] = [
     asks: (r) => openProposals(r).map((p) => ({ ...bool(p.key, `${p.label}: ${p.to}`, { help: `Now ${p.from ?? 'empty'}` }), initial: true })),
     run: async (ctx, r, v) => {
       const list = (r.proposals as Proposal[]).map((p): Proposal => (p.state !== 'open' ? p : { ...p, state: v[p.key] === true ? 'accepted' : 'declined', by: ctx.user.name, at: now().toISOString() })); const taken = list.filter((p) => v[p.key] === true);
-      if (!taken.length) throw badRequest('Choose at least one detail, or resolve the change instead.');
+      if (!taken.length) throw badRequest('Select at least one detail, or resolve without changes.');
       for (const on of ['coverage', 'member'] as const) { const patch = Object.fromEntries(taken.filter((p) => p.on === on).map((p) => [p.field, p.field === 'share_of_cost' ? Number(p.to) : p.to])); if (Object.keys(patch).length) await updateRecord(ctx, on, String(on === 'member' ? r.member_id : r.coverage_id), patch, { reason: `Accepted from the payer’s answer, ${String(r.number)}` }); }
       const note = `Accepted: ${taken.map((p) => p.label).join(', ')}`; const only = kindsOf(r).every((k) => ['details', 'aid_code_changed', 'pcp_changed', 'share_of_cost'].includes(k));
       if (only) { const out = await resolve(ctx, { ...r, proposals: list }, 'confirmed', note); return out; }
@@ -196,7 +196,7 @@ export async function changeWorklist(ctx: Ctx, options: { status?: string; membe
 /** The member says their coverage changed. Their word asks for a check and changes nothing (ELIG-117). */
 defineAction({
   name: 'report_coverage_change', title: 'Record a coverage change the member reported', effect: 'change', permission: ['coverage.view'], description: 'Records that a member says their health plan or coverage changed. It asks for an eligibility check; the coverage on file stays as it is.',
-  input: z.object({ coverage_id: z.uuid().describe('The coverage they talked about.'), said: z.string().trim().min(3, 'What the member said is required.').max(1000).describe('What the member said, in plain words.'), new_plan: z.string().trim().max(200).optional().describe('The plan the member named, if any.') }),
+  input: z.object({ coverage_id: z.uuid().describe('The coverage they talked about.'), said: z.string().trim().min(3, 'Enter what the member said.').max(1000).describe('What the member said, in plain words.'), new_plan: z.string().trim().max(200).optional().describe('The plan the member named, if any.') }),
   run: async (ctx, i) => {
     const c = await getRecord(ctx, 'coverage', i.coverage_id, { audit: false }); if (!c.payer_id) throw fieldError('coverage_id', 'This coverage has no payer.');
     const made = await openChange(ctx, { memberId: String(c.member_id), coverageId: c.id, payerId: String(c.payer_id), source: 'member', kinds: ['member_reported'], summary: [`The member said: ${i.said}`, ...(i.new_plan ? [`They named the plan ${i.new_plan}.`] : [])], newPlan: i.new_plan ?? null, subject: 'Check the member’s coverage: they reported a change' });
