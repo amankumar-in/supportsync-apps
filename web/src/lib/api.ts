@@ -17,6 +17,8 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly fields: Array<{ path: string; message: string }> = [],
+    /** What the server adds to a refusal, such as who to call. */
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError'; // A refusal by the server is an answer, not a broken screen (lib/crash.ts).
@@ -59,7 +61,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return api<T>(path, init); throw new ApiError(403, 'not_signed', 'Not signed.'); }
-    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? [], body?.details ?? {});
   }
   return body as T;
 }

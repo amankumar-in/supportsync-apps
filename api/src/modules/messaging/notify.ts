@@ -34,6 +34,7 @@ registerNotificationEvent({ key: 'template.waiting', group: 'Message templates',
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
+registerNotificationEvent({ key: 'chat.reply', group: 'Staff chat', label: 'Someone replies in a chat thread I am part of', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
 registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
 

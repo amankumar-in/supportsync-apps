@@ -45,7 +45,12 @@ export async function openSecureEmail(token: string, password: string | undefine
     `select s.id, s.agency_id, s.message_id, s.password_hash, s.expires_at, a.timezone, coalesce(a.settings->'messaging'->>'displayName', a.name) as agency_name, a.name as own_name, coalesce(nullif(a.settings->'messaging'->>'helpPhone', ''), a.phone) as phone, a.branding
        from msg_secure_email s join agency a on a.id = s.agency_id join msg_message m on m.id = s.message_id
       where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and m.deleted_at is null and m.status not in ('cancelled','blocked')`, [tokenHash(token), now()]);
-  if (!row) throw new HttpError(404, 'link_ended', 'This link is not valid anymore. Call the office that sent it and ask for a new one.');
+  if (!row) {
+    // A link we made, now ended or withdrawn: say who to call. A link we never made says nothing about anybody.
+    const [was] = await query<{ agency: string; phone: string | null }>(`select coalesce(a.settings->'messaging'->>'displayName', a.name) as agency, coalesce(nullif(a.settings->'messaging'->>'helpPhone', ''), a.phone) as phone
+      from msg_secure_email s join agency a on a.id = s.agency_id where s.token_hash = $1`, [tokenHash(token)]);
+    throw Object.assign(new HttpError(404, 'link_ended', 'This link has expired or was withdrawn.'), was ? { details: { agency: was.agency, phone: was.phone ? phoneText(was.phone) : null } } : {});
+  }
   enterAgency(row.agency_id);
   // The logo only under the agency's own name: under a neutral one it would give the agency away.
   const who = { agency: row.agency_name, phone: row.phone ? phoneText(row.phone) : null, branding: row.agency_name === row.own_name && row.branding?.logoUrl ? { logoUrl: row.branding.logoUrl, logoNamed: row.branding.logoNamed === true } : null };
@@ -53,8 +58,8 @@ export async function openSecureEmail(token: string, password: string | undefine
   const at = now().getTime(); const seen = tries.get(row.id);
   if (seen && seen.until > at && seen.n >= 10) throw new HttpError(429, 'too_many', 'Too many wrong passwords. Try again in 15 minutes.');
   if (!passwordMatches(password, row.password_hash)) {
-    tries.set(row.id, { n: seen && seen.until > at ? seen.n + 1 : 1, until: at + 15 * 60_000 });
-    throw new HttpError(401, 'wrong_password', 'That password is not right.');
+    const n = seen && seen.until > at ? seen.n + 1 : 1; tries.set(row.id, { n, until: at + 15 * 60_000 });
+    throw Object.assign(new HttpError(401, 'wrong_password', 'Incorrect password.'), { details: { left: 10 - n } });
   }
   tries.delete(row.id);
   const [m] = await query<{ subject: string | null; body: string; doc: unknown; attachments: Array<{ id: string; name: string; size: number }>; author_name: string; thread_id: string; meta: { secure_subject?: string } }>(
@@ -63,7 +68,7 @@ export async function openSecureEmail(token: string, password: string | undefine
     await query(`update msg_secure_email set opens = opens + 1, last_opened_at = $2 where id = $1`, [row.id, now()]);
     await audit({ agencyId: row.agency_id, userId: null, userName: 'Secure email link', action: 'view', object: 'conversation', recordId: m!.thread_id, summary: 'A secure email was opened', ip });
   }
-  return { ...who, locked: false as const, from: m!.author_name, subject: m!.subject, body: m!.body, doc: m!.doc, ends: row.expires_at, zone: row.timezone, files: m!.attachments.map((f) => ({ id: f.id, name: f.name, size: f.size })) };
+  return { ...who, locked: false as const, from: m!.author_name, subject: m!.subject, body: m!.body, doc: m!.doc, ends: row.expires_at, zone: row.timezone, files: m!.attachments.map((f: { id: string; name: string; size: number; mime?: string }) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime ?? null })) };
 }
 
 /** One file of a secure email, after the same checks. */

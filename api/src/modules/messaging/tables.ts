@@ -154,6 +154,8 @@ registerDdl(
      edited_at timestamptz, deleted_at timestamptz, created_at timestamptz not null)`,
   `create index if not exists chat_message_channel_idx on chat_message (channel_id, created_at)`,
   `create index if not exists chat_message_search_idx on chat_message using gin (to_tsvector('simple', body))`,
+  // What a message said before each edit, kept with the record (a deleted message keeps its words in `body`).
+  `alter table chat_message add column if not exists history jsonb not null default '[]'`,
 
   // ----- Notification centre (extends the platform's notification table) -----
   `alter table notification add column if not exists event text`,

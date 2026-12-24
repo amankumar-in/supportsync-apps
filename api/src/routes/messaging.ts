@@ -498,7 +498,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Staff chat -----
   app.get('/api/chat/channels', async (request) => {
     const ctx = await requireMember(request);
-    return { channels: await chat.listChannels(ctx), me: ctx.user.id, present: await chat.presentNow(ctx) };
+    const { archived } = z.object({ archived: z.coerce.boolean().optional() }).parse(request.query);
+    return { channels: await chat.listChannels(ctx, { archived }), me: ctx.user.id, present: await chat.presentNow(ctx) };
   });
   app.post('/api/chat/channels', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -513,13 +514,13 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   app.patch<{ Params: { id: string } }>('/api/chat/channels/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ topic: z.string().max(200).nullable().optional(), archived: z.boolean().optional(), muted: z.boolean().optional(), join: z.boolean().optional(), leave: z.boolean().optional(), addMembers: z.array(z.string()).max(100).optional(), removeMembers: z.array(z.string()).max(100).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().max(80).nullable().optional(), topic: z.string().max(200).nullable().optional(), archived: z.boolean().optional(), muted: z.boolean().optional(), join: z.boolean().optional(), leave: z.boolean().optional(), addMembers: z.array(z.string()).max(100).optional(), removeMembers: z.array(z.string()).max(100).optional() }).parse(request.body);
     await chat.updateChannel(ctx, request.params.id, body);
     return { ok: true };
   });
   app.get<{ Params: { id: string } }>('/api/chat/channels/:id/messages', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ before: z.string().optional(), parentId: uuid.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(request.query);
+    const q = z.object({ before: z.string().datetime().optional(), around: uuid.optional(), parentId: uuid.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(request.query);
     return chat.listMessages(ctx, request.params.id, q);
   });
   app.post<{ Params: { id: string } }>('/api/chat/channels/:id/messages', async (request, reply) => {
@@ -535,14 +536,14 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   app.patch<{ Params: { id: string } }>('/api/chat/messages/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ body: z.string().max(8000).optional(), delete: z.boolean().optional(), react: z.string().max(16).optional() }).parse(request.body);
+    const body = z.object({ body: z.string().max(8000).optional(), delete: z.boolean().optional(), restore: z.boolean().optional(), react: z.string().max(16).optional() }).parse(request.body);
     await chat.editMessage(ctx, request.params.id, body);
     return { ok: true };
   });
   app.get('/api/chat/search', async (request) => {
     const ctx = await requireMember(request);
     const { q } = z.object({ q: z.string().max(200).default('') }).parse(request.query);
-    return { results: await chat.searchChat(ctx, q) };
+    return chat.searchChat(ctx, q);
   });
 
   // ----- Notification centre -----

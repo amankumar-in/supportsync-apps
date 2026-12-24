@@ -395,3 +395,13 @@
 .msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
 .msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ss-space-4); padding-block-end: var(--ss-space-2); }
 .msg-inbox-solo { display: flex; flex-direction: column; }
+
+/* ----- The page behind a secure email ----- */
+.se-ask form { margin-top: var(--ant-margin-lg); }
+.se-ask .ant-form-item-explain { margin-bottom: var(--ant-margin-sm); }
+.se-read p, .se-read .msg-body-text, .se-read h2 + ul { color: var(--ant-color-text); }
+.se-read h2 { margin: var(--ant-margin-xl) 0 var(--ant-margin-xs); font-size: var(--ant-font-size-lg); }
+.se-files { list-style: none; margin: 0 0 var(--ant-margin-lg); padding: 0; display: grid; gap: var(--ant-margin-xs); }
+.se-file.ant-btn { justify-content: flex-start; }
+.se-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.se-file-fact { color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); }
