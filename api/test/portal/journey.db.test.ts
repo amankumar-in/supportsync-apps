@@ -70,7 +70,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json()).toMatchObject({ ok: true, kind: 'link', needs_date_of_birth: true, min_password: 12 });
     // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
-    const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member website'`, [memberId]);
+    const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject like 'Call % about the member website'`, [memberId]);
     expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Language: English.*Voicemail: Not allowed/s);
     const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true, code: setupCode };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, code: setupCode === '000000' ? '111111' : '000000' })).json().message).toMatch(/does not match/);
@@ -533,7 +533,7 @@ describe.skipIf(!url)('member app journey', () => {
     const saved = await put(change); expect(saved.statusCode, saved.body).toBe(200);
     expect(saved.json()).toMatchObject({ preferred_name: 'Mimi', street: '100 Example St', emergency: { first_name: 'Rosa' } });
     await put(change);
-    const tasks = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Check the details the member changed'`, [memberId]);
+    const tasks = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject like 'Check the details % changed'`, [memberId]);
     expect(tasks).toHaveLength(1); expect(tasks[0]!.description).toMatch(/Preferred name, Phone, Home address, Emergency contact/);
     // Naming someone else keeps the first person on file, without what they could do carried over.
     await put({ emergency: { ...change.emergency, first_name: 'Luis' } });
@@ -593,8 +593,8 @@ describe.skipIf(!url)('member app journey', () => {
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Reach the member about the overdue to-do “Your new phone number”');
-    expect(tasks[0]!.description).toMatch(/Reason: overdue.*not a decline/s);
+    expect(tasks[0]!.subject).toBe('Reach Mila Zztestportal about the overdue to-do “Your new phone number”');
+    expect(tasks[0]!.description).toMatch(/It was due .*not a no/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.
     expect((await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [late]))[0]!.status).toBe('open');
@@ -634,7 +634,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ status: 'reported', sent: { choice: 'change', text: 'Can I come at noon?' } });
     expect((await call('GET', '/api/portal/home', member)).json().sent.map((t: { id: string }) => t.id)).toContain(rsvp);
     const [task] = await db.query<{ subject: string }>(`select subject from o_task where source_key = $1`, [`todo:${rsvp}:change`]);
-    expect(task!.subject).toBe('Change what the member asked to change: “Cooking class on Friday”');
+    expect(task!.subject).toBe('Change what Mila Zztestportal asked to change: “Cooking class on Friday”');
 
     const call1 = await make({ kind: 'answer', title: 'Your ride', question: 'Who drives you?' });
     await call('POST', `/api/portal/todos/${call1}/call-me`, member, {});
@@ -748,7 +748,7 @@ describe.skipIf(!url)('member app journey', () => {
     const sent = items.find((i) => i.title === 'File sent: advance directive')!;
     expect(sent).toBeTruthy();
     const document = sent.response.file!.document_id!;
-    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where member_id = $1 and subject = 'Review and file the advance directive the member sent'`, [memberId]))[0]!.n).toBe(1);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where member_id = $1 and subject like 'Review and file the advance directive % sent'`, [memberId]))[0]!.n).toBe(1);
     // Staff share it back; the member sees it, can open it on the page, and it goes again when staff stop.
     const listed = async () => ((await call('GET', '/api/portal/documents', member)).json() as { documents: Array<{ id: string; is_new: boolean }> }).documents.find((d) => d.id === document);
     expect(await listed()).toBeUndefined();
