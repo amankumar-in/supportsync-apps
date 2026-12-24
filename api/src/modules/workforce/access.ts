@@ -12,6 +12,7 @@ import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
+import { assertRoleInUse } from '../clinical/trainees.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -29,7 +30,7 @@ const SYS = { system: true } as const;
  */
 export async function assertMayGrantRole(ctx: Ctx, roleId: string): Promise<{ id: string; name: string }> {
   const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [roleId, ctx.agency.id]);
-  if (!role) throw badRequest('Select a role.');
+  if (!role) throw badRequest('Select a role.'); await assertRoleInUse(ctx, roleId);
   if (!ctx.can('setup.roles') && role.permissions.some((p) => !ctx.can(p))) throw forbidden(`The ${role.name} role has permissions you do not have. Someone who can manage roles must assign it.`);
   return role;
 }

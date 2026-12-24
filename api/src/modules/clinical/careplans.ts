@@ -13,7 +13,8 @@ import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js'
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
+import { changeLines, type ChangeLine } from '../../platform/readable.js';
+import { assertChecked, assertMaySee, closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, saysNoNeed, shortGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 import { rulesOf } from '../casework/program-rules.js';
 import { copyWords, documentKind, openSuggestions, withoutComments, wordsOf } from '../documents/words.js';
@@ -155,7 +156,7 @@ async function assessmentOf(ctx: Ctx, episode: Row, chosen?: string | null): Pro
 }
 
 export async function createCarePlan(ctx: Ctx, input: { episodeId: string; assessmentId?: string | null; startDate?: string; reviewCycleMonths?: number }) {
-  assertCan(ctx, 'care_plan.create');
+  assertCan(ctx, 'care_plan.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const episode = await getRecord(ctx, 'episode', input.episodeId);
   const existing = await query<Row>(`select id, status, version from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null order by version desc`, [ctx.agency.id, input.episodeId]);
   if (existing.some((p) => ['draft', 'returned', 'in_review'].includes(String(p.status)))) throw conflict('This episode already has a care plan in progress. Open that one.');
@@ -172,7 +173,7 @@ export async function createCarePlan(ctx: Ctx, input: { episodeId: string; asses
 
 /** A change to an approved plan starts a new version. Goals and actions are carried over and keep their family ids. */
 export async function newVersion(ctx: Ctx, planId: string, reason: string) {
-  assertCan(ctx, 'care_plan.create');
+  assertCan(ctx, 'care_plan.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const plan = await getRecord(ctx, 'care_plan', planId);
   if (plan.status !== 'active') throw badRequest('Only an approved care plan can have a new version. Edit the draft instead.');
   if (reason.trim().length < 3) throw badRequest('Say why the plan is changing.');
@@ -251,7 +252,7 @@ export async function approveCarePlan(ctx: Ctx, planId: string, comment?: string
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
-  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.');
+  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.'); await assertChecked(ctx, 'care_plan', planId, 'care_plan');
   const { goals, interventions } = await children(ctx, planId);
   // What is approved is the document as it was read: the records, and the form of their words. Comments are talk about it and stay out.
   const snapshot = { ...snapshotOf(plan, goals, interventions), words: withoutComments((await planWords(ctx, plan, goals, interventions)).parts) };
@@ -278,7 +279,9 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
   if (comment.trim().length < 3) throw badRequest('Say what needs to change.');
-  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim() });
+  // The version as it was sent back, so that the reviewer later sees what the author changed.
+  const { goals, interventions } = await children(ctx, planId);
+  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim(), returned_snapshot: snapshotOf(plan, goals, interventions) });
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
   await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
   return getCarePlan(ctx, planId);
@@ -321,6 +324,24 @@ export async function compareCarePlans(ctx: Ctx, planId: string, otherId?: strin
   };
   const [older, newer] = Number(other.version) <= Number(plan.version) ? [other, plan] : [plan, other];
   return { from: { id: older.id, version: older.version, status: older.status }, to: { id: newer.id, version: newer.version, status: newer.status }, diff: diffCarePlans(await load(older), await load(newer)) };
+}
+
+/** What a reviewer reads first: the plan against the version that was sent back, else against the approved version it replaces. */
+export async function compareWithReviewed(ctx: Ctx, planId: string, last: { at: string; by_name: string | null; action: string; comment?: string | null } | null) {
+  const plan = await getRecord(ctx, 'care_plan', planId, { system: true }); assertMaySee(ctx, plan, 'care plan');
+  const prior = !plan.returned_snapshot && plan.prior_version_id ? await getRecord(ctx, 'care_plan', String(plan.prior_version_id), { system: true }) : null;
+  const before = (plan.returned_snapshot ?? prior?.snapshot ?? null) as PlanSnapshot | null; if (!before) return null;
+  const { goals, interventions } = await children(ctx, planId); const diff = diffCarePlans(before, snapshotOf(plan, goals, interventions));
+  const [own] = await changeLines(ctx, [{ object: 'care_plan', record_id: planId, changes: Object.fromEntries(diff.plan.map((c) => [c.field, { from: c.from, to: c.to }])) }]);
+  const lines: ChangeLine[] = [...own!];
+  for (const [part, object, key, what] of [[diff.goals, 'care_plan_goal', 'goal', 'Goal'], [diff.interventions, 'care_plan_intervention', 'description', 'Action']] as const) {
+    for (const x of part.added) lines.push({ field: object, label: `${what} added`, from: null, to: String((x as Row)[key] ?? '') });
+    for (const x of part.removed) lines.push({ field: object, label: `${what} removed`, from: String((x as Row)[key] ?? ''), to: null });
+    const said = await changeLines(ctx, part.changed.map((c) => ({ object, changes: Object.fromEntries(c.changes.map((f) => [f.field, { from: f.from, to: f.to }])) })));
+    part.changed.forEach((c, i) => { for (const l of said[i]!) lines.push({ ...l, label: `${what} “${shortGoal(c.title)}”, ${l.label.toLowerCase()}` }); });
+  }
+  return plan.returned_snapshot && last ? { at: last.at, by: last.by_name, decision: last.action, comment: last.comment ?? null, lines }
+    : { at: String(prior?.approved_at instanceof Date ? prior.approved_at.toISOString() : prior?.approved_at ?? ''), by: (prior?.approver_name as string | null) ?? null, decision: 'approved', comment: null, lines };
 }
 
 export async function updateGoalProgress(ctx: Ctx, goalId: string, input: { progress_pct?: number | null; status?: string | null; note?: string | null; noteId?: string | null }) {

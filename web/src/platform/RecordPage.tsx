@@ -18,6 +18,7 @@ import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { Columns, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
+import { useSendForReview } from './SendForReview';
 import { useSensitiveTags } from './SensitiveTags';
 import { ActivityTimeline } from './ActivityTimeline';
 import { ChangeOwner } from './ChangeOwner';
@@ -93,7 +94,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const { message, modal } = App.useApp();
   const def = getObject(object);
   const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
-  const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
+  const sendFor = useSendForReview(object, record?.id); const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
   const remove = useDeleteRecord(object);
   // ?edit=1 opens the form straight away (workflow steps link here to record what the step needs).
   // The address decides: a link to ?edit=1 opens the form even when the page is already showing, and closing or saving
@@ -181,10 +182,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
                 ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
-                ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
+                ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can('data.export') ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
-                ...sensitive.items, { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
+                ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
@@ -216,7 +217,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           ]}
         />
       </Columns>
-      {sensitive.dialog}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
+      {sensitive.dialog}{sendFor.dialog}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>

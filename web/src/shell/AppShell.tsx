@@ -33,6 +33,7 @@ import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './na
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
+import '../styles/supervision.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
@@ -118,7 +119,8 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice();
-  const { meta, can } = useMeta();
+  const { meta, can } = useMeta(); const paper = can('feature.print');
+  useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();

@@ -30,7 +30,7 @@ import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
-import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
+import { assertChecked, assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
@@ -315,7 +315,7 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
 export interface StartResponseInput { answerSource?: string | null; formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
-  assertCan(ctx, 'form_response.create');
+  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
   if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
     const { assessmentSource } = await import('../planforms/assessment.js');
@@ -546,7 +546,8 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
-  const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
+  // What a trainee wrote reaches the member's record when the supervisor approves it. An answer that raises an alarm still opens its task at once.
+  const writeback = ctx.role.key === 'trainee' ? null : await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
   // The plan's own interval first, else the agency's reminder.
   const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
@@ -625,19 +626,24 @@ export async function submitResponseForReview(ctx: Ctx, id: string, reviewerId?:
 
 export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' | 'returned', comment?: string | null) {
   assertCan(ctx, 'notes.cosign');
-  const { response } = await loadResponse(ctx, id);
+  const { response, def, facts } = await loadResponse(ctx, id); if (decision === 'approved') await (await import('../workforce/supervision.js')).assertSupervises(ctx, response.completed_by as string | null);
   if (response.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (response.completed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (response.signed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
-  const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null });
+  if (decision === 'approved') await assertChecked(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other');
+  // Sent back before anybody signed it, the form is open again. The answers as they were sent stay in its history.
+  const reopen = decision === 'returned' && response.status === 'completed' && !response.signature_request_id;
+  const late = decision === 'approved' && response.writeback === null && response.verified === true ? await applyWriteback(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language), true) : undefined;
+  const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null, ...(late ? { writeback: late } : {}),
+    ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'approved' && response.category === 'assessment' && response.episode_id) {
     // The episode's assessment date is a fact other clocks read. It is set from the signed, approved assessment only.
     await updateRecord(ctx, 'episode', String(response.episode_id), { assessment_done: String(response.administered_on ?? todayOf(ctx)).slice(0, 10) }, { system: true, reason: `Assessment ${response.number} approved` });
   }
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `Assessment returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
+    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
   }
   return { response: saved };
 }

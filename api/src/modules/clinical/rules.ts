@@ -41,7 +41,13 @@ export interface ClinicalSettings {
   /** What the agency calls the levels of a care plan, and which of them it uses. */
   carePlanLevels: Record<PlanLevel, { label: string; shown: boolean }>;
   /** Who reviews what: the first line that fits the type and the program counts, else the author's supervisor. */
-  reviewers: Array<{ type: string; program_id?: string | null; user_id: string }>;
+  reviewers: Array<{ type: string; program_id?: string | null; user_id?: string | null; role_id?: string | null }>;
+  /** What a reviewer ticks before approving, by kind of review. */
+  reviewChecklists: Record<string, string[]>;
+  /** The Trainee role can be given to staff. Null: nobody decided; then it can where somebody already has it. */
+  traineesOn: boolean | null;
+  /** What staff in the Trainee role tell a member about their status, in the words of the agency's lawyer. Never written by the product. */
+  traineeDisclosure: string;
   /** A care plan needs a signed assessment first (scope CM-070). */
   carePlanRequiresAssessment: boolean;
   consentReminderDays: number;
@@ -75,7 +81,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
-  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
+  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [], reviewChecklists: {}, traineesOn: null, traineeDisclosure: '',
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
@@ -104,6 +110,9 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   carePlanReminderDays: { label: 'Days before a care plan review on which staff are reminded', confirmed: false, source: 'Agency policy.' },
   carePlanLevels: { label: 'Names of the levels of a care plan', confirmed: true, source: 'The agency’s own words. A goal and its actions are always used.' },
   reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Without a line of its own, the author’s supervisor reviews.' },
+  reviewChecklists: { label: 'What a reviewer checks before approving', confirmed: false, source: 'Agency policy.' },
+  traineesOn: { label: 'The Trainee role is in use', confirmed: false, source: 'Agency choice. Off until an administrator turns it on.' },
+  traineeDisclosure: { label: 'What members are told about a trainee', confirmed: false, source: 'The agency’s lawyer. SupportSync ships no wording.' },
   carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
   consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
   housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },
@@ -244,7 +253,8 @@ export function noteContentHash(note: Record<string, unknown>): string {
 export interface CosignDecision { required: boolean; reason: string | null }
 /** Whether a note must wait for a supervisor's co-signature. */
 export function cosignRequirement(input: { roleKey: string; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
-  if (settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
+  // A trainee's note always waits, whatever the agency set for other roles.
+  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
   if (input.personFlag) return { required: true, reason: 'This person’s notes need a supervisor’s co-signature.' };
   if (input.noteType && settings.cosignNoteTypes.includes(input.noteType)) return { required: true, reason: 'This type of note needs a co-signature.' };
   if (input.requested) return { required: true, reason: 'The author asked for a co-signature.' };

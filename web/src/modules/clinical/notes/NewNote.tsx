@@ -12,6 +12,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Head, MoreActions, Nothing, Notice, Page } from '../../../ui/Page';
 import { cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useToday, type FormRow } from '../api';
 import { memberPath } from '../shared';
+import { TraineeWords } from '../supervision/TraineeAccess';
 import type { NoteRow } from './data';
 import '../../../styles/notes.css';
 
@@ -105,6 +106,7 @@ export function NewNote() {
         </>
       )} />
       <Form<Values> form={form} layout="vertical" className="nt-form" initialValues={initial} onFinish={(v) => void create(v)} scrollToFirstError>
+        <TraineeWords />
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]} extra={member.data?.date_of_birth ? `Born ${formatDate(member.data.date_of_birth)}` : undefined}>
           <LookupInput key={member.data?._name ?? ''} object="member" initialLabel={member.data?._name ?? undefined} onPick={() => form.setFieldsValue({ episode_id: undefined })} />

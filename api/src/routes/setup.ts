@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
@@ -144,7 +145,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
-      if (!role.length) throw badRequest('Select a role.');
+      if (!role.length) throw badRequest('Select a role.'); if (body.roleId !== target.role_id) await assertRoleInUse(ctx, body.roleId);
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
@@ -177,7 +178,8 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/setup/roles', async (request) => {
     const ctx = await requireMember(request);
     const roles = await query(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, (select count(*)::int from membership m where m.role_id = r.id and m.status = 'active') as people from role r where r.agency_id = $1 order by r.system desc, r.name`, [ctx.agency.id]);
-    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles : roles.map((r) => ({ id: r.id, name: r.name })) };
+    const trainees = await traineesOn(ctx); // A role nobody can be given is still listed, so that its permissions can be read.
+    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles.map((r) => ({ ...r, in_use: r.key !== 'trainee' || trainees })) : roles.map((r) => ({ id: r.id, name: r.name })) };
   });
 
   const roleSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(400).nullable().optional(), permissions: z.array(z.string()), recordAccess: z.enum(['own', 'team', 'all']) });
