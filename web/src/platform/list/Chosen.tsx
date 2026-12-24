@@ -1,6 +1,7 @@
 // What can be done with the records chosen in a list, on the page or in the whole list. Every dialog says how many and names the first ones before it
 // runs, and what could not be done is listed with its reason and stays chosen (precedents: Salesforce mass edit, HubSpot bulk actions).
 import { App, Button, Dropdown, Form, Input, Modal, Segmented, Select } from 'antd';
+import { formatNumber } from '../../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
@@ -29,7 +30,7 @@ type Act = 'delete' | 'update';
 export interface ChosenProps { def: ObjectDef; ids: string[]; /** The first names, to show before anything runs. */ names: string[]; columns: string[]; sort: Sort[]; canEdit: boolean; canDelete: boolean; onIds: (ids: string[]) => void; /** Choose all of the list, when it holds more than the page. */ all?: { total: number; busy: boolean; run: () => void } }
 
 const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.message : otherwise);
-export const words = (def: ObjectDef, n: number) => `${n.toLocaleString('en-US')} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
+export const words = (def: ObjectDef, n: number) => `${formatNumber(n)} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
 export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
@@ -37,7 +38,7 @@ export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
   if (!names.length) return null; const more = total - names.length;
-  return <p className="ls-which">{names.join('; ')}{more > 0 && ` and ${more.toLocaleString('en-US')} more`}</p>;
+  return <p className="ls-which">{names.join('; ')}{more > 0 && ` and ${formatNumber(more)} more`}</p>;
 }
 
 function Problems({ def, act, done, failed, onClose }: { def: ObjectDef; act: Act; done: number; failed: Result[]; onClose: () => void }) {
@@ -84,7 +85,7 @@ export function TasksDialog({ total, names = [], owner, save, onClose }: { total
     catch (e) { const own = e instanceof ApiError ? e.fields.find((f) => f.path === 'assign_to')?.message : undefined; if (own) form.setFields([{ name: 'person', errors: [own] }]); else void message.error(errorText(e, 'Could not create the tasks.')); setBusy(false); }
   };
   return (
-    <Modal open title={`Create ${total.toLocaleString('en-US')} ${total === 1 ? 'task' : 'tasks'}`} okText={total === 1 ? 'Create task' : 'Create tasks'} okButtonProps={{ loading: busy, disabled: !total }} onOk={() => void run()} onCancel={() => onClose(false)} width={480} destroyOnHidden>
+    <Modal open title={`Create ${formatNumber(total)} ${total === 1 ? 'task' : 'tasks'}`} okText={total === 1 ? 'Create task' : 'Create tasks'} okButtonProps={{ loading: busy, disabled: !total }} onOk={() => void run()} onCancel={() => onClose(false)} width={480} destroyOnHidden>
       <Which names={names} total={total} />
       <Form form={form} layout="vertical" initialValues={{ who: 'owner' }}>
         <Form.Item name="subject" label="Subject" rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
@@ -132,8 +133,8 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
   return (
     <>
       <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
-        <b aria-live="polite">{ids.length.toLocaleString('en-US')} selected</b>
-        {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {all.total.toLocaleString('en-US')}</Button>}
+        <b aria-live="polite">{formatNumber(ids.length)} selected</b>
+        {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" icon={x.icon} danger={x.danger} onClick={x.onClick}>{x.label}</Button>)}
         {!phone && own}
         {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}

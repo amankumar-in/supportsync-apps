@@ -74,6 +74,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **Spelling and dictation** belong to every long text field by themselves (`shell/Writing.tsx`, `lib/spelling`): a screen adds nothing. A field for codes or keys sets `spellCheck={false}`; a field in another language sets `lang`; one with a microphone of its own stands in `data-own-mic`.
   Words of health care are `lib/spelling/medical-words.txt`, made by `scripts/make-medical-words.mjs`. Code that takes speech as text uses `useDictation` (`platform/dictation.ts`), and the server asks `voiceProblem`; sound and words are not kept.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
+- Long text that could be lost when a session ends is held with `useTyped` (`lib/typed.ts`), encrypted, and put back after the sign-in.
 - What is typed in a record form is kept on the server, and while there is no connection locked on the device for a day (`lib/form-draft.ts`, `lib/device-drafts.ts`): never of a restricted record, a phone number or an address.
 - A download goes through `lib/api.ts`, so that a slow one shows its progress and can be canceled (`lib/waiting.ts`).
 - Long text that could be lost when a session ends is held with `useTyped` (`lib/typed.ts`), encrypted, and put back after the sign-in.
@@ -478,7 +479,9 @@ Never write a translation of consent, safety or notice wording and mark it appro
 
 Every address of the member website that we send carries the agency's short name (`portal/links.ts`, `memberLink`), so that the pages before sign-in show its help line. They name the agency only when it chose that (Member website settings).
 
-The Spanish of the product about a member's rights is shown at a real agency only after a named person read exactly those words (console, Spanish wording; `web/src/portal/rights-words.ts` lists them). A new text about rights is added to that list.
+**The texts a member reads** (`modules/languages`): each is written in the code as a pair of English and Spanish, side by side, and `npm run texts` collects them into one catalog by part (`parts.ts`). A text without Spanish, or an old catalog, fails `test/languages/texts.test.ts`.
+A real agency's members see the Spanish of a part only after a named reviewer read it and a second person approved it (console, Operations, Spanish wording); until then they see English with an offer of a call in their language. A changed text sends its part back to review. On the web ask `lib/spanish.ts`, on the server `spanishIn`; a demo, or an agency without a kind, sees all of it.
+What a person consents to, their rights, safety and stopping messages are critical (`CRITICAL_KEYS`, `CRITICAL_WORDS`): no machine translation is accepted for them. The words to use are in `glossary.ts`: members are "usted", care is "atención". The free language help notice is the agency's own text (`messagingSettings.languageNotice`).
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is

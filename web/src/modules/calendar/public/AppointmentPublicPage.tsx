@@ -15,8 +15,9 @@ import { browserZone, dayOf, zoneName } from '../time';
 import { longDay, slotWords } from '../../../platform/slot-words';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
-interface Appt { /** Set for a time booked with SupportSync itself, which the page calls a demo (or a call) and says with whom. */ demo?: { call: boolean; host: string | null } | null; language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
+interface Appt { /** Set for a time booked with SupportSync itself, which the page calls a demo (or a call) and says with whom. */ demo?: { call: boolean; host: string | null } | null; language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number; /** Free language help, in the agency's own words. */ language_help?: string | null }
 
 const W = {
   en: { gone: 'This link is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', directions: 'Directions', video: 'Video visit', join: 'Join the video visit', phone: 'Phone call', changeTitle: 'Change your appointment', current: 'Current time', keepTime: 'Keep current time', change: 'Change time', title: 'Your appointment', cancelled: 'Canceled', confirmed: 'Confirmed', notConfirmed: 'Not confirmed', yes: 'I’ll be there', cancel: 'Cancel appointment', add: 'Add to my calendar', call: 'To change this appointment, please call', agency: 'the agency', sure: 'Cancel this appointment?', keep: 'Keep appointment', late: (h: number) => `Canceling less than ${h} hours before may count as a late cancellation.`, reason: 'Reason', offered: 'We can offer you this time', accept: 'Accept', decline: 'Decline', declined: 'You declined this time. We will contact you about another one.' },
@@ -48,7 +49,7 @@ export function AppointmentPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone(); const dark = useDark();
   const a = data ?? q.data;
-  const lang = picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const named = a?.demo ? DEMO[lang][a.demo.call ? 'call' : 'demo'] : null; const t = { ...W[lang], ...named };
+  const lang = useSpanish<'en' | 'es'>('booking', picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const named = a?.demo ? DEMO[lang][a.demo.call ? 'call' : 'demo'] : null; const t = { ...W[lang], ...named };
   const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [to, setTo] = useState<Slot | null>(null);
   if (q.isPending) return <div className="calb"><Skeleton active /></div>;
@@ -84,6 +85,7 @@ export function AppointmentPublicPage() {
             </Space>
           )}
           {!a.can_cancel && !cancelled && !a.proposed && <Typography.Paragraph type="secondary" className="calp-note">{t.call} {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a> : t.agency}.</Typography.Paragraph>}
+          {a.language_help && <Typography.Paragraph type="secondary" className="calp-note calb-desc">{a.language_help}</Typography.Paragraph>}
         </div>
         )}
         <Modal open={cancelOpen} title={t.sure} okText={t.cancel} okButtonProps={{ danger: true, loading: busy }} cancelText={t.keep} onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>

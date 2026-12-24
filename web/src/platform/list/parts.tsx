@@ -2,7 +2,7 @@
 // Precedents: Airtable (groups with a summary in their heading), HubSpot (quick filters), Linear (a link shows the list as it stood).
 import { Select, Button } from 'antd';
 import { Children, type HTMLAttributes, type ReactNode } from 'react';
-import { formatMoney } from '../../lib/format';
+import { formatMoney, formatNumber } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { FieldDef, Filter, ObjectDef, Sort } from '../../lib/types';
 import { searchBox } from '../../ui/Choose';
@@ -17,7 +17,7 @@ export const summed = (fields: Array<FieldDef | undefined>): FieldDef[] => field
 export interface Sum { field: FieldDef; value: number }
 const sumWords = ({ field, value }: Sum) => (field.type === 'currency' ? formatMoney(value) : value.toLocaleString('en-US', { maximumFractionDigits: 2 }));
 const Sums = ({ of }: { of: Sum[] }) => <>{of.map((s) => <span key={s.field.key} className="ls-sum">{s.field.label} <b>{sumWords(s)}</b></span>)}</>;
-export const SumLine = ({ sums, count, plural }: { sums: Sum[]; count: number; plural: string }) => <div className="ls-total"><b>Total</b><span className="ls-sum">{count.toLocaleString('en-US')} {plural.toLowerCase()}</span><Sums of={sums} /></div>;
+export const SumLine = ({ sums, count, plural }: { sums: Sum[]; count: number; plural: string }) => <div className="ls-total"><b>Total</b><span className="ls-sum">{formatNumber(count)} {plural.toLowerCase()}</span><Sums of={sums} /></div>;
 
 // ----- Groups -----
 export interface Heading { key: string; name: string; count: number; shut: boolean; sums: Sum[]; flip: () => void }
@@ -34,7 +34,7 @@ export function groupMarks(all: Group[], shut: string[], start: number, onPage: 
   }
   return { groups, at };
 }
-const Head = ({ of, span }: { of: Heading; span: number }) => <tr className="ls-group"><td colSpan={span}><button type="button" aria-expanded={!of.shut} onClick={(e) => { e.stopPropagation(); of.flip(); }}><Icon name={of.shut ? 'right' : 'down'} size={12} /><b>{of.name}</b><span className="pg-count">{of.count.toLocaleString('en-US')}</span></button><Sums of={of.sums} /></td></tr>;
+const Head = ({ of, span }: { of: Heading; span: number }) => <tr className="ls-group"><td colSpan={span}><button type="button" aria-expanded={!of.shut} onClick={(e) => { e.stopPropagation(); of.flip(); }}><Icon name={of.shut ? 'right' : 'down'} size={12} /><b>{of.name}</b><span className="pg-count">{formatNumber(of.count)}</span></button><Sums of={of.sums} /></td></tr>;
 export function GroupedRow({ 'data-before': before, 'data-after': after, children, ...row }: HTMLAttributes<HTMLTableRowElement> & { 'data-before'?: Heading[]; 'data-after'?: Heading[] }) {
   const span = Math.max(1, Children.count(children)); return <>{before?.map((g) => <Head key={g.key} of={g} span={span} />)}{children && <tr {...row}>{children}</tr>}{after?.map((g) => <Head key={g.key} of={g} span={span} />)}</>;
 }

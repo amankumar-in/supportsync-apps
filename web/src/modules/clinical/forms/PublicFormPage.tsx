@@ -16,6 +16,7 @@ import type { Answers, Lang } from '../forms-eval';
 import { Filling, themeClass, type FillView, type FormTheme, type Sent } from './Filling';
 import '../../../styles/calendar-public.css';
 import '../../../styles/clinical.css';
+import { useSpanish } from '../../../lib/spanish';
 
 interface ListView { list: { title: string; agency: string; language: Lang; theme: FormTheme; items: Array<{ index: number; kind: string; name: string; state: string; required: boolean }> } }
 
@@ -48,7 +49,7 @@ export function PublicFormPage() {
     void api(`/api/public/forms/${token}/end`, { json: {} }).catch(() => undefined); sessionStorage.removeItem(`ss-form-proof:${token}`); setOver(true); client.removeQueries({ queryKey: ['public-clinical-form'] }); }, [client, token]);
   const [idle, stay] = useIdle(kiosk && !over, end);
   const data = q.data;
-  const lang: Lang = chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks);
+  const lang: Lang = useSpanish('forms', chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks));
   const t = wordsOf(lang);
   const needs = q.error instanceof ApiError && (q.error.code === 'needs_birth_date' || q.error.code === 'needs_code') ? q.error.code : null;
   const list = data && 'list' in data ? data.list : null;

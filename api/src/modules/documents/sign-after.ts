@@ -2,6 +2,7 @@
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
 import { settingWords } from '../../lib/words.js';
+import { messagingSettings } from '../messaging/settings.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
 import { enterAgency, enterTagsBy } from '../../db/scope.js';
@@ -319,7 +320,7 @@ async function openLink(token: string) {
 }
 export async function publicLinkState(token: string) {
   const { agency, template } = await openLink(token);
-  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
+  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true, language_help: messagingSettings(agency).languageNotice }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
 }
 /** The person on the link gives their own name and signs at once. Each use is a new request with its own trail. */
 export async function publicLinkStart(token: string, input: { name: string; email?: string | null; language?: 'en' | 'es' }) {

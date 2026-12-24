@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
@@ -76,7 +76,7 @@ export function RequiredReportPage() {
 }
 
 function Figures({ d, onOpen }: { d: One; onOpen?: (key: string, label: string) => void }) {
-  const f = d.figures!; const n = (x: number) => x.toLocaleString('en-US');
+  const f = d.figures!; const n = (x: number) => formatNumber(x);
   return <table className="rq-figures"><thead><tr><th aria-label="Figure" /><th>{f.now_label}</th>{f.before_label && <th>{f.before_label}</th>}</tr></thead><tbody>{f.rows.map((r) => <tr key={r.key}><td>{r.label}</td><td>{onOpen && r.now > 0 ? <Button type="link" aria-label={`${r.label}: ${n(r.now)}`} onClick={() => onOpen(r.key, r.label)}>{n(r.now)}</Button> : n(r.now)}</td>{f.before_label && <td>{n(r.before ?? 0)}</td>}</tr>)}</tbody></table>;
 }
 

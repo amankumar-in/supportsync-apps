@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { api, download } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
@@ -80,7 +80,7 @@ export function RunPage() {
         {file && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download(`/api/reports/runs/${r.id}/file`).catch((error: Error) => void message.error(error.message))}>Download {r.file_format === 'xlsx' ? 'Excel' : r.file_format?.toUpperCase()}</Button>}
       </>} />
       <Notice of={[r.message && r.status !== 'sent' && { tone: r.status === 'failed' ? 'bad' : 'info', title: r.message }, r.message && r.status === 'sent' && !r.mine && { tone: 'warn', title: r.message }]} />
-      <Facts items={[['Run', formatDateTime(r.started_at)], period && ['Period', period], r.row_count !== null && ['Rows', r.row_count.toLocaleString('en-US')], ['Started by', r.triggered_by_name ?? 'Schedule']]} />
+      <Facts items={[['Run', formatDateTime(r.started_at)], period && ['Period', period], r.row_count !== null && ['Rows', formatNumber(r.row_count)], ['Started by', r.triggered_by_name ?? 'Schedule']]} />
       {r.mine && (r.copies?.length ?? 0) > 0 && (
         <Section title="Recipients" count={r.copies!.length}>
           <DataTable rowKey="user_id" dataSource={r.copies} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Details']}

@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { api, ApiError, download } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Changes, type ChangeLine } from '../../platform/Changes';
 import { DataTable } from '../../platform/DataTable';
@@ -56,7 +56,7 @@ export function AuditTrail() {
         <DatePicker.RangePicker format={DATE_FORMATS} onChange={(v) => set({ range: v as [Dayjs, Dayjs] | null })} />
       </div>
       <DataTable<Entry> opens={null} rowKey="id" size="small" loading={query.isFetching} dataSource={d?.entries ?? []} scroll={{ x: 'max-content' }} cards={['Details', 'User', 'Action']} locale={{ emptyText: 'No entries' }}
-        pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} ${t === 1 ? 'entry' : 'entries'}` }}
+        pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${formatNumber(t)} ${t === 1 ? 'entry' : 'entries'}` }}
         expandable={{ rowExpandable: (row) => row.lines.length > 0, expandedRowRender: (row) => <Changes lines={row.lines} /> }}
         columns={[
           { title: 'Date and time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },

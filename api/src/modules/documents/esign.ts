@@ -8,6 +8,7 @@
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
+import { messagingSettings } from '../messaging/settings.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
@@ -921,7 +922,7 @@ export async function publicState(token: string) {
   const s = await session(token);
   const { request, signer, agency } = s;
   const base = {
-    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true },
+    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true, language_help: messagingSettings(agency).languageNotice },
     signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host), host: signer.in_person_host, agency_id: agency.id,
     own_words: { en: { welcome: wordingOf(agency, false, 'welcome'), thanks: wordingOf(agency, false, 'thanks') }, es: { welcome: wordingOf(agency, true, 'welcome'), thanks: wordingOf(agency, true, 'thanks') } },
   };

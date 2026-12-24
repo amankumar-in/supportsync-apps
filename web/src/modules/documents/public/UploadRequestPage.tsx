@@ -4,21 +4,22 @@ import { Button, Skeleton } from 'antd';
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { API_URL } from '../../../config';
-import { formatDate } from '../../../lib/format';
+import { hearSpanish } from '../../../lib/spanish';
 import { setPageTitle } from '../../../lib/title';
-import { PublicFrame } from '../../calendar/public/PublicFrame';
+import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import { Nothing } from '../../../ui/Page';
 import '../../../styles/documents-files.css';
+import { dayWords, useLinkWords } from './words';
 
 export function UploadRequestPage() {
   const { token } = useParams();
-  setPageTitle('Send a document');
+  const { t, lang, setLang } = useLinkWords(); setPageTitle(t.sendDocument);
   const info = useQuery({
     queryKey: ['upload-request', token], retry: false,
     queryFn: async () => {
-      const response = await fetch(`${API_URL}/api/public/uploads/${token}`);
+      const response = await fetch(`${API_URL}/api/public/uploads/${token}`, { headers: { 'x-language': lang } }); hearSpanish(response);
       const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.message ?? 'This page could not be loaded.');
+      if (!response.ok) throw new Error(body?.message ?? '');
       return body as { agency: string; title: string; expires_at: string; max_bytes: number };
     },
   });
@@ -32,29 +33,29 @@ export function UploadRequestPage() {
     try {
       const form = new FormData();
       for (const file of files) form.append('file', file, file.name);
-      const response = await fetch(`${API_URL}/api/public/uploads/${token}`, { method: 'POST', body: form });
+      const response = await fetch(`${API_URL}/api/public/uploads/${token}`, { method: 'POST', headers: { 'x-language': lang }, body: form });
       const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.message ?? 'The upload failed. Try again.');
+      if (!response.ok) throw new Error(body?.message ?? t.failed);
       setSent(body.received); setFiles([]);
-    } catch (error) { setProblem(error instanceof Error ? error.message : 'The upload failed. Try again.'); }
+    } catch (error) { setProblem(error instanceof Error ? error.message : t.failed); }
     finally { setBusy(false); }
   };
   return (
-    <PublicFrame agency={{ name: info.data?.agency ?? '' }}>
+    <PublicFrame agency={{ name: info.data?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
       <div className="dx-public">
-        {info.isLoading ? <Skeleton active /> : info.error || !info.data ? <Nothing title={info.error?.message ?? 'This link is not valid anymore'} /> : (
+        {info.isLoading ? <Skeleton active /> : info.error || !info.data ? <Nothing title={info.error ? info.error.message || t.notLoaded : t.ended} /> : (
           <>
             <h1>{info.data.title}</h1>
-            <p>{info.data.agency} asks you to send this. The link works until {formatDate(info.data.expires_at)}.</p>
-            {sent > 0 && <p role="status"><b>Received. You can close this page.</b></p>}
+            <p>{t.asks.replace('{agency}', info.data.agency).replace('{date}', dayWords(info.data.expires_at, lang))}</p>
+            {sent > 0 && <p role="status"><b>{t.received}</b></p>}
             {problem && <p className="dx-problem" role="alert">{problem}</p>}
             <div className="dx-public-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setFiles([...e.dataTransfer.files]); }}>
               <input ref={input} type="file" multiple hidden onChange={(e) => { setFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
-              <Button onClick={() => input.current?.click()}>Choose files</Button>
+              <Button onClick={() => input.current?.click()}>{t.choose}</Button>
               {files.map((f) => <span key={f.name}>{f.name}</span>)}
-              <small>Up to {Math.round(info.data.max_bytes / 1024 / 1024)} MB each</small>
+              <small>{t.upTo.replace('{size}', String(Math.round(info.data.max_bytes / 1024 / 1024)))}</small>
             </div>
-            <Button type="primary" size="large" disabled={!files.length} loading={busy} onClick={() => void send()}>Send</Button>
+            <Button type="primary" size="large" disabled={!files.length} loading={busy} onClick={() => void send()}>{t.send}</Button>
           </>
         )}
       </div>

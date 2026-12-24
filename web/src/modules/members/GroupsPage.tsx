@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { api, ApiError, download } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatNumber } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { FieldDef, Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -36,7 +36,7 @@ export function GroupsPage() {
       {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups" action={create} /> : (
         <DataTable<Group> rowKey="id" dataSource={data} opens={{ to: (g) => `/member-groups/${g.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
           { title: 'Name', key: 'name', render: (_, g) => <b>{g.name}</b> }, ...(many ? [{ title: 'Record type', key: 'of', render: (_: unknown, g: Group) => object(g.of)?.plural, filters: GROUPED.filter((o) => data.some((g) => g.of === o)).map((o) => ({ text: object(o)?.plural ?? o, value: o })), onFilter: (v: unknown, g: Group) => g.of === v }] : []),
-          { title: 'Size', key: 'members', align: 'right', render: (_, g) => g.members.toLocaleString('en-US') }, { title: 'Type', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
+          { title: 'Size', key: 'members', align: 'right', render: (_, g) => formatNumber(g.members) }, { title: 'Type', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
           { title: 'Shared', key: 'shared', render: (_, g) => (g.shared ? 'All staff' : 'Only you') }, { title: 'Owner', key: 'owner', render: (_, g) => (g.mine ? 'You' : g.owner) }, { title: 'Last changed', key: 'updated_at', render: (_, g) => formatDate(g.updated_at) },
         ]} />
       )}

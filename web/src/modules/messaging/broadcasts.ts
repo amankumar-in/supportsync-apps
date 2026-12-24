@@ -1,5 +1,6 @@
 // A broadcast on the web: its shape and the words for where it and each of its messages stand.
 import type { Tone } from '../../ui/Page';
+import { formatNumber } from '../../lib/format';
 
 export type Audience = 'contact' | 'organization' | 'member' | 'lead';
 /** Rows ticked in a list, handed over in the state of the address (list/Chosen.tsx). */
@@ -15,4 +16,4 @@ export const STATUS: Record<string, { tone: Tone; label: string }> = { draft: { 
 export const RESULT: Record<string, { tone: Tone; label: string }> = { pending: { tone: 'none', label: 'Waiting' }, queued: { tone: 'info', label: 'On its way' }, sent: { tone: 'good', label: 'Sent' }, delivered: { tone: 'good', label: 'Delivered' }, skipped: { tone: 'warn', label: 'Skipped' }, failed: { tone: 'bad', label: 'Not delivered' } };
 /** The words, without the lines under every email (agency, notice, how to stop email). */
 export const words = (body: string | null) => (body ?? '').split('\n\n--\n')[0]!;
-export const people = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`;
+export const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`;

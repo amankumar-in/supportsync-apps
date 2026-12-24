@@ -21,6 +21,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
+.ss-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ss-tight { margin-bottom: 8px; }
 .ss-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ss-center-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
@@ -572,6 +573,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 }
 
 /* Public signing page: SupportSync shown as the real logo, quietly, under the agency's own name. */
+.ss-sign-help { width: 100%; max-width: 720px; margin: 24px auto 0; padding: 0 16px; font-size: 14px; white-space: pre-line; color: var(--ant-color-text-secondary); }
 .ss-sign-foot { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 16px 32px; font-size: 12px; color: var(--ant-color-text-secondary); }
 .ss-sign-foot-logo { height: 18px; }
 .ss-sign-brand { height: 26px; }

@@ -1,3 +1,4 @@
+import { spanishIn } from '../languages/review.js';
 import { count } from '../../lib/words.js';
 // The sending rules. Everything here is pure (no database, no clock of its own) so it can be tested
 // with fictional data. The rules run when a message is about to leave, not when it is drafted.
@@ -215,7 +216,7 @@ export const detectDetails = (text: string): string[] => [...new Set(DETAIL_PATT
 
 /** The words the product writes by itself, in English and Spanish. The person's written language decides. */
 export type Lang = 'en' | 'es';
-export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
+export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') && spanishIn('messages') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
 export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un mensaje nuevo' : 'You have a new message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
@@ -228,7 +229,7 @@ export const neutralEmail = (agencyName: string, link?: string | null, lang: Lan
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
 export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
   const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
-  const sms = lang === 'es' ? `Tiene 1 elemento para revisar ${link}` : `You have 1 item to review ${link}`;
+  const sms = lang === 'es' ? `Tiene 1 cosa por revisar ${link}` : `You have 1 item to review ${link}`;
   return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `${count === 1 ? 'Tiene algo nuevo' : `Tiene ${count} cosas`} por revisar en su cuenta.\n\nInicie sesión para revisar: ${link}` : `You have ${count === 1 ? 'something new' : `${count} things`} to review in your account.\n\nSign in to review: ${link}` };
 };
 
@@ -249,7 +250,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     // Something that waits: one fixed sentence and the link, whatever was written (COMM-142). Urgent adds “today” (COMM-143).
     if (purpose === 'action_prompt') {
       const link = linkIn(body) ?? options.link; const today = options.urgent ? (lang === 'es' ? ' hoy' : ' today') : '';
-      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 elemento para revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
+      return { subject: null, body: `${name}: ${lang === 'es' ? 'Tiene 1 cosa por revisar' : 'You have 1 item to review'}${today}${link ? ` ${link}` : ''}. ${optOutIn(lang)}` };
     }
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;

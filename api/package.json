@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
+    "texts": "tsx src/scripts/member-texts.ts",
     "assistant:inputs": "bash scripts/assistant-inputs.sh",
     "postinstall": "node scripts/prune-fonts.mjs",
     "test": "vitest run"

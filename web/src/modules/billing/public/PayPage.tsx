@@ -12,6 +12,7 @@ import { buildTheme } from '../../../theme';
 import { Notice } from '../../../ui/Page';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import '../../../styles/pay.css';
+import { useSpanish } from '../../../lib/spanish';
 
 type Lang = 'en' | 'es';
 interface Pay { agency: string; amount: number | null; needs_check: boolean; status: string; test: boolean }
@@ -25,7 +26,7 @@ const keep = (token: string, key: string) => { try { sessionStorage.setItem(`pay
 
 export function PayPage() { const { token = '' } = useParams(); return <Payment key={token} token={token} />; }
 function Payment({ token }: { token: string }) {
-  const navigate = useNavigate(); const dark = useDark(); const [lang, setLang] = useState<Lang>(navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang]; const [key, setKey] = useState(() => kept(token)); const base = `/api/public/pay/${token}`;
+  const navigate = useNavigate(); const dark = useDark(); const [wanted, setLang] = useState<Lang>(navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const lang = useSpanish('billing', wanted); const t = W[lang]; const [key, setKey] = useState(() => kept(token)); const base = `/api/public/pay/${token}`;
   const [born, setBorn] = useState<string | null>(null); const [busy, setBusy] = useState<string | null>(null); const [problem, setProblem] = useState<string | null>(null); const headers = { 'x-language': lang };
   const q = useQuery({ queryKey: ['public-pay', token, key], queryFn: () => api<Pay>(base, { headers: { ...headers, ...(key ? { 'x-pay-check': key } : {}) } }), retry: false, placeholderData: (before) => before }); const p = q.data; const dollars = p?.amount === null || p?.amount === undefined ? '' : p.amount.toLocaleString(lang === 'es' ? 'es-US' : 'en-US', { style: 'currency', currency: 'USD' });
   const run = async (name: string, work: () => Promise<void>) => { setBusy(name); setProblem(null); try { await work(); } catch (e) { setProblem(e instanceof ApiError && lang === 'en' ? e.message : t.wrong); } finally { setBusy(null); } };

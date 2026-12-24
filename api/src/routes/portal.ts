@@ -3,6 +3,7 @@
 // look at what the member or a helper would see (a preview that changes nothing).
 import { phoneText } from '../lib/words.js';
 import { button, hello, mailIn, small } from '../modules/messaging/mail.js';
+import { messagingSettings } from '../modules/messaging/settings.js';
 import { outsideRecords } from '../modules/portal/outside-records.js';
 import { discreetFor } from '../modules/messaging/discreet.js';
 import * as security from '../modules/portal/security.js';
@@ -258,7 +259,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   // Consents the member gave, taking one back, and electronic documents on or off. Only the member themselves.
   const language = (value: unknown) => (z.object({ language: z.enum(['en', 'es']).default('en') }).parse(value ?? {}).language === 'es' ? 'spanish' as const : 'english' as const);
-  app.get('/api/portal/consents', async (request) => myConsents(await portal.requireView(request), language(request.query)));
+  app.get('/api/portal/consents', async (request) => { const view = await portal.requireView(request); return { ...await myConsents(view, language(request.query)), language_help: messagingSettings(view.agency).languageNotice }; });
   app.post<{ Params: { id: string } }>('/api/portal/consents/:id/stop', async (request) => {
     const view = await sure(request); const { request_id, ...result } = await stopConsent(view, id.parse(request.params).id, language(request.body));
     // The state's revocation is signed there and then.
@@ -267,6 +268,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // Saying yes is like signing, so it asks who you are; taking it back asks for the password itself, in its own dialog.
   app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(body.on ? await sure(request) : await portal.requireView(request), body.on, language(request.body), body.password); });
 
+  app.post('/api/portal/language/call', async (request) => portal.askLanguageCall(await portal.requireView(request)));
   app.post('/api/portal/electronic-documents/call', async (request) => portal.askTermsCall(await portal.requireView(request)));
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));

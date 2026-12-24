@@ -16,6 +16,7 @@ import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { usePickLabel } from '../clinical/shared';
 import { listRecords, useRecord } from '../../lib/records';
 import { phoneNotes } from '../../lib/phone-note';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
@@ -373,14 +374,17 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
 
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
 function MemberWork({ task }: { task: TaskRow }) {
-  const { can } = useMeta();
+  const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return null;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
+  // Known before the call starts, so that an interpreter is on the line (NFR-194).
+  const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? label('language', spoken) : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
   return (
     <div className="tk-work">
       {phone ? <span className={notes.length ? 'tk-work-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a> {notes.join(', ')}</span> : <span>No phone</span>}
+      {speaks && <span className="tk-work-alert">{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
       <Link to={`/o/member/${task.member_id}`}>Open member</Link>
       {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}
     </div>

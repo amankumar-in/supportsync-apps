@@ -72,12 +72,13 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
                 </div>
               );
             })}
-            {side === 'supportsync' && (
+            {side === 'supportsync' && (<>
+              {Boolean(d.spanish_missing?.length) && cell.goLive.production === 'hold' && <Alert type="warning" showIcon className="ss-gap-top" title="Spanish wording is not approved yet" description={d.spanish_missing!.join(', ')} action={<Button size="small" onClick={() => navigate('/console/wording')}>Open Spanish wording</Button>} />}
               <Space className="ss-gap-top">
-                {frozen && cell.goLive.production === 'hold' && can('production.switch') && <Button type="primary" onClick={() => setAsk({ kind: 'production' })}>Turn on production</Button>}
+                {frozen && cell.goLive.production === 'hold' && !d.spanish_missing?.length && can('production.switch') && <Button type="primary" onClick={() => setAsk({ kind: 'production' })}>Turn on production</Button>}
                 {frozen && can('readiness.manage') && <Button onClick={() => setAsk({ kind: 'reopen' })}>Reopen</Button>}
               </Space>
-            )}
+            </>)}
           </Section>
           {d.levels.length > 0 && <Section title="History">{d.levels.map((l, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{formatDateTime(l.at)} · {l.by_name}</Typography.Text><div>Level {l.from_level} to {l.to_level}. {l.reason}</div></div>)}</Section>}
           {ask && <AskModal ask={ask} detail={d} onClose={() => setAsk(null)} onSend={async (path, method, json) => { const done = await call<{ alreadyLive?: boolean }>(`${base}/${id}/${path}`, { method, json }); await refresh(); void message.success('Saved'); return done; }} />}

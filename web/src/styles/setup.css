@@ -2,7 +2,7 @@
 .fs-plain { color: var(--ant-color-text); font-weight: 500; }
 .fs-two, .fs-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .fs-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fs-was { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+.fs-was { display: block; font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
 .fs-show { min-width: 14em; }
 .fs-formula textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .fs-insert { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin: 0 0 var(--ss-16); }

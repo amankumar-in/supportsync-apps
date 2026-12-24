@@ -11,15 +11,15 @@ import { LeadFormFields, type AskedQuestion } from '../modules/crm/LeadFormField
 import { buildTheme } from '../theme';
 import { Nothing, Notice } from '../ui/Page';
 import '../styles/crm.css';
-import { isRequired } from '../lib/required';
 import spanish from 'antd/locale/es_ES';
+import { useSpanish } from '../lib/spanish';
 
 /** The words of the page around the questions. The referral form also comes in Spanish, which no one has reviewed. */
 const WORDS = {
-  en: { referralHeading: 'Ask for help for you or someone else', first: 'First name', required: isRequired, emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', contact: 'Check the box so we can contact you.',
-    next: 'Sending this form does not sign anyone up for a program. We will contact you about it.', help: (phone: string) => `Need help with this form? Call ${phone}.`, unreviewed: '', notice: 'How we use your information', send: 'Send', thanks: 'We got your request. We will contact you.', number: (r: string) => `Your reference number is ${r}. Keep it.`, failed: 'Could not send. Try again.', other: 'Español' },
+  en: { referralHeading: 'Ask for help for you or someone else', first: 'First name', required: (l: string) => (l.trim().endsWith('?') ? 'Answer this question.' : `${l} is required.`), emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', contact: 'Check the box so we can contact you.',
+    next: 'Sending this form does not sign anyone up for a program. We will contact you about it.', help: (phone: string) => `Need help with this form? Call ${phone}.`, unreviewed: 'A translator has not reviewed this form yet.', notice: 'How we use your information', send: 'Send', thanks: 'We got your request. We will contact you.', number: (r: string) => `Your reference number is ${r}. Keep it.`, failed: 'Could not send. Try again.', gone: 'This form is not available', notLoaded: 'The form could not load', again: 'Try again', other: 'Español' },
   es: { referralHeading: 'Pida ayuda para usted o para otra persona', first: 'Nombre', required: (l: string) => (l.endsWith('?') ? 'Falta esta respuesta.' : `${l}: falta esta respuesta.`), emergency: 'Este formulario no es para emergencias. Si es una emergencia, llame al 911. Si tiene una crisis de salud mental, llame o mande un mensaje de texto al 988.', consent: 'Falta su consentimiento.', contact: 'Marque la casilla para que podamos comunicarnos con usted.',
-    next: 'Enviar este formulario no inscribe a nadie en un programa. Nos comunicaremos con usted.', help: (phone: string) => `¿Necesita ayuda con este formulario? Llame al ${phone}.`, unreviewed: 'Un traductor todavía no ha revisado este formulario.', notice: 'Cómo usamos su información', send: 'Enviar', thanks: 'Recibimos su solicitud. Nos comunicaremos con usted.', number: (r: string) => `Su número de referencia es ${r}. Guárdelo.`, failed: 'No se pudo enviar. Inténtelo otra vez.', other: 'English' },
+    next: 'Enviar este formulario no inscribe a nadie en un programa. Nos comunicaremos con usted.', help: (phone: string) => `¿Necesita ayuda con este formulario? Llame al ${phone}.`, unreviewed: 'Un traductor todavía no ha revisado este formulario.', notice: 'Cómo usamos su información', send: 'Enviar', thanks: 'Recibimos su solicitud. Nos comunicaremos con usted.', number: (r: string) => `Su número de referencia es ${r}. Guárdelo.`, failed: 'No se pudo enviar. Inténtelo otra vez.', gone: 'Este formulario no está disponible', notLoaded: 'No se pudo cargar el formulario', again: 'Intentar de nuevo', other: 'English' },
 };
 
 interface PublicForm { lang: 'en' | 'es'; agency: string; phone: string | null; primaryColor: string | null; kind: 'member' | 'partner' | 'referral'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[]; challenge: Challenge }
@@ -28,13 +28,13 @@ interface PublicForm { lang: 'en' | 'es'; agency: string; phone: string | null; 
 const remembered = (token: string): string[] => { try { const v = JSON.parse(localStorage.getItem(`supportsync.form.${token}`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } };
 
 export function PublicLeadFormPage() {
-  const { token = '' } = useParams(); const [params, setParams] = useSearchParams(); const lang = params.get('lang') === 'es' ? 'es' : 'en'; const t = WORDS[lang]; const [form] = Form.useForm();
+  const { token = '' } = useParams(); const [params, setParams] = useSearchParams(); const lang = useSpanish<'en' | 'es'>('forms', params.get('lang') === 'es' ? 'es' : 'en'); const t = WORDS[lang]; const [form] = Form.useForm();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['public-form', token, lang], queryFn: () => api<PublicForm>(`/api/public/lead-forms/${token}?lang=${lang}`), retry: false, placeholderData: (before) => before });
   const [done, setDone] = useState(false); const [reference, setReference] = useState<string | null>(null); const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [before] = useState(() => remembered(token));
   // Worked out while the visitor is typing. One that ran out, or was used by a try that was refused, is replaced.
   const sum = useRef<ReturnType<typeof solving> | null>(null); useEffect(() => { if (data && !sum.current) sum.current = solving(data.challenge); }, [data]);
   if (isLoading) return <main className="crm-public"><Skeleton active /></main>;
-  if (error || !data) return <main className="crm-public">{error instanceof ApiError && error.status === 404 ? <Nothing title="This form is not available" /> : <Nothing title="The form could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />}</main>;
+  if (error || !data) return <main className="crm-public">{error instanceof ApiError && error.status === 404 ? <Nothing title={t.gone} /> : <Nothing title={t.notLoaded} action={<Button onClick={() => void refetch()}>{t.again}</Button>} />}</main>;
   const questions = data.questions.filter((q) => !(q.once && before.includes(q.key)));
   const submit = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);

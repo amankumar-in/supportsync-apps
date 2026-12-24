@@ -1,6 +1,7 @@
 // Revenue: where the charges of a period stand, from recorded to paid, and the measures of the revenue cycle with what each one counts.
 // Precedent: the revenue cycle dashboards of the leading claim products: one table in the order money moves, each number opening the charges behind it.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { formatNumber } from '../../lib/format';
 import { Button, Select } from 'antd';
 import { useNavigate } from 'react-router';
 import { DataTable } from '../../platform/DataTable';
@@ -44,7 +45,7 @@ export function RevenueTab() {
           <DataTable<Row> rowKey="key" loading={q.isLoading} pagination={false} scroll={{ x: 'max-content' }} dataSource={d ? [d.recorded, ...d.rows, d.outstanding] : []} cards={['Charges', 'Amount', 'Paid', 'Still open']}
             opens={d?.mayOpen ? { to: (r) => (r.charges ? list(r.key === 'recorded' ? {} : { position: r.key }) : null) } : null} columns={[
               { title: 'Step', key: 'k', render: (_, r) => <><b>{r.label}</b><span className="bl-under bl-wrap">{r.about}</span></> },
-              { title: 'Charges', key: 'n', align: 'right', render: (_, r) => (r.charges === null ? 'Not shown' : r.charges ? r.charges.toLocaleString('en-US') : <span className="ss-quiet">0</span>) },
+              { title: 'Charges', key: 'n', align: 'right', render: (_, r) => (r.charges === null ? 'Not shown' : r.charges ? formatNumber(r.charges) : <span className="ss-quiet">0</span>) },
               ...(d?.money ? [{ title: 'Amount', key: 'b', align: 'right' as const, render: (_: unknown, r: Row) => number(r, r.billed) }, { title: 'Paid', key: 'p', align: 'right' as const, render: (_: unknown, r: Row) => number(r, r.paid) }, { title: 'Still open', key: 'o', align: 'right' as const, render: (_: unknown, r: Row) => number(r, r.open) }] : []),
             ]} />
         </Section>

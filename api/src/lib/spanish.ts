@@ -2,6 +2,7 @@
 // x-language: es. A sentence that is not here is answered with a general Spanish sentence, never in English. Reviewed wording
 // for documents and consents is not kept here (modules/consents).
 import { usDays } from './words.js';
+import { spanishIn } from '../modules/languages/review.js';
 const ES: Record<string, string> = {
   // Member app
   'Nothing can be sent or changed here right now. You can still read everything. Please call us if it cannot wait.': 'Por ahora no se puede enviar ni cambiar nada aquí. Todavía puede leer todo. Llámenos si no puede esperar.',
@@ -163,5 +164,7 @@ export function spanishFor(sentence: string): string | null {
   for (const [pattern, words] of PATTERNS) { const m = pattern.exec(sentence); if (m) return words(m); }
   return null;
 }
-export const wantsSpanish = (headers: Record<string, unknown>) => headers['x-language'] === 'es';
-export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? 'No se pudo completar. Intente de nuevo o llámenos.' : usDays(sentence));
+/** For a sentence that has no Spanish yet. */
+const FAILED = { en: 'It could not be completed. Try again or call us.', es: 'No se pudo completar. Intente de nuevo o llámenos.' };
+export const wantsSpanish = (headers: Record<string, unknown>) => headers['x-language'] === 'es' && spanishIn('site');
+export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? FAILED.es : usDays(sentence));

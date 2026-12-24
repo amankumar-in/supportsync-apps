@@ -25,7 +25,7 @@ describe('emails made of parts', () => {
   });
   it('speaks Spanish throughout', () => {
     const es: Mail = { lang: 'es', blocks: [hello('Zztest', 'es'), { kind: 'day', start: '2026-12-28T18:00:00Z', end: null, zone: 'America/Los_Angeles' }, button('Confirmar', `${base}/a`, true)] };
-    const html = emailHtml(agency(), mailText(es), base, { mail: es }); expect(html).toContain('lang="es"'); expect(seen(html)).toMatch(/Hola, Zztest:.*Lunes, 28 de diciembre.*Confirmar.*Copie esta dirección.*Con tecnología de +SupportSync/);
+    const html = emailHtml(agency(), mailText(es), base, { mail: es }); expect(html).toContain('lang="es"'); expect(seen(html)).toMatch(/Hola, Zztest:.*Lunes 28 de diciembre.*Confirmar.*Copie esta dirección.*Con tecnología de +SupportSync/);
   });
   it('writes words as words, and an address inside them never as code', () => {
     const page = emailHtml(agency({ name: 'ZZTEST <b>A&B' }), 'Hello <script>x</script>', base); expect(page).not.toContain('<script'); expect(page).not.toContain('<b>A');

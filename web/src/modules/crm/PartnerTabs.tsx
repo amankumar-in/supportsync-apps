@@ -4,7 +4,7 @@ import { App, Button, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -31,7 +31,7 @@ const quarter = (start: string) => `Q${Math.floor((Number(start.slice(5, 7)) - 1
 
 export function ReferralVolume({ record, of = 'organization' }: { record: RecordRow; of?: 'organization' | 'contact' }) {
   const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', of === 'contact' ? { contact_id: record.id } : { organization_id: record.id }) }); const v = q.data;
-  const words = (x: { band: string; count?: number }) => (x.count === undefined ? option('referral_volume', x.band)?.label ?? x.band : x.count.toLocaleString('en-US'));
+  const words = (x: { band: string; count?: number }) => (x.count === undefined ? option('referral_volume', x.band)?.label ?? x.band : formatNumber(x.count));
   return (
     <Section title="Referral volume" className="crm-tab">
       {q.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : !v ? <Nothing title="Referral volume could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : v.band === 'none' ? <Nothing title="No referrals in the last 12 months" /> : (

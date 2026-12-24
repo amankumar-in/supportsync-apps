@@ -18,6 +18,7 @@ import { buildTheme } from '../../../theme';
 import { browserZone, clock, minuteOf, zoneName, zoneOptions } from '../time';
 import type { SpanishWords } from '../BookingSpanish';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 type Lang = 'en' | 'es';
 interface Question { key: string; label: string; type: string; required: boolean; options?: string[]; before?: boolean }
@@ -55,7 +56,7 @@ const W = {
   },
 };
 
-const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso));
+const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso)).replace(/^(\p{L}+), /u, lang === 'es' ? '$1 ' : '$1, ');
 
 /** One question the agency added, before the times or with the visitor's details. */
 function QuestionField({ q, label, needed, words }: { q: Question; label: string; needed: string; /** The choices in Spanish. The English one is what is sent. */ words?: Record<string, string> }) {
@@ -81,7 +82,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const base = `/api/public/booking/${agency}/${slug}`;
   const info = useQuery({ queryKey: ['public-booking', agency, slug, link], queryFn: () => api<PageInfo>(`${base}${link ? `?link=${encodeURIComponent(link)}` : ''}`), retry: false });
   const offered = (info.data?.page.languages ?? []).filter((l): l is Lang => l === 'en' || l === 'es');
-  const [lang, setLang] = useState<Lang>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
+  const [wanted, setLang] = useState<Lang>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const lang = useSpanish('booking', wanted);
   const t = W[lang];
   const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [loadedAt] = useState(() => Date.now());

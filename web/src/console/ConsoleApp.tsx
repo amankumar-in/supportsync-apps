@@ -42,6 +42,7 @@ const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
 const BarriersPage = page(() => import('./pages/BarriersPage'), 'BarriersPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
 const WordingPage = page(() => import('./pages/WordingPage'), 'WordingPage');
+const WordingPartPage = page(() => import('./pages/WordingPage'), 'WordingPartPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
 const ServicesPage = page(() => import('./pages/ServicesPage'), 'ServicesPage');
@@ -145,6 +146,7 @@ export function ConsoleApp() {
               <Route path="incidents" element={<IncidentsPage />} />
               <Route path="accessibility" element={<BarriersPage />} />
               <Route path="wording" element={<WordingPage />} />
+              <Route path="wording/:part" element={<WordingPartPage />} />
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />

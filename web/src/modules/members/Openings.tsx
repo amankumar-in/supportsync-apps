@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Select, Tag } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
 import { LeftOut } from '../../platform/LeftOut';
@@ -27,7 +27,7 @@ export function Openings({ memberId }: { memberId: string }) {
       <DateInput aria-label="To" placeholder="To" allowClear value={only.to} onChange={(to) => narrow({ to: to ?? undefined })} />
     </div>
     <DataTable<Opening> opens={null} rowKey="id" size="small" loading={q.isFetching} dataSource={q.data?.openings ?? []} cards={['User', 'Opened']} locale={{ emptyText: 'No entries' }}
-      pagination={{ current: page, pageSize: 50, total: q.data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} ${t === 1 ? 'entry' : 'entries'} by ${q.data?.people ?? 0} ${q.data?.people === 1 ? 'person' : 'people'}` }}
+      pagination={{ current: page, pageSize: 50, total: q.data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${formatNumber(t)} ${t === 1 ? 'entry' : 'entries'} by ${q.data?.people ?? 0} ${q.data?.people === 1 ? 'person' : 'people'}` }}
       columns={[
         { title: 'User', key: 'user', render: (_, o) => <strong>{o.user_name}</strong> },
         { title: 'Role', dataIndex: 'role' },

@@ -10,6 +10,7 @@ import { useDark } from '../../../lib/appearance';
 import { BirthDate } from '../../../platform/BirthDate';
 import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { useSpanish } from '../../../lib/spanish';
 
 const W = {
   en: { gone: 'This check-in page is not available', goneSub: 'Please see the front desk.', title: 'Check in', last: 'Last name', dob: 'Date of birth', needLast: 'Last name is required.', needDob: 'Date of birth is required.', go: 'Check in', done: 'You are checked in', at: (t: string) => `Your appointment is at ${t}. Please have a seat.`, early: 'You are early. The front desk can help if you need something while you wait.', paper: 'Please see the front desk. There are forms to finish.', yours: 'Please finish these before your visit.', fill: 'Fill in forms', sign: 'Read and sign', none: 'We could not find an appointment for today', noneSub: 'Please see the front desk.', again: 'Done', retry: 'Try again', wrong: 'Something went wrong. Please see the front desk.' },
@@ -22,7 +23,7 @@ export function CheckInPublicPage() {
   const { token } = useParams();
   const tablet = useSearchParams()[0].get('phone') !== '1';
   const dark = useDark();
-  const [lang, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
+  const [wanted, setLang] = useState<'en' | 'es'>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const lang = useSpanish('booking', wanted);
   const t = W[lang];
   const page = useQuery({ queryKey: ['check-in', token], queryFn: () => call<Page>(`/api/public/check-in/${token}`), retry: false });
   const [form] = Form.useForm();

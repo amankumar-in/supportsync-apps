@@ -90,7 +90,7 @@ export function SheetPage() {
 export function StartPage() {
   const { token = '' } = useParams();
   const { t, lang } = usePortal();
-  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; language_help?: string | null; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false); const [asked, setAsked] = useState(false);
@@ -118,6 +118,7 @@ export function StartPage() {
       </Form>
       {asked ? <Alert className="pt-alert ss-gap-top" type="success" showIcon title={t.ratherTalkDone} />
         : <Button block size="large" className="ss-gap-top" onClick={() => void papi(`/api/portal/invite/${token}/call-me`, { json: {} }).then(() => setAsked(true)).catch((e: unknown) => setProblem(say(e, t)))}>{t.ratherTalk}</Button>}
+      {state.data!.language_help && <p className="pt-quiet pt-lines">{state.data!.language_help}</p>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.haveSignIn}</Link></Typography.Paragraph>
     </Frame>
   );

@@ -12,6 +12,7 @@ import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
 import { keepTyped } from './typed';
+import { hearSpanish } from './spanish';
 
 /** Where to put in what a refused step still needs (api `needs`); shell/FixFirst offers it. */
 export const FIX_EVENT = 'ss-fix';
@@ -67,7 +68,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   } catch (e) {
     lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  reached();
+  reached(); hearSpanish(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);

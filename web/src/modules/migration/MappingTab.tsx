@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Col, Form, Grid, Input, Menu, Modal, Row, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
@@ -57,7 +57,7 @@ interface StaffRow { source: string; count: number; name: string | null; user_id
 function StaffNames({ id, lead }: { id: string; lead: boolean }) {
   const { step, busy, problem } = useMigration(id); const query = useQuery({ queryKey: ['migration', id, 'staff'], queryFn: () => act<{ staff: StaffRow[] }>('list_migration_staff', { migration_id: id }) });
   return <>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Loadable query={query}>{({ staff }) => <DataTable<StaffRow> rowKey="source" size="middle" pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={null} loading={busy !== null} dataSource={staff} locale={{ emptyText: 'No staff names' }} scroll={{ x: 'max-content' }} columns={[
-    { title: 'Name in the export', render: (_, s) => <><strong>{s.source}</strong><div className="im-sample">{s.count.toLocaleString('en-US')} times</div></> }, { title: 'Staff', width: 320, render: (_, s) => (s.historical ? <Space><Tag tone="none">Former staff</Tag>{s.name}</Space> : <UserInput disabled={!lead} value={s.user_id ?? undefined} onChange={(v) => { if (v) void step('match_migration_staff', { source: s.source, user_id: v }); }} />) },
+    { title: 'Name in the export', render: (_, s) => <><strong>{s.source}</strong><div className="im-sample">{formatNumber(s.count)} times</div></> }, { title: 'Staff', width: 320, render: (_, s) => (s.historical ? <Space><Tag tone="none">Former staff</Tag>{s.name}</Space> : <UserInput disabled={!lead} value={s.user_id ?? undefined} onChange={(v) => { if (v) void step('match_migration_staff', { source: s.source, user_id: v }); }} />) },
     ...(lead ? [{ title: '', key: 'do', render: (_: unknown, s: StaffRow) => <Space>{s.suggested && !s.user_id && <Button size="small" onClick={() => void step('match_migration_staff', { source: s.source, user_id: s.suggested })}>Accept match</Button>}{!s.user_id && <Button size="small" onClick={() => void step('match_migration_staff', { source: s.source, former: true })}>Former staff</Button>}</Space> }] : []),
   ]} />}</Loadable></>;
 }

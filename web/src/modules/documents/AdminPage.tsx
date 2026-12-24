@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
@@ -99,7 +99,7 @@ export function DocumentAdminPage() {
         { key: 'stopped', label: 'Virus check', children: <StoppedFiles /> },
         { key: 'usage', label: 'Usage', children: (
           <>
-            <Facts items={[['Used', `${formatBytes(d.usage.bytes)}`], ['Documents', d.usage.documents.toLocaleString('en-US')], ['Versions', d.usage.versions.toLocaleString('en-US')], ['In trash', d.usage.trashed.toLocaleString('en-US')]]} />
+            <Facts items={[['Used', `${formatBytes(d.usage.bytes)}`], ['Documents', formatNumber(d.usage.documents)], ['Versions', formatNumber(d.usage.versions)], ['In trash', formatNumber(d.usage.trashed)]]} />
             <DataTable opens={null} rowKey={(r) => r.category ?? 'none'} dataSource={d.usage.byCategory} pagination={false} columns={[
               { title: 'Category', render: (_, r) => <b>{d.categories.find((c) => c.value === r.category)?.label ?? 'No category'}</b> },
               { title: 'Documents', dataIndex: 'documents', align: 'right' },

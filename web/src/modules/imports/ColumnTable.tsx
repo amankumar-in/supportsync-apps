@@ -1,6 +1,7 @@
 // The columns of a file beside the fields they fill: the field, how dates are written, and what each word stands for.
 // Precedents: Airtable CSV import and Flatfile (column beside its sample, words matched under the column they belong to).
 import { Button, Grid, Input, Select, Tooltip, Typography } from 'antd';
+import { formatNumber } from '../../lib/format';
 import { useState, type ReactNode } from 'react';
 import { DataTable } from '../../platform/DataTable';
 import type { ColumnMap, Word } from './data';
@@ -21,7 +22,7 @@ export function ColumnTable({ columns, fields, options, rows, busy, readOnly, re
       <div className="im-words">
         {suggested.length > 1 && !readOnly && <Button size="small" className="ss-gap-bottom" onClick={() => onChange(c.column, { values: { ...map.values, ...Object.fromEntries(suggested.map((w) => [w.word, w.suggested!])) } })}>Accept {suggested.length} suggestions</Button>}
         {c.words.map((w) => (
-          <div key={w.word} className="im-word"><span className="im-word-from">{w.word} <Typography.Text type="secondary">{w.count.toLocaleString('en-US')} {w.count === 1 ? 'row' : 'rows'}</Typography.Text></span><Icon name="next" />
+          <div key={w.word} className="im-word"><span className="im-word-from">{w.word} <Typography.Text type="secondary">{formatNumber(w.count)} {w.count === 1 ? 'row' : 'rows'}</Typography.Text></span><Icon name="next" />
             {readOnly ? said(options[field]?.find((o) => o.value === w.target)?.label, w.target === undefined ? 'Not matched' : 'Leave empty') : <Select size="small" showSearch={{ optionFilterProp: 'label' }} status={w.target === undefined ? 'warning' : undefined} aria-label={`Value for ${w.word}`} placeholder="Select" value={w.target === undefined ? undefined : w.target ?? EMPTY} onChange={(v) => onChange(c.column, { values: { ...map.values, [w.word]: v === EMPTY ? null : v } })} options={[{ value: EMPTY, label: 'Leave empty' }, ...(options[field] ?? [])]} />}
             {w.target === undefined && w.suggested && !readOnly && <Button size="small" type="link" onClick={() => onChange(c.column, { values: { ...map.values, [w.word]: w.suggested! } })}>{options[field]?.find((o) => o.value === w.suggested)?.label}</Button>}
           </div>))}

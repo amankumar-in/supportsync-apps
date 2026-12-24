@@ -1,6 +1,7 @@
 // Matching the columns of the file to fields: the field, how dates are written, and what each word stands for.
 // Precedents: Airtable CSV import and Flatfile (column beside its sample, words matched under the column they belong to).
 import { useQuery } from '@tanstack/react-query';
+import { formatNumber } from '../../lib/format';
 import { Alert, Button, Checkbox, Input, Modal, Popconfirm, Radio, Select } from 'antd';
 import { useState } from 'react';
 import { searchBox } from '../../ui/Choose';
@@ -35,7 +36,7 @@ export function ColumnsStep({ view }: { view: View }) {
         <Checkbox checked={b.options.automations} onChange={(e) => void set({ automations: e.target.checked })}>Run workflows and automation rules</Checkbox>
         {b.object === 'calendar_event' && <Checkbox checked={b.options.notify} onChange={(e) => void set({ notify: e.target.checked })}>Send invitations and reminders for future appointments</Checkbox>}
       </div>
-      <footer className="im-actions"><Popconfirm title="Cancel this import?" okText="Cancel import" cancelText="Keep" onConfirm={() => void step('control_import', { step: 'cancel' })}><Button>Cancel import</Button></Popconfirm><span className="im-missing">{problems[0]}</span><Button type="primary" disabled={problems.length > 0} loading={busy === 'check_import'} onClick={() => void step('check_import')}>Check {b.row_count.toLocaleString('en-US')} rows</Button></footer>
+      <footer className="im-actions"><Popconfirm title="Cancel this import?" okText="Cancel import" cancelText="Keep" onConfirm={() => void step('control_import', { step: 'cancel' })}><Button>Cancel import</Button></Popconfirm><span className="im-missing">{problems[0]}</span><Button type="primary" disabled={problems.length > 0} loading={busy === 'check_import'} onClick={() => void step('check_import')}>Check {formatNumber(b.row_count)} rows</Button></footer>
       <Modal open={naming !== null} title="Save mapping" okText="Save" okButtonProps={{ disabled: !naming?.trim(), loading: busy === 'save_import_mapping' }} onCancel={() => setNaming(null)} onOk={async () => { if (await step('save_import_mapping', { name: naming })) { setNaming(null); void saved.refetch(); } }} width={400} destroyOnHidden><Input aria-label="Name" placeholder="Name" maxLength={80} value={naming ?? ''} onChange={(e) => setNaming(e.target.value)} /></Modal>
     </>
   );

@@ -29,7 +29,7 @@ import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { nameInLog } from '../../lib/safe-log.js';
-import { approvedWords } from '../platform-console/wording-review.js';
+import { spanishIn } from '../languages/review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -318,7 +318,7 @@ async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency:
 
   const wantedMember = from.member;
   const screen = from.lang;
-  const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
+  const lang = (screen === 'es' || screen === 'en' ? screen : account.lang) === 'es' && spanishIn('site', agency.id) ? 'es' as const : 'en' as const;
   const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
   const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: from.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
@@ -394,7 +394,7 @@ export async function describeMe(request: FastifyRequest) {
     // Spanish readers see the Spanish words or nothing: no English is put in front of them as the agency’s welcome.
     welcome_text: (view.lang === 'es' ? (spanishApproved(view.settings) ? view.settings.welcome_text_es : null) : view.settings.welcome_text) || null,
     /** The Spanish about a member's rights that a named person read. A real agency shows only those words; made-up records see everything. */
-    rights_spanish: isFictionalOnly(view.agency) ? 'any' : await approvedWords('rights'),
+    rights_spanish: spanishIn('rights', view.agency.id),
     confirm_contact: view.self && !account.contact_confirmed_at,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
@@ -461,6 +461,13 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 }
 
 /** A person who cannot read the electronic documents terms, and whose device cannot read them aloud, asks to hear them (PORT-105). */
+/** Somebody whose language the website does not show asks to be called in it (NFR-183). The task gives their spoken language and whether they need an interpreter. */
+export async function askLanguageCall(view: View) {
+  noPreview(view);
+  const task = await followUp(view, 'Call the member in their language', 'The member asked for a call because a page is in English only.', 'call', `language_call:${view.member.id}`);
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
+  return { ok: true };
+}
 export async function askTermsCall(view: View) {
   noPreview(view);
   const task = await followUp(view, 'Call the member about electronic documents', `The member asked to hear the electronic document terms in ${view.lang === 'es' ? 'Spanish' : 'English'}.`, 'call', `terms_call:${view.member.id}`);
@@ -970,9 +977,11 @@ export async function faceOf(slug: string | null) {
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
 const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url }) };
 
+/** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
+function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, language_help: noticeBefore(invite.agency), terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */

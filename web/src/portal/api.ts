@@ -5,6 +5,7 @@ import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
 import { dropTyped, keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
+import { hearSpanish } from '../lib/spanish';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -48,6 +49,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
+  hearSpanish(response);
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) { noteClosed(response.status, body); if (response.status === 401 && !path.startsWith('/api/auth')) { await keepTyped(); window.dispatchEvent(new Event('supportsync:my-ended')); } throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
@@ -92,7 +94,7 @@ export interface Me {
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null; icon?: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  rights_spanish?: string | null; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
+  rights_spanish?: boolean; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';
@@ -108,7 +110,7 @@ export interface CareTeam { office: { name: string; phone: string | null } | nul
 /** `own`: the agency's translation, which goes before the website's built-in word. */
 export interface Choice { value: string; label: string; own?: boolean }
 export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; translated: boolean }
-export interface MyConsents { consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
+export interface MyConsents { language_help?: string | null; consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
 export interface Profile { address_private?: boolean; checking: string[]; declined: string | null; name: string; date_of_birth: string | null; preferred_name: string | null; pronouns: string | null; phone: string | null; email: string | null; street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null; mailing_street: string | null; mailing_unit: string | null; mailing_city: string | null; mailing_state: string | null; mailing_zip: string | null; emergency: { first_name: string; last_name: string; relationship: string | null; phone: string | null } | null; choices: { pronouns: Choice[]; relationships: Choice[] } }
 export interface Prefs { notices: Array<{ key: string; label: string; text: boolean; email: boolean }>; discreet: boolean; calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }

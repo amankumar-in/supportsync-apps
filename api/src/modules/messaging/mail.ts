@@ -46,7 +46,7 @@ const locale = (lang: MailLang) => (lang === 'es' ? 'es-US' : 'en-US');
 export function dayWords(b: Extract<MailBlock, { kind: 'day' }>, lang: MailLang): { month: string; number: string; weekday: string; day: string; time: string } {
   const start = new Date(b.start); const f = (o: Intl.DateTimeFormatOptions, at = start) => new Intl.DateTimeFormat(locale(lang), { timeZone: b.zone, ...o }).format(at);
   const clock = new Intl.DateTimeFormat(locale(lang), { timeZone: b.zone, hour: 'numeric', minute: '2-digit' }); const range = b.end && b.end > b.start ? clock.formatRange(start, new Date(b.end)) : clock.format(start);
-  const long = f({ weekday: 'long', month: 'long', day: 'numeric' });
+  const long = f({ weekday: 'long', month: 'long', day: 'numeric' }).replace(/^(\p{L}+), /u, lang === 'es' ? '$1 ' : '$1, ');
   return { month: f({ month: 'short' }).replace('.', ''), number: f({ day: 'numeric' }), weekday: f({ weekday: 'short' }).replace('.', ''), day: long.charAt(0).toUpperCase() + long.slice(1), time: b.allDay ? (lang === 'es' ? 'Todo el día' : 'All day') : `${range.replace(/[\u2009\u202f]/g, ' ')} ${zoneName(start, b.zone, locale(lang))}` };
 }
 
