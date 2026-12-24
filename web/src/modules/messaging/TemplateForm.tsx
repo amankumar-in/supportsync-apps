@@ -8,7 +8,7 @@ import { FieldInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
 import { errorText, type MergeField, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount } from './data';
-import { CHANNEL_NAME, type TemplateRow, useFits } from './templates';
+import { CHANNEL_NAME, fitsChannel, type TemplateRow } from './templates';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { fieldGroups, WordsEditor } from './Words';
 
@@ -40,7 +40,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
       const known = e instanceof ApiError ? e.fields.filter((f) => f.path in form.getFieldsValue(true)) : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The template could not be saved.'));
     }
   };
-  const uses = (picklist('template_use')?.options ?? []).filter((o) => o.active !== false && useFits(o.value, channel)).map((o) => ({ value: o.value, label: o.label }));
+  const uses = (picklist('template_use')?.options ?? []).filter((o) => o.active !== false && fitsChannel(o.value, channel)).map((o) => ({ value: o.value, label: o.label }));
   const action = root ? 'Add language' : start.record ? 'Save template' : 'Create template';
   return (
     <Drawer open size={720} className="ss-form-drawer" title={root ? `Add a language to ${root.name}` : start.record ? `Edit ${start.record.name}` : 'New template'} onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => form.submit()}>{action}</Button></div>}>

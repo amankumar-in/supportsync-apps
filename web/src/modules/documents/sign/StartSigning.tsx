@@ -47,12 +47,13 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
     queryFn: () => api<ListResult>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }),
   });
   const suggestions = useQuery({ queryKey: ['esign-suggest', member], enabled: open, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean }>(`/api/esign/suggest${member ? `?member=${member}` : ''}`) });
+  const others = useOtherPrograms('document_template', { member_id: member }, open);
   if (!can('signature_request.create')) return null;
 
   const options = suggestions.data?.signers ?? [];
   // To start with, the member signs (when there is one); staff add themselves or a helper by ticking them.
   const chosen = picked ?? options.filter((s) => s.kind === 'member' && !s.blocked).map(keyOf);
-  const others = useOtherPrograms('document_template', { member_id: member }, open); const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id));
+  const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id));
 
   const start = async () => {
     if (!documentId && !template) { setTried(true); return; }

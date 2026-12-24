@@ -25,7 +25,7 @@ export const useTemplateVersions = (id: string | undefined) => useQuery({ queryK
 
 export const CHANNEL_NAME: Record<string, string> = { any: 'Any channel', sms: 'Text message', email: 'Email', secure: 'Secure message', todo: 'Member to-do', push: 'Browser notification' };
 /** Where the choices of "Sent automatically for" belong: a browser notification has its own. */
-export const useFits = (use: string, channel: string) => use.startsWith('push_') === (channel === 'push');
+export const fitsChannel = (use: string, channel: string) => use.startsWith('push_') === (channel === 'push');
 export interface Sample { shown: { subject: string | null; body: string; html: string | null; segments: number | null; characters: number | null }; checks: Array<{ key: string; label: string; ok: boolean; why: string | null }>; uses: Array<{ kind: string; name: string; to: string | null }>; test_to: string | null }
 export const useSample = (id: string | undefined, draft: boolean, stamp: string) => useQuery({ queryKey: ['messaging', 'template-sample', id, draft, stamp], enabled: Boolean(id), queryFn: () => act<Sample>('preview_message_template', { template_id: id, draft }) });
 /** Wording that leaves by text or email, and every translation, needs approval. */

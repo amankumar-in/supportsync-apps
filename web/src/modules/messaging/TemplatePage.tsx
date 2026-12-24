@@ -93,14 +93,16 @@ export function TemplatePage() {
   // A link to a translation opens on that language.
   const t = all.find((x) => x.id === (params.get('version') ?? id)) ?? root; const versions = useTemplateVersions(t?.id); const [form, setForm] = useState<FormStart | null>(null); const [deciding, setDeciding] = useState<Decision | null>(null); const fields = boot?.mergeFields ?? [];
   const back = { to: root?.used_for ? '/messages/templates?tab=appointments' : root?.channel === 'todo' ? '/messages/templates?tab=todo' : '/messages/templates', label: 'Message templates' };
+  const v = versions.data; const waiting = v?.versions.find((x) => x.state === 'waiting'); const last = v?.versions[0];
+  const stamp = `${t?.updated_at ?? ''}:${last?.id ?? ''}:${last?.state ?? ''}`; const sample = useSample(t?.id, Boolean(waiting), stamp).data;
   if (!mayView) return <Page><Nothing title="Your role cannot see message templates" /></Page>;
   const failed = list.error ?? overview.error ?? versions.error; if (failed) return <Page><Head title="Message template" back={back} /><Nothing title="The template could not load" action={<Button onClick={() => { void list.refetch(); void overview.refetch(); void versions.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
   if (!list.data || !overview.data) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!root || !t) return <Page><Head title="Message template" back={back} /><Nothing title="This template was deleted" /></Page>;
 
   const done = async () => { await Promise.all([list.refetch(), overview.refetch(), versions.refetch()]); void refresh(); }; const language = (x: TemplateRow) => option('language', x.language ?? 'english')?.label ?? 'English'; const edit = can('message_template.edit');
-  const v = versions.data; const waiting = v?.versions.find((x) => x.state === 'waiting'); const last = v?.versions[0]; const inUse = v?.versions.find((x) => x.state === 'approved'); const place = standing(t, overview.data); const off = root.active === false;
-  const planned = v?.versions.find((x) => x.state === 'scheduled'); const stamp = `${t.updated_at ?? ''}:${last?.id ?? ''}:${last?.state ?? ''}`; const sample = useSample(t.id, Boolean(waiting), stamp).data; const failing = waiting || !t.approved ? sample?.checks.filter((c) => !c.ok) ?? [] : [];
+ const inUse = v?.versions.find((x) => x.state === 'approved'); const place = standing(t, overview.data); const off = root.active === false;
+  const planned = v?.versions.find((x) => x.state === 'scheduled'); const failing = waiting || !t.approved ? sample?.checks.filter((c) => !c.ok) ?? [] : [];
   const mayDecide = Boolean(v?.may_approve) && !off; const words = (x: { subject: string | null; body: string }) => <Letter channel={t.channel} subject={x.subject && t.channel !== 'sms' && <ShownWords text={x.subject} fields={fields} />}><ShownWords text={x.body} fields={fields} /></Letter>;
   const change = async (values: Record<string, unknown>, said: string) => { try { await save.mutateAsync({ id: root.id, values }); void message.success(said); await done(); } catch (e) { void message.error(errorText(e)); } };
   const erase = (x: TemplateRow) => modal.confirm({ title: x === root ? 'Delete this template?' : `Delete the ${language(x)} wording?`, content: x === root && sample?.uses.length ? `${sample.uses.length === 1 ? 'One place uses' : `${sample.uses.length} places use`} it: ${sample.uses.slice(0, 5).map((u) => u.name).join(', ')}. They stop sending it.` : x === root && all.length > 1 ? 'Its other languages are deleted too. Messages already sent stay.' : 'Messages already sent stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => {
