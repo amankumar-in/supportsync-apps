@@ -1,15 +1,17 @@
 // Operators sign in with a second step (CONS-002). It is required unless the server is told OPERATOR_TWO_STEP=off, which is for
-// a test console only: while it is off the console says so on every page, and as soon as the console holds a real agency the
-// setting is ignored. Precedent: AWS and Google Cloud require a second factor of everyone who administers other accounts.
+// a test console only: while it is off the console says so on every page. The setting is ignored as soon as the console holds a real
+// customer agency (SupportSync's own sales workspace is not one), and on a server marked ENVIRONMENT=production. Precedent: AWS and Google Cloud require a second factor of everyone who administers other accounts.
 import { factOf, signInLacks, waysOf, worksHere } from '../../auth/devices.js';
-import { DEFAULT_POLICY } from '../../auth/policy.js';
+import { DEFAULT_POLICY, policyOf, type SecurityPolicy } from '../../auth/policy.js';
 import { query } from '../../db/client.js';
+import { platformInfo } from './tenant-info.js';
 
 export interface TwoStepRule { needed: boolean; off: boolean }
 
 export async function twoStepRule(): Promise<TwoStepRule> {
   if (process.env.OPERATOR_TWO_STEP !== 'off') return { needed: true, off: false };
-  const [r] = await query<{ real: boolean }>(`select exists (select 1 from agency where settings->'platform'->>'kind' = 'production') as real`);
+  if (process.env.ENVIRONMENT === 'production') return { needed: true, off: false };
+  const [r] = await query<{ real: boolean }>(`select exists (select 1 from agency where settings->'platform'->>'kind' = 'production' and settings->'platform'->>'company' is distinct from 'true') as real`);
   return r?.real ? { needed: true, off: false } : { needed: false, off: true };
 }
 
@@ -23,4 +25,12 @@ export async function secondStepLacks(userId: string, sessionId: string | undefi
   const lacks = await signInLacks({ ...DEFAULT_POLICY, requireTwoStep: 'everyone', passwordSignIn: true }, false, userId, fact, u?.on === true);
   return !lacks ? null : lacks.code === 'passkey_needed' ? 'Sign in with your passkey to use the console.'
     : await worksHere(userId) ? 'Add a passkey or set up two-step verification to use the console.' : 'Set up two-step verification to use the console.';
+}
+
+/** The sign-in rules of an agency as they apply on this server. SupportSync's own sales workspace holds no members: where the console may do without the second
+ *  step, so may our own workspace. Every other agency keeps its rules. */
+export async function policyHere(agency: { settings?: Record<string, unknown> | null }): Promise<SecurityPolicy> {
+  const policy = policyOf(agency);
+  if (!platformInfo({ settings: agency.settings ?? {} }).company || (await twoStepRule()).needed) return policy;
+  return { ...policy, requireTwoStep: 'off', passwordSignIn: true };
 }
