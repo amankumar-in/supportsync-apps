@@ -1,5 +1,6 @@
 // Leads, follow-up dates and agreements: what a person said and agreed to goes along at conversion, a confidential address does not,
 // a second message from the same person is no second lead, and a follow-up date and its task are one thing.
+import { solved } from '../challenge.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../../src/lib/context.js';
@@ -92,7 +93,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
 
   it('takes a public form the same way and names nobody in the notification', async () => {
     const token = `zztest-${Date.now()}`; await db.query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,'ZZTEST Ask us',$2,'{"consentText":"You may contact me.","fields":["last_name","email"]}',$3,now())`, [admin.agency.id, token, admin.user.id]);
-    const send = () => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { first_name: 'ZZTEST Fern', last_name: 'Formley', email: 'fern@zztest.example', consent: true } });
+    const send = async () => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { challenge: await solved(app, `/api/public/lead-forms/${token}`), first_name: 'ZZTEST Fern', last_name: 'Formley', email: 'fern@zztest.example', consent: true } });
     expect((await send()).statusCode).toBe(200); expect((await send()).statusCode).toBe(200);
     const leads = await db.query<{ id: string }>(`select id from o_lead where agency_id = $1 and email = 'fern@zztest.example'`, [admin.agency.id]); expect(leads.length).toBe(1);
     const [entry] = await db.query<{ meta: Record<string, unknown> }>(`select meta from activity where record_id = $1 and type = 'form' limit 1`, [leads[0]!.id]); expect(entry!.meta.consent_text).toBe('You may contact me.');

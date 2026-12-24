@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { langFor } from '../clinical/forms-eval.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
@@ -107,7 +108,7 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   const wanted = (packet ? (packet.items as PacketItem[]) : input.formId ? [{ kind: 'form' as const, form_id: input.formId, required: true }] : []);
   if (!input.needs?.length && !wanted.length) throw fieldError('packetId', 'Choose a form or a packet.');
   const items = input.needs ?? (await namedItems(ctx, wanted));
-  const language = input.language ?? (/spanish|^es$/i.test(String(member.written_language ?? '')) ? 'es' : 'en');
+  const language = input.language ?? langFor(member.written_language);
   const today = agencyToday(ctx);
   const dueDays = packet?.due_days as number | null | undefined;
   const due = input.dueDate ?? (dueDays === null || dueDays === undefined ? null : addDays(today, dueDays));

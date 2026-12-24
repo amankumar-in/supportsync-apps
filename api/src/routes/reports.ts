@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
 import { RELEASE_BASES, RELEASE_PURPOSES } from '../modules/reports/release-members.js';
@@ -56,7 +57,7 @@ const measureSpec = z.object({
 const scope = z.enum(['all', 'team', 'mine']);
 const definitionSchema = z.object({
   object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'),
-  columns: z.array(z.object({ field: ref, label: z.string().max(80).optional() })).max(40).default([]),
+  columns: z.array(z.object({ field: ref, label: z.string().max(80).optional(), fill: z.array(z.object({ label: z.string().max(80), field: ref })).max(20).optional() })).max(40).default([]),
   filters: z.array(filter).max(30).default([]),
   match: z.enum(['and', 'or']).default('and'),
   logic: z.string().max(200).optional().nullable().transform((v) => v ?? undefined),
@@ -86,7 +87,7 @@ const definitionSchema = z.object({
     (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== undefined)) : v),
     z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager', 'site']), z.union([ref, z.literal('none')])).optional(),
   ),
-  prompts: z.array(z.object({ field: ref, label: z.string().max(80).optional(), op: z.string().max(20).optional(), value: z.unknown().optional() })).max(12, 'A report can ask the reader for twelve things at most.').optional(),
+  prompts: z.array(z.object({ field: ref, label: z.string().max(80).optional(), op: z.string().max(20).optional(), value: z.unknown().optional() })).max(20, 'A report can have 20 filters for its reader at most.').optional(),
   scope: scope.optional(),
   blocks: z.array(z.object({
     id, label: z.string().trim().min(1, 'Give each block a name.').max(60), object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'), row: group, measures: z.array(measureSpec).min(1, 'Each block needs a figure.').max(6),
@@ -104,7 +105,7 @@ const dashFilters = z.object({
   team: z.string().uuid().nullable().optional(),
   site: z.array(z.string().uuid()).max(50).optional(),
   scope: scope.optional(),
-  asks: z.array(filter).max(12).optional(),
+  asks: z.array(filter).max(20).optional(),
 }).optional().nullable();
 const runOptions = z.object({
   dashboard: dashFilters,
@@ -409,7 +410,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
     const body = z.object({
-      recipient: z.string().trim().min(2, 'Recipient is required.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), purpose: z.string().trim().min(5, 'Reason for sharing is required.').max(2000),
+      recipient: z.string().trim().min(2, 'Recipient is required.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), organizationId: z.uuid().nullable().optional(), purpose: z.string().trim().min(5, 'Reason for sharing is required.').max(2000),
       date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
       names: z.object({ basis: z.enum(RELEASE_BASES), basisDetail: z.string().max(500).nullable().optional(), categories: z.array(z.string().max(60)).max(20), purpose: z.enum(RELEASE_PURPOSES) }).nullable().optional(),
     }).parse(request.body ?? {});
@@ -695,6 +696,7 @@ export async function reportRoutes(app: FastifyInstance) {
     try { await stat(run.file_path); } catch { throw notFound('File'); }
     // A copy from last month is closed too when the person's role has changed since.
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
+    if (run.target_kind === 'report') { const report = await getReport(ctx, run.target_id); if (report.kind === 'report') assertExport(ctx, report.definition.object); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
   });

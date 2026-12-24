@@ -71,7 +71,7 @@ export function ImportExport({ calendar, canImport }: { calendar: CalendarInfo; 
           {ready > preview.first.length && show === 'entries' && <Typography.Text type="secondary">First {preview.first.length} of {ready}</Typography.Text>}
         </Modal>
       )}
-      {exporting && <ExportDialog calendar={calendar} mayDetail={can('data.export')} onClose={() => setExporting(false)} />}
+      {exporting && <ExportDialog calendar={calendar} mayDetail={can('data.export&calendar_event.export')} onClose={() => setExporting(false)} />}
     </Section>
   );
 }

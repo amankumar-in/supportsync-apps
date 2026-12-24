@@ -14,7 +14,7 @@ import { Ask } from '../Ask';
 
 const ENDS = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
 const SUPERVISES = ['supervisor', 'agency_admin'];
-const why = (label: string) => [{ required: true, min: 10, whitespace: true, message: `${label} is required, in a sentence.` }];
+const why = (label: string) => [{ required: true, min: 10, whitespace: true, message: `Enter at least a sentence for ${label}.` }];
 
 /** On a transition that may end the case: the open question, or what was decided. */
 export function CaseDecision({ transition, facts }: { transition: RecordRow; /** The rule behind the decision with its source: the first one stands in the question. */ facts?: string[] }) {

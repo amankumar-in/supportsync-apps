@@ -20,7 +20,7 @@ export function SafetyCheckIn({ eventId }: { eventId: string }) {
     catch (e) { void message.error((e as Error).message); }
   };
   return (
-    <div className="ss-gap-top">
+    <div className="cal-details-safety">
       {running ? (
         <Space wrap>
           <span>Safety check-in until {formatClock(d.expected_end!)}{d.alerted_at ? ', alert sent' : ''}</span>

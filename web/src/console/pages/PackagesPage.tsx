@@ -19,7 +19,7 @@ export function PackagesPage() {
           const sold = modules.filter((m) => m.scope === 'tenant');
           return (
             <>
-              <DataTable<Package> rowKey="key" pagination={false} dataSource={packages} opens={{ run: setOpen }} columns={[
+              <DataTable<Package> locale={{ emptyText: 'No packages' }} rowKey="key" pagination={false} dataSource={packages} opens={{ run: setOpen }} columns={[
                 { title: 'Package', render: (_, p) => <strong>{p.name}</strong> }, { title: 'Version', dataIndex: 'version', width: 100 },
                 { title: 'Modules', render: (_, p) => `${sold.filter((m) => p.modules.includes(m.key)).length} of ${sold.length}` },
                 { title: 'Agencies', dataIndex: 'agencies', align: 'right', width: 110 }, { title: 'Status', width: 120, render: (_, p) => <Tag tone={p.active ? 'good' : 'none'}>{p.active ? 'Active' : 'Inactive'}</Tag> },

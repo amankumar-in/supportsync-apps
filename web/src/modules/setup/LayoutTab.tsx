@@ -46,10 +46,15 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
     } finally { setBusy(''); }
   };
   const edit = (key: string, part: Partial<SectionDef>) => setSections((all) => all.map((s) => (s.key === key ? { ...s, ...part } : s))); const step = (list: string[], key: string, by: number) => arrayMove(list, list.indexOf(key), list.indexOf(key) + by);
+  /** A mark stands with its field and goes with it to another section. */
+  const marked = (k: 'required' | 'locked', key: string) => sections.some((s) => s[k]?.includes(key));
+  const mark = (k: 'required' | 'locked', key: string) => { const on = !marked(k, key); setSections((all) => all.map((s) => { const { [k]: had, ...rest } = s; const next = [...(had ?? []).filter((f) => f !== key), ...(on && s.fields.includes(key) ? [key] : [])]; return next.length ? { ...rest, [k]: next } : rest; })); };
+  const fixed = (key: string) => { const f = of.get(key); return !f || f.set_by_product || Boolean(f.settings.formula ?? f.settings.rollup ?? f.settings.numbering); };
   const removeSection = (s: SectionDef) => setSections((all) => all.filter((x) => x.key !== s.key));
   const fieldItems = (s: SectionDef | null, key: string) => [
     ...(s ? [{ key: 'up', label: 'Move up', disabled: s.fields[0] === key, onClick: () => edit(s.key, { fields: step(s.fields, key, -1) }) }, { key: 'down', label: 'Move down', disabled: s.fields.at(-1) === key, onClick: () => edit(s.key, { fields: step(s.fields, key, 1) }) }] : []),
     { key: 'to', label: s ? 'Move to' : 'Add to', children: sections.filter((x) => x.key !== s?.key).map((x) => ({ key: `to:${x.key}`, label: x.label, onClick: () => place(key, x.key) })) },
+    ...(s && !fixed(key) ? [{ type: 'divider' as const }, { key: 'required', label: marked('required', key) ? 'Make optional' : 'Make required', disabled: Boolean(of.get(key)?.required) || marked('locked', key), onClick: () => mark('required', key) }, { key: 'locked', label: marked('locked', key) ? 'Allow changes' : 'Make read-only', disabled: marked('required', key), onClick: () => mark('locked', key) }] : []),
     ...(s ? [{ type: 'divider' as const }, { key: 'off', label: 'Remove from page', disabled: Boolean(of.get(key)?.required), onClick: () => edit(s.key, { fields: s.fields.filter((f) => f !== key) }) }] : []),
   ];
   const found = rest.filter((k) => label(k).toLowerCase().includes(q.trim().toLowerCase()));
@@ -71,7 +76,7 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
             {sections.map((s, i) => <Box key={s.key} section={s} short={Boolean(dragged?.startsWith('section:'))} menu={[
               { key: 'edit', label: 'Section settings', onClick: () => setNamed(s) }, { key: 'up', label: 'Move up', disabled: !i, onClick: () => setSections(arrayMove(sections, i, i - 1)) }, { key: 'down', label: 'Move down', disabled: i === sections.length - 1, onClick: () => setSections(arrayMove(sections, i, i + 1)) },
               { type: 'divider' }, { key: 'remove', label: 'Remove section', danger: true, disabled: sections.length === 1, onClick: () => removeSection(s) },
-            ]}><SortableContext items={s.fields} strategy={rectSortingStrategy}>{s.fields.filter((k) => of.has(k)).map((k) => <Tile key={k} id={k} field={of.get(k)!} items={fieldItems(s, k)} />)}</SortableContext></Box>)}
+            ]}><SortableContext items={s.fields} strategy={rectSortingStrategy}>{s.fields.filter((k) => of.has(k)).map((k) => <Tile key={k} id={k} field={of.get(k)!} required={marked('required', k)} locked={marked('locked', k)} items={fieldItems(s, k)} />)}</SortableContext></Box>)}
           </SortableContext>
           <Button icon={<Icon name="plus" />} onClick={() => setNamed({ key: `s_${Date.now().toString(36)}`, label: '', columns: 2, fields: [] })}>Add section</Button>
         </div>
@@ -86,10 +91,10 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
 
 type Items = NonNullable<React.ComponentProps<typeof Dropdown>['menu']>['items'];
 const move = (node: HTMLElement | null, transform: Parameters<typeof CSS.Translate.toString>[0], transition?: string) => { if (node) { node.style.transform = CSS.Translate.toString(transform) ?? ''; node.style.transition = transition ?? ''; } };
-function Tile({ id, field, items }: { id: string; field: SetupField; items: Items }) {
+function Tile({ id, field, items, required, locked }: { id: string; field: SetupField; items: Items; required?: boolean; locked?: boolean }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id });
   return <div ref={(n) => { setNodeRef(n); move(n, transform, transition); }} className={`fs-tile${isDragging ? ' is-gone' : ''}${field.shown ? '' : ' is-off'}`}>
-    <button type="button" ref={setActivatorNodeRef} className="fs-grip" aria-label={`Move ${field.label}`} {...attributes} {...listeners}><Icon name="drag" /><span><b>{field.label}{field.required && <i aria-hidden> *</i>}</b><small>{TYPE_LABEL[field.type]}{field.shown ? '' : ', inactive'}</small></span></button>
+    <button type="button" ref={setActivatorNodeRef} className="fs-grip" aria-label={`Move ${field.label}`} {...attributes} {...listeners}><Icon name="drag" /><span><b>{field.label}{(field.required || required) && <i aria-hidden> *</i>}</b><small>{TYPE_LABEL[field.type]}{required && ', required'}{locked && ', read-only'}{field.shown ? '' : ', inactive'}</small></span></button>
     <Dropdown trigger={['click']} menu={{ items }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${field.label}`} /></Dropdown>
   </div>;
 }

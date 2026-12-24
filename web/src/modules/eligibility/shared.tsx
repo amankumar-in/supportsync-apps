@@ -14,7 +14,7 @@ interface StatusMeta { label: string; tone: 'success' | 'error' | 'warning' | 'u
 export function statusMeta(status: string | null | undefined): StatusMeta {
   switch (status as CheckStatus) {
     case 'active': return { label: 'Active', tone: 'success', color: 'green', icon: <CheckCircleFilled />, explain: 'Active coverage on the date of service' };
-    case 'inactive': return { label: 'Not active', tone: 'error', color: 'red', icon: <CloseCircleFilled />, explain: 'No active coverage on the date of service' };
+    case 'inactive': return { label: 'Inactive', tone: 'error', color: 'red', icon: <CloseCircleFilled />, explain: 'No active coverage on the date of service' };
     case 'not_found': return { label: 'Member not found', tone: 'warning', color: 'orange', icon: <ExclamationCircleFilled />, explain: 'Payer could not find the member' };
     case 'pending': return { label: 'Pending', tone: 'pending', color: 'blue', icon: <ClockCircleFilled />, explain: 'Awaiting payer response' };
     case 'rejected': return { label: 'Not confirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'Payer rejected the request. Coverage is unknown.' };
@@ -37,7 +37,7 @@ export function statusShort(status: string | null | undefined): string {
 
 export function StatusTag({ status, short }: { status: string | null | undefined; short?: boolean }) { return <Status tone={statusTone(status)}>{short ? statusMeta(status).label : statusShort(status)}</Status>; }
 
-/** The result text stored on a coverage ("Active", "Not active", "Member not found"…). */
+/** The result text stored on a coverage ("Active", "Inactive", "Member not found"…). */
 export function ResultTextTag({ text }: { text: string | null | undefined }) {
   const lower = (text ?? '').toLowerCase(); return <Status tone={!text ? 'none' : lower.startsWith('active') ? 'good' : /^(not active|inactive)/.test(lower) ? 'bad' : 'warn'}>{text || 'Not checked'}</Status>;
 }

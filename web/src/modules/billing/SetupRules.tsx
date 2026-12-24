@@ -1,6 +1,6 @@
 // Payer rules: how each payer wants services reported, who confirmed it and since when. A question without an answer is shown as open, never guessed (BILL-005, 007, 020, 041).
 // Precedent: payer-specific claim rules of the leading practice billing products, each with its source and dates.
-import { App, Button, Form, Input, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -17,7 +17,7 @@ import { CODE_RULE, endAfterStart, MODIFIERS_RULE } from './SetupFeeSchedule';
 import { periodOf, type Period } from './setupData';
 import { datesOf, None, PanelForm, SetupPage, useSetupSave } from './setupShared';
 
-interface Rule extends RecordRow { payer_id: string; contract_id: string | null; kind: string; report_as: string | null; service_code: string | null; contact_method: string | null; applies_to: string | null; place_of_service: string | null; modifiers: string | null; status: string; confirmed_by_name: string | null; confirmed_on: string | null; effective_from: string; effective_to: string | null; source: string | null; notes: string | null }
+interface Rule extends RecordRow { payer_id: string; contract_id: string | null; kind: string; report_as: string | null; service_code: string | null; contact_method: string | null; applies_to: string | null; place_of_service: string | null; modifiers: string | null; status: string; confirmed_by_name: string | null; confirmed_on: string | null; effective_from: string; effective_to: string | null; source: string | null; notes: string | null; days: number | null }
 /** What each kind asks for: the fields of its form, the answers it allows and, where the name alone is not enough, what it decides. */
 const KINDS: Record<string, { fields: string[]; allowed?: string[]; help?: string }> = {
   rendering_provider: { fields: ['report_as', 'service_code'], allowed: ['person', 'billing_only'], help: 'Rendering provider shown on the claim line.' },
@@ -28,6 +28,9 @@ const KINDS: Record<string, { fields: string[]; allowed?: string[]; help?: strin
   place_of_service: { fields: ['contact_method', 'place_of_service', 'service_code'], help: 'The place of service for one contact method.' },
   required_modifier: { fields: ['modifiers', 'service_code'], help: 'Modifiers that are added to every line, or to one code.' },
   code_choice: { fields: ['report_as'], allowed: ['per_15', 'per_day_code'], help: 'Code to use when the state allows two.' }, abn: { fields: ['service_code'], help: 'An advance notice must be on file before the service is billed.' },
+  referring_provider: { fields: ['service_code'], help: 'A charge without a referring provider is held.' },
+  filing_alert: { fields: ['days'], help: 'How long before the last day to file a charge or claim is shown as near its deadline. Without a rule, the agency’s own number counts.' },
+  no_response: { fields: ['days'], help: 'After how long a sent claim without a decision is followed up. Without a rule, the agency’s own number counts.' },
 };
 const TONE: Record<string, Tone> = { confirmed: 'good', agency_policy: 'info', not_configured: 'warn' };
 const FIELDS = ['report_as', 'service_code', 'contact_method', 'applies_to', 'place_of_service', 'modifiers'];
@@ -40,7 +43,7 @@ function RulePanel({ rule, payerId, payerName, contractId, kind, onClose }: { ru
       initial={rule ? { ...rule, status: rule.status === 'not_configured' ? 'confirmed' : rule.status } : { payer_id: payerId, contract_id: contractId ?? null, kind, status: 'confirmed', effective_from: agencyToday() }}
       onSave={(_, form) => {
         const v = form.getFieldsValue(true) as Partial<Rule>; const own = KINDS[String(v.kind)]?.fields ?? []; const words = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null); const confirmed = v.status === 'confirmed';
-        return save('payer_coding_rule', rule?.id ?? null, { payer_id: v.payer_id, contract_id: v.contract_id ?? null, kind: v.kind, ...Object.fromEntries(FIELDS.map((f) => [f, own.includes(f) ? words((v as Record<string, unknown>)[f]) : null])), status: v.status, confirmed_by_name: confirmed ? words(v.confirmed_by_name) : null, confirmed_on: confirmed ? v.confirmed_on : null, source: words(v.source), effective_from: v.effective_from, effective_to: v.effective_to ?? null, notes: words(v.notes), ...(rule ? { _version: rule.updated_at } : {}) }, 'Rule saved');
+        return save('payer_coding_rule', rule?.id ?? null, { payer_id: v.payer_id, contract_id: v.contract_id ?? null, kind: v.kind, ...Object.fromEntries(FIELDS.map((f) => [f, own.includes(f) ? words((v as Record<string, unknown>)[f]) : null])), days: own.includes('days') ? v.days : null, status: v.status, confirmed_by_name: confirmed ? words(v.confirmed_by_name) : null, confirmed_on: confirmed ? v.confirmed_on : null, source: words(v.source), effective_from: v.effective_from, effective_to: v.effective_to ?? null, notes: words(v.notes), ...(rule ? { _version: rule.updated_at } : {}) }, 'Rule saved');
       }}>
       {(form) => <Form.Item noStyle shouldUpdate>{() => {
         const v = form.getFieldsValue(true) as Partial<Rule>; const k = KINDS[String(v.kind)]; const has = (f: string) => k?.fields.includes(f);
@@ -49,6 +52,7 @@ function RulePanel({ rule, payerId, payerName, contractId, kind, onClose }: { ru
           <Form.Item name="kind" label="Rule" rules={[required('Rule')]} extra={k?.help}><PicklistInput picklist="payer_rule_kind" disabled={Boolean(rule)} /></Form.Item>
           {has('contact_method') && <Form.Item name="contact_method" label="Contact method" rules={[required('Contact method')]}><PicklistInput picklist="outreach_method" /></Form.Item>}
           {has('report_as') && <Form.Item name="report_as" label="What is reported" rules={[required('What is reported')]}><Choose options={(picklist('payer_rule_report')?.options ?? []).filter((o) => k!.allowed!.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+          {has('days') && <Form.Item name="days" label="Days" rules={[required('Days')]}><InputNumber min={1} max={365} precision={0} /></Form.Item>}
           {has('applies_to') && <Form.Item name="applies_to" label="Staff"><PicklistInput picklist="payer_rule_staff" placeholder="Everyone without a full license" /></Form.Item>}
           {has('place_of_service') && <Form.Item name="place_of_service" label="Place of service" rules={v.kind === 'place_of_service' ? [required('Place of service')] : [{ validator: async (_: unknown, x: unknown) => { if (!x && !form.getFieldValue('modifiers')) throw new Error('Enter a place of service, modifiers, or both.'); } }]} dependencies={v.kind === 'place_of_service' ? [] : ['modifiers']}><PicklistInput picklist="place_of_service" /></Form.Item>}
           {(has('modifiers') || has('service_code')) && <div className="bl-form-row">{has('modifiers') && <Form.Item name="modifiers" label="Modifiers" rules={[...(v.kind === 'required_modifier' ? [required('Modifiers')] : []), MODIFIERS_RULE]}><Input className="bl-code" placeholder="95" /></Form.Item>}{has('service_code') && <Form.Item name="service_code" label="Only for code" extra="Leave blank to apply to every code." rules={[CODE_RULE]}><Input className="bl-code" maxLength={7} /></Form.Item>}</div>}
@@ -66,7 +70,7 @@ function RulePanel({ rule, payerId, payerName, contractId, kind, onClose }: { ru
 
 function useRuleWords() {
   const pick = usePickLabel();
-  return (r: Rule) => [pick('outreach_method', r.contact_method), pick('payer_rule_report', r.report_as), pick('place_of_service', r.place_of_service), r.modifiers && `modifiers ${r.modifiers}`, r.applies_to && r.applies_to !== 'all' && pick('payer_rule_staff', r.applies_to).toLowerCase(), r.service_code && `for ${r.service_code}`].filter(Boolean).join(', ') || (r.kind === 'abn' ? 'Needed before billing' : '');
+  return (r: Rule) => [pick('outreach_method', r.contact_method), pick('payer_rule_report', r.report_as), pick('place_of_service', r.place_of_service), r.modifiers && `modifiers ${r.modifiers}`, r.applies_to && r.applies_to !== 'all' && pick('payer_rule_staff', r.applies_to).toLowerCase(), r.days && count(r.days, 'day'), r.service_code && `for ${r.service_code}`].filter(Boolean).join(', ') || (['abn', 'referring_provider'].includes(r.kind) ? 'Needed before billing' : '');
 }
 type Line = { key: string; kind: string; rule: Rule | null };
 function RuleTable({ lines, loading, withPayer, edit, onOpen, empty }: { lines: Line[]; loading: boolean; withPayer: boolean; edit: boolean; onOpen: (l: Line) => void; empty: string }) {

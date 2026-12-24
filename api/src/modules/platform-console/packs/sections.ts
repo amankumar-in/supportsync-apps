@@ -84,7 +84,7 @@ export interface Handler {
 const ok = (): ItemCheck => ({ problems: [], warnings: [], mapping: [] });
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const norm = (v: unknown) => text(v).trim().toLowerCase();
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
+const CUSTOM_TYPES = ['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
 
 /** Keeps the items that are safe to carry and lists the rest with the reason. */
 function sift(section: SectionKey, items: PackItem[], extra: LeftOut[] = []): { items: PackItem[]; leftOut: LeftOut[] } {
@@ -124,11 +124,12 @@ function checkRefs(item: PackItem, env: Env, out: ItemCheck, pack?: PackContent)
 
 // ---------- Dropdown lists ----------
 
+/** Who may move a record to a stage is not carried: an agency's own roles do not exist in another one, and a stage nobody may enter would stop its work. */
 const picklists: Handler = {
   key: 'picklists', about: 'The agency’s own values, names, colors and order for dropdown lists.',
   async read(env) {
     const rows = await query<{ key: string; options: Row[] }>(`select key, options from picklist_override where agency_id = $1 order by key`, [env.agencyId]);
-    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed'])) } })));
+    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed', 'outcome', 'pipelines', 'probability', 'forecast', 'stale_days', 'guidance', 'required', 'moves_to', 'in_stage', 'start_date', 'end_date', 'counts_as', 'reverse', 'forward_only'])) } })));
   },
   check(item) {
     const out = ok(); const base = getPicklist(item.key);
@@ -562,7 +563,7 @@ const programs = recordSection({ key: 'programs', object: 'program', about: 'Pro
 const appointmentTypes = recordSection({ key: 'appointment_types', object: 'appointment_type', about: 'Appointment types with their length, codes, reminders and booking rules.', before: async () => { const { ensureStarterAppointmentTypes } = await import('../../scheduling/starter.js'); await ensureStarterAppointmentTypes(); },
   fields: ['name', 'color', 'description', 'default_duration', 'modalities', 'default_location_type', 'place_of_service', 'service_code', 'note_type', 'buffer_before', 'buffer_after', 'interpreter_task', 'ride_task', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'default_reminders', 'follow_up_on_no_show', 'status', 'position'], keyOf: (r) => slug(String(r.name)),
   dropped: { required_credentials: 'required credentials', note_template_id: 'note template', allowed_staff: 'staff', allowed_programs: 'programs', allowed_sites: 'sites', allowed_rooms: 'rooms', intake_form: 'intake form', required_forms: 'required forms', required_consents: 'required consents', consent_documents: 'consent documents', member_messages: 'messages to the member' } });
-const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'subtask_list', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
+const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'subtask_list', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue', program_ids: 'programs' } });
 const holidays = recordSection({ key: 'holidays', object: 'agency_holiday', about: 'Days the agency is closed.', fields: ['name', 'date', 'repeats_yearly', 'closed', 'notes'], keyOf: (r) => `${r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10)}:${slug(String(r.name))}`, dropped: { site_id: 'site' } });
 const careGoals = recordSection({ key: 'care_goals', object: 'care_plan_template', about: 'Goals, interventions and actions the agency wrote or changed.', before: async (env) => { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); }, standard: 'library_key is not null and updated_at = created_at',
   fields: ['kind', 'title', 'domain', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'objectives', 'interventions', 'core_services', 'status', 'source', 'library_key'], keyOf: (r) => (r.library_key ? String(r.library_key) : `${r.kind ?? 'goal'}:${slug(String(r.title))}`), dropped: { program_id: 'program' } });

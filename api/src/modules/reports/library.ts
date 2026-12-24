@@ -10,15 +10,24 @@ import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
 import { aging, ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { DAILY_REPORTS, withPrompts } from './library-daily.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
-import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
+import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 16;
+export const LIBRARY_VERSION = 17;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
+
+/** What was sent, by payer, month, site or provider: billed, paid, adjusted, written off and still open. */
+const arSummary = (row: GroupSpec, more: Partial<ReportDefinition> = {}): Partial<ReportDefinition> & { object: string } => ({
+    object: 'service_line', filters: [f('status', 'ne', 'non_billable'), f('claim_id.submitted_at', 'is_not_empty'), f('claim_id.status', 'in', [...SENT, 'closed'])], rows: [row],
+    measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
+    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
+    ...more,
+  });
 
 const ALL_REPORTS: LibraryReport[] = [
   // ----- Care management -----
@@ -55,7 +64,7 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   report('plan_forms_rejected', 'Plan forms the plan rejected', 'Care management', 'How many answers were rejections, by form, and why.', {
     object: 'plan_form', filters: [f('answer', 'in', ['accepted', 'rejected'])], rows: [g('form_title')], measures: [count('Answers'), count('Rejected', [f('answer', 'eq', 'rejected')], 'rejected'), rate('rejected_rate', 'Rejected', 'rejected', 'count')], chart: chart('bar', 'rejected_rate'),
-    columns: cols('number', 'form_title', 'payer_id', 'answered_on', 'answer', 'answer_note'), showDetails: true, dashboardFields: { date: 'answered_on' },
+    columns: cols('number', 'form_title', 'payer_id', 'answered_on', 'answer', 'rejection_reason', 'answer_note'), showDetails: true, dashboardFields: { date: 'answered_on' },
   }),
   report('closure_reasons', 'Closure reasons', 'Care management', 'Why services ended, by DHCS reason.', {
     object: 'episode', filters: [f('stage', 'in', ['closed'])], rows: [g('closure_reason')], measures: [count('Episodes closed'), { id: 'share', fn: 'count', label: 'Share', show: 'pct_total' }], chart: chart('donut'), dashboardFields: { date: 'closed_on' },
@@ -136,10 +145,18 @@ const ALL_REPORTS: LibraryReport[] = [
     measures: [count('Charges'), { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }, { id: 'units', fn: 'sum', field: 'units', label: 'Units' }, { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }],
     sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
-  report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', {
-    object: 'service_line', filters: [f('status', 'ne', 'non_billable'), f('claim_id.submitted_at', 'is_not_empty'), f('claim_id.status', 'in', [...SENT, 'closed'])], rows: [g('payer_id')],
-    measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
-    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
+  report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', arSummary(g('payer_id'))),
+  report('ar_summary_by_month', 'Accounts receivable summary by month', 'Billing', 'Billed, paid, adjusted, written off and still open, by month of service.', arSummary(g('service_date', 'month'), { sort: undefined, chart: chart('column', 'balance') })),
+  report('ar_summary_by_site', 'Accounts receivable summary by site', 'Billing', 'Billed, paid, adjusted, written off and still open, by site.', arSummary(g('site_id'))),
+  report('ar_summary_by_provider', 'Accounts receivable summary by provider', 'Billing', 'Billed, paid, adjusted, written off and still open, by staff member who gave the service.', arSummary(g('rendering_user_id'))),
+  report('ar_summary_posted', 'Payments and adjustments by posting month', 'Billing', 'Paid, adjusted and written off, by the month in which it was posted.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('posted_on', 'relative', 'last_12_months')], rows: [g('posted_on', 'month')],
+    measures: ([['paid', 'Paid by payers', ['payment', 'recoupment']], ['members', 'Paid by members', ['patient_payment', 'refund']], ['adjusted', 'Adjusted', ['adjustment', 'other_adjustment']], ['written_off', 'Written off', ['write_off']]] as const).map(([id, label, types]) => ({ id, fn: 'sum' as const, field: 'amount', label, format: 'currency' as const, filters: [f('type', 'in', [...types])] })),
+    chart: chart('column', 'paid'), dashboardFields: { date: 'posted_on' },
+  }),
+  report('ar_summary_with_credits', 'Accounts receivable with payer credits', 'Billing', 'Open balance of each payer beside the payer money that is on no charge yet.', {
+    object: 'service_line', filters: OPEN_WITH_PAYER, rows: [g('payer_id')], measures: [count('Charges', undefined, 'charges'), { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], chart: chart('table'), dashboardFields: { date: 'none' },
+    blocks: [{ id: 'credit', label: 'Credits', object: 'payer_balance', filters: [f('left_amount', 'gt', 0)], row: g('payer_id'), measures: [count('Credits', undefined, 'credits'), { id: 'left', fn: 'sum', field: 'left_amount', label: 'Not applied', format: 'currency' }] }],
   }),
   report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', aging(g('service_code'))),
   report('ar_aging_from_sent', 'Accounts receivable aging from the day sent', 'Billing', 'What payers still have to pay, by days since the claim was sent and by payer.', aging(g('payer_id'), '[claim_id.submitted_at]', 'Days since sent')),
@@ -233,7 +250,7 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
     rows: [g('county')], cols: [g('bucket:age_band')], measures: [count('Members')], chart: chart('pivot'),
   }),
-  ...MORE_REPORTS,
+  ...MORE_REPORTS, ...DAILY_REPORTS,
 ];
 ALL_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.audience = 'outside';
 // Community relations and leadership work with these without opening the referrals: they get the agency's totals.
@@ -242,7 +259,7 @@ for (const key of ['referrals_by_source', 'referrals_by_program', 'referrals_by_
 for (const key of ['caseload_by_manager_stage', 'ecm_populations_mix', 'members_by_age_band', 'members_by_county', 'members_by_gender', 'members_by_housing', 'members_by_language', 'members_by_race', 'members_served_by_county_outside', 'members_by_diagnosis', 'members_by_medication', 'member_credits', 'plan_forms_waiting']) {
   const { definition } = ALL_REPORTS.find((r) => r.key === key)!; definition.dashboardFields = { ...definition.dashboardFields, date: 'none' };
 }
-export const LIBRARY_REPORTS: LibraryReport[] = withViews(ALL_REPORTS);
+export const LIBRARY_REPORTS: LibraryReport[] = withViews(ALL_REPORTS).map(withPrompts);
 
 const SUMMARY_ITEMS = ['enrollment_trend', 'caseload_by_manager_stage', 'referrals_by_source', 'outreach_attempts_success', 'closure_reasons', 'ecm_populations_mix', 'members_by_age_band', 'claims_by_status', 'ar_aging', 'denial_rate', 'notes_signed_on_time', 'lead_funnel'];
 export const LIBRARY_PACKS: LibraryPack[] = [
@@ -298,7 +315,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Unsigned notes', 'note', [f('status', 'in', ['draft', 'pending_cosign'])], noDate),
-    lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), tasks(),
+    lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), lib('plan_forms_due'), lib('plan_forms_rejected'), tasks(),
   ], 'this_month'),
   dashboard('home_intake', 'Intake home', 'New referrals, first contact and eligibility.', ['intake_coordinator'], [
     metric('New referrals', 'referral', [RECEIVED, f('status', 'in', ['new'])], noDate),
@@ -314,7 +331,14 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
-  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
+  dashboard('revenue', 'Revenue', 'Services, charges, payments and open balances.', [], [
+    metric('Services recorded', 'service_line', [f('voided_at', 'is_empty')], { dashboardFields: { date: 'service_date' } }, true),
+    metric('Charges without a rate', 'service_line', [f('voided_at', 'is_empty'), f('charge', 'is_empty'), f('status', 'not_in', ['non_billable', 'encounter_only'])], { dashboardFields: { date: 'service_date' } }),
+    metric('Paid', 'service_line', [f('voided_at', 'is_empty')], { measures: [{ id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }], dashboardFields: { date: 'service_date' } }, true),
+    metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    lib('revenue_by_status'), lib('charges_by_status'), lib('unbilled_charges'), lib('ar_aging'), lib('payments_by_payer'), lib('denial_rate'), lib('days_to_payment'), lib('write_offs'),
+  ], 'last_90_days'),
+  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),

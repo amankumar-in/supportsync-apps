@@ -15,6 +15,7 @@ import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical
 import { checkFileType, cleanName, keepBuffer, readBlob } from '../documents/storage.js';
 import { expandRows, INACTIVE_STATUSES, instanceId, loadRows, parseInstanceId } from '../scheduling/events.js';
 import { programs, sourceFor, sources } from './funding.js';
+import { checkCostCode, costCodes, costDefaults } from './cost-codes.js';
 import { rateOn } from './rules.js';
 import { approverFor, mayApprove, teamOf, timeSettings } from './settings.js';
 
@@ -33,7 +34,7 @@ export async function expenses(ctx: Ctx) {
     team.length ? query<Row>(`${SELECT} and e.user_id = any($2::text[]) and e.status <> 'draft' and (e.status = 'submitted' or e.date >= $3::date) order by e.date desc limit 2000`, [ctx.agency.id, team, addDays(today, -400)]) : [], sources(ctx), programs(ctx),
     ctx.can('grant_budget_line.view') ? query<Record<string, unknown>>(`select id, grant_id, code, name from o_grant_budget_line where agency_id = $1 and deleted_at is null order by position nulls last, name`, [ctx.agency.id]) : [],
   ]);
-  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, rates: s.mileage, budget_lines: isTrainee(ctx) ? [] : lines };
+  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, cost_codes: await costCodes(ctx.agency.id), cost_defaults: await costDefaults(ctx.agency.id), rates: s.mileage, budget_lines: isTrainee(ctx) ? [] : lines };
 }
 /** The person's own past in-person appointments, to fill a mileage entry from. An approver reads the entry, so it says "Member's home", never the address or the name. */
 export async function trips(ctx: Ctx) {
@@ -69,7 +70,7 @@ export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput):
   const event = v.calendar_event_id ? parseInstanceId(v.calendar_event_id).id : null;
   if (event && !(await openTags('calendar', () => query(`select 1 from o_calendar_event where agency_id = $1 and id::text = $2 and staff_id = $3 and deleted_at is null`, [ctx.agency.id, event, ctx.user.id]))).length) throw badRequest('Choose one of your own appointments.');
   const mileage = v.type === 'mileage';
-  const values = { type: v.type, date: v.date, description: v.description.trim(), from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, rate, amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code?.trim() || source.cost_code || null, calendar_event_id: event };
+  const values = { type: v.type, date: v.date, description: v.description.trim(), from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, rate, amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: checkCostCode(await costCodes(ctx.agency.id), v.cost_code, old?.cost_code as string | null) || (v.cost_code === undefined ? source.cost_code : null) || null, calendar_event_id: event };
   const saved = old ? await sysUpdate(ctx, 'staff_expense', old.id, values) : await sysCreate(ctx, 'staff_expense', { ...values, user_id: ctx.user.id, status: 'draft' });
   return find(ctx, saved.id);
 }

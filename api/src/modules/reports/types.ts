@@ -35,7 +35,8 @@ export interface MeasureSpec {
   metric?: { key: string; version: number };
   show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total';
 }
-export interface ColumnSpec { field: FieldRef; label?: string }
+/** `fill`: a column that names what is missing opens the form of the record at that field (`member_id.county` is a field of the linked record). */
+export interface ColumnSpec { field: FieldRef; label?: string; fill?: Array<{ label: string; field: FieldRef }> }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
 export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; /** A target is something to reach, or not to go over. */ goal?: 'at_least' | 'at_most'; showLabels?: boolean }
 export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager' | 'site';
@@ -96,7 +97,7 @@ export interface MeasureMeta { id: string; label: string; format: ValueFormat; d
 export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
-export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
+export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true; fill?: ColumnSpec['fill'] }
 export interface DetailRow { id: string; key?: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 
 export interface ReportResult {

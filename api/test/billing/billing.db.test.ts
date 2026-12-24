@@ -1595,7 +1595,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const built = await claims.buildClaims(ctx, { lineIds: [line.id] });
     // The claim goes to the contractor of the place of service, with that contractor's IDs (BILL-293). Without one it stops.
     expect(((await read('claim', built.claims[0]!.id)) as any).scrub_results.errors.map((e: any) => e.code)).toContain('medicare_mac');
-    const site = await make('site', { name: 'ZZTEST Goleta', state: 'CA', county: 'santa_barbara', status: 'active' }); await db.query('update o_service_line set site_id = $2 where id = $1', [line.id, site.id]);
+    const site = await make('site', { name: 'ZZTEST Goleta', state: 'CA', county: 'santa_barbara', status: 'active' }); await db.query(`update o_service_line set site_id = $2, place_of_service = '11' where id = $1`, [line.id, site.id]);
     const mac = { payer_id: medicare.id, state: 'CA', source: 'ZZTEST companion guide', source_date: '2026-01-01', effective_from: '2026-01-01' };
     await make('medicare_mac', { ...mac, name: 'ZZTEST MAC state', payer_identifier: 'ZZ01', receiver_id: 'ZZRSTATE' }); const south = await make('medicare_mac', { ...mac, name: 'ZZTEST MAC south', counties: ['santa_barbara'], payer_identifier: 'ZZ02', receiver_id: 'ZZRSOUTH' });
     await expect(engine.createRecord(ctx, 'medicare_mac', { ...mac, name: 'ZZTEST again', counties: ['santa_barbara'], payer_identifier: 'ZZ03', receiver_id: 'ZZ3' })).rejects.toThrow('already belongs to ZZTEST MAC south');

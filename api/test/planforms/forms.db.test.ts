@@ -159,10 +159,10 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   });
 
   it('tells billing when coverage holds a form, without releasing anything itself (TASK-200)', async () => {
-    const who = await adultCase({ verified: false });
+    await people('Bill Biller', 'billing_specialist'); const who = await adultCase({ verified: false });
     const draft = await forms.start(intake, { formId: 'REF-ADULT', referralId: who.referral.id });
     const { id } = draft as { id: string };
-    const held = (await forms.view(intake, id)).holds as Array<{ id: string; code: string }>;
+    const held = (await forms.save(intake, id, {})).holds as Array<{ id: string; code: string }>;
     expect(held.map((h) => h.code)).toContain('unverified_plan');
     const [task] = await db.query<{ subject: string; type: string }>(`select subject, type from o_task where agency_id = $1 and source_key like 'form_hold_billing:%' and member_id = $2`, [intake.agency.id, who.member.id]);
     expect(task).toMatchObject({ type: 'follow_up' });
@@ -443,7 +443,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/That file is the unsigned copy/);
     const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
-    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signerCredential: 'RN', signedOn: '2027-01-11' });
     expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
     expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
   });
@@ -614,7 +614,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/isn’t in the future/);
     // The assistant may write what happened, never who represents the member or what was covered (FORM-129).
     const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const named = (t: RegExp) => form.controls.find((c) => c.type === 'text' && t.test(c.title ?? ''))!.name; const bot = (text: Record<string, string>) => asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => forms.save(intake, id, { text }));
-    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person can fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).controls.some((c) => c.text === 'ZZTEST a call from the family')).toBe(true);
+    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person can fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).suggestions.map((x) => [x.value, x.from])).toEqual([['ZZTEST a call from the family', 'the assistant']]);
     const odd = await forms.save(intake, id, { text: { [death]: 'last week' } }); expect(at(odd).text).toBe('last week'); expect(odd.todo.find((t) => t.control === death)?.message).toMatch(/not a date/);
   });
   it('gives the plan’s ECM forms to ECM after a release from custody, and not to care before the release', async () => {
@@ -666,7 +666,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
-    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signerCredential: 'RN', signedOn: '2027-01-11' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
     // Final: the assessment is no longer among what the plan still needs.
     const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);

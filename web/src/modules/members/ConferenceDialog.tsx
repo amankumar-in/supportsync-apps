@@ -23,8 +23,8 @@ export function ConferenceDialog({ episodeId, memberId, onClose }: { episodeId: 
     <Modal open title="Record case conference" okText="Record conference" confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose(false)} destroyOnHidden width={640}>
       <Form form={form} layout="vertical" initialValues={{ held_on: agencyToday(), actions: [] }}>
         <Form.Item name="held_on" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="attendees" label="Who attended" rules={need('Who attended')}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
-        <AiTextItem name="decisions" label="What was decided" memberId={memberId} rules={need('What was decided')} rows={3} maxRows={12} maxLength={4000} />
+        <Form.Item name="attendees" label="Attendees" rules={need('Attendees')}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
+        <AiTextItem name="decisions" label="Decisions" memberId={memberId} rules={need('Decisions')} rows={3} maxRows={12} maxLength={4000} />
         <Form.List name="actions">{(rows, { add, remove }) => (
           <>
             {rows.map((row) => (

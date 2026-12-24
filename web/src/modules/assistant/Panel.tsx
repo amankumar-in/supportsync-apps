@@ -4,20 +4,23 @@
 import { Icon } from '../../ui/Icon';
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { App, Button, Checkbox, Dropdown, Input, Select, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import '../../styles/assistant.css';
 import { api, ApiError } from '../../lib/api';
+import { act } from '../cards/data';
 import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { startSpeechCapture, type SpeechCapture } from '../visits/speechCapture';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { complete, type Answer, type Ask as CardAsk, type Shown } from './browser';
-import type { CardHere, CardStep, Chat, Item, Question, StepItem } from './useChat';
+import { ABOUT_KEY, aboutRules, type CardHere, type CardStep, type Chat, type Item, type Question, type StepItem } from './useChat';
 import { Words } from './Words';
 import { AnswerReport } from './AnswerReport';
+
+const ReportAnswer = lazy(() => import('../reports/ReportAnswer').then((m) => ({ default: m.ReportAnswer })));
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
@@ -178,6 +181,21 @@ function ideasFor(path: string): string[] {
   return ['What is due today?', 'Which of my members have no contact this month?', 'Start a note for a member'];
 }
 
+const PROGRAM_CHOICES = [{ value: 'ecm', label: 'Enhanced Care Management' }, { value: 'cs', label: 'Community Supports' }, { value: 'behavioral_health', label: 'Behavioral health' }, { value: 'foster', label: 'Foster care' }, { value: 'billing', label: 'Billing' }, { value: 'privacy', label: 'Privacy' }];
+/** Which health plan and program a question about rules is about (TELE-183). */
+function AboutRules() {
+  const [about, setAbout] = useState(aboutRules);
+  const q = useQuery({ queryKey: ['assistant', 'guidance-plans'], queryFn: () => act<{ sources: Array<{ plan: string | null }> }>('list_guidance_sources', {}), staleTime: 600_000 });
+  const plans = [...new Set((q.data?.sources ?? []).map((s) => s.plan).filter((p): p is string => Boolean(p)))].sort();
+  const save = (next: ReturnType<typeof aboutRules>) => { setAbout(next); try { localStorage.setItem(ABOUT_KEY, JSON.stringify(next)); } catch { /* kept for this visit only */ } };
+  return (
+    <div className="as-about">
+      <Select size="small" variant="borderless" allowClear popupMatchSelectWidth={false} aria-label="Health plan for rule questions" placeholder="Any health plan" value={about.plan ?? undefined} onChange={(v?: string) => save({ ...about, plan: v ?? null })} options={plans.map((p) => ({ value: p, label: p }))} />
+      <Select size="small" variant="borderless" allowClear popupMatchSelectWidth={false} aria-label="Program for rule questions" placeholder="Any program" value={about.program ?? undefined} onChange={(v?: string) => save({ ...about, program: v ?? null })} options={PROGRAM_CHOICES} />
+    </div>
+  );
+}
+
 function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation: boolean; asking: boolean; dropped: { files: FileList } | null }) {
   const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]); const [listening, setListening] = useState(false);
   const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const capture = useRef<{ stream: MediaStream; stop: SpeechCapture } | null>(null); const counter = useRef(0);
@@ -219,6 +237,7 @@ function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation:
         </div>
       </div>
       <p className="as-care">AI can be wrong. Check its work.</p>
+      <AboutRules />
     </div>
   );
 }
@@ -257,6 +276,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
                   if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
                   if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
+                  if (x.kind === 'report') return <Suspense key={b.key} fallback={<Skeleton active />}><ReportAnswer source={x} /></Suspense>;
                   if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;
                   return <p key={b.key} className="as-error"><WarningOutlined /> {x.text}</p>;

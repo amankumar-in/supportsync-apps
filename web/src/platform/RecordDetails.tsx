@@ -8,6 +8,8 @@ import { usePreference } from '../lib/preference';
 import { useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
+import { inStage } from '../lib/pipeline';
+import { CoveredValue } from './CoveredValue';
 import { FieldInput } from './FieldInput';
 import { FieldValue } from './FieldValue';
 import { editableFields, isNeeded } from './RecordForm';
@@ -35,9 +37,10 @@ export function EditableValue({ def, field, record, onOwner }: { def: ObjectDef;
 
 /** The input for one value, with Save and Cancel. A save that fails keeps what was typed, with the reason under it. */
 export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; field: FieldDef; record: RecordRow; onClose: () => void }) {
-  const { message } = App.useApp(); const save = useSaveRecord(def.key); const [value, setValue] = useState<unknown>(record[field.key] ?? undefined); const [error, setError] = useState<string | null>(null);
+  const { message } = App.useApp(); const { picklist } = useMeta(); const save = useSaveRecord(def.key); const [value, setValue] = useState<unknown>(record[field.key] ?? undefined); const [error, setError] = useState<string | null>(null);
   const parent = field.dependsOn && def.fields.find((f) => f.key === field.dependsOn!.field); const at = parent ? record[parent.key] : undefined;
-  const among = !parent ? {} : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
+  const stages = field.picklist && !parent ? inStage(picklist(field.picklist)?.options, record.stage) : null;
+  const among = !parent ? (stages ? { among: stages } : {}) : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   const apply = async () => {
     const next = value === undefined || value === '' ? null : value;
     if (isNeeded(field, record) && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
@@ -45,6 +48,7 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
     // A choice that goes with this one and no longer fits is taken out with it.
     const values: Record<string, unknown> = { [field.key]: next, _version: record.updated_at };
     for (const child of def.fields) if (child.dependsOn?.field === field.key && isFilled(record, child)) { const fits = next === null ? [] : child.dependsOn.map[String(next)]; const had = record[child.key]; if (!fits) continue; const left = Array.isArray(had) ? had.filter((v) => fits.includes(String(v))) : fits.includes(String(had)) ? had : null; if (JSON.stringify(left) !== JSON.stringify(had)) values[child.key] = left; }
+    values._was = Object.fromEntries(Object.keys(values).filter((k) => k !== '_version').map((k) => [k, record[k] ?? null]));
     try {
       const saved = await save.mutateAsync({ id: record.id, values }); const pending = (saved as { _pending?: unknown })._pending;
       if (typeof pending === 'string') message.info(pending, 8); else message.success(`${field.label} saved`);
@@ -88,7 +92,7 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner }: { de
   const may = canEdit ? editableFields(def, false) : new Map<string, FieldDef>();
   // The stage is moved on the line above, which asks for what the stage needs; a hidden value is only replaced in the form.
   const editable = (f: FieldDef) => may.has(f.key) && f.key !== def.stageField && !record._masked?.includes(f.key);
-  const value = (field: FieldDef): ReactNode => (editable(field) ? <EditableValue def={def} field={field} record={record} onOwner={onOwner} /> : <FieldValue field={field} record={record} />);
+  const value = (field: FieldDef): ReactNode => (record._masked?.includes(field.key) && (field.kind || field.display === 'masked') ? <CoveredValue field={field} object={def.key} record={record} /> : editable(field) ? <EditableValue def={def} field={field} record={record} onOwner={onOwner} /> : <FieldValue field={field} record={record} />);
   return (
     <>
       <Collapse

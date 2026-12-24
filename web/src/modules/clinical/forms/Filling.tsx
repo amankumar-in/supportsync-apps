@@ -7,18 +7,13 @@ import { ApiError } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Notice } from '../../../ui/Page';
 import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from '../FormRenderer';
-import { allFields, isInput, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
+import { allFields, directionOf, formWords, isInput, languageTag, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
 import '../../../styles/clinical.css';
 
 export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; /** Answers carried from their last form or their record, still unconfirmed. */ carried?: Answers; /** Those they already said are still right. */ confirmed?: string[]; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
 export interface FormTheme { accent: string; background: string; logo?: string | null }
 export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
 export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
-
-const WORDS = {
-  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will review them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of', carried: 'Is this still correct?', yes: 'Yes', confirmed: 'Confirmed' },
-  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de', carried: '¿Sigue siendo correcto?', yes: 'Sí', confirmed: 'Confirmado' },
-};
 
 /** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
 const PREFIX = 'ss-form-waiting:';
@@ -32,9 +27,13 @@ export interface FillingProps {
   storageKey: string;
   /** A staff device handed to the person for this one turn: nothing of theirs stays on it, so no printed or saved copy either. */
   shared?: boolean;
+  /** Nothing is saved before it is sent (a form open to everybody), so the page does not say that it is. */
+  transient?: boolean;
   lang: Lang;
   save: (answers: Answers, submit: boolean, confirmed: string[]) => Promise<Sent>;
   upload?: (field: string, file: File) => Promise<FileValue>;
+  /** Addresses that start like what was typed. */
+  findAddress?: ComponentProps<typeof FormRenderer>['findAddress'];
   assets?: ComponentProps<typeof FormRenderer>['assets'];
   onSent?: (sent: Sent) => void;
   /** What comes after this one, offered once it is sent. */
@@ -44,10 +43,11 @@ export interface FillingProps {
 }
 
 /** An answer from the server that says no. A lost connection, or a server that is starting again, is not one: the answers are kept and sent later. */
+type Words = Record<'saved' | 'saving' | 'offline' | 'review' | 'send' | 'next' | 'back' | 'edit' | 'done' | 'doneSub' | 'sign' | 'print' | 'fix' | 'expires' | 'checkTitle' | 'step' | 'carried' | 'confirmed' | 'yes', string>;
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, shared, lang, save, upload, assets, onSent, onSign, after }: FillingProps) {
-  const def = view.definition; const t = WORDS[lang];
+export function Filling({ view, storageKey, shared, transient, lang, save, upload, findAddress, assets, onSent, onSign, after }: FillingProps) {
+  const def = view.definition; const t = useMemo(() => formWords(def, lang) as Words, [def, lang]);
   const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
   const [at, setAt] = useState(0);
@@ -127,7 +127,7 @@ export function Filling({ view, storageKey, shared, lang, save, upload, assets, 
 
   if (!evaluation) return <Skeleton active />;
   if (sent) return (
-    <div className="cl-fill-done">
+    <div className="cl-fill-done" lang={languageTag(lang)} dir={directionOf(lang)}>
       <Nothing title={t.done} action={<div className="cl-fill-nav is-center">
         {!shared && <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>}
         {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
@@ -139,9 +139,9 @@ export function Filling({ view, storageKey, shared, lang, save, upload, assets, 
   const percent = evaluation.progress.percent;
   const labels = new Map(allFields(def).filter(isInput).map((f) => [f.key, tr(f.label, lang)]));
   return (
-    <div className="cl-fill">
+    <div className="cl-fill" lang={languageTag(lang)} dir={directionOf(lang)}>
       <Progress percent={percent} size="small" showInfo={false} aria-label={`${percent}%`} />
-      <div className="cl-fill-state" role="status" aria-live="polite">{state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}{oneByOne && !review && steps.length > 1 && ` · ${at + 1} ${t.step} ${steps.length}`}</div>
+      <div className="cl-fill-state" role="status" aria-live="polite">{transient ? '' : state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'en' || lang === 'es' ? `${lang}-US` : languageTag(lang), { month: 'short', day: 'numeric', year: 'numeric' })}`}{oneByOne && !review && steps.length > 1 && `${transient ? '' : ' · '}${at + 1} ${t.step} ${steps.length}`}</div>
       <Notice of={[
         problem && { tone: 'bad', title: problem },
         showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },
@@ -149,7 +149,7 @@ export function Filling({ view, storageKey, shared, lang, save, upload, assets, 
       <div ref={body} tabIndex={-1} role="group" aria-label={review ? t.checkTitle : (step && labels.get(step.key)) || tr(def.title, lang)}>
         {review
           ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" assets={assets} /></>
-          : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} assets={assets} />}
+          : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} findAddress={findAddress} assets={assets} />}
       </div>
       <div className="cl-fill-nav cl-no-print">
         {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); moved(); }}>{review ? t.edit : t.back}</Button>}

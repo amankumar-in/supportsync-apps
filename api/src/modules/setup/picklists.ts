@@ -11,7 +11,9 @@ import { allObjects, getPicklist } from '../../platform/registry.js';
 import { recordSetupChange, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 import { refreshResults, stageListProblem } from '../../platform/stages.js';
 import type { FieldDef, PicklistOption } from '../../platform/types.js';
-import { LIST_PLACES, lockReason, STAGE_LISTS } from './picklist-facts.js';
+import { openTags } from '../../db/scope.js';
+import { usesOfValue } from './field-uses.js';
+import { LIST_PLACES, lockReason, RENAMED_ONLY, STAGE_LISTS } from './picklist-facts.js';
 
 const ownOptions = async (agencyId: string, key: string) => (await query<{ options: PicklistOption[] }>(`select options from picklist_override where agency_id = $1 and key = $2`, [agencyId, key]))[0]?.options;
 /** What people call a list: its own name, or the field the agency made it for. */
@@ -30,15 +32,37 @@ export async function recordsWith(agencyId: string, key: string): Promise<Array<
   })); return all.flat();
 }
 const datesProblem = (o: PicklistOption) => (o.start_date && o.end_date && o.end_date < o.start_date ? `${o.label}: the end date must not be before the start date.` : null);
+/** Record types that move through this list as their stages. */
+export const stagesOf = (key: string) => allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key && !f.sql));
+/** How many records that are not deleted stand in each stage. */
+export async function standingIn(agencyId: string, key: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  await openTags('keeping', async () => { for (const o of stagesOf(key)) for (const r of await query<{ v: string; n: number }>(`select "${o.stageField}" as v, count(*)::int as n from ${tableOf(o)} where agency_id = $1 and deleted_at is null and "${o.stageField}" is not null group by 1`, [agencyId])) out.set(r.v, (out.get(r.v) ?? 0) + r.n); });
+  return out;
+}
+/** The workflow or the automation that is on and waits for this value, in words. */
+export async function liveUseOf(ctx: Ctx, key: string, value: string): Promise<string | null> {
+  const on = new Set((await query<{ name: string }>(`select name from auto_rule where agency_id = $1 and enabled and deleted_at is null`, [ctx.agency.id])).map((r) => r.name));
+  const use = (await usesOfValue(ctx, key, value)).find((u) => u.kind === 'Workflow' || (u.kind === 'Automation rule' && on.has(u.name))); return use ? `${use.kind.toLowerCase()} “${use.name}”` : null;
+}
+/** A stage does not go while records stand in it or an automation that is on waits for it. */
+async function refuseStageInUse(ctx: Ctx, key: string, going: PicklistOption[]): Promise<void> {
+  if (!going.length || !stagesOf(key).length) return; const standing = await standingIn(ctx.agency.id, key);
+  for (const o of going) {
+    const use = await liveUseOf(ctx, key, o.value); if (use) throw badRequest(`${o.label} is used by the ${use}. Change it there first.`);
+    const n = standing.get(o.value) ?? 0; if (n) throw badRequest(`${count(n, 'record')} ${n === 1 ? 'is' : 'are'} in ${o.label}. Move ${n === 1 ? 'it' : 'them'} to another stage first.`);
+  }
+}
 /** Null puts the standard values back. A value that records may hold never disappears: it stays on the list and is no longer offered. */
 export async function applyPicklist(ctx: Ctx, key: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
-  const base = getPicklist(key); if (!base && !key.startsWith('custom.')) throw notFound('Picklist'); if (base?.locked) throw forbidden(`These values cannot be changed. ${lockReason(key)}`);
+  const base = getPicklist(key); if (!base && !key.startsWith('custom.')) throw notFound('Picklist'); if (base?.locked && !RENAMED_ONLY.includes(key)) throw forbidden(`These values cannot be changed. ${lockReason(key)}`);
+  if (base?.locked && state) { const asked = state.options as PicklistOption[]; if (asked.length !== base.options.length || asked.some((o, i) => o.value !== base.options[i]!.value || !o.label?.trim() || o.active === false)) throw forbidden(`These stages can only be renamed. ${lockReason(key)}`); state = { options: base.options.map((b, i) => ({ ...b, label: asked[i]!.label.trim() })) }; }
   if (!base && !state) throw badRequest('Only standard lists can be reset.');
   const live = await ownOptions(ctx.agency.id, key); // What the screen was told about today (out of use because of its dates) is not a change of the value.
   const options = ((state?.options as PicklistOption[] | undefined) ?? base!.options).map(({ dated, ...o }) => (dated ? { ...o, active: true } : o)); const seen = new Set(options.map((o) => o.value));
   for (const o of [...(base?.options ?? []), ...(state && how.source === 'change' ? [] : live ?? [])]) if (!seen.has(o.value)) { seen.add(o.value); options.push({ ...o, active: false }); }
   for (const o of options) { const wrong = datesProblem(o); if (wrong) throw fieldError('end_date', wrong); if (STAGE_LISTS[key] && (o.start_date || o.end_date)) throw badRequest('A stage has no start or end date. Deactivate it when it is no longer used.'); }
-  if (!options.some((o) => o.active !== false)) throw badRequest('A picklist needs at least one active value.');
+  if ((!base || base.options.length) && !options.some((o) => o.active !== false)) throw badRequest('A picklist needs at least one active value.');
   // A value the agency added can only go when nothing holds it.
   const gone = state && how.source === 'change' ? (live ?? []).filter((o) => !seen.has(o.value)) : [];
   if (gone.length) {
@@ -47,10 +71,12 @@ export async function applyPicklist(ctx: Ctx, key: string, state: SetupState, ho
   }
   // A field that is filled in with a value nobody can choose would stop every new record.
   const offNow = options.filter((o) => o.active === false && (live ?? base?.options ?? []).find((w) => w.value === o.value)?.active !== false).map((o) => o.value);
+  if (state && how.source === 'change') await refuseStageInUse(ctx, key, [...options.filter((o) => offNow.includes(o.value)), ...gone]);
   if (offNow.length && state) for (const { object, field } of await fieldsWith(ctx.agency.id, key)) { const at = [field.default].flat().find((v) => offNow.includes(v as string)); if (at) throw badRequest(`${options.find((o) => o.value === at)!.label} is the default of ${field.label} on ${object.plural}. Change the default first.`); }
   // A stage can only ask for fields the record has. One the server never lets a person fill would stop everybody.
   const staged = options.some((o) => o.required?.length) ? await Promise.all(allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key)).map((o) => resolveObject(ctx.agency.id, o.key))) : [];
   for (const o of options) for (const need of o.required ?? []) if (!staged.some((s) => s.fields.some((f) => f.key === need && !f.readOnly))) throw badRequest(`${o.label}: a required field is no longer on the record. Remove it from the stage.`);
+  for (const o of options) if (o.moves_to) { const known = o.moves_to.filter((v) => v !== o.value && options.some((x) => x.value === v && x.active !== false)); if (known.length) o.moves_to = known; else delete o.moves_to; }
   const wrong = stageListProblem(key, options); if (wrong) throw badRequest(wrong);
   const standard = Boolean(!state && base && options.length === base.options.length);
   await transaction(async (q) => {

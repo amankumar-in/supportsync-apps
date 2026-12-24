@@ -6,7 +6,6 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { RecordRow } from '../../src/platform/types.js';
-import { allowSending } from '../sending.js';
 import { mifRow } from './samples.js';
 
 const url = process.env.TEST_DATABASE_URL; const TYPE = 'ECM Member Record: New/Continuing/Returned/Termed (final report)';
@@ -85,7 +84,7 @@ describe.skipIf(!url)('receiving plan files', () => {
 
   it('collects files by itself only after a test that worked, takes known names, and names the rest', async () => {
     // A real agency on record for this test only: a demo one never opens a connection to a plan. The folder is made up.
-    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await allowSending(ctx.agency.id);
+    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await (await import('../sending.js')).allowSending(ctx.agency.id);
     const known = 'MIF_1234567893_ZZTEST_M_122026_12012026080000.csv'; const remote = new Map<string, Buffer>([[`/in/${known}`, await data([mifRow(7)])], ['/in/Agenda.csv', Buffer.from('a,b\n1,2\n')]]); let down = false;
     sftp.setSftpConnector(async () => { if (down) throw new Error('connect ECONNREFUSED'); return { list: async (f: string) => [...remote].filter(([k]) => k.startsWith(`${f}/`)).map(([k, v]) => ({ name: k.slice(f.length + 1), size: v.length, modifiedAt: 1 })), get: async (p: string) => remote.get(p)!, put: async () => undefined, exists: async () => false, close: async () => undefined } as never; });
     const c = await make('exchange_connection', { name: 'ZZTEST folder', payer_id: payer.id, host: 'sftp.example.invalid', username: 'zztest', secret_name: 'EXCHANGE_SFTP_ZZTEST', inbound_folder: '/in', host_fingerprint: 'SHA256:zztest' });

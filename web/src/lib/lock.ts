@@ -9,12 +9,16 @@ function set(next: boolean) { if (locked === next) return; locked = next; if (!n
 // Every tab locks and unlocks together: they share one sign-in.
 window.addEventListener('storage', (e) => { if (e.key === KEY) set(e.newValue === '1'); });
 
+/** What is being typed is kept before the server closes: once it is locked, nothing can be saved. */
+const last = new Set<() => Promise<unknown>>();
+export const beforeLock = (keep: () => Promise<unknown>) => { last.add(keep); return () => { last.delete(keep); }; };
+
 export const isLocked = () => locked;
 export const useLocked = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, isLocked);
 /** `tell`: the server is told too. It locks by itself when it was the one to say so. */
 export function lockScreen(tell = true): void {
   localStorage.setItem(KEY, '1'); set(true);
-  if (tell) void fetch(`${API_URL}/api/session/lock`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => undefined);
+  if (tell) void Promise.race([Promise.allSettled([...last].map((keep) => keep())), new Promise((done) => setTimeout(done, 1500))]).then(() => fetch(`${API_URL}/api/session/lock`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true })).catch(() => undefined);
 }
 export function screenUnlocked(): void { localStorage.removeItem(KEY); set(false); }
 /** A request that met the lock waits here and is sent again afterwards. */

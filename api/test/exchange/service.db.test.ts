@@ -461,7 +461,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await expect(runAction(ctx, 'correct_referral_status', { entry_id: told!.id, status: 'loop_closed', on: '2026-02-16', closure_reason: '1', reason: 'ZZTEST wrong day' })).rejects.toThrow(/already reported/);
     // The plan rejected the first version, so the same rows again are refused.
     await expect(accept(v2.id)).rejects.toThrow(/Nothing changed since the version that was sent/);
-    await engine.updateRecord(ctx, 'member', await memberId('90000001A'), { phone: '8055557778' }, { system: true }); await db.query(`update audit_log set at = '2026-02-12T18:00:00Z' where agency_id = $1 and object = 'member' and changes ? 'phone' and action = 'update'`, [ctx.agency.id]); await outbound.refreshOutbound(ctx, v2.id);
+    await engine.updateRecord(ctx, 'member', await memberId('90000001A'), { phone: '8055557778' }, { system: true }); await pastTheRules(`update audit_log set at = '2026-02-12T18:00:00Z' where agency_id = $1 and object = 'member' and changes ? 'phone' and action = 'update'`, [ctx.agency.id]); await outbound.refreshOutbound(ctx, v2.id);
     const { comparePeriods } = await import('../../src/modules/exchange/report.js'); expect(await comparePeriods(ctx, await engine.getRecord(ctx, 'exchange_file', v2.id, { system: true }))).toMatchObject({ added: [], removed: [], changed: [{ cells: [{ before: '8055557777', after: '8055557778' }] }] });
     await accept(v2.id);
     await outbound.decideOutbound(other, v2.id, { approve: true });

@@ -10,7 +10,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Status } from '../../ui/Page';
-import { CHART_TYPES, runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
+import { CHART_TYPES, runDefinition, runSaved, type ChartType, type DashboardFilters, type DetailColumn, type DetailRow, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
 import { baseText, formatMeasure, formatValue, highlightClass, isHidden, NOT_SHOWN, NOT_SHOWN_NOTE } from './format';
 import { MapView } from './MapView';
 import { NoData } from './NoData';
@@ -180,6 +180,16 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
 
 // ---------- Records ----------
 
+/** What is missing on a record, each part a link to the form at that field. */
+function Missing({ text, column, columns, row, object }: { text: string; column: DetailColumn; columns: DetailColumn[]; row: DetailRow; object: string }) {
+  const { can } = useMeta(); const parts = text.split('. ').map((p) => p.replace(/\.$/, '').trim()).filter(Boolean);
+  return <>{parts.map((part, i) => {
+    const field = column.fill?.find((x) => x.label === part)?.field; const via = field?.includes('.') ? field.split('.')[0]! : null; const at = columns.find((c) => c.field === via);
+    const to = !field ? null : via ? (at && row.links[at.id]) ?? null : { object, id: row.id };
+    return <span key={part}>{i > 0 && ', '}{to && can(`${to.object}.edit`) ? <Link to={`${recordPath(to.object, to.id)}?edit=1&field=${field!.split('.').at(-1)!}`}>{part}</Link> : part}</span>;
+  })}</>;
+}
+
 export function DetailTable({ result, highlights, onPage, loading, size, view, onWidths }: { result: ReportResult; highlights?: Highlight[]; /** The reader's own columns. */ view?: ColumnView; onWidths?: (widths: Record<string, number>) => void; onPage?: (page: number, pageSize: number) => void; loading?: boolean; size?: 'small' | 'middle' }) {
   const details = result.details;
   if (!details) return null;
@@ -198,6 +208,7 @@ export function DetailTable({ result, highlights, onPage, loading, size, view, o
       const text = column.type === 'date' ? formatDate(value) : column.type === 'datetime' ? formatDateTime(value) : column.type === 'boolean' ? (value ? 'Yes' : 'No') : column.type === 'number' ? formatValue(value as number, column.format, column.decimals ?? (column.format === 'currency' ? 2 : 0)) : String(value);
       if (link) return <Link to={recordPath(link.object, link.id)} className={place === 0 ? 'ss-row-link' : undefined}>{text}</Link>;
       if (place === 0) return <Link to={recordPath(result.object, row.id)} className="ss-row-link">{text}</Link>;
+      if (column.fill) return <Missing text={text} column={column} columns={details.columns} row={row} object={result.object} />;
       const mark = highlightClass(highlights, column.field, value);
       return mark ? <span className={mark}>{text}</span> : text;
     },

@@ -100,7 +100,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
         <Entries<PromptSpec> items={d.prompts ?? []} word="question" onChange={(prompts) => onChange({ prompts: prompts.length ? prompts : undefined })} entry={(p, i) => { const info = about(p.field); const set = (patch: Partial<PromptSpec>) => onChange({ prompts: replaced(d.prompts ?? [], i, patch) }); return { key: p.field, label: info?.label ?? p.field, name: p.label || info?.label || p.field, wrong: info ? undefined : GONE, settings: <>
           <div className="rb-line"><label>Name</label><Input value={p.label} maxLength={80} aria-label="Name" placeholder={info?.shortLabel} onChange={(e) => set({ label: e.target.value || undefined })} /></div>
           {info && <div className="rb-line"><label>Starts with</label><AskValue objects={objects} definition={d} label="Starts with" ask={askOf(objects, d, p)} onChange={(value) => set({ value })} /></div>}</> }; }} />
-        {(d.prompts?.length ?? 0) < 12 && <AddField fields={fields.filter((f) => !f.value.startsWith('rel:'))} leaveOut={(d.prompts ?? []).map((p) => p.field)} onAdd={(field) => onChange({ prompts: [...(d.prompts ?? []), { field, op: startOp(objects, d, field) }] })}>Add question</AddField>}
+        {(d.prompts?.length ?? 0) < 20 && <AddField fields={fields.filter((f) => !f.value.startsWith('rel:'))} leaveOut={(d.prompts ?? []).map((p) => p.field)} onAdd={(field) => onChange({ prompts: [...(d.prompts ?? []), { field, op: startOp(objects, d, field) }] })}>Add question</AddField>}
       </Part>
     </> },
     { key: 'chart', label: 'Chart', children: <Part title="Chart">

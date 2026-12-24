@@ -261,7 +261,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
   if (input.careManagerId && input.careManagerId === input.backupCareManagerId) throw badRequest('The backup care manager must be a different person from the lead.');
   const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;
-  if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check did not find active coverage. Check again, or say why the referral is accepted.');
+  if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check found no active coverage. Check again, or enter a reason for accepting.');
   if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId);
   if (r.program_id && r.member_id) { const [p] = await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [r.program_id, ctx.agency.id]); if (p?.type === 'chw') { const a = await serviceOfCase(query, ctx.agency.id, { program_id: r.program_id, payer_id: r.payer_id, member_id: r.member_id, site_id: r.site_id ?? null }, agencyToday(ctx)); if (!a.ok) throw conflict(`This case can’t start: ${a.why}. Refer the member out instead.`); } }
   if (!r.member_id) {

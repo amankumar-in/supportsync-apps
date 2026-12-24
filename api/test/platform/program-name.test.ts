@@ -13,6 +13,8 @@ const ALONE: Record<string, [places: number, why: string]> = {
   'routes/exchange.ts': [1, 'choices in the settings'], 'routes/meds.ts': [2, 'which programs give medication'], 'routes/reports.ts': [1, 'choices of a filter'], 'modules/scheduling/events.ts': [1, 'read with its tag; presentInstance names it with mayNameProgram'],
   'modules/intake/web-referral.ts': [1, 'the programs an agency chose to name on its public referral form, before there is any member'], 'modules/partners/incoming.ts': [1, 'the programs an agency chose to name on its partner page, before there is any member'],
   'modules/exchange/outbound.ts': [1, 'the file a health plan is owed, which names the program to the plan'],
+  'modules/workforce/service.ts': [1, 'the program a training is required for, of no member'],
+  'routes/eligibility.ts': [1, 'choices in the eligibility settings'],
   'modules/compliance/program.ts': [1, 'the programs a staff member works in, for training'], 'modules/platform-console/support-access.ts': [2, 'the program a support access is limited to, chosen before any record is opened'],
   'modules/programs/from-contact.ts': [1, 'programs a new referral can go to; a restricted case is not counted, so the list tells nothing about it'], 'modules/programs/starter-catalog.ts': [2, 'setup of the agency’s programs'],
   'modules/security/telling-words.ts': [1, 'compares words with the names and gives back only the tag'],

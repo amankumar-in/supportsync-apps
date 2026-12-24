@@ -31,7 +31,7 @@ export const SEAT_COUNTING = { assigned: 'Every seat assigned at any time in the
 
 // ---------- Seats ----------
 
-const BY_ROLE: Record<string, string> = { agency_admin: 'admin', supervisor: 'full', care_manager: 'full', intake_coordinator: 'full', clinician: 'full', nurse: 'full', prescriber: 'full', outreach_marketing: 'full', billing_specialist: 'billing', privacy_officer: 'admin', trainee: 'trainee', auditor: 'read_only' };
+const BY_ROLE: Record<string, string> = { agency_admin: 'admin', supervisor: 'full', care_manager: 'full', intake_coordinator: 'full', clinician: 'full', nurse: 'full', prescriber: 'full', outreach_marketing: 'full', billing_specialist: 'billing', privacy_officer: 'admin', trainee: 'trainee', executive_director: 'full', grants_manager: 'full', auditor: 'read_only' };
 /** The seat type of a role: chosen by the agency, else the usual one, else full staff for a role the agency made. */
 export const seatTypeOf = (settings: Record<string, unknown>, role: { id: string; key: string }): string => (settings.seat_roles as Record<string, string> | undefined)?.[role.id] ?? BY_ROLE[role.key] ?? 'full';
 export interface SeatRow { user_id: string; name: string; email: string; role: string; role_key: string; role_id: string; status: string; type: string | null; fixed: boolean; ends_on: string | null; assigned_at: Date | null; last_sign_in: Date | null }

@@ -40,7 +40,7 @@ function stateFilters(tab: Tab, silentDays: number): Filter[] {
   switch (tab) {
     case 'draft': case 'approved': case 'rejected': return [{ field: 'status', op: 'eq', value: tab }];
     case 'submitted': return [{ field: 'status', op: 'in', value: WITH_PAYER }];
-    case 'no_response': return [{ field: 'status', op: 'in', value: WITH_PAYER }, { field: 'submitted_at', op: 'lte', value: silentSince(silentDays) }];
+    case 'no_response': return [{ field: 'status', op: 'in', value: WITH_PAYER }, { field: 'no_answer', op: 'in', value: [String(silentDays)] }];
     case 'balance': return [{ field: 'status', op: 'in', value: ['adjudicated'] }, { field: 'balance', op: 'gt', value: 0 }];
     default: return [];
   }

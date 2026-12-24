@@ -226,7 +226,7 @@ defineAction({
   run: async (ctx, i) => {
     assertCan(ctx, `${i.record_type}.edit`); const r = await getRecord(ctx, i.record_type, i.record_id); if (!isOpen(r)) throw badRequest('This record is closed. Reopen it first.');
     const item = supportsFor(i.record_type, r).find((s) => s.key === i.support); if (!item) throw badRequest('This support is not on the checklist.');
-    if (i.status === 'received' && !i.detail) throw badRequest('Details is required: say what the member received and when.');
+    if (i.status === 'received' && !i.detail) throw badRequest('Details are required. Enter what the member received and when.');
     if (['unavailable', 'alternative'].includes(i.status) && !i.detail) throw badRequest(i.status === 'unavailable' ? 'Details is required: say who was asked and why it is not available.' : 'Details is required: say what the member uses instead.');
     if (i.referral_id && (await getRecord(ctx, 'referral_out', i.referral_id)).member_id !== r.member_id) throw badRequest('Referral: choose one for this member.');
     const line: SupportLine = { key: i.support, status: i.status, detail: i.detail || null, on: todayOf(ctx), by: ctx.user.name, referral_id: i.referral_id ?? null };
@@ -246,7 +246,7 @@ function openPoints(kind: Kind, r: Record<string, unknown>): string[] {
     if (!r.follow_up_done_on && pathOf(r) !== 'lower') out.push('No contact with the member yet');
     if (['high', 'review', 'lower'].includes(pathOf(r)) && !r.pcp_visit_on && !r.visit_moved_to_id) out.push('No completed provider visit');
     if (!r.screened_on) out.push('Not screened for risk'); if (!r.summary_received_on) out.push('No discharge summary'); if (!r.licensed_med_review_on) out.push('No licensed medication reconciliation after discharge');
-  } else { if (r.ended_on && !r.contact_on) out.push('No contact with the member after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting to be screened again'); }
+  } else { if (r.ended_on && !r.contact_on) out.push('No contact with the member after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting for rescreening'); }
   const unsettled = list.filter((s) => { const l = have.find((x) => x.key === s.key); return kind === PREG ? !settled(l) : l && !settled(l); });
   if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports still open` : `Supports still open: ${unsettled.map((s) => s.label).join('; ')}`);
   if (kind === STAY && !have.length) out.push('Services and supports not reviewed');

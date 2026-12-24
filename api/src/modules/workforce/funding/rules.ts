@@ -139,6 +139,7 @@ export type FlagResolution = (typeof FLAG_RESOLUTIONS)[number];
 export type FlagLevel = 'none' | 'watch' | 'review';
 
 export interface DuplicateFundingInput {
+  /** Number of another charge for the same member, day and service that a health plan pays for. */ twin?: string | null;
   /** "counts_toward" = reported to the funder in totals; "charged_to" = the cost is charged to the grant. */
   allocationKind: 'counts_toward' | 'charged_to';
   allocationRemoved?: boolean;
@@ -161,6 +162,7 @@ export const claimIsVoid = (claim: NonNullable<DuplicateFundingInput['claim']>) 
  * it never changes a claim, an allocation or a figure, and never decides that anything is wrong.
  *  - "review": the same service is on a claim or invoice that is not voided, and is also linked to the grant.
  *  - "watch": a payer is named on the service but no claim exists yet.
+ *    The same for a weaker match: another charge for the same member, day and service that the plan pays for. It never becomes more than a watch.
  *  - "none": nothing overlaps, or the grant's recorded terms allow a paid service to count toward totals
  *    (a service whose cost is charged to the grant is still flagged).
  */
@@ -172,6 +174,7 @@ export function duplicateFundingDecision(input: DuplicateFundingInput): { level:
   if (billed && input.paidAfterReport) return { level: 'review', reason: `The health plan paid for this service on ${usText(input.paidAfterReport.paidOn)}, after the report “${input.paidAfterReport.report}” went to the funder on ${usText(input.paidAfterReport.sentOn)}.` };
   if (billed) return { level: 'review', reason: 'This service is on a payer claim and linked to this grant.' };
   if (input.hasPayer) return { level: 'watch', reason: 'This service has a payer and is linked to this grant. No claim yet.' };
+  if (input.twin) return { level: 'watch', reason: `The same member has another charge for this service on the same day (${input.twin}), and the health plan pays for that one.` };
   return { level: 'none', reason: 'No payer or claim on this service.' };
 }
 

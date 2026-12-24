@@ -31,9 +31,9 @@ export function useSendSteps(options: Options) {
       <Form.Item name="user_id" label="Owner" rules={[required('Owner')]}><UserInput /></Form.Item>
     </FormDialog>}
     {ask?.what === 'arrived' && s && <FormDialog<{ arrived: string; note: string }> title={s.state === 'sent' ? `${s.number} was not received` : `Did ${s.number} arrive?`} ok="Record" initial={s.state === 'sent' ? { arrived: 'no' } : {}} onClose={() => setAsk(null)} onSave={async (v) => { await act('settle_plan_file_send', { send_id: s.id, arrived: v.arrived === 'yes', note: v.note }); message.success('Recorded'); refresh(); }}>
-      {s.state !== 'sent' && <Form.Item name="arrived" label="The plan has the file" rules={[required('The plan has the file')]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>}
+      {s.state !== 'sent' && <Form.Item name="arrived" label="Received by plan" rules={[required('Received by plan')]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>}
       {s.state === 'sent' && <Form.Item name="arrived" hidden><Input /></Form.Item>}
-      <Form.Item name="note" label="Confirmed by" extra="Who at the plan, how and when." rules={[required('Confirmed by'), { min: 5, message: 'Enter at least 5 characters.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
+      <Form.Item name="note" label="Confirmed by" extra="Plan contact, method and date." rules={[required('Confirmed by'), { min: 5, message: 'Enter at least 5 characters.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
     </FormDialog>}
   </>;
   return { items, dialogs };
@@ -47,7 +47,7 @@ export function DeliveryList({ options }: { options: Options }) {
       columns={[
         { title: 'File', key: 'f', render: (_, s) => <><b>{s.kind}</b><span className="bl-under">{s.number}</span></> }, { title: 'Health plan', key: 'p', render: (_, s) => s.payer },
         { title: 'Status', key: 's', render: (_, s) => <><SendState send={s} />{s.next_try_at && <span className="bl-under">Next try {formatDateTime(s.next_try_at)}</span>}</> },
-        { title: 'Problem', key: 'e', render: (_, s) => <span className="bl-needs">{s.problem}</span> }, { title: 'Tries', key: 't', align: 'right', render: (_, s) => s.tries }, { title: 'Owner', key: 'o', render: (_, s) => s.owner ?? 'Unassigned' },
+        { title: 'Problem', key: 'e', render: (_, s) => <span className="bl-needs">{s.problem}</span> }, { title: 'Attempts', key: 't', align: 'right', render: (_, s) => s.tries }, { title: 'Owner', key: 'o', render: (_, s) => s.owner ?? 'Unassigned' },
         { title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_, s) => <SendMenu items={steps.items(s)} name={s.number} /> },
       ]} />
     {steps.dialogs}

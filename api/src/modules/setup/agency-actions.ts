@@ -24,12 +24,15 @@ const profile = z.object({
   name: text(120, 'Agency name, as people know it'), legal_name: text(200, 'Legal name, when it differs'), npi: text(10, 'Organization NPI, 10 digits'), tax_id: text(11, 'Tax ID (EIN), 9 digits'), timezone: text(60, 'Time zone, such as America/Los_Angeles'),
   phone: text(30, 'Main phone'), fax: text(30, 'Fax'), website: text(200, 'Website'), address: address('Street address'), mailing: address('Mailing address, when it differs from the street address'),
   app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), logo_named: z.boolean().optional().describe('Whether the logo already holds the agency’s name, so that the name is not written beside it'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Letterhead line under the agency name. Leave blank to show address, phone, and fax.'), print_footer: text(300, 'Text at the foot of every page'),
+  second_color: text(7, 'Second color, for lines and bands; empty for the brand color'), icon_url: text(500, 'Address of the uploaded browser icon'), sign_in_url: text(500, 'Address of the uploaded picture beside the sign-in form'),
+  email_header: text(120, 'Line under the name at the head of every email'),
 }).describe('The parts to change; the rest stays');
 type Profile = z.infer<typeof profile>;
 
 const now = (ctx: Ctx) => { const a = ctx.agency; const b = (a.branding ?? {}) as Branding; const c = contactOf(a); return {
   name: a.name, legal_name: a.legal_name, npi: a.npi, tax_id: a.tax_id, timezone: a.timezone, phone: a.phone, fax: c.fax ?? null, website: c.website ?? null, address: (a.address ?? {}) as Address, mailing: c.mailing ?? null,
-  app_name: b.appName || null, logo_url: b.logoUrl || null, logo_named: b.logoNamed === true, color: b.primaryColor ?? DEFAULT_BRAND, print_logo: b.printLogo !== false, print_line: b.printHeader || null, print_footer: b.printFooter || null }; };
+  app_name: b.appName || null, logo_url: b.logoUrl || null, logo_named: b.logoNamed === true, color: b.primaryColor ?? DEFAULT_BRAND, print_logo: b.printLogo !== false, print_line: b.printHeader || null, print_footer: b.printFooter || null,
+  second_color: b.secondColor || null, icon_url: b.iconUrl || null, sign_in_url: b.signInUrl || null, email_header: b.emailHeader || null }; };
 
 /** What was entered, checked and in the form in which it is kept. Every problem is named at its own field. A preview leaves out what is wrong and shows the rest; it shows any color. */
 async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile> {
@@ -48,12 +51,15 @@ async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile>
   }
   if (given.color) { if (!/^#[0-9a-f]{6}$/i.test(given.color)) say('color', 'Enter a color, such as #2a62d6.'); else if (given.color.toLowerCase() !== live.color.toLowerCase()) { const c = checkColor(given.color); if (!c.passes) say('color', `White text on this color is hard to read (${c.ratio} to 1, needed ${NEEDED} to 1). The nearest color that works is ${c.nearest}.`); } }
   if (given.logo_url && given.logo_url !== live.logo_url && !uploaded(given.logo_url)) say('logo_url', 'Upload the logo as a file.');
+  if (given.second_color && !/^#[0-9a-f]{6}$/i.test(given.second_color)) say('second_color', 'Enter a color, such as #2a62d6.');
+  for (const key of ['icon_url', 'sign_in_url'] as const) if (given[key] && given[key] !== live[key] && !uploaded(given[key])) say(key, 'Upload the picture as a file.');
   if (preview) { for (const { path } of wrong) { const key = path.split('.')[0] as keyof Profile; if (key !== 'color' || !/^#[0-9a-f]{6}$/i.test(given.color ?? '')) delete out[key]; } return out; }
   if (wrong.length) throw fieldErrors(wrong.length === 1 ? wrong[0]!.message : 'Correct the marked fields.', wrong); return out;
 }
 const state = (ctx: Ctx, p: Profile) => {
   const has = (k: keyof Profile) => p[k] !== undefined; const b = (ctx.agency.branding ?? {}) as Branding; const c = contactOf(ctx.agency);
-  const look = { ...(has('app_name') ? { appName: p.app_name ?? '' } : {}), ...(has('logo_url') ? { logoUrl: p.logo_url ?? '' } : {}), ...(has('color') ? { primaryColor: p.color ?? DEFAULT_BRAND } : {}), ...(has('logo_named') ? { logoNamed: p.logo_named } : {}), ...(has('print_logo') ? { printLogo: p.print_logo } : {}), ...(has('print_line') ? { printHeader: p.print_line ?? '' } : {}), ...(has('print_footer') ? { printFooter: p.print_footer ?? '' } : {}) };
+  const look = { ...(has('app_name') ? { appName: p.app_name ?? '' } : {}), ...(has('logo_url') ? { logoUrl: p.logo_url ?? '' } : {}), ...(has('color') ? { primaryColor: p.color ?? DEFAULT_BRAND } : {}), ...(has('logo_named') ? { logoNamed: p.logo_named } : {}), ...(has('print_logo') ? { printLogo: p.print_logo } : {}), ...(has('print_line') ? { printHeader: p.print_line ?? '' } : {}), ...(has('print_footer') ? { printFooter: p.print_footer ?? '' } : {}),
+    ...(has('second_color') ? { secondColor: p.second_color ?? '' } : {}), ...(has('icon_url') ? { iconUrl: p.icon_url ?? '' } : {}), ...(has('sign_in_url') ? { signInUrl: p.sign_in_url ?? '' } : {}), ...(has('email_header') ? { emailHeader: p.email_header ?? '' } : {}) };
   const reach = { ...(has('fax') ? { fax: p.fax } : {}), ...(has('website') ? { website: p.website } : {}), ...(has('mailing') ? { mailing: p.mailing } : {}) };
   return { ...Object.fromEntries((['name', 'legal_name', 'npi', 'tax_id', 'timezone', 'phone', 'address'] as const).filter(has).map((k) => [k, p[k] || null])), ...(Object.keys(look).length ? { branding: { ...b, ...look } } : {}), ...(Object.keys(reach).length ? { settings: { contact: { ...c, ...reach } } } : {}) } as Record<string, unknown>;
 };
@@ -65,7 +71,7 @@ defineAction({
   run: async (ctx) => { const m = messagingSettings(ctx.agency); return { version: (await latestNumber(ctx.agency.id, 'agency', 'profile')).number, profile: now(ctx), default_color: DEFAULT_BRAND, color: checkColor(now(ctx).color), logo_on_paper: uploaded((ctx.agency.branding as Branding).logoUrl), print_line: headLine({ ...ctx.agency, branding: { ...ctx.agency.branding, printHeader: '' } as Branding }), sender: m.displayName, sign_in: `${publicBaseUrl()}/sign-in?agency=${ctx.agency.slug}`, member_site: memberLink(ctx.agency) }; },
 });
 defineAction({
-  name: 'save_agency_profile', title: 'Change the agency profile', description: 'Changes the agency’s name, numbers, time zone, addresses, logo, color or letterhead. New letters, copies and emails show the change; those already made stay as they are.', effect: 'final', permission: PERMISSION,
+  name: 'save_agency_profile', title: 'Change the agency profile', description: 'Changes the agency’s name, numbers, time zone, addresses, logo, colors, pictures, letterhead or the head of its emails. New letters, copies and emails show the change; those already made stay as they are.', effect: 'final', permission: PERMISSION,
   input: z.object({ version: z.number().int().optional().describe('The version the change starts from, from get_agency_profile'), profile }),
   run: async (ctx, input) => { await refuseStale(ctx.agency.id, 'agency', 'profile', input.version); const p = await read(ctx, input.profile); if (!Object.keys(p).length) throw badRequest('Nothing to change.'); await applyAgency(ctx, 'profile', state(ctx, p), { source: 'change' }); return { ok: true }; },
 });
@@ -75,7 +81,7 @@ defineAction({
 });
 defineAction({
   name: 'preview_agency_email', title: 'Preview an email', description: 'An example email with the agency’s logo and color, with values that are not saved yet.', effect: 'read', permission: PERMISSION, input: z.object({ profile }),
-  run: async (ctx, input) => { const a = asIf(ctx, await read(ctx, input.profile, true)); const m = messagingSettings(a); const mail = composeOutside('email', 'secure_prompt', '', { agencyName: m.displayName, link: memberLink(a, '/messages') }); return { from: m.displayName, subject: mail.subject, html: emailHtml(a, mail.body, '') }; },
+  run: async (ctx, input) => { const a = asIf(ctx, await read(ctx, input.profile, true)); const m = messagingSettings(a); const mail = composeOutside('email', 'secure_prompt', '', { agencyName: m.displayName, link: memberLink(a, '/messages'), notice: m.emailNotice }); return { from: m.displayName, subject: mail.subject, html: emailHtml(a, mail.body, '') }; },
 });
 defineAction({
   name: 'preview_agency_letter', title: 'Preview a letter', description: 'A sample letter on the agency’s paper as a PDF (base64), with values that are not saved yet.', effect: 'read', permission: PERMISSION, input: z.object({ profile }),

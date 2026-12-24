@@ -1,17 +1,23 @@
 // Admin, Documents: storage, sharing rules, Trash, file types, categories with their folders, tag colors, and what left
 // the agency. Precedent: the Drive and Box admin consoles.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
+import { UserInput } from '../../platform/FieldInput';
+import { ListInput } from '../../platform/ListInput';
+import { FormPanel } from '../programs/FormPanel';
 import '../../styles/documents-files.css';
 import { act, errorText, formatBytes } from './api';
 
-interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string> }
+interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string>; access: Array<{ type: 'role' | 'team' | 'user'; id: string; name: string }> }
+interface CategoryForm { required_fields?: string[]; folders?: Record<string, string>; role?: string[] | null; team?: string[]; user?: string[] }
+const WHO = ['role', 'team', 'user'] as const;
+const idsOf = (c: Category, type: string) => c.access.filter((a) => a.type === type).map((a) => a.id);
 interface Setup {
   settings: { public_links: boolean; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
   usage: { bytes: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
@@ -22,7 +28,7 @@ const COLORS = ['blue', 'green', 'gold', 'orange', 'red', 'purple', 'cyan'].map(
 
 export function DocumentAdminPage() {
   const { message } = App.useApp();
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'rules';
@@ -64,8 +70,9 @@ export function DocumentAdminPage() {
         ) },
         { key: 'categories', label: 'Categories and tags', children: (
           <>
-            <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Required details']} columns={[
+            <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Who can open it', 'Required details']} columns={[
               { title: 'Category', dataIndex: 'label', render: (v: string) => <b>{v}</b> },
+              { title: 'Who can open it', width: '30%', render: (_, c) => c.access.map((a) => a.name).join(', ') || 'Everyone who can open documents' },
               { title: 'Required details', render: (_, c) => c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ') },
               { title: 'Member folder', render: (_, c) => c.folders.member },
             ]} />
@@ -94,13 +101,23 @@ export function DocumentAdminPage() {
         { key: 'reports', label: 'Outside sharing', children: <Report /> },
       ]} />
       {editing && (
-        <Drawer open title={editing.label} onClose={() => setEditing(null)} destroyOnHidden>
-          <Form layout="vertical" initialValues={{ required_fields: editing.required_fields, folders: editing.folders }} onFinish={(v: { required_fields: string[]; folders?: Record<string, string> }) => void run(() => act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) }), 'Category saved').then((ok) => { if (ok) setEditing(null); })}>
+        <FormPanel title={editing.label} ok="Save" done="Category saved" onClose={() => setEditing(null)} initial={{ required_fields: editing.required_fields, folders: editing.folders, role: idsOf(editing, 'role'), team: idsOf(editing, 'team'), user: idsOf(editing, 'user') }}
+          run={async (v: CategoryForm) => {
+            const access = WHO.flatMap((type) => (v[type] ?? []).map((id) => ({ type, id }))); const words = (list: Array<{ type: string; id: string }>) => list.map((a) => `${a.type}:${a.id}`).sort().join();
+            if (words(access) !== words(editing.access)) await act('set_document_category_access', { category: editing.value, access });
+            await act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) });
+          }}>
+          <Section title="Who can open it">
+            <p className="rl-note">Without a role, team, or person here, everyone who can open documents opens this category. Whoever added a document can always open it.</p>
+            <Form.Item name="role" label="Roles"><ListInput listOf="role" placeholder="None" /></Form.Item>
+            <Form.Item name="team" label="Teams"><Select mode="multiple" allowClear placeholder="None" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} showSearch={{ optionFilterProp: 'label' }} notFoundContent="No teams" /></Form.Item>
+            <Form.Item name="user" label="People"><UserInput multiple placeholder="None" /></Form.Item>
+          </Section>
+          <Section title="Details and folders" className="rl-gap">
             <Form.Item name="required_fields" label="Required details"><Select mode="multiple" options={DETAILS} placeholder="None" /></Form.Item>
             {CHARTS.map((c) => <Form.Item key={c.key} name={['folders', c.key]} label={c.label}><Input maxLength={80} placeholder={editing.label} /></Form.Item>)}
-            <div className="dx-row-end"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save category</Button></div>
-          </Form>
-        </Drawer>
+          </Section>
+        </FormPanel>
       )}
     </Page>
   );

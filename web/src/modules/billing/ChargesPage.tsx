@@ -20,7 +20,8 @@ import { NewChargeDrawer } from './ChargeForm';
 import { ChargeGrid } from './ChargeGrid';
 import { ChargeDrawer } from './ChargePanel';
 import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
-import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
+import { ChargeRules } from './BillingRules';
+import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
@@ -41,7 +42,7 @@ function stateFilters(tab: Tab, warnDays: number, approval: boolean): Filter[] {
     case 'ready': return [{ field: 'status', op: 'eq', value: 'ready' }, unclaimed, ...(approval ? [{ field: 'approved_at', op: 'is_not_empty' as const }] : [])];
     case 'held': return [{ field: 'status', op: 'eq', value: 'held' }];
     case 'encounter_only': return [{ field: 'status', op: 'eq', value: 'encounter_only' }, unclaimed];
-    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, unclaimed, { field: 'filing_deadline', op: 'lte', value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }];
+    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, unclaimed, { field: 'filing_near', op: 'in', value: [String(warnDays)] }];
     case 'on_claim': return [{ field: 'status', op: 'eq', value: 'on_claim' }];
     case 'billed': return [{ field: 'status', op: 'in', value: ['paid', 'denied', 'written_off'] }];
     default: return [];

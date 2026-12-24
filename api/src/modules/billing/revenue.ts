@@ -2,6 +2,7 @@
 // Precedent: the revenue cycle dashboards of the leading claim products, where each number opens the list it counts.
 // Counted from the agency's own records, for a period, a payer or a category of payers, and a program. Amounts need the right to see rates. A person who
 // may not open charges gets totals only, without the numbers that rest on a few people (reports/suppress.ts).
+import { payerDaysSql } from './payer-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -62,7 +63,7 @@ async function measures(ctx: Ctx, from: string, to: string, scope: Scope, hideBe
       from o_service_line l join o_claim c on c.id = l.claim_id cross join lateral (select $2::date - agency_day($1, c.submitted_at) > 90 as late) x where l.agency_id = $1 and l.deleted_at is null and ${WITH_PAYER}${only}`, 'line', [day]),
     ask<Lag & { oldest: Num }>((only) => `${lag(`$2::date - agency_day($1, l.held_at)`)}, max($2::date - agency_day($1, l.held_at))::int as oldest, count(distinct l.member_id)::int as people from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and l.held_at is not null${only}`, 'line', [day]),
     ask<{ amount: number; n: number; people: number; past: number }>((only) => `select coalesce(sum(coalesce(l.expected, l.charge)), 0)::float as amount, count(*)::int as n, count(distinct l.member_id)::int as people, count(*) filter (where l.filing_deadline < $2::date)::int as past
-      from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status in ('ready', 'held', 'encounter_only') and l.claim_id is null and l.filing_deadline <= ($2::date + $3::int)${only}`, 'line', [day, s.filingWarnDays]),
+      from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status in ('ready', 'held', 'encounter_only') and l.claim_id is null and l.filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'l.payer_id', '$2', '$3')})${only}`, 'line', [day, s.filingWarnDays]),
     daysInAr(ctx, scope), denialRate(ctx, from, to, scope), firstPass(ctx, from, to, scope),
   ]);
   const out: Measure[] = []; const add = (key: string, label: string, definition: string, unit: Measure['unit'], value: Num, basis: string | null, people: number[], report: string | null) => {

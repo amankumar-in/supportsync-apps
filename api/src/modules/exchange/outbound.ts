@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { REVEAL } from '../../platform/confidential-address.js';
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
 import { closeTask } from '../clinical/common.js';
@@ -239,7 +240,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     for (const [rtfColumn, mifColumn] of Object.entries(x.rtfPopulationFromMif as Record<string, string>)) {
       const answer = ours[rtfColumn]; values[rtfColumn] = !assessed ? 'NA' : plan?.[mifColumn] === '1' ? '0' : answer === 'yes' ? '1' : answer === 'no' ? '0' : ''; if (!values[rtfColumn]) open.push(rtfColumn);
     }
-    for (const id of open) hints[id] = { message: `${open.length} not recorded as Yes or No on the case.`, fix: episodeLink, once: 'Populations of focus' };
+    for (const id of open) hints[id] = { message: `${open.length} not recorded as Yes or No on the episode.`, fix: episodeLink, once: 'Populations of focus' };
 
     const enrolled = Boolean(e.enrolled_on);
     // The first billable ECM service, from the signed record. A start date entered before this agency's records began is kept.
@@ -315,7 +316,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
     `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
             m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, coalesce(o.staff_classification, sa.staff_classification) as classification
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id left join staff_account sa on sa.user_id = o.staff_id and sa.agency_id = o.agency_id
-      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
+      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
@@ -364,7 +365,7 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
     const programName = String(e.program_name ?? '').trim().toLowerCase();
     const service = serviceColumns.find((c) => c.id === chosen) ?? serviceColumns.find((c) => c.label.split(': ').slice(1).join(': ').toLowerCase() === programName) ?? null;
     if (service) values[service.id] = '1';
-    else for (const c of serviceColumns) hints[c.id] = { message: `It is not set which Community Support the program “${String(e.program_name)}” delivers.`, fix: SETTINGS_FIX, once: 'Community Support' };
+    else for (const c of serviceColumns) hints[c.id] = { message: `Select the Community Support for the program “${String(e.program_name)}”.`, fix: SETTINGS_FIX, once: 'Community Support' };
 
     const start = day(e.benefit_start) || day(e.enrolled_on);
     const engagement = (x.csEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
@@ -585,7 +586,8 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   const held = row.result?.held; if (!held) throw badRequest('Nothing on this row is protected.');
   if (!input.reason.trim()) throw badRequest('Reason is required.');
   // The person's own access to the member applies: whoever may not see the address may not decide to send it.
-  const m = await getRecord(ctx, 'member', String(row.member_id)); const facts = { ...m, member_id: m.id };
+  const seen = await getRecord(ctx, 'member', String(row.member_id)); if (seen.confidential_address === true && !ctx.can(REVEAL)) throw forbidden('This address is confidential. Whoever may see confidential addresses decides what the plan gets.');
+  const m = await getRecord(ctx, 'member', seen.id, { system: true, audit: false }); const facts = { ...m, member_id: m.id };
   const which = [[true, true], [true, false], [false, true]].find(([a, p]) => heldFingerprint(facts, a!, p!) === held);
   if (!which) throw conflict('The member’s record changed. Update the rows from the records, and then decide.');
   const [address, phone] = which; const mark = (value: string) => ({ value, reason: input.reason.trim(), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: held });
@@ -659,7 +661,7 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), periodEnd: day(file.period_end), producedAt: now(), timezone: ctx.agency.timezone });
   const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, profile_version: Number(profileRecord.version ?? 1), row_count: rows.length }, { system: true });
-  await logEvent(ctx, fileId, 'made', `Made ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
+  await logEvent(ctx, fileId, 'made', `Generated ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
   await sendWhenMade(ctx, saved); return getRecord(ctx, 'exchange_file', fileId, { system: true });
 }
 

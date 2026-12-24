@@ -11,7 +11,7 @@ definePicklist('resource_accepting', 'New clients', [c('yes', 'Accepting new cli
 definePicklist('resource_cost', 'Cost', [c('free', 'Free'), c('sliding', 'Sliding scale'), c('medi_cal', 'Covered by Medi-Cal'), c('insurance', 'Insurance'), c('fee', 'Fee'), c('unknown', 'Not known')]);
 definePicklist('resource_share_method', 'Method', [c('text', 'Text message'), c('email', 'Email'), c('print', 'Printed'), c('told', 'Told in person or by phone')], true);
 definePicklist('resource_status', 'Status', [c('active', 'Active', 'green'), c('closed', 'Closed', 'default', true)], true);
-definePicklist('resource_group', 'Intended for', [c('adults', 'Adults'), c('seniors', 'Older adults'), c('children', 'Children'), c('youth', 'Youth'), c('families', 'Families'), c('pregnant', 'Pregnant people and new parents'), c('unhoused', 'People without housing'), c('veterans', 'Veterans'), c('disability', 'People with disabilities'), c('immigrants', 'Immigrants'), c('survivors', 'Survivors of violence'), c('reentry', 'People leaving custody')]);
+definePicklist('resource_group', 'Population served', [c('adults', 'Adults'), c('seniors', 'Older adults'), c('children', 'Children'), c('youth', 'Youth'), c('families', 'Families'), c('pregnant', 'Pregnant people and new parents'), c('unhoused', 'People without housing'), c('veterans', 'Veterans'), c('disability', 'People with disabilities'), c('immigrants', 'Immigrants'), c('survivors', 'Survivors of violence'), c('reentry', 'People leaving custody')]);
 definePicklist('resource_suggestion_kind', 'Suggestion', [c('edit', 'Change details'), c('outdated', 'Out of date'), c('closed', 'Program closed')], true);
 definePicklist('resource_suggestion_status', 'Status', [c('pending', 'To review', 'gold'), c('accepted', 'Accepted', 'green', true), c('declined', 'Declined', 'default', true)], true);
 
@@ -36,7 +36,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Program name', { required: true, searchable: true, maxLength: 200 }), ref('organization_id', 'Organization', 'organization'), json('needs', 'Needs', { listOf: 'need_category', required: true }),
-    area('description', 'Services offered', { required: true, searchable: true, maxLength: 4000 }), area('eligibility', 'Who is eligible', { searchable: true, maxLength: 2000 }), multi('groups', 'Intended for', 'resource_group'), area('documents_needed', 'Documents to bring', { maxLength: 2000 }), area('how_to_apply', 'How to apply', { maxLength: 2000 }),
+    area('description', 'Services offered', { required: true, searchable: true, maxLength: 4000 }), area('eligibility', 'Eligibility requirements', { searchable: true, maxLength: 2000 }), multi('groups', 'Population served', 'resource_group'), area('documents_needed', 'Documents to bring', { maxLength: 2000 }), area('how_to_apply', 'How to apply', { maxLength: 2000 }),
     json('hours', 'Hours'), text('hours_note', 'Notes on hours', { maxLength: 300 }), phone('phone', 'Phone'), email('email', 'Email'), url('website', 'Website'),
     ...address(), pick('county', 'County', 'county_ca'), text('service_area', 'Area served', { maxLength: 300, searchable: true }), num('latitude', 'Latitude', { decimals: 6, min: -90, max: 90, readOnly: true }), num('longitude', 'Longitude', { decimals: 6, min: -180, max: 180, readOnly: true }), bool('confidential_address', 'Address is confidential', { help: 'Only the city is shown, for example for a shelter.' }), text('private_address', 'Confidential address', { maxLength: 300, seenWith: 'resources.manage' }),
     multi('languages', 'Languages', 'language'), pick('cost', 'Cost', 'resource_cost', { default: 'unknown' }), text('cost_note', 'Notes on cost', { maxLength: 300 }), pick('accepting', 'New clients', 'resource_accepting', { default: 'unknown', required: true }),
@@ -75,7 +75,7 @@ defineObject({
   description: 'Changes staff suggested for directory listings',
   nameTemplate: '{kind}',
   fields: [
-    ref('resource_id', 'Directory listing', 'resource', { required: true }), pick('kind', 'Suggestion', 'resource_suggestion_kind', { required: true }), json('changes', 'Suggested values'), area('note', 'What is wrong', { maxLength: 1000 }),
+    ref('resource_id', 'Directory listing', 'resource', { required: true }), pick('kind', 'Suggestion', 'resource_suggestion_kind', { required: true }), json('changes', 'Suggested values'), area('note', 'Comments', { maxLength: 1000 }),
     user('suggested_by', 'Suggested by', { readOnly: true }), pick('status', 'Status', 'resource_suggestion_status', { default: 'pending' }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decision date', { readOnly: true }), text('decision_note', 'Reason', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Suggestion', columns: 2, fields: ['resource_id', 'kind', 'note', 'suggested_by', 'status', 'decided_by', 'decided_at', 'decision_note'] }],

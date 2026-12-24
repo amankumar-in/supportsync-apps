@@ -27,6 +27,10 @@ import * as plans from '../modules/compliance/plans.js';
 import * as privacy from '../modules/compliance/privacy.js';
 import * as program from '../modules/compliance/program.js';
 import * as requests from '../modules/compliance/requests.js';
+import '../modules/compliance/agreements.js';
+import '../modules/compliance/auditors.js';
+import '../modules/compliance/service-incidents.js';
+import { downtimeKit, KIT_PARTS, type KitPart } from '../modules/compliance/downtime.js';
 import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance/rules.js';
 import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
 import * as work from '../modules/compliance/work.js';
@@ -131,6 +135,11 @@ export async function complianceRoutes(app: FastifyInstance) {
   // The log names members, so the password is asked for first (RELEASE_ROUTES).
   app.post('/api/compliance/reports/grievance-log', async (request, reply) => { const b = z.object({ from: day, to: day }).parse(request.body); return file(reply, await grievanceLog(await requireMember(request), b.from, b.to)); });
   app.get('/api/compliance/breach-log', async (request) => { const ctx = await requireMember(request); return { rows: await work.breachLog(ctx, z.object({ year: z.coerce.number().int().min(2000).max(2100) }).parse(request.query).year) }; });
+  // The kit to print before an outage: procedure, log sheets, blank forms and what is due.
+  app.post('/api/compliance/downtime-kit', async (request, reply) => {
+    const b = z.object({ parts: z.array(z.enum(Object.keys(KIT_PARTS) as [KitPart, ...KitPart[]])).max(10), sheets: z.number().int().min(1).max(50).default(10) }).parse(request.body); const made = await downtimeKit(await requireMember(request), b);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${made.name}"`).send(Buffer.from(made.bytes));
+  });
   app.get('/api/compliance/settings', async (request) => { const ctx = await requireMember(request); const s = await settingsFor(ctx.agency.id); const own = await loadAgency(ctx.agency.id); const { part2Reference, part2SignedOn } = platformInfo(own).agreements; return { part2_clause: { reference: part2Reference, signed_on: part2SignedOn, needed: !isFictionalOnly(own) }, settings: s, law: LAW, unconfirmed: unconfirmed(s), confirmable: UNCONFIRMED, can_edit: manages(ctx) }; });
   app.put('/api/compliance/settings', async (request) => {
     const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden('Your role cannot change compliance settings.');

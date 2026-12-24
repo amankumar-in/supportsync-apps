@@ -25,7 +25,7 @@ async function book(ctx: Ctx, c: Row, amount: number, text: string, on: string, 
   const [has] = await query(`select 1 from o_billing_transaction where agency_id = $1 and type = 'payer_credit' and deleted_at is null and payer_id = $2 and reason_text like $3 limit 1`, [ctx.agency.id, c.payer_id, `${String(c.number)}%`]);
   const base = { payer_id: c.payer_id, remittance_id: c.remittance_id ?? null, reference: c.reference ?? null };
   if (!has && !(type === 'payer_credit' && amount > 0)) await postEntry(ctx, { ...base, type: 'payer_credit', amount: round2(n(c.amount) - (await booked(ctx, c))), posted_on: today(ctx), reason_text: `${String(c.number)}: opening amount` });
-  await postEntry(ctx, { ...base, type, amount: round2(amount), posted_on: on, reason_text: `${String(c.number)}: ${text}`.slice(0, 250) });
+  await postEntry(ctx, { ...base, type, amount: round2(amount), posted_on: await assertPeriodOpen(ctx, on), reason_text: `${String(c.number)}: ${text}`.slice(0, 250) });
 }
 /** What left a credit before its ledger entries began. */
 const booked = async (ctx: Ctx, c: Row): Promise<number> => (await query<{ t: number }>(`select coalesce(sum(amount), 0)::float as t from payer_credit_move where agency_id = $1 and credit_id = $2 and status in ('done', 'sent')`, [ctx.agency.id, c.id]))[0]?.t ?? 0;

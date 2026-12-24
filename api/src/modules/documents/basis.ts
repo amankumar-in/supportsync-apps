@@ -3,10 +3,7 @@
 import { query } from '../../db/client.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { relationWords } from './relation.js';
-import { basisOf, type Basis, type Emancipated, type MemberFacts } from './who-signs.js';
-
-/** The one place the emancipation of a minor comes in. The member record does not hold that fact yet. */
-export const emancipatedOf = (_member: MemberFacts): Emancipated | null => null;
+import { basisOf, type Basis, type MemberFacts } from './who-signs.js';
 
 export interface BasisSigner { id?: string; kind: string; role: string; member_id: string | null; contact_id: string | null }
 /** What is kept with a signature: the basis as it was at that moment, and what it rested on. */
@@ -30,20 +27,19 @@ async function helperFacts(agencyId: string, memberId: string, contactId: string
 /** The basis of one signer on a day, from the records as they stand. Null where the signature is not a consent for the member. */
 export async function basisFor(agency: Pick<AgencyRow, 'id'>, memberId: string | null, signer: BasisSigner, today: string, others: BasisSigner[] = []): Promise<KeptBasis | null> {
   if (!memberId || !givesConsent(memberId, signer)) return null;
-  const [member] = await query<MemberFacts>(`select date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, agency.id]);
+  const [member] = await query<MemberFacts>(`select date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on from o_member where id = $1 and agency_id = $2`, [memberId, agency.id]);
   if (!member) return null;
-  const emancipated = emancipatedOf(member);
   const beside = signer.kind === 'member' ? others.find((o) => o.kind === 'helper' && givesConsent(memberId, o)) : undefined;
   const facts = signer.kind === 'helper' ? signer : beside;
   const helper = facts ? await helperFacts(agency.id, memberId, facts.contact_id) : null;
   if (signer.kind === 'helper' && !helper) return { key: 'none', words: 'No one may sign yet: this helper is no longer on the member’s record.', words_es: 'Esta persona todavía no puede firmar.', helper_basis: null, covers: null, checked_on: null };
   // Their own paper about substance use information rests on the right to consent to that treatment alone.
   const alone = signer.kind === 'member' && signer.id ? (await query(`select 1 from sig_signer s join o_signature_request r on r.id = s.request_id where s.id = $1 and r.agency_id = $2 and (r.keys->>'own_part2')::boolean`, [signer.id, agency.id])).length > 0 : false;
-  const found = basisOf(alone ? { ...member, is_minor_consent: true } : member, signer.kind === 'helper' ? helper : null, today, emancipated);
+  const found = basisOf(alone ? { ...member, is_minor_consent: true } : member, signer.kind === 'helper' ? helper : null, today);
   const kept = (b: Basis, from: typeof helper): KeptBasis => ({ ...b, helper_basis: from?.authority_basis ?? null, covers: from?.authority_covers ?? null, checked_on: from?.authority_verified_on ?? null });
   // A child under 12 who signs beside a parent (PORT-116): the request rests on the parent's basis.
   if (beside && helper && found.key === 'none' && !member.safety_hold) {
-    const theirs = basisOf(member, helper, today, emancipated);
+    const theirs = basisOf(member, helper, today);
     if (theirs.key !== 'none') return kept({ key: theirs.key, words: `Child under 12, signs beside ${helper.name}. ${theirs.words}`, words_es: `Menor de 12 años, firma junto a ${helper.name}. ${theirs.words_es}` }, helper);
   }
   return kept(found, signer.kind === 'helper' ? helper : null);

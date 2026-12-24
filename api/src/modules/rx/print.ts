@@ -11,12 +11,14 @@ import { fold, pens } from '../meds/record.js';
 import { amountText } from '../meds/rules.js';
 
 const us = (d: unknown) => { const x = d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : ''; return x ? `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)}` : ''; };
+/** A paper that leaves the desk carries the address that stands for a confidential one. */
+export const PRINTED_ADDRESS = ['street', 'unit', 'city', 'state', 'zip'].map((k) => `case when confidential_address is true then mailing_${k} else ${k} end as ${k}`).join(', ');
 const line = (parts: unknown[]) => parts.filter(Boolean).join(', ');
 
 export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   if (!r.approved_at || r.status === 'cancelled') throw badRequest('Only an approved prescription can be printed.');
   const A = ctx.agency.id;
-  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, date_of_birth::text as date_of_birth, street, unit, city, state, zip from o_member where agency_id = $1 and id = $2`, [A, r.member_id]);
+  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, date_of_birth::text as date_of_birth, ${PRINTED_ADDRESS} from o_member where agency_id = $1 and id = $2`, [A, r.member_id]);
   const [site] = r.site_id ? await query<Record<string, string | null>>(`select name, street, unit, city, state, zip, phone, fax from o_site where agency_id = $1 and id = $2`, [A, r.site_id]) : [];
   const [pharmacy] = r.pharmacy_id ? await query<Record<string, string | null>>(`select name, phone, fax, street, city, state, zip from o_rx_pharmacy where agency_id = $1 and id = $2`, [A, r.pharmacy_id]) : [];
   const unit = (await picklistOptions(A, 'med_unit')).find((o) => o.value === r.quantity_unit)?.label ?? '';

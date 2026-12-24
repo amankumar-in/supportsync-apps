@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
 import { emailStaysIn } from '../modules/messaging/sender.js';
@@ -7,8 +8,8 @@ import { placesOf } from '../auth/places.js';
 import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
-import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import '../modules/casework/renewal-rules.js';
+import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -43,14 +44,16 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { accessDiff, accessNow, applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
 import '../modules/setup/picklist-actions.js';
 import '../modules/setup/agency-actions.js';
+import '../modules/setup/paper.js';
 import '../modules/setup/names.js';
-import { keepLogo, logoFile } from '../modules/setup/brand.js';
+import '../modules/setup/translations.js';
+import { type Branding, brandPicture, keepLogo } from '../modules/setup/brand.js';
 import { limitTries } from '../lib/tries.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
@@ -65,23 +68,23 @@ export async function setupRoutes(app: FastifyInstance) {
     const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact', 'paper']) delete settings[key];
     if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
   });
   app.post('/api/setup/agency/logo', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
-    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); return keepLogo(ctx.agency.id, data);
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
   });
   // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
   app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
-    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.png$/.exec(request.params.file)?.[1]; const data = sha ? await logoFile(sha) : null; if (!data) throw notFound('Picture');
-    return reply.header('content-type', 'image/png').header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data);
+    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.(?:png|webp)$/.exec(request.params.file)?.[1]; const data = sha ? await brandPicture(sha) : null; if (!data) throw notFound('Picture');
+    return reply.header('content-type', data.mime).header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data.bytes);
   });
   // Whose sign-in page this is. The name alone, and the same answer for a name nobody has.
   app.get<{ Querystring: { agency?: string } }>('/api/public/sign-in-face', async (request) => {
-    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await queryAs<{ name: string; branding: { logoUrl?: string; logoNamed?: boolean; primaryColor?: string } }>('public', `select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
-    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null } : null };
+    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await queryAs<{ name: string; branding: Branding }>('public', `select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
+    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null, icon: a.branding?.iconUrl || null, picture: a.branding?.signInUrl || null } : null };
   });
 
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
@@ -163,7 +166,7 @@ export async function setupRoutes(app: FastifyInstance) {
       phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
     }).parse(request.body);
     const [target] = await query<{ id: string; user_id: string; email: string; role_id: string; status: string; team_id: string | null; npi: string | null }>(`select m.id, m.user_id, u.email, m.role_id, m.status, m.team_id, m.npi from staff_account m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!target) throw notFound('Staff member');
+    if (!target) throw notFound('Staff member'); const was = await accessNow(ctx, target.user_id);
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
@@ -192,7 +195,8 @@ export async function setupRoutes(app: FastifyInstance) {
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    const changes = accessDiff(was, await accessNow(ctx, target.user_id));
+    if (Object.keys(changes).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, recordLabel: was.Name ?? undefined, summary: `Changed a person’s access: ${Object.keys(changes).map((k) => k.toLowerCase()).join(', ')}`, changes, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true };
   });
 
@@ -245,7 +249,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!role) throw notFound('Role');
     if (role.system) throw badRequest('Standard roles cannot be deleted. You can change what they allow.');
     const used = await query(`select 1 from membership where role_id = $1 union all select 1 from staff_role where role_id = $1 limit 1`, [request.params.id]);
-    if (used.length) throw badRequest('People still have this role. Move them to another role first.');
+    if (used.length) { const [h] = await query<{ names: string }>(`select string_agg(distinct u.name, ', ') as names from "user" u where u.id in (select user_id from membership where role_id = $1 union select user_id from staff_role where role_id = $1)`, [request.params.id]); throw new HttpError(409, 'role_in_use', `These people still have this role: ${h!.names}. Move them to another role first.`); }
     await query(`delete from invitation where role_id = $1`, [request.params.id]);
     const before = await roleNow(ctx, request.params.id);
     // Somebody had it once: it is put away and keeps its name in the history.
@@ -294,7 +298,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const key = request.params.key;
     const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(); const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), icon: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
       outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
-      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), moves_to: z.array(z.string().max(80)).max(300).optional(), in_stage: z.string().max(80).nullable().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);
@@ -318,8 +322,8 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 and archived_at is null and (snoozed_until is null or snoozed_until <= $3) order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id, now()]);
-    return { items, unread: items.filter((i) => !i.read_at).length };
+    const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all') }).parse(request.query); const { items, unread } = await noticeList(ctx, { filter: q.filter, size: 100 });
+    return { items, unread: q.filter === 'all' ? unread : await unreadNotices(ctx) };
   });
   app.post('/api/notifications/read', async (request) => {
     const ctx = await requireMember(request);
@@ -576,18 +580,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
     const q = (request.query.q ?? '').trim();
-    if (q.length < 2) return { groups: [] };
-    const { lookupSearch } = await import('../platform/engine.js');
-    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign', 'calendar_event', 'document', 'legacy_record', 'legacy_claim'];
-    const { byPriorId } = await import('../modules/migration/kept.js');
-    const groups = [];
-    for (const key of keys) {
-      if (!getObject(key) || !ctx.can(`${key}.view`)) continue;
-      const object = await resolveObject(ctx.agency.id, key);
-      const results = ['calendar_event', 'document'].includes(key) ? [] : await lookupSearch(ctx, key, q, 6, [], false); if (results.length < 6) results.push(...(await byPriorId(ctx, key, q, results.map((r) => r.id))));
-      if (results.length) groups.push({ object: key, label: object.plural, results });
-    }
-    return { groups };
+    if (q.length < 2) return { groups: [], alike: [], near: [] };
+    const { searchAll } = await import('../modules/records/search.js');
+    return searchAll(ctx, q);
   });
   void isUuid; void tableOf;
 }

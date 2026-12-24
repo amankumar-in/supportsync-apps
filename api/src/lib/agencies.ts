@@ -11,7 +11,7 @@ import { withoutCases } from '../platform/staff-roles.js';
 import { allObjects } from '../platform/registry.js';
 
 /** Standard roles added to the product after agencies existed. Each is offered to an agency once; one it deleted stays deleted. */
-const ADDED_ROLES = ['nurse', 'prescriber'];
+const ADDED_ROLES = ['nurse', 'prescriber', 'safety_administrator', 'executive_director', 'grants_manager'];
 async function addRole(agencyId: string, template: (typeof roleTemplates)[number]): Promise<string> {
   const [row] = await query<{ id: string }>(
     `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,true,$7,$7) returning id`,
@@ -30,6 +30,8 @@ export async function createAgency(input: { name: string; slug: string; timezone
   );
   const roles: Record<string, string> = {};
   for (const template of roleTemplates) roles[template.key] = await addRole(agency!.id, template);
+  // Its roles were made with the rights of today, so the step that adds them to older roles must not run for it.
+  await query(`insert into startup_step (key, agency_id) values ('record_rights', $1) on conflict do nothing`, [agency!.id]);
   // A holiday list to start from, so closed days are not offered for booking before anyone sets them up.
   await seedFederalHolidays(agency!.id, at.getUTCFullYear()).catch(() => 0);
   return { id: agency!.id, roles };

@@ -5,6 +5,7 @@ import {
   PDFButton, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFSignature, PDFTextField, StandardFonts, rgb,
   type PDFFont, type PDFPage,
 } from 'pdf-lib';
+import { anyLine, anyLines, drawLine, isWestern, simplified } from '../../lib/any-script.js';
 import { badRequest } from '../../lib/errors.js';
 import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
@@ -28,6 +29,7 @@ function drawable(font: PDFFont): (value: string) => string {
 }
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+  if (!isWestern(text)) return anyLines(text, size, width);
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(/\s+/).filter(Boolean)) {
@@ -90,18 +92,18 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   doc.setCreator('SupportSync');
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const safe = drawable(regular);
+  const safe = simplified;
   const size = Math.min(Math.max(options.fontSize ?? 11, 9), 18);
   const width = LETTER[0] - MARGIN * 2;
   let page = doc.addPage(LETTER);
-  const pen = { regular, bold, safe, edge: MARGIN, width };
+  const pen = { regular, bold, safe: drawable(regular), edge: MARGIN, width };
   let y = options.letterhead ? await drawHead(doc, page, options.letterhead, pen, LETTER[1] - 40) : LETTER[1] - MARGIN;
   const foot = footLines(options.letterhead, pen);
   const newPage = () => { page = doc.addPage(LETTER); y = LETTER[1] - MARGIN; };
   const draw = (line: string, font: PDFFont, fontSize: number, indent = 0) => {
     if (y - fontSize < MARGIN + 18) newPage();
     y -= fontSize;
-    page.drawText(line, { x: MARGIN + indent, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.12) });
+    drawLine(page, line, { x: MARGIN + indent, y, size: fontSize, font, bold: font === bold, color: rgb(0.1, 0.1, 0.12), width: width - indent });
     y -= fontSize * 0.42;
   };
   /** Room a heading or a question needs with what follows it, down to the first line of its text, so that neither stands alone at the foot of a page. */
@@ -147,7 +149,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
       const box = 13;
       const bottom = y - box - 1;
       page.drawRectangle({ x: MARGIN + 4, y: bottom, width: box, height: box, borderWidth: 0.9, borderColor: rgb(0.3, 0.3, 0.35) });
-      page.drawText(safe(answer), { x: MARGIN + 26, y: bottom + 3, size, font: regular, color: rgb(0.1, 0.1, 0.12) });
+      drawLine(page, answer, { x: MARGIN + 26, y: bottom + 3, size, font: regular, color: rgb(0.1, 0.1, 0.12) });
       answers.push({ key: question.key, answer: index, page: doc.getPageCount(), x: (MARGIN + 4) / LETTER[0], y: (LETTER[1] - bottom - box) / LETTER[1], w: box / LETTER[0], h: box / LETTER[1] });
       y = bottom - 6;
     });
@@ -164,13 +166,13 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   for (const caption of lines) {
     if (y - (tight ? 62 : 84) < MARGIN) newPage();
     y -= lead;
-    page.drawText(safe(caption), { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
+    drawLine(page, caption, { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
     const top = y - (tight ? 3 : 6);
     const bottom = top - high;
     page.drawLine({ start: { x: MARGIN, y: bottom }, end: { x: MARGIN + 300, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
     page.drawLine({ start: { x: MARGIN + 324, y: bottom }, end: { x: MARGIN + 464, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
-    page.drawText(safe(captions.signature), { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
-    page.drawText(safe(captions.date), { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(page, captions.signature, { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(page, captions.date, { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
     const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: high / LETTER[1] });
     anchors.push({ page: doc.getPageCount(), signature: fraction(MARGIN, 300), date: fraction(MARGIN + 324, 140) });
     y = bottom - after;
@@ -179,7 +181,7 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
   if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
     drawFoot(p, foot, pen, 36);
-    p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    drawLine(p, footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
   return { bytes: await doc.save(), anchors, answers, alone: !keepTogether && anchors.some((a) => a.page > textEndsOn) };
 }
@@ -554,13 +556,13 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
       page.drawImage(image, { x, y: y + (h - room) + (room - image.height * scale) / 2, width: image.width * scale, height: image.height * scale });
     } else {
       const face = field.type === 'signature' || field.type === 'initials' ? script : font;
-      const value = safe(field.value);
+      const value = simplified(field.value); const wide = (at: number) => (isWestern(value) ? face.widthOfTextAtSize(value, at) : anyLine(value, at).width);
       const room = field.caption ? h * 0.7 : h;
       let size = Math.min(room * 0.8, field.type === 'signature' ? 26 : 12);
-      while (size > 5 && face.widthOfTextAtSize(value, size) > w) size -= 0.5;
-      page.drawText(value, { x: x + 1, y: y + (h - room) + (room - size) / 2 + size * 0.2, size, font: face, color: ink });
+      while (size > 5 && wide(size) > w) size -= 0.5;
+      drawLine(page, value, { x: x + 1, y: y + (h - room) + (room - size) / 2 + size * 0.2, size, font: face, color: ink });
     }
-    if (field.caption) page.drawText(safe(field.caption), { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
+    if (field.caption) drawLine(page, field.caption, { x, y: y + 3, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
   }
   const stamp = safe(`SupportSync signature request ${certificate.requestNumber}${certificate.documentNumber ? `, document ${certificate.documentNumber}` : ''}`);
   for (const page of pages) page.drawText(stamp, { x: 18, y: 10, size: 6.5, font, color: grey });
@@ -570,9 +572,9 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   let y = LETTER[1] - 56;
   const line = (text: string, options: { font?: PDFFont; size?: number; indent?: number; color?: ReturnType<typeof rgb>; gap?: number } = {}) => {
     const size = options.size ?? 9.5;
-    for (const piece of wrap(safe(text), options.font ?? font, size, LETTER[0] - 112 - (options.indent ?? 0))) {
+    for (const piece of wrap(simplified(text), options.font ?? font, size, LETTER[0] - 112 - (options.indent ?? 0))) {
       if (y < 60) { page = doc.addPage(LETTER); y = LETTER[1] - 56; }
-      page.drawText(piece, { x: 56 + (options.indent ?? 0), y, size, font: options.font ?? font, color: options.color ?? rgb(0.1, 0.1, 0.12) });
+      drawLine(page, piece, { x: 56 + (options.indent ?? 0), y, size, font: options.font ?? font, color: options.color ?? rgb(0.1, 0.1, 0.12) });
       y -= size + (options.gap ?? 4);
     }
   };

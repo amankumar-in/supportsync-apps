@@ -24,7 +24,7 @@ export const editionToday = (ctx: Ctx, kind: FileKind): string => versionInForce
 /** Files of a plan that has not confirmed its layout are for practice only. The sample plan of a demo is complete, and what is sent to it goes nowhere. */
 export const isPractice = (profile: Profile): boolean => !['confirmed', 'fictional'].includes(profile.status);
 
-export const NOT_CONFIRMED_WARNING = 'The plan has not confirmed its file layout, so the DHCS layout is used.';
+export const NOT_CONFIRMED_WARNING = 'The plan has not confirmed its file layout, so the state layout is used.';
 
 /** Brings an untouched starting point up to date; null when there is nothing to do. */
 function upgradeStarter(files: Profile['files']): Profile['files'] | null {

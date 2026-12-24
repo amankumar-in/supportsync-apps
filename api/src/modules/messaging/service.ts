@@ -424,7 +424,7 @@ export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id
     if (isAway(setting.out_of_office, at)) {
       const awayName = await personName(agencyId, assigneeId);
       const cover = setting.out_of_office.coverUserId ?? null;
-      if (cover && cover !== assigneeId && !isAway((await userSetting(agencyId, cover)).out_of_office, at)) { awayNote = `${awayName ?? 'The assignee'} is away, so this went to their cover person.`; assigneeId = cover; }
+      if (cover && cover !== assigneeId && !isAway((await userSetting(agencyId, cover)).out_of_office, at)) { awayNote = `${awayName ?? 'The assignee'} is away, so this went to their backup.`; assigneeId = cover; }
       else { awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`; assigneeId = null; queueId = setting.out_of_office.coverQueueId ?? queueId; }
       // What the person wrote for colleagues goes with the line that says they are away (COMM-055).
       if (awayNote && setting.out_of_office.note) awayNote = `${awayNote} Their note: ${setting.out_of_office.note}`;
@@ -663,7 +663,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
-    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) ?? (channel === 'sms' || channel === 'email' ? person.memberRule?.[channel] ?? null : null) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
@@ -694,7 +694,7 @@ export interface TemplateRow extends TemplateVariant { name: string; channel: st
 export async function templatesFor(agencyId: string, userId: string | null): Promise<TemplateRow[]> {
   return query<TemplateRow>(
     `select id, name, channel, purpose, language, variant_of_id, subject, body, approved, active, scope, owner_id, folder, shortcut, used_for from o_message_template
-      where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null) order by name`, [agencyId, userId]);
+      where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null or (scope = 'group' and team_id in (select m.team_id::text from membership m where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'))) order by name`, [agencyId, userId]);
 }
 
 /** A template filled in for one person, in their language when a version exists. `more` adds groups of merge fields of the caller, for example {{event.date}}. */
@@ -856,7 +856,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     ? await query(`select 1 from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = 'email' and address = $4 and ended_at is null and how in ('told', 'paper', 'consent_form') limit 1`, [ctx.agency.id, person.object, person.id, built.address])
     : null;
   if (plainMail && !plainMail.length) typedReasons.push(`Ordinary email is not encrypted. Before ${person!.firstName} gets your own words or files by it, tell them that and record that they still want it, under Details and permissions. Or send a secure email or a secure message.`);
-  const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
+  const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email is only a notification, so it can’t have Cc recipients. Remove them.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
@@ -920,7 +920,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     else prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
   }
   const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', to leave later' : ''}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', scheduled to send later' : ''}` });
   if (!blocked) await eventRulesOf(ctx.agency.id, threadId, 'sent').catch(logFailure('A rule after sending'));
   return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, undoUntil, simulated, missing, usedFallbackLanguage, prompt, noNotice };
 }

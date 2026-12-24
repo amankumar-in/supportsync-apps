@@ -25,7 +25,7 @@ export function CodingTab() {
   if (!list.isPending && !list.data?.notes.length) return <Nothing title="No notes to code" />;
   return (
     <>
-      <DataTable<Listed> opens={{ run: setOpen }} rowKey="id" size="middle" loading={list.isPending} dataSource={list.data?.notes ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Date of service', 'Code']}
+      <DataTable<Listed> locale={{ emptyText: 'No notes to code' }} opens={{ run: setOpen }} rowKey="id" size="middle" loading={list.isPending} dataSource={list.data?.notes ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Date of service', 'Code']}
         columns={[
           { title: 'Member', key: 'member', render: (_, n) => <div className="nt-name"><strong>{n.member}</strong><span>{n.number}</span></div> },
           { title: 'Date of service', key: 'date', render: (_, n) => formatDate(n.service_date) },

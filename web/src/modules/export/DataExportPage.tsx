@@ -1,64 +1,95 @@
-// Admin › Data export: the agency's whole record as files. One person asks, another approves. Precedent: Salesforce Data Export.
-import { DownloadOutlined } from '@ant-design/icons';
+// Admin › Data export: the agency's record as files, for everybody, a chosen part or one member. One person asks, another approves, and a file leaves only locked
+// with a password. Precedent: Salesforce Data Export; the approval and the locked download of Box Governance.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Result, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Typography } from 'antd';
 import { useState } from 'react';
+import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
-import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { LookupInput } from '../../platform/FieldInput';
-import { act } from '../cards/data';
+import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
+import { Facts, Head, Page, Status, type Tone } from '../../ui/Page';
 import { LoadError } from '../clinical/shared';
 import { fetchBytes, formatBytes, saveBytes } from '../documents/api';
+import { Ask } from '../programs/Ask';
+import { AgreementEnd } from './AgreementEnd';
+import type { ExportList, ExportRow, State } from './data';
+import { SentToFields, sentTo } from './SentToFields';
 import '../../styles/export.css';
 
-type State = 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired';
-interface Row { id: string; kind: 'agency' | 'bulk'; state: State; parts: string[]; reason: string | null; requested_name: string | null; requested_at: string; decided_name: string | null; decided_at: string | null; decline_reason: string | null; progress: string | null; problem: string | null; finished_at: string | null; expires_at: string | null; group_name: string | null; app_name: string | null; files: Array<{ name: string; type: string; count: number; size: number }> | null; mine: boolean; can_decide: boolean }
-const STATE: Record<State, [string, string | undefined]> = { waiting: ['Waiting for approval', 'gold'], queued: ['Queued', 'blue'], running: ['Running', 'blue'], ready: ['Ready', 'green'], failed: ['Stopped', 'red'], declined: ['Declined', 'red'], cancelled: ['Canceled', undefined], expired: ['Expired', undefined] };
+const STATE: Record<State, [string, Tone]> = { waiting: ['Waiting for approval', 'warn'], queued: ['Queued', 'info'], running: ['Running', 'info'], ready: ['Ready', 'good'], failed: ['Stopped', 'bad'], declined: ['Declined', 'bad'], cancelled: ['Canceled', 'none'], expired: ['Expired', 'none'] };
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 
 export function DataExportPage() {
-  const { can } = useMeta(); const allowed = can('compliance.manage') || (can('setup.agency') && can('data.export')); const [asking, setAsking] = useState(false); const [open, setOpen] = useState<string | null>(null);
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['data-exports'], enabled: allowed, queryFn: () => act<{ can_ask: boolean; parts: Array<{ value: string; label: string }>; exports: Row[] }>('list_data_exports', {}), refetchInterval: (q) => (q.state.data?.exports.some((x) => ['queued', 'running'].includes(x.state)) ? 5000 : false) });
-  if (!allowed) return <div className="ss-page"><Result status="403" title="Access denied" /></div>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
-  const label = (r: Row) => (r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
+  const [asking, setAsking] = useState(false); const [open, setOpen] = useState<string | null>(null);
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['data-exports'], queryFn: () => act<ExportList>('list_data_exports', {}), refetchInterval: (q) => (q.state.data?.exports.some((x) => ['queued', 'running'].includes(x.state)) ? 5000 : false) });
+  if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  const contents = (r: ExportRow) => (r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Data export</Typography.Title>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</header>
-      <DataTable<Row> rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No data exports' }} columns={[
-        { title: 'Contents', render: (_, r) => <strong>{label(r)}</strong> }, { title: 'Members', render: (_, r) => r.group_name ?? 'All' }, { title: 'Requested by', render: (_, r) => r.requested_name ?? r.app_name }, { title: 'Requested', render: (_, r) => formatDateTime(r.requested_at) }, { title: 'Status', render: (_, r) => <><Tag color={STATE[r.state][1]}>{STATE[r.state][0]}</Tag>{r.state === 'running' && r.progress}</> },
+    <Page>
+      <Head title="Data export" tab="Data export" actions={<><Button href="/export-format" target="_blank" rel="noopener">File format</Button>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</>} />
+      <AgreementEnd />
+      <DataTable<ExportRow> rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No data exports' }} cards={['members', 'state']} columns={[
+        { title: 'Contents', key: 'contents', render: (_, r) => <strong>{contents(r)}</strong> }, { title: 'Members', key: 'members', render: (_, r) => r.audience ?? 'All' }, { title: 'Requested by', key: 'by', render: (_, r) => r.requested_name ?? r.app_name }, { title: 'Requested', key: 'at', render: (_, r) => formatDateTime(r.requested_at) },
+        { title: 'Status', key: 'state', render: (_, r) => <><Status tone={STATE[r.state][1]}>{STATE[r.state][0]}</Status>{r.state === 'running' && r.progress}</> },
       ]} />
       {asking && data && <NewExport parts={data.parts} onClose={() => setAsking(false)} />}
-      {row && <ExportDialog row={row} title={label(row)} onClose={() => setOpen(null)} />}
-    </div>
+      {row && <ExportDialog row={row} title={contents(row)} onClose={() => setOpen(null)} />}
+    </Page>
   );
 }
-function NewExport({ parts, onClose }: { parts: Array<{ value: string; label: string }>; onClose: () => void }) {
-  const [form] = Form.useForm(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const group = Form.useWatch('group_id', form);
-  const save = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null); try { await act('request_data_export', { parts: (v.parts as string[]).filter((p) => !(group && p === 'audit')), group_id: v.group_id ?? null, reason: v.reason }); void client.invalidateQueries({ queryKey: ['data-exports'] }); onClose(); } catch (e) { setError(errorText(e)); setBusy(false); } };
+
+function NewExport({ parts, onClose }: { parts: ExportList['parts']; onClose: () => void }) {
   return (
-    <Modal open title="New export" okText="Send for approval" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={480} destroyOnHidden>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ parts: ['records', 'documents'] }}>
-        <Form.Item name="parts" label="Contents" rules={[{ required: true, type: 'array', min: 1, message: 'Contents is required.' }]}><Checkbox.Group className="de-parts" options={parts.map((p) => ({ ...p, disabled: Boolean(group) && p.value === 'audit' }))} /></Form.Item>
-        <Form.Item name="group_id" label="Group of members"><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} placeholder="All members" /></Form.Item>
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
-      </Form>
-    </Modal>
+    <Ask wide title="New export" ok="Send for approval" done="Sent for approval" onClose={onClose} initial={{ parts: ['records', 'documents'], members: 'all', where: 'agency' }} run={(v) => {
+      const some = v.members !== 'all';
+      return act('request_data_export', { parts: (v.parts as string[]).filter((p) => !(some && p === 'audit')), reason: v.reason, recipient_ids: v.recipient_ids ?? [], ...sentTo(v), ...(v.members === 'group' ? { group_id: v.group_id } : v.members === 'cases' ? { program_id: v.program_id ?? null, site_id: v.site_id ?? null, from: v.from ?? null, to: v.to ?? null } : {}) });
+    }}><NewExportFields parts={parts} /></Ask>
   );
 }
-function ExportDialog({ row: r, title, onClose }: { row: Row; title: string; onClose: () => void }) {
-  const { message, modal } = App.useApp(); const client = useQueryClient(); const [why, setWhy] = useState(''); const [busy, setBusy] = useState<string | null>(null);
+function NewExportFields({ parts }: { parts: ExportList['parts'] }) {
+  const form = Form.useFormInstance(); const members = Form.useWatch('members', form) as string | undefined; const some = members !== 'all';
+  return (
+    <>
+      <Form.Item name="members" label="Members"><Select options={[{ value: 'all', label: 'All members' }, { value: 'cases', label: 'By program, site or dates' }, { value: 'group', label: 'A member group' }]} /></Form.Item>
+      {members === 'group' && <Form.Item name="group_id" label="Member group" rules={[{ required: true, message: 'Member group is required.' }]}><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} /></Form.Item>}
+      {members === 'cases' && (
+        <>
+          <Form.Item name="program_id" label="Program" rules={[({ getFieldsValue }) => ({ validator: () => { const v = getFieldsValue(['program_id', 'site_id', 'from', 'to']) as Record<string, unknown>; return Object.values(v).some(Boolean) ? Promise.resolve() : Promise.reject(new Error('Choose a program, a site or dates.')); } })]}><LookupInput object="program" placeholder="Any program" /></Form.Item>
+          <Form.Item name="site_id" label="Site"><LookupInput object="site" placeholder="Any site" /></Form.Item>
+          <div className="de-dates"><Form.Item name="from" label="Episode open from"><DateInput /></Form.Item><Form.Item name="to" label="Episode open to"><DateInput /></Form.Item></div>
+        </>
+      )}
+      <Form.Item name="parts" label="Contents" rules={[{ required: true, type: 'array', min: 1, message: 'Contents is required.' }]}><Checkbox.Group className="de-parts" options={parts.map((p) => ({ ...p, disabled: some && p.value === 'audit' }))} /></Form.Item>
+      <SentToFields />
+      <Form.Item name="recipient_ids" label="Staff who may also download it"><UserInput multiple placeholder="Only the requester and the approver" /></Form.Item>
+      <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
+    </>
+  );
+}
+
+function ExportDialog({ row: r, title, onClose }: { row: ExportRow; title: string; onClose: () => void }) {
+  const { message, modal } = App.useApp(); const client = useQueryClient(); const [why, setWhy] = useState(''); const [busy, setBusy] = useState<string | null>(null); const [file, setFile] = useState<string | null>(null); const [checked, setChecked] = useState<{ files: number; format: string; problems: string[] } | null>(null);
   const run = async (key: string, work: () => Promise<unknown>, close = true) => { setBusy(key); try { await work(); void client.invalidateQueries({ queryKey: ['data-exports'] }); if (close) onClose(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
-  const get = (name: string) => void run(name, async () => { const f = await fetchBytes(`/api/data-exports/${r.id}/files/${encodeURIComponent(name)}`); saveBytes(f.data, f.type, name); }, false);
   const stop = () => modal.confirm({ title: r.state === 'ready' ? 'Delete these files?' : 'Cancel this export?', okText: r.state === 'ready' ? 'Delete files' : 'Cancel export', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('stop', () => act('cancel_data_export', { export_id: r.id })) });
-  const footer = r.can_decide ? <><Button loading={busy === 'no'} onClick={() => void run('no', () => act('decide_data_export', { export_id: r.id, approve: false, ...(why.trim() ? { reason: why.trim() } : {}) }))}>Decline</Button><Button type="primary" loading={busy === 'yes'} onClick={() => void run('yes', () => act('decide_data_export', { export_id: r.id, approve: true }))}>Approve</Button></> : <>{['waiting', 'queued', 'running', 'ready'].includes(r.state) && <Button danger type="text" onClick={stop}>{r.state === 'ready' ? 'Delete files' : 'Cancel export'}</Button>}<Button onClick={onClose}>Close</Button></>;
+  const footer = r.can_decide ? <><Button loading={busy === 'no'} onClick={() => void run('no', () => act('decide_data_export', { export_id: r.id, approve: false, ...(why.trim() ? { reason: why.trim() } : {}) }))}>Decline</Button><Button type="primary" loading={busy === 'yes'} onClick={() => void run('yes', () => act('decide_data_export', { export_id: r.id, approve: true }))}>Approve</Button></>
+    : <>{['waiting', 'queued', 'running', 'ready'].includes(r.state) && <Button danger type="text" onClick={stop}>{r.state === 'ready' ? 'Delete files' : 'Cancel export'}</Button>}{r.state === 'ready' && r.kind === 'agency' && <Button loading={busy === 'check'} onClick={() => void run('check', async () => setChecked(await act('check_data_export', { export_id: r.id })), false)}>Check files</Button>}<Button onClick={onClose}>Close</Button></>;
   return (
-    <Modal open title={title} onCancel={onClose} footer={footer} width={600} destroyOnHidden>
-      <dl className="de-facts"><dt>Status</dt><dd><Tag color={STATE[r.state][1]}>{STATE[r.state][0]}</Tag>{r.progress}</dd><dt>Members</dt><dd>{r.group_name ?? 'All'}</dd><dt>Requested</dt><dd>{r.requested_name ?? r.app_name}, {formatDateTime(r.requested_at)}</dd>{r.reason && <><dt>Reason</dt><dd>{r.reason}</dd></>}{r.decided_name && <><dt>{r.state === 'declined' ? 'Declined' : 'Approved'}</dt><dd>{r.decided_name}, {formatDateTime(r.decided_at)}{r.decline_reason ? `. ${r.decline_reason}` : ''}</dd></>}{r.expires_at && <><dt>Files kept until</dt><dd>{formatDateTime(r.expires_at)}</dd></>}</dl>
-      {r.problem && <Alert type="error" showIcon title={r.problem} />}{r.can_decide && <Form layout="vertical"><Form.Item label="Reason for declining (optional)"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
-      {r.state === 'ready' && r.kind === 'agency' && <DataTable size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <strong>{f.name}</strong> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" icon={<DownloadOutlined />} loading={busy === f.name} onClick={() => get(f.name)}>Download</Button> }]} />}
+    <Modal open title={title} onCancel={onClose} footer={footer} width={640} destroyOnHidden>
+      <div className="de-facts"><Facts items={[
+        ['Status', <><Status tone={STATE[r.state][1]}>{STATE[r.state][0]}</Status> {r.progress}</>], ['Members', r.audience ?? 'All'], r.sent_to && ['Recipient', r.sent_to], ['Requested', `${r.requested_name ?? r.app_name}, ${formatDateTime(r.requested_at)}`], r.reason && ['Reason', r.reason],
+        r.decided_name && [r.state === 'declined' ? 'Declined' : 'Approved', `${r.decided_name}, ${formatDateTime(r.decided_at)}${r.decline_reason ? `. ${r.decline_reason}` : ''}`], r.expires_at && ['Files kept until', formatDateTime(r.expires_at)],
+      ]} /></div>
+      {r.problem && <Alert type="error" showIcon title={r.problem} />}
+      {checked && <Alert className="ss-gap-bottom" type={checked.problems.length ? 'error' : 'success'} showIcon title={checked.problems.length ? 'Some files differ' : `All ${checked.files} files match their fingerprints and format ${checked.format}`} description={checked.problems.length ? <ul className="de-list">{checked.problems.map((p) => <li key={p}>{p}</li>)}</ul> : undefined} />}
+      {r.can_decide && <Form layout="vertical"><Form.Item label="Reason for declining (optional)"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
+      {r.state === 'ready' && r.kind === 'agency' && <DataTable size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <><strong>{f.name}</strong><br /><Typography.Text type="secondary">{f.type}</Typography.Text></> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" onClick={() => setFile(f.name)}>Download</Button> }]} />}
+      {file && (
+        <Ask title={`Download ${file}`} ok="Download" done="File downloaded" onClose={() => setFile(null)} run={async (v) => { const f = await fetchBytes(`/api/data-exports/${r.id}/files/${encodeURIComponent(file)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: v.password }) }); saveBytes(f.data, f.type, f.name); }}>
+          <Form.Item name="password" label="Password to open the file" extra="We do not keep it. Tell the recipient the password by phone, not in the same email as the file." rules={[{ required: true, min: 12, message: 'Use at least 12 characters.' }]}><Input.Password autoComplete="new-password" maxLength={128} /></Form.Item>
+          <Form.Item name="again" label="Password again" dependencies={['password']} rules={[{ required: true, message: 'Password again is required.' }, ({ getFieldValue }) => ({ validator: (_, x) => (!x || x === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error('The passwords are different.'))) })]}><Input.Password autoComplete="new-password" maxLength={128} /></Form.Item>
+        </Ask>
+      )}
     </Modal>
   );
 }

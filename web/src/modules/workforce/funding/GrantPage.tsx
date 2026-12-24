@@ -35,7 +35,7 @@ function Body({ summary }: { summary: GrantSummary }) {
   const tabs: Array<{ key: string; label: ReactNode; body: () => ReactNode }> = [
     { key: 'overview', label: 'Overview', body: () => <Overview summary={summary} /> },
     { key: 'deliverables', label: <>Deliverables{summary.deliverables.open + summary.deliverables.to_correct > 0 && <Count n={summary.deliverables.open + summary.deliverables.to_correct} tone={summary.deliverables.overdue || summary.deliverables.to_correct ? 'late' : undefined} />}</>, body: () => <DeliverablesTab grantId={g.id} canEdit={manage} /> },
-    { key: 'budget', label: 'Budget', body: () => <BudgetTab grantId={g.id} summary={summary} canEdit={manage} /> },
+    { key: 'budget', label: 'Budget', body: () => <BudgetTab grantId={g.id} summary={summary} canEdit={can('grants.budget')} /> },
     { key: 'services', label: <>Services{summary.services.counts_toward + summary.services.charged_to > 0 && <Count n={summary.services.counts_toward + summary.services.charged_to} />}</>, body: () => <ServicesTab grantId={g.id} summary={summary} canEdit={manage} /> },
     { key: 'measures', label: 'Measures', body: () => <MeasuresTab grantId={g.id} canEdit={manage} /> }, { key: 'documents', label: 'Documents', body: () => <DocumentsTab grantId={g.id} canEdit={manage} /> }, { key: 'history', label: 'History', body: () => <RecordHistory object="grant" id={g.id} /> },
   ];

@@ -11,7 +11,7 @@ definePicklist('eligibility_transport', 'Eligibility check method', [
   c('caqh_core', 'Direct to the payer (CAQH CORE real-time)'), c('manual', 'Payer portal (manual)'),
 ], true);
 definePicklist('eligibility_result', 'Eligibility result', [
-  c('active', 'Active', 'green'), c('inactive', 'Not active', 'red'), c('not_found', 'Member not found', 'orange'), c('rejected', 'Not accepted', 'orange'), c('payer_unavailable', 'No answer', 'orange'), c('error', 'Not finished', 'orange'), c('unmatched', 'Not matched', 'orange'), c('unknown', 'Not confirmed', 'orange'), c('pending', 'Waiting', 'blue'),
+  c('active', 'Active', 'green'), c('inactive', 'Inactive', 'red'), c('not_found', 'Member not found', 'orange'), c('rejected', 'Not accepted', 'orange'), c('payer_unavailable', 'No answer', 'orange'), c('error', 'Not finished', 'orange'), c('unmatched', 'Not matched', 'orange'), c('unknown', 'Not confirmed', 'orange'), c('pending', 'Waiting', 'blue'),
 ], true);
 definePicklist('eligibility_method', 'Eligibility check method', [
   c('simulator', 'Simulator'), c('stedi', 'Stedi clearinghouse'), c('caqh_core', 'Direct to payer'), c('manual', 'By hand'), c('manual_portal', 'Payer portal (manual)'), c('manual_phone', 'Manual (phone)'), c('manual_state_line', 'Manual: state phone line'), c('manual_letter', 'Manual (letter)'), c('manual_plan_file', 'Manual: plan file'), c('manual_other', 'By hand'),

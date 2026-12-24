@@ -99,3 +99,5 @@
 .nm-samples nav .is-on { background: var(--ss-selected); font-weight: 600; }
 .nm-samples .nm-title { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); font-size: var(--ss-text-section); }
 .nm-samples .nm-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ss-8); margin-top: var(--ss-8); color: var(--ant-color-text-secondary); }
+/* Links to the rest of the setup of a record type. */
+.fs-links { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); }

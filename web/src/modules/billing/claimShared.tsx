@@ -95,13 +95,13 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
   );
 }
 
-// ----- Where the claim stands -----
+// ----- Claim status -----
 /** The way of a claim from draft to the payer's decision. A rejected claim stands at Sent; a replaced or voided one has no way to go. */
 export function ClaimStages({ claim, submission }: { claim: Claim; submission: Submission | null }) {
   if (['voided', 'superseded'].includes(claim.status)) return null;
   const at = { draft: 0, approved: 1, submitted: 2, rejected: 2, accepted: 3, adjudicated: 4, closed: 5 }[claim.status] ?? 0; const day = (v: string | null | undefined) => (v ? formatDate(v) : undefined); const answered = submission?.answered_on ?? submission?.ack_277_at;
   return <Stages label="Claim status" at={at} items={[
-    { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Sent', note: at >= 2 ? day(claim.submitted_at) : undefined },
+    { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Submitted', note: at >= 2 ? day(claim.submitted_at) : undefined },
     { key: 'accepted', label: 'With the payer', note: at >= 3 ? day(answered) : undefined }, { key: 'decided', label: 'Decided', note: day(claim.adjudicated_at) },
   ]} />;
 }

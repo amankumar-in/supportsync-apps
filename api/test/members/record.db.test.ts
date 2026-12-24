@@ -112,7 +112,7 @@ describe.skipIf(!url)('member record', () => {
 
   it('says why an address or number is confidential, and keeps who marked it', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Quiet', street: '1 Fictional Way' }));
-    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('Reason for confidentiality');
+    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('asked for it to be confidential');
     const marked = await engine.updateRecord(admin, 'member', m.id, { confidential_address: true, confidential_reason: 'Asked by the member', mailing_street: 'PO Box 100' });
     expect(marked).toMatchObject({ confidential_by: admin.user.id });
     expect(marked.confidential_on).toBeTruthy();

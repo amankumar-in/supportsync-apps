@@ -11,7 +11,8 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit, watchAudit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { picklistOptions } from '../../platform/engine.js';
+import { getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import { notify } from '../clinical/common.js';
 import { openDetectedIncident } from '../compliance/privacy.js';
 import { officerFor, settingsFor } from '../compliance/settings.js';
@@ -25,7 +26,7 @@ registerDdl(
 );
 
 export const KINDS = {
-  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', unusual_hours: 'Records opened at an unusual hour', failed_sign_ins: 'Repeated failed sign-ins', restricted_matches: 'Repeated order attempts that match restricted information',
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', unusual_hours: 'Records opened at an unusual hour', failed_sign_ins: 'Repeated failed sign-ins', own_record: 'Own member record asked for', vip_record: 'VIP record opened', restricted_matches: 'Repeated order attempts that match restricted information',
 } as const;
 type Kind = keyof typeof KINDS;
 interface Fact { name: string; value: string | number }
@@ -88,8 +89,23 @@ async function atOddHour(agencyId: string, userId: string): Promise<void> {
   await raise(agencyId, userId, 'unusual_hours', [{ name: 'Time', value: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at) }, { name: 'Records opened today', value: n?.opened ?? 0 }]);
 }
 
+/** Somebody opened the record of a VIP, or their own as a member: the same email address, the same phone and last name, or their own sign-in to the member website (PLAT-137).
+ *  The signal says how often, never whose record: the audit trail shows that to the privacy officer. */
+async function whoseRecord(agencyId: string, userId: string, object: string, recordId: string, refused: boolean): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(recordId)) return; const def = getObject(object); if (object !== 'member' && !def?.fields.some((f) => f.key === 'member_id' && f.ref === 'member')) return;
+  const [m] = await query<{ vip: boolean; own: boolean }>(`select coalesce(m.vip, false) as vip, (lower(m.email) = lower(u.email) or (lower(m.last_name) = lower(split_part(u.name, ' ', -1)) and right(regexp_replace(m.phone, '\\D', '', 'g'), 10) = right(regexp_replace(s.phone, '\\D', '', 'g'), 10) and length(regexp_replace(s.phone, '\\D', '', 'g')) >= 10)
+      or exists (select 1 from portal_account p where p.agency_id = $1 and p.user_id = $2 and (p.member_id = m.id or exists (select 1 from portal_grant g where g.agency_id = $1 and g.account_id = p.id and g.member_id = m.id and g.revoked_at is null)))) is true as own
+     from o_member m join "user" u on u.id = $2 left join staff_account s on s.agency_id = $1 and s.user_id = $2 where m.agency_id = $1 and m.id = ${object === 'member' ? '$3::uuid' : `(select r.member_id from o_${object} r where r.agency_id = $1 and r.id = $3::uuid)`}`, [agencyId, userId, recordId]);
+  if (m?.own) await seenAgain(agencyId, userId, 'own_record'); if (m?.vip && !refused) await seenAgain(agencyId, userId, 'vip_record');
+}
+async function seenAgain(agencyId: string, userId: string, kind: 'own_record' | 'vip_record'): Promise<void> {
+  const [open] = await query<{ n: number }>(`select coalesce((facts->0->>'value')::int, 0) as n from privacy_signal where agency_id = $1 and user_id = $2 and kind = $3 and reviewed_at is null`, [agencyId, userId, kind]);
+  await raise(agencyId, userId, kind, [{ name: 'Pages opened', value: (open?.n ?? 0) + 1 }]);
+}
+
 watchAudit(async (e) => {
   if (!e.agencyId || !e.userId) return;
+  if ((e.action === 'view' || e.action === 'refused') && e.object && e.recordId) await whoseRecord(e.agencyId, e.userId, e.object, e.recordId, e.action === 'refused' || e.outcome === 'refused');
   if (e.action === 'view' && e.recordId && e.outcome !== 'refused') await atOddHour(e.agencyId, e.userId);
   if (e.action === 'restricted_match' && e.object === 'member') await manyMatches(e.agencyId, e.userId);
   if (e.restricted) await manyOpens(e.agencyId, e.userId);
@@ -112,8 +128,14 @@ onLockedOut(async (userId) => {
 export const wrongEntries = (agencyId: string, userId: string, tries: number) => raise(agencyId, userId, 'wrong_entries', [{ name: 'Wrong entries in a row', value: tries }]);
 
 defineAction({
+  name: 'mark_vip_record', title: 'Mark a VIP record', effect: 'change', permission: ['compliance.manage'], description: 'Marks a member’s record as a VIP record, or takes the mark away. While it is marked, the privacy officer hears of each day on which staff open it.',
+  input: z.object({ member_id: z.uuid().describe('The member.'), vip: z.boolean().describe('True marks the record, false takes the mark away.') }),
+  run: async (ctx, i) => { await getRecord(ctx, 'member', i.member_id); await updateRecord(ctx, 'member', i.member_id, { vip: i.vip }, { system: true }); return { ok: true }; },
+});
+
+defineAction({
   name: 'list_privacy_signals', title: 'List privacy signals', effect: 'read', permission: ['compliance.manage'], duty: true,
-  description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks. Newest first. Signals about yourself are not shown.',
+  description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks, the person’s own record or a VIP record opened. Newest first. Signals about yourself are not shown.',
   input: z.object({ status: z.enum(['to_review', 'all']).default('to_review').describe('to_review: not decided yet. all: also the reviewed ones.') }),
   // Without the country from the network in front of the server, the signal for a new country can never come. That is said, not left silent.
   run: async (ctx, i) => ({ country_known: await countryKnown(ctx.agency.id), signals: (await query<Signal & { user_name: string | null; reviewed_by_name: string | null; incident_number: string | null }>(

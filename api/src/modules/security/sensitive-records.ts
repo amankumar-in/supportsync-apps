@@ -20,6 +20,8 @@ import { allObjects, getObject } from '../../platform/registry.js';
 import type { ObjectDef } from '../../platform/types.js';
 import { part2Mode } from './part2-mode.js';
 import { approvedTags, endsAt, IDLE_MINUTES, MOST_HOURS, SENSITIVE_TAGS, TAG_KEYS, tagsOfMember, type SensitiveTag, type TagOpening } from '../../platform/sensitive.js';
+import { TRAINEE_SQL } from '../../platform/trainee-grants.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
@@ -37,15 +39,15 @@ const inUse = async (ctx: Ctx): Promise<SensitiveTag[]> => { const [a] = await q
 const TAG = z.enum(TAG_KEYS as [SensitiveTag, ...SensitiveTag[]]);
 
 /** The tags of this member that this person could open. Empty for everybody else, who must not learn that there is something. */
-const within = async (ctx: Ctx, memberId: string): Promise<SensitiveTag[]> => { const may = await approvedTags(ctx); if (!may.length) return []; const has = await tagsOfMember(ctx.agency.id, memberId, taggable().map((o) => tableOf(o))); return may.filter((t) => has.includes(t)); };
+const within = async (ctx: Ctx, memberId: string): Promise<SensitiveTag[]> => { const may = await approvedTags(ctx, memberId); if (!may.length) return []; const has = await tagsOfMember(ctx.agency.id, memberId, taggable().map((o) => tableOf(o))); return may.filter((t) => has.includes(t)); };
 /** What is opened: everything restricted on a member, or one record by itself, such as a referral of somebody who is no member yet. */
 interface Subject { /** Whom a single record is about: its records are opened together, through the member. */ of?: string | null; memberId: string | null; object: string | null; recordId: string | null; tags: SensitiveTag[] }
 const ABOUT = { member_id: z.uuid('Member is required.').optional().describe('The member. Leave out for one record.'), object: z.string().max(60).optional().describe('For one record: its kind, such as referral.'), record_id: z.uuid().optional().describe('For one record: its id.') };
 /** Checks that the person may reach the member or the record at all. A record without a tag, or with one they may not open, answers as if there was nothing. */
 async function subjectOf(ctx: Ctx, i: { member_id?: string; object?: string; record_id?: string }): Promise<Subject> {
   if (i.member_id) { await getRecord(ctx, 'member', i.member_id); return { memberId: i.member_id, object: null, recordId: null, tags: await within(ctx, i.member_id) }; }
-  if (!i.object || !i.record_id) throw badRequest('Choose a member or a record.'); const may = await approvedTags(ctx);
-  const [r] = may.length ? await closedRecords(ctx, i.object, [i.record_id]) : []; const has = (r?.sensitive_tags as SensitiveTag[] | undefined) ?? [];
+  if (!i.object || !i.record_id) throw badRequest('Choose a member or a record.'); const learning = isTrainee(ctx); const known = learning ? [] : await approvedTags(ctx);
+  const [r] = known.length || learning ? await closedRecords(ctx, i.object, [i.record_id]) : []; const may = learning ? await approvedTags(ctx, (r?.member_id as string | null | undefined) ?? null) : known; const has = (r?.sensitive_tags as SensitiveTag[] | undefined) ?? [];
   return { of: (r?.member_id as string | null | undefined) ?? null, memberId: null, object: i.object, recordId: i.record_id, tags: has.every((t) => may.includes(t)) ? has : [] };
 }
 const logAbout = (ctx: Ctx, action: string, s: { member_id?: string | null; object?: string | null; record_id?: string | null }, summary: string, reason: string | null = null, restricted = false) =>
@@ -255,7 +257,7 @@ defineAction({
 /** The starting table of the research (PLAT-049), as proposals until the privacy officer decides. A tag that the source does not name stays open and is shown as a note.
  *  Data, so that the full table can be put in without other changes. */
 export const PROPOSED: Array<{ role: string; tags: SensitiveTag[]; note?: string }> = [
-  { role: 'clinician', tags: [], note: 'Proposed: five of the six tags. Which ones is not decided yet.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
+  { role: 'clinician', tags: ['sensitive_service', 'abortion', 'minor_consent', 'hiv', 'mental_health'], note: 'Proposed: every tag except substance use treatment, which the staff of that program are approved for by name.' }, { role: 'care_manager', tags: ['mental_health'] }, { role: 'billing_specialist', tags: [], note: 'Proposed: none.' }, { role: 'agency_admin', tags: [], note: 'Proposed: none.' },
 ];
 registerDdl(`create table if not exists tag_request (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, object text not null, record_id uuid not null, member_id uuid, asked_by text not null, asked_by_name text not null, reason text not null, asked_at timestamptz not null, decided_at timestamptz, decided_by text)`, `alter table tag_request add column if not exists note text`,
   `create unique index if not exists tag_request_open on tag_request (agency_id, object, record_id) where decided_at is null`);
@@ -290,6 +292,7 @@ defineAction({
     if (heldIds(ctx).includes(i.role_id ?? '') && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
     const [who] = i.role_id ? await query<{ name: string }>(`select name from role where id = $1 and agency_id = $2`, [i.role_id, ctx.agency.id]) : await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.user_id = $1 and m.agency_id = $2`, [i.user_id, ctx.agency.id]);
     if (!who) throw notFound(i.role_id ? 'Role' : 'Staff member'); const at = now();
+    if (i.approved && (await query(i.role_id ? `select 1 from role r where r.id = $1 and r.agency_id = $2 and ${TRAINEE_SQL}` : `select 1 from membership m join role r on r.id = m.role_id where m.user_id = $1 and m.agency_id = $2 and ${TRAINEE_SQL}`, [i.role_id ?? i.user_id, ctx.agency.id])).length) throw conflict('A trainee is given access by their supervisor, for one member at a time.');
     const [had] = await query<{ approved: boolean; ends_on: string | null }>(`update tag_approval set ended_at = $4 where agency_id = $1 and tag = $2 and coalesce(role_id::text, user_id) = $3 and ended_at is null returning approved, ends_on::text as ends_on`, [ctx.agency.id, i.tag, i.role_id ?? i.user_id, at]);
     if (i.approved !== null) await query(`insert into tag_approval (agency_id, tag, role_id, user_id, approved, note, decided_by, decided_by_name, decided_at, ends_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.agency.id, i.tag, i.role_id ?? null, i.user_id ?? null, i.approved, i.note ?? null, ctx.user.id, ctx.user.name, at, i.ends_on ?? null]);
     const say = (v: boolean | null | undefined, until?: string | null) => (v === true ? `Approved${until ? ` through ${until}` : ''}` : v === false ? 'Not approved' : 'No decision');

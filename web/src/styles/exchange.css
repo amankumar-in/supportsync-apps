@@ -15,6 +15,10 @@
 .exch-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
 .exch-lines li { display: grid; gap: var(--ss-4); justify-items: start; }
 .exch-from { color: var(--ant-color-text-secondary); text-decoration: line-through; }
-@media (max-width: 600px) { .exch-values { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .exch-values { grid-template-columns: minmax(0, 1fr); }
+  .exch-problems li { grid-template-columns: auto minmax(0, 1fr); }
+  .exch-problems li > :nth-child(3) { grid-column: 2; justify-self: start; }
+}
 .exch-add { display: flex; gap: 8px; } .exch-add > :first-child { flex: 1; }
 .exch-gaps { margin: 0; padding: 0; list-style: none; }

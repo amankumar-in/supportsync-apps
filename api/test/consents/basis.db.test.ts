@@ -1,6 +1,7 @@
 // The consent basis (FORM-206, 207, 223, PORT-114): worked out from the records, kept with each signature, never changed after.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { basisOf, type BasisHelper, type MemberFacts } from '../../src/modules/documents/who-signs.js';
+import { grantProblem } from '../../src/modules/portal/access.js';
 vi.hoisted(() => { Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: '1' }); });
 
 const adult: MemberFacts = { date_of_birth: '1980-01-01' };
@@ -24,6 +25,15 @@ describe('basisOf', () => {
     expect(basisOf(child, null, on).key).toBe('none');
     expect(basisOf(adult, helper('Power of attorney', { authority_covers: 'money' }), on)).toMatchObject({ key: 'none', words: expect.stringContaining('covers money only') });
     expect(basisOf(adult, helper('Conservator', { authority_verified_on: null }), on).words).toContain('not been checked');
+  });
+  it('reads emancipation from the record: the minor consents, a parent no longer counts, and not before its day', () => {
+    const free = { date_of_birth: '2010-01-01', emancipated_basis: 'court', emancipated_on: '2026-03-01' };
+    expect(basisOf(free, null, on)).toMatchObject({ key: 'own_emancipated', words: 'Own consent: emancipated minor (declared by a court, Mar 1, 2026)' });
+    expect(basisOf({ ...free, safety_hold: true }, null, on).key).toBe('own_emancipated');
+    expect(basisOf(free, helper('Parent'), on).key).toBe('none');
+    expect(basisOf({ ...free, emancipated_on: '2027-06-01' }, null, on).key).toBe('none');
+    const member = { id: 'm', ...free, safety_hold: false, is_minor_consent: false };
+    expect(grantProblem({ member_id: 'm', basis: 'parent_guardian_of_minor', revoked_at: null, approved_at: 'x', starts_on: null, expires_on: null } as never, member, on)).toBe('turned_18');
   });
   it('names no parent under a safety hold or for care a minor consented to', () => {
     for (const member of [{ ...child, safety_hold: true }, { ...child, is_minor_consent: true }, { ...adult, safety_hold: true }]) {

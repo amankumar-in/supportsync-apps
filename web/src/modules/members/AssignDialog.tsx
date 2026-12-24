@@ -32,7 +32,7 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
         <Form.Item name="user_id" label="Person" rules={[{ required: true, message: 'Person is required.' }]}>
           {choices.length > 0 && choices.length <= 8 ? <Radio.Group className="cs-people" options={choices} /> : <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={choices} />}
         </Form.Item>
-        <AiTextItem name="note" label="Handoff note" extra="Required when the lead changes. The new lead gets it with a task, and the open tasks of the case move to them." rows={3} maxLength={2000} />
+        <AiTextItem name="note" label="Handoff note" extra="Required when the care manager changes. The new care manager gets it with a task, and the case’s open tasks move to them." rows={3} maxLength={2000} />
       </Form>
     </Modal>
   );

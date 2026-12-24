@@ -4,6 +4,7 @@
 //
 // An approval records who agreed and when. It is never a signature on a plan form and never ticks
 // an attestation (scope rule CM-R52).
+import { assertApprove } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -127,9 +128,11 @@ async function processStates(p: ProcessRow): Promise<Said> {
 
 // ---------- Who approves ----------
 
-async function approversFor(agencyId: string, rule: ApproverRule, record: Record<string, unknown>, submitterId: string, exclude: string | null): Promise<string[]> {
-  const people = await agencyPeople(agencyId);
-  const active = new Set(people.map((p) => p.user_id));
+async function approversFor(agencyId: string, object: string, rule: ApproverRule, record: Record<string, unknown>, submitterId: string, exclude: string | null): Promise<string[]> {
+  // Whoever may not approve this record type is not asked: the request would wait for somebody who cannot answer.
+  const may = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and held_permissions(agency_id, user_id) && $2::text[]`, [agencyId, [`${object}.approve`, '*']])).map((r) => r.user_id));
+  const people = (await agencyPeople(agencyId)).map((p) => ({ ...p, may: may.has(p.user_id) }));
+  const active = new Set(people.filter((p) => p.may).map((p) => p.user_id));
   let ids: Array<string | null | undefined> = [];
   switch (rule.type) {
     case 'agency_role': ids = people.filter((p) => p.role_key === rule.roleKey).map((p) => p.user_id); break;
@@ -184,7 +187,7 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   }
   const steps: RequestStep[] = [];
   for (const [index, step] of process.body.steps.entries()) {
-    const approverIds = index === 0 ? await approversFor(ctx.agency.id, step.approver, record, ctx.user.id, ctx.user.id) : [];
+    const approverIds = index === 0 ? await approversFor(ctx.agency.id, process.object, step.approver, record, ctx.user.id, ctx.user.id) : [];
     steps.push({ index, label: step.label, approverIds, require: step.require ?? 'any', status: index === 0 ? 'pending' : 'waiting', decisions: [] });
   }
   if (!steps[0]!.approverIds.length) throw badRequest('No one is set up to approve this. Ask an administrator to check the approval process.');
@@ -234,6 +237,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   if (!step) throw badRequest('This request has no open step.');
   if (!step.approverIds.includes(ctx.user.id)) throw forbidden('You are not an approver for this step.');
   if (request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
+  assertApprove(ctx, request.object);
   if (step.decisions.some((d) => d.by === ctx.user.id)) throw badRequest('You have already decided on this step.');
   if (decision === 'reject' && !comment?.trim()) throw badRequest('Enter why you’re rejecting it, so the requester knows what to change.');
   const system = systemCtxFor(ctx.agency);
@@ -247,7 +251,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
     step.status = 'approved';
     const next = request.steps[current + 1];
     if (next) {
-      next.approverIds = await approversFor(ctx.agency.id, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', request.submitted_by);
+      next.approverIds = await approversFor(ctx.agency.id, process.object, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', request.submitted_by);
       next.status = 'pending';
       current += 1;
     } else status = 'approved';

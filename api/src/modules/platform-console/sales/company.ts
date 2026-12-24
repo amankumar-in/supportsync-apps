@@ -150,9 +150,9 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
 }
 
 /** Gives an Operator a place in the sales workspace, as its administrator. */
-export async function joinCompany(agencyId: string, userId: string): Promise<void> {
+export async function joinCompany(agencyId: string, userId: string, roleKey = 'agency_admin'): Promise<void> {
   const { ensureProfiles } = await import('../../workforce/identity.js');
-  await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', $3, $3 from role where agency_id = $1 and key = 'agency_admin' on conflict (agency_id, user_id) do update set status = 'active'`, [agencyId, userId, now()]);
+  await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', $3, $3 from role where agency_id = $1 and key = $4 on conflict (agency_id, user_id) do update set status = 'active'`, [agencyId, userId, now(), roleKey]);
   await ensureProfiles(agencyId);
 }
 
@@ -190,7 +190,7 @@ setVisitorHandler({
     const campaign = Object.entries(d.campaign).map(([k, v]) => `${k.replace('utm_', '')}: ${v}`).join(', ');
     const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
     const { leadId } = await takeInquiry(ctx, {
-      leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
+      leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign, ...(booked ? {} : { ask: true }) },
       facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n') },
     });
     const answered = await onlyMissing(await getRecord(ctx, 'lead', leadId, SYS), discoveryFrom(d.answers));

@@ -29,7 +29,8 @@ function addressFrom(m: Fields, prefix: '' | 'mailing_'): PostalAddress | null {
 export function memberReach(member: Fields, use: ContactUse): MemberReach {
   const phone = text(member.phone) || null; const phoneAlt = text(member.phone_alt) || null;
   const home = member.no_fixed_address === true ? null : addressFrom(member, '');
-  if (use === 'screen') return { address: home ?? addressFrom(member, 'mailing_'), phone, phoneAlt };
+  // On screen the address that stands for a confidential one is shown; the real one has its own step (address-reveal.ts).
+  if (use === 'screen') return { address: (member.confidential_address === true ? null : home) ?? addressFrom(member, 'mailing_'), phone, phoneAlt };
   const hold = member.safety_hold === true;
   const mailing = addressFrom(member, 'mailing_');
   // An envelope needs a street or box and a place: a city alone is no address.

@@ -24,9 +24,6 @@ export interface RouteStop {
   gap_minutes: number | null; drive_minutes: number | null; drive_miles: number | null; drive_source: 'map' | 'entered' | null; short_by: number | null;
 }
 
-/** May this person see where a member with a confidential address lives? Those giving the care, and those with sensitive access. */
-export const seesConfidentialAddress = (ctx: Ctx, m: { care_manager_id?: string | null; backup_care_manager_id?: string | null }, staffId?: string | null) =>
-  ctx.can('phi.sensitive') || [m.care_manager_id, m.backup_care_manager_id, staffId].includes(ctx.user.id);
 
 export async function dayRoute(ctx: Ctx, input: { date: string; staff_id?: string }, drive: typeof driveLegs = driveLegs) {
   const staffId = input.staff_id ?? ctx.user.id;
@@ -50,7 +47,7 @@ export async function dayRoute(ctx: Ctx, input: { date: string; staff_id?: strin
     const entered = (e.address as string | null)?.trim() || null;
     const address = place === 'site' ? (e.site_id ? line(sites.get(String(e.site_id)) ?? {}) : null) : entered ?? (place === 'member_home' && member ? line(member) : null);
     const mayMember = !e.member_id || visible.has(String(e.member_id)) || staffId === ctx.user.id;
-    const hidden = place !== 'site' && Boolean(e.member_id) && (!mayMember || (member?.confidential_address === true && !seesConfidentialAddress(ctx, member as never, staffId)));
+    const hidden = place !== 'site' && Boolean(e.member_id) && (!mayMember || member?.confidential_address === true);
     real.push(hidden ? null : address);
     return {
       instance_id: String(e.instance_id), start_at: String(e.start_at), end_at: String(e.end_at), title: String(e.title ?? ''), status: String(e.status), member_id: (e.member_id as string | null) ?? null,

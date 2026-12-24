@@ -1,6 +1,8 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { auth } from '../../auth/auth.js';
+import { fromNodeHeaders } from 'better-auth/node';
 import { secondStepLacks } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';

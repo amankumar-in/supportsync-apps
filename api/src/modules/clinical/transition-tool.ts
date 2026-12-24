@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
+import { memberReach } from '../members/contact-use.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, logEvent, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
@@ -39,10 +40,11 @@ export async function startingAnswers(ctx: Ctx, decision: RecordRow): Promise<An
   const m = await getRecord(ctx, 'member', String(decision.member_id));
   const destination = String(decision.destination);
   const found = await verified(ctx, destination);
+  const home = memberReach(m, 'print').address;
   const base: Answers = {
     b01: destination === 'county_mhp' ? 'mcp' : 'county_mhp', b41: decision.kind,
     b11: [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' '), b12: m.date_of_birth ? String(m.date_of_birth).slice(0, 10) : null, b13: m.preferred_name,
-    b17: [m.street, m.unit].filter(Boolean).join(', '), b18: m.city, b19: m.state, b20: m.zip, b21: m.phone, b22: m.email, b25: m.cin,
+    b17: [home?.street, home?.unit].filter(Boolean).join(', '), b18: home?.city, b19: home?.state, b20: home?.zip, b21: m.phone, b22: m.email, b25: m.cin,
     ...(found.length === 1 ? contactAnswers(destination, found[0]!) : {}),
   };
   return Object.fromEntries(Object.entries(base).filter(([, v]) => v !== null && v !== undefined && v !== ''));

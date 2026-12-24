@@ -135,7 +135,8 @@ async function seriesExceptions(ctx: Ctx, master: EventRow): Promise<Array<{ occ
  *  consent for this kind of visit is on file. Only for a person who may see the member. */
 /** The charge this visit led to, for people who see charges. */
 async function chargeOf(ctx: Ctx, row: EventRow) {
-  if (!ctx.can('service_line.view')) return null;
+  // A series itself is charged for no day: each day's charge is on that day's own row.
+  if (!ctx.can('service_line.view') || row.rrule) return null;
   const [line] = await query<{ id: string; number: string; status: string }>(`select id, number, status from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and (calendar_event_id = $2 or note_id = $3) order by created_at limit 1`, [ctx.agency.id, row.id, row.note_id]);
   return line ?? null;
 }
@@ -332,12 +333,13 @@ function oneAfterAnother<T extends { start_at: string; end_at: string }>(slots: 
   return out;
 }
 
-export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean; /** With every: no two times overlap. */ back_to_back?: boolean }) {
+export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; /** The staff member lists every one of these on their profile. */ specialties?: string[]; populations?: string[]; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean; /** With every: no two times overlap. */ back_to_back?: boolean }) {
   const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
   let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
+  const asked = [input.specialties ?? [], input.populations ?? []]; const at = staffIds.length ? 3 : 2;
   const people = await query<{ user_id: string; name: string; languages: string[] }>(
-    `select m.user_id, u.name, m.languages from staff_account m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
-    staffIds.length ? [ctx.agency.id, staffIds] : [ctx.agency.id]);
+    `select m.user_id, u.name, m.languages from staff_account m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where (cardinality($${at}::text[]) = 0 or p.specialties @> $${at}::text[]) and (cardinality($${at + 1}::text[]) = 0 or p.populations @> $${at + 1}::text[]) and m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
+    staffIds.length ? [ctx.agency.id, staffIds, ...asked] : [ctx.agency.id, ...asked]);
   const language = input.language?.toLowerCase();
   // Staff who speak the member's language come first; when nobody lists it, everyone is offered and the answer says so.
   const speakers = language ? people.filter((p) => (p.languages ?? []).some((l) => l.toLowerCase() === language)) : people;

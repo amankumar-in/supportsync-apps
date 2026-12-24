@@ -15,12 +15,14 @@ import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestat
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
+import { assertOffered } from '../setup/offered.js';
+import { sampleMergeData } from './sample.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
   blank_document_id: string | null; blank_sha256: string | null; mapping: MapRow[] | null; mapping_version: number | null; flatten_on_finalize: boolean | null;
   summary: string | null; what_it_means: string | null; check_question: string | null; check_options: string[] | null; check_answer: string | null;
-  verbal_allowed: boolean | null; verbal_script: string | null; signer_roles: unknown;
+  verbal_allowed: boolean | null; verbal_script: string | null; signer_roles: unknown; program_ids?: string[] | null;
 }
 
 export const getTemplate = async (ctx: Ctx, id: string) => (await getRecord(ctx, 'document_template', id)) as TemplateRow;
@@ -34,20 +36,21 @@ export interface Preview { text: string; missing: string[]; fields: string[]; he
 /** The data for a preview or a letter the person has agreed to make with fields left out. */
 const shown = async (ctx: Ctx, subject: MergeSubject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true }) as Record<string, unknown>;
 
-export async function previewText(ctx: Ctx, body: string, subject: MergeSubject): Promise<Preview> {
-  const data = await shown(ctx, subject);
+/** `sample` fills it in for a made-up person instead of somebody's record. */
+export async function previewText(ctx: Ctx, body: string, subject: MergeSubject, sample = false): Promise<Preview> {
+  const data = sample ? await sampleMergeData(ctx) : await shown(ctx, subject);
   const result = renderTemplate(body, data, String(data.today));
   const held = heldFields(body, data);
   return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'>, subject: MergeSubject, withoutHeld = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
-  const data = await buildMergeData(ctx, subject) as Record<string, unknown>;
+  const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
-  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
   return { pdf, text: merged.text, missing: merged.missing, held };
 }
 
@@ -64,6 +67,7 @@ export async function generateLetter(ctx: Ctx, templateId: string, input: Genera
   const template = await getTemplate(ctx, templateId);
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
+  await assertOffered(ctx, template, input);
   const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
@@ -155,6 +159,7 @@ export async function createDraft(ctx: Ctx, templateId: string, subject: MergeSu
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   const template = await getTemplate(ctx, templateId);
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
+  if (!previous) await assertOffered(ctx, template, subject);
   const filled = await fill(ctx, template, subject, entries, attestations, false);
   const version = (previous?.version ?? 0) + 1;
   const today = todayIn(ctx.agency.timezone);

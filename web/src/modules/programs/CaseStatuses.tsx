@@ -8,7 +8,7 @@ import { Nothing } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Ask } from './Ask';
 
-interface Row { status: string; label: string; engagement: string | null; next: string[] }
+interface Row { in_stage: string | null; status: string; label: string; engagement: string | null; next: string[] }
 interface View { statuses: Row[]; engagement: Array<{ value: string; label: string }>; can_edit: boolean }
 
 export function CaseStatuses({ programId }: { programId: string }) {
@@ -21,6 +21,7 @@ export function CaseStatuses({ programId }: { programId: string }) {
     <>
       <DataTable<Row> rowKey="status" dataSource={d.statuses} pagination={false} opens={d.can_edit ? { run: setOpen } : null} cards={['Counts to the state as']} locale={{ emptyText: <Nothing title="No case statuses" /> }} columns={[
         { title: 'Status', key: 'label', render: (_, r) => <b>{r.label}</b> },
+        ...(d.statuses.some((s) => s.in_stage) ? [{ title: 'Stage', key: 'stage', render: (_: unknown, r: Row) => r.in_stage ?? <span className="pr-quiet">Any stage</span> }] : []),
         { title: 'Counts to the state as', key: 'engagement', render: (_, r) => d.engagement.find((e) => e.value === r.engagement)?.label ?? <span className="pr-quiet">Engagement stays as it is</span> },
         { title: 'Can change to', key: 'next', render: (_, r) => (r.next.length ? r.next.map(name).join(', ') : <span className="pr-quiet">Any status</span>) },
       ]} />

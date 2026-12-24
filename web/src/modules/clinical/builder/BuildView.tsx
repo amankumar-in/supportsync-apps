@@ -17,7 +17,7 @@ const TYPE_ICONS: Partial<Record<FormFieldType, IconName>> = {
   single_choice: 'check', multi_choice: 'list', dropdown: 'down', yes_no: 'swap', scale: 'admin', matrix: 'columns', grid: 'table', rating: 'star', slider: 'admin', ranking: 'sort',
   date: 'calendar', time: 'clock', datetime: 'calendar', date_range: 'calendar', table: 'table', file: 'attach', signature: 'signature', initials: 'signature', terms: 'file',
   body_map: 'firstAid', barcode: 'tag', unique_id: 'tag', sequence: 'list', timestamp: 'history', hidden: 'hide', lookup: 'search',
-  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', calculated: 'data', score: 'reports',
+  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', video: 'video', rich_text: 'note', calculated: 'data', score: 'reports',
 };
 
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {

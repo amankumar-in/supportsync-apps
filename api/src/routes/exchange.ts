@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { assertExport } from '../platform/record-rights.js';
 import { moduleOpen } from '../modules/platform-console/holdings.js';
 import { count, usDay } from '../lib/words.js';
 import { now } from '../lib/clock.js';
@@ -318,7 +319,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post('/api/exchange/profiles', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.create');
-    const body = z.object({ name: z.string().trim().min(1, 'Give the setup a name.').max(120), payerId: uuid('a plan').nullish(), from: z.union([z.enum(['statewide', 'blank', 'sample']), z.object({ copy: uuid('a setup to copy') })]).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1, 'Name is required.').max(120), payerId: uuid('a plan').nullish(), from: z.union([z.enum(['statewide', 'blank', 'sample']), z.object({ copy: uuid('a setup to copy') })]).optional() }).parse(request.body);
     reply.code(201);
     return { profile: await createProfile(ctx, body) };
   });
@@ -490,7 +491,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/rows/:id/protected-contact', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'plan_files.send');
-    const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether the plan gets it.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
+    const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether to send it to the plan.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
     return { row, summary: await outboundSummary(file.id) };
   });
 
@@ -621,6 +622,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(request.body).mappingId);
     if (mapping.direction !== 'export') throw badRequest('This column map is for imports. Choose an export column map.');
+    assertExport(ctx, mapping.object);
     const out = await runExport(ctx, mapping);
     const kept = await keepFile(ctx.agency.id, out.buffer);
     const fileName = `${String(record.name).replace(/[^A-Za-z0-9]+/g, '_')}_${todayIn(ctx.agency.timezone).replaceAll('-', '')}.${out.extension}`;

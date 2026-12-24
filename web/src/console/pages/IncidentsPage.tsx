@@ -1,12 +1,14 @@
 // Incidents: opened, updated and resolved with what the agencies and the public were told. Precedent: Atlassian Statuspage.
-import { Alert, Button, Checkbox, Col, Drawer, Form, Input, Modal, Radio, Row, Select, Space, Timeline, Typography } from 'antd';
+import { Alert, Button, Checkbox, Col, Drawer, Form, Input, Modal, Radio, Row, Select, Space, Tabs, Timeline, Typography } from 'antd';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { AlertRow } from './HealthPage';
+import { DrillsTab, MaintenanceTab } from './ServiceLevels';
 import { Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
@@ -16,14 +18,14 @@ interface Data { incidents: Incident[]; components: Record<string, string>; seve
 const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const COLOR: Record<number, string> = { 1: 'red', 2: 'gold', 3: 'blue' }; const options = (o: Record<string, string>) => Object.entries(o).map(([value, label]) => ({ value, label }));
 const useIncidents = () => useConsole<Data>(['incidents'], '/api/console/incidents');
 export function IncidentsPage() {
-  const query = useIncidents(); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const [open, setOpen] = useState<string | null>(null); const [make, setMake] = useState(false);
+  const query = useIncidents(); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const [open, setOpen] = useState<string | null>(null); const [make, setMake] = useState(false); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'incidents';
   return (
     <Page>
       <PageHead title="Incidents" actions={<Space><Button href="/status" target="_blank">Status page</Button>{may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMake(true)}>New incident</Button>}</Space>} />
-      <QueryState query={query}>{(d) => { const one = d.incidents.find((i) => i.id === open); return <>
+      <Tabs activeKey={tab} onChange={(t) => setParams(t === 'incidents' ? {} : { tab: t }, { replace: true })} items={[{ key: 'incidents', label: 'Incidents', children: <QueryState query={query}>{(d) => { const one = d.incidents.find((i) => i.id === open); return <>
         <DataTable<Incident> cards={['State', 'Severity', 'Started', 'Resolved', 'Part']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (i) => setOpen(i.id) }} dataSource={d.incidents} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No incidents' }} columns={[{ title: 'Incident', render: (_, i) => <><strong>{i.title}</strong><div><Typography.Text type="secondary">{i.number}</Typography.Text></div></> }, { title: 'Severity', render: (_, i) => <Tag tone={toneOf(COLOR[i.severity])}>{d.severities[i.severity]}</Tag> }, { title: 'State', render: (_, i) => d.states[i.state] }, { title: 'Part', render: (_, i) => d.components[i.component] }, { title: 'Agencies', render: (_, i) => (i.everyone ? 'All' : i.names.length > 2 ? `${i.names.length} agencies` : i.names.join(', ')) }, { title: 'Started', render: (_, i) => formatDateTime(i.started_at) }, { title: 'Resolved', render: (_, i) => formatDateTime(i.resolved_at) }, { title: 'Owner', dataIndex: 'owner' }]} />
         {one && <IncidentDrawer i={one} d={d} may={may} onClose={() => setOpen(null)} />}{make && <IncidentDialog onClose={() => setMake(false)} />}
-      </>; }}</QueryState>
+      </>; }}</QueryState> }, { key: 'maintenance', label: 'Maintenance', children: <MaintenanceTab /> }, { key: 'drills', label: 'Restore drills', children: <DrillsTab /> }]} />
     </Page>
   );
 }

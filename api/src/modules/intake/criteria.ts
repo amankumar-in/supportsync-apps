@@ -134,7 +134,7 @@ defineAction({
   run: async (ctx, i) => {
     const r = await forTick(ctx, i.referral_id);
     const set = await criteriaSetFor(ctx, r); const check = checklistOf(ctx, r, set);
-    if (check.age === null) throw badRequest('Record the date of birth first. It decides which tables apply.');
+    if (check.age === null) throw badRequest('Enter the date of birth first. It determines which criteria apply.');
     if (!check.tables.some((t) => t.items.some((x) => x.id === i.item && !x.heading))) throw badRequest('That item is not on this member’s checklist.');
     const ticks = { ...mapOf<Tick>(r.criteria_ticks) };
     if (i.ticked) ticks[i.item] = { ...stamp(ctx, set.version), note: i.note?.trim() || ticks[i.item]?.note || null }; else delete ticks[i.item];

@@ -84,6 +84,11 @@ describe.skipIf(!url)('discreet notifications', () => {
     const m = await person(); expect(await ask(m.id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/add “Name in discreet notifications” in Setup/)] }); expect(await mail(m.id)).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toMatch(/^Please call \(805\) 555-0100\.$/);
     expect(await send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'sms', use: 'sign_in_code', words: 'Your code is 771203' })).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toBe('Code: 771203. Reply STOP to opt out.'); expect(await discreet.discreetMembers(agencyId)).toBeGreaterThan(1);
   });
+  it('texts no code to a phone that somebody else answers too, and still texts it to the same person on another list', async () => {
+    const ask = (id: string, use: 'sign_in_code' | 'outreach') => send.sendToPerson({ agencyId, userId: null, to: { memberId: id }, channel: 'sms', use, words: use === 'outreach' ? 'We tried to reach you.' : 'Your code is 771204' });
+    const one = await person(); const other = await person({ phone: one.phone, last_name: 'Shares' }); for (const m of [one, other]) expect(await ask(m.id, 'sign_in_code')).toMatchObject({ sent: false, reasons: expect.arrayContaining([expect.stringMatching(/Several people share this phone number/)]) });
+    expect(JSON.stringify(await db.query(`select body from outbox_message where agency_id = $1`, [agencyId]))).not.toContain('771204');
+  });
   it('answers STOP, HELP and START to these texts, without the agency’s own name', async () => {
     const m = await person(); const { receiveInbound } = await import('../../src/modules/messaging/service.js'); const reply = async (body: string) => { await receiveInbound(agencyId, { channel: 'sms', from: m.phone, body }); return (await deliver()).map((o) => o.body); }; const ask = () => send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'sms', use: 'outreach', words: 'We tried.' });
     expect((await ask()).sent).toBe(true); expect(await deliver()).toHaveLength(1); expect(await reply('HELP')).toEqual(['HRC: For help call (805) 555-0100. Reply STOP to opt out.']); expect(await reply('STOP')).toEqual([expect.stringMatching(/^HRC: You will not get more texts from us\. To get them again, call \(805\) 555-0100\.$/)]);

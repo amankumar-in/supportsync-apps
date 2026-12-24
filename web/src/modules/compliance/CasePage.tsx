@@ -21,7 +21,7 @@ import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Sectio
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { MemberFacts } from '../members/Head';
 import { AffectedMembers } from './AffectedMembers';
-import { Due, FactSection, hasValue, StatusOf } from './CaseFacts';
+import { Due, FactSection, hasValue, StatusOf, TestData } from './CaseFacts';
 import { EvidenceList, noticeName, PrivacyFacts, type StepButton } from './PrivacyCase';
 import { AuditCharts } from './ChartAudits';
 import { OutsideReports } from './OutsideReports';
@@ -192,7 +192,7 @@ export function CasePage() {
   return (
     <Page>
       <Head title={title} back={belongsTo(r, can) ?? { to: listOf(slug), label: def.plural }}
-        status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
+        status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>} <TestData /></>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : ['legal_hold', 'corrective_plan'].includes(object) ? <span>{number}</span> : object === 'chart_audit' ? <span>{[number, `${r.reviewed ?? 0} of ${r.charts ?? 0} charts reviewed`, r.score !== null && r.score !== undefined && `${r.score}% met`].filter(Boolean).join(', ')}</span> : object === 'retention_rule' ? <span>{String(r.includes ?? '')}</span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" loading={busy === main.key} onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
       <Notice of={situations} />

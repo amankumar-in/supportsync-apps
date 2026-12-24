@@ -7,6 +7,7 @@
 //   3. a member under a safety hold is refused to every helper;
 //   4. otherwise an active grant that has not ended must cover the item's scope.
 // A refusal never tells the helper why: the caller shows the same neutral "nothing to show right now" for every reason.
+import { emancipatedOf } from '../documents/who-signs.js';
 
 export const SCOPES = ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'health', 'billing', 'coverage', 'notes'] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -24,6 +25,8 @@ export interface MemberFacts {
   safety_hold: boolean;
   /** The member consents to their own care as a minor: the whole record stays out of a parent's or guardian's view. */
   is_minor_consent: boolean;
+  emancipated_basis?: string | null;
+  emancipated_on?: string | null;
 }
 
 /** The family-or-helper record staff keep on the member (record type member_contact). It is the ceiling for any grant. */
@@ -158,7 +161,7 @@ export function grantProblem(grant: GrantFacts | null, member: MemberFacts, toda
   // A parent's or guardian's grant ends at the start of the member's 18th birthday (PORT-006).
   if (grant.basis === 'parent_guardian_of_minor') {
     const age = ageOn(member.date_of_birth, today);
-    if (age === null || age >= 18) return 'turned_18';
+    if (age === null || age >= 18 || emancipatedOf(member, today)) return 'turned_18';
   }
   return null;
 }

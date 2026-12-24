@@ -97,8 +97,8 @@ function ReportPage({ id }: { id: string }) {
   );
   const table = records && <DetailTable result={result!} highlights={definition.highlights} loading={run.isFetching} view={view} onWidths={(widths) => setView({ widths })} onPage={(page, pageSize) => setPaging({ page, pageSize })} />;
   // A list of members' records can go to somebody outside, once the privacy officer agrees.
-  const about = meta.objects.find((o) => o.key === definition.object); const named = can('data.export') && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
-  const schedule = can('reports.build') && can('data.export') && !outside;
+  const about = meta.objects.find((o) => o.key === definition.object); const mayExport = can('data.export') && (isPack || can(`${definition.object}.export`)); const named = mayExport && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
+  const schedule = can('reports.build') && mayExport && !outside;
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
   return (
@@ -113,8 +113,8 @@ function ReportPage({ id }: { id: string }) {
           {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
         </MoreActions>
         {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
-          : outside ? can('data.export') && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
-            : can('data.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'export', label: 'Excel, CSV or PDF' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => setPanel(key as 'export' | 'print') }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
+          : outside ? mayExport && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
+            : mayExport && <Dropdown trigger={['click']} menu={{ items: [{ key: 'export', label: 'Excel, CSV or PDF' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => setPanel(key as 'export' | 'print') }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
       </>} />
       <Notice of={[
         report.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
@@ -131,7 +131,7 @@ function ReportPage({ id }: { id: string }) {
             <SaveView report={report} filters={filters} />
             <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
-          {!report.totalsOnly && !outside && <AskBar definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+          {!report.totalsOnly && !outside && <AskBar bar={report.dashboardFields} definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
           {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<><Button onClick={() => void run.refetch()}>Try again</Button>{(run.error as { code?: string }).code === 'report_too_slow' && can('data.export') && !outside && <Button onClick={() => setPanel('export')}>Run in the background</Button>}</>}>{(run.error as Error).message}</Nothing>
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>

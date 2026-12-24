@@ -131,7 +131,7 @@ defineObject({
     area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Must be written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
-    text('service_code', 'Default procedure code', { format: 'hcpcs' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
+    text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('eligibility_service_types', 'Eligibility service type codes', { maxLength: 40, help: 'For example, 30 or MH. Leave empty to use the payer’s or the agency’s default.' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
     num('buffer_before', 'Buffer before (minutes)', { default: 0, min: 0, max: 240 }), num('buffer_after', 'Buffer after (minutes)', { default: 0, min: 0, max: 240 }),
     bool('interpreter_task', 'Create interpreter task', { default: false }),
     bool('ride_task', 'Create transportation task', { default: false }),
@@ -146,7 +146,7 @@ defineObject({
     { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'name_es', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description', 'member_prep', 'member_prep_es'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
-    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
+    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'eligibility_service_types', 'place_of_service', 'note_type', 'note_template_id', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
   ],
   listColumns: ['name', 'default_duration', 'modalities', 'service_code', 'online_bookable', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -166,7 +166,7 @@ defineObject({
   description: 'Public booking page',
   nameField: 'name',
   fields: [
-    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL slug', { required: true, unique: true, maxLength: 60 }),
+    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL ending', { required: true, unique: true, maxLength: 60 }),
     area('description', 'Introduction'), json('staff_ids', 'Staff'), ref('program_id', 'Program', 'program'), json('appointment_type_ids', 'Appointment types'),
     pick('mode', 'Booking mode', 'booking_mode', { default: 'request', required: true }), pick('assignment', 'Assignment', 'booking_assignment', { default: 'one', required: true }),
     pick('client_rule', 'Eligible bookers', 'booking_client_rule', { default: 'anyone' }), pick('access', 'Who can open it', 'booking_access', { default: 'public' }),
@@ -192,10 +192,17 @@ defineObject({
   listColumns: ['name', 'slug', 'mode', 'assignment', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // A visit type with "Online booking" off cannot be added to a booking page. Pages that already offer it keep it.
+      const kept = new Set((existing?.appointment_type_ids as string[] | null | undefined) ?? []);
+      const added = Array.isArray(next.appointment_type_ids) ? (next.appointment_type_ids as unknown[]).map(String).filter((id) => !kept.has(id)) : [];
+      if (added.length) {
+        const [off] = await ctx.query<{ name: string }>(`select name from o_appointment_type where agency_id = $1 and id::text = any($2::text[]) and coalesce(online_bookable, false) = false limit 1`, [ctx.agencyId, added]);
+        if (off) throw badRequest(`“${off.name}” has Online booking turned off. Turn it on in the appointment type, or choose another type.`);
+      }
       if (typeof next.slug === 'string') {
         next.slug = next.slug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
+        if (!next.slug || String(next.slug).length < 3) throw badRequest('The URL ending needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
       // A booking that is confirmed right away needs a proven email or phone.
@@ -365,7 +372,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Holiday', { required: true, searchable: true }), date('date', 'Date', { required: true }), bool('repeats_yearly', 'Repeats yearly', { default: false }),
-    bool('closed', 'Closed', { default: true }), ref('site_id', 'Site', 'site'), text('notes', 'Notes'),
+    bool('closed', 'Office closed', { default: true }), ref('site_id', 'Site', 'site'), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Holiday', columns: 2, fields: ['name', 'date', 'repeats_yearly', 'closed', 'site_id', 'notes'] }],
   listColumns: ['date', 'name', 'repeats_yearly', 'closed', 'site_id'],

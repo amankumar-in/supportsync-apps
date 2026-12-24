@@ -1,5 +1,7 @@
 import { App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
+import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
+import { askPassword } from '../askPassword';
 import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { capi, errorText, useConsole, useOperator } from '../api';
@@ -15,9 +17,19 @@ interface Op { user_id: string; name: string; email: string; role: 'admin' | 'op
 export function OperatorsPage() {
   const query = useConsole<{ keys: Record<string, string>; operators: Op[] }>(['operators'], '/api/console/operators');
   const [open, setOpen] = useState<Op | 'new' | null>(null);
+  const { modal, message } = App.useApp();
+  // Once an Operator has a passkey, the console opens only to a sign-in made with it.
+  const addPasskey = async () => {
+    if (!(await askPassword(modal))) return;
+    try {
+      const optionsJSON = await capi<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkey/generate-register-options');
+      await capi('/api/auth/passkey/verify-registration', { json: { response: await startRegistration({ optionsJSON }), name: 'Console' } });
+      void message.success('Passkey added. From now on, sign in to the console with it.'); await query.refetch();
+    } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') void message.error(errorText(e)); }
+  };
   return (
     <Page>
-      <PageHead title="Operators" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add Operator</Button>} />
+      <PageHead title="Operators" actions={<Space wrap>{browserSupportsWebAuthn() && <Button onClick={() => void addPasskey()}>Add my passkey</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add Operator</Button></Space>} />
       <QueryState query={query}>
         {({ operators, keys }) => (
           <>
@@ -44,9 +56,10 @@ function OperatorDrawer({ value, keys, onClose }: { value: Op | null; keys: Reco
   const self = value?.user_id === me?.user.id;
   const contractor = Form.useWatch('contractor', form) as boolean | undefined; const PAPERS = ['trained_on', 'confidentiality_on', 'contractor', 'subcontractor_on'] as const;
   const submit = async (v: Record<string, unknown>) => { const papers = { trained_on: v.trained_on || null, confidentiality_on: v.confidentiality_on || null, contractor: Boolean(v.contractor), subcontractor_on: v.contractor ? v.subcontractor_on || null : null }; const rest = Object.fromEntries(Object.entries(v).filter(([k]) => !(PAPERS as readonly string[]).includes(k))); const body = { ...rest, keys: v.keys ?? value?.keys ?? [], ends_on: v.ends_on || null, scope_agency_id: v.scope_agency_id ?? null }; if (await save(value ? `/api/console/operators/${value.user_id}` : '/api/console/operators', value ? 'PATCH' : 'POST', body, 'Operator saved') && (!value || await save(`/api/console/operators/${value.user_id}/papers`, 'PUT', papers, ''))) onClose(); };
+  const removePasskeys = async () => { if (!(await askPassword(modal))) return; try { await capi(`/api/console/operators/${value!.user_id}/passkeys/remove`, { method: 'POST' }); void message.success('Passkeys removed'); onClose(); } catch (e) { void message.error(errorText(e)); } };
   const remove = () => modal.confirm({ title: `Remove ${value!.name} from the console?`, okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { try { await capi(`/api/console/operators/${value!.user_id}`, { method: 'DELETE' }); onClose(); location.reload(); } catch (e) { void message.error(errorText(e)); } } });
   return (
-    <Drawer open size={560} title={value?.name ?? 'Add Operator'} onClose={onClose} extra={!self && <Space>{value && <Button danger onClick={remove}>Remove</Button>}<Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
+    <Drawer open size={560} title={value?.name ?? 'Add Operator'} onClose={onClose} extra={!self && <Space>{value && value.passkeys > 0 && <Button onClick={() => void removePasskeys()}>Remove passkeys</Button>}{value && <Button danger onClick={remove}>Remove</Button>}<Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
       <Problem error={problem} />
       <Form form={form} layout="vertical" disabled={self} onFinish={(v) => void submit(v)} initialValues={{ role: value?.role ?? 'operator', title: value?.title ?? '', keys: value?.keys ?? [], scope_agency_id: value?.scope_agency_id ?? undefined, ends_on: value?.ends_on ?? '', trained_on: value?.trained_on ?? '', confidentiality_on: value?.confidentiality_on ?? '', contractor: value?.contractor ?? false, subcontractor_on: value?.subcontractor_on ?? '' }}>
         {!value && <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>}

@@ -11,19 +11,19 @@ import type { FieldDef, ObjectDef, PicklistOption, RecordRow } from '../../lib/t
 import { FieldValue } from '../../platform/FieldValue';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Fold, Folds, Notice } from '../../ui/Page';
-import { answersOf, DATES, FORMULA_TYPES, linesOf, LISTS, NUMBERS, OWN_TYPES, PLACE, settingsOf, TOTAL_TYPES, TYPE_LABEL, type Answers, type FieldsData, type SetupField } from './field-model';
+import { answersOf, DATES, FORMULA_TYPES, linesOf, LISTS, NUMBERS, OWN_TYPES, PLACE, plainType, settingsOf, SPECIAL, TOTAL_TYPES, TYPE_LABEL, typeWords, type Answers, type FieldsData, type SetupField } from './field-model';
 
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const OPS = [['count', 'Number of records'], ['sum', 'Sum'], ['avg', 'Average'], ['min', 'Lowest or earliest'], ['max', 'Highest or latest']] as const;
 
 export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsData; field: SetupField | null; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const { meta, refresh } = useMeta(); const { message, modal } = App.useApp(); const [form] = Form.useForm<Answers>(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? answersOf(field)) as Answers; const own = !field || field.custom; const type = a.type ?? field?.type ?? 'text'; const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
+  const a = (Form.useWatch((v: Answers) => v, { form, preserve: true }) ?? answersOf(field)) as Answers; const own = !field || field.custom; const asked = a.type ?? field?.type ?? 'text'; const type = SPECIAL[asked]?.type ?? asked; const special = SPECIAL[asked]?.display ?? (['address', 'file', 'masked'].includes(a.display ?? '') ? a.display : undefined); const covered = special === 'masked' || Boolean(a.kind); const typed = (a.how ?? 'typed') === 'typed'; const object = meta.objects.find((o) => o.key === data.object.key);
   const newList = !field && LISTS.includes(type) && a.list !== 'shared'; const options: PicklistOption[] = newList ? linesOf(a.values).map((label) => ({ value: label, label })) : (meta.picklists.find((p) => p.key === (a.picklist ?? field?.picklist))?.options ?? []).filter((o) => o.active !== false);
   const total = data.linked.find((l) => `${l.object}.${l.field}` === a.link); const others = data.fields.filter((f) => f.state === 'on' && f.key !== field?.key); const locked = Boolean(field && !own && field.set_by_product);
   const close = () => { if (!dirty) return onClose(); modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); };
   const save = async () => {
-    let v: Answers; try { await form.validateFields(); v = { ...answersOf(field), ...form.getFieldsValue(true) } as Answers; } catch (e) { const first = (e as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0]; if (first) form.scrollToField(first.name as never, { block: 'center' }); return; }
+    let v: Answers; try { await form.validateFields(); v = plainType({ ...answersOf(field), ...form.getFieldsValue(true) } as Answers); } catch (e) { const first = (e as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0]; if (first) form.scrollToField(first.name as never, { block: 'center' }); return; }
     setBusy(true); setProblem(null);
     try {
       const settings = settingsOf(v, field); const place = { object: data.object.key, label: v.label.trim(), settings };
@@ -39,12 +39,12 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
     <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
       <Form form={form} layout="vertical" initialValues={answersOf(field)} onValuesChange={(c: Partial<Answers>) => {
-        setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
+        setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined, display: undefined, kind: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
       }}>
         <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={80} autoFocus={!field} /></Form.Item>
-        {field ? <Form.Item label="Type" className="fs-fixed"><span className="fs-plain">{TYPE_LABEL[field.type] ?? field.type}{a.how === 'formula' ? ', formula' : a.how === 'total' ? ', total' : ''}</span></Form.Item>
-          : <Form.Item name="type" label="Type" rules={need('Type')}><Select showSearch={{ optionFilterProp: 'label' }} options={OWN_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))} /></Form.Item>}
-        {!field && FORMULA_TYPES.includes(type) && <Form.Item name="how" label="Value"><Choose options={[{ value: 'typed', label: 'Entered by staff' }, { value: 'formula', label: 'Formula' }, ...(TOTAL_TYPES.includes(type) && data.linked.length ? [{ value: 'total', label: 'Total of linked records' }] : [])]} /></Form.Item>}
+        {field ? <Form.Item label="Type" className="fs-fixed"><span className="fs-plain">{typeWords(field)}{a.how === 'formula' ? ', formula' : a.how === 'total' ? ', total' : ''}</span></Form.Item>
+          : <Form.Item name="type" label="Type" rules={need('Type')}><Select showSearch={{ optionFilterProp: 'label' }} options={[...OWN_TYPES.map((t) => ({ value: t as string, label: TYPE_LABEL[t] })), ...Object.entries(SPECIAL).map(([value, x]) => ({ value, label: x.label }))].sort((x, y) => (x.label ?? '').localeCompare(y.label ?? ''))} /></Form.Item>}
+        {!field && FORMULA_TYPES.includes(asked) && <Form.Item name="how" label="Value"><Choose options={[{ value: 'typed', label: 'Entered by staff' }, { value: 'formula', label: 'Formula' }, ...(TOTAL_TYPES.includes(type) && data.linked.length ? [{ value: 'total', label: 'Total of linked records' }] : [])]} /></Form.Item>}
         {own && a.how === 'formula' && <FormulaPart data={data} object={object} type={type} field={field} settings={() => settingsOf({ ...answersOf(field), ...form.getFieldsValue(true) } as Answers, field)} />}
         {own && a.how === 'total' && <>
           <Form.Item name="link" label="Records" rules={need('Records')}><Select showSearch={searchBox(data.linked.length)} options={data.linked.map((l) => ({ value: `${l.object}.${l.field}`, label: `${l.label} (${l.by})` }))} /></Form.Item>
@@ -56,7 +56,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           {newList ? <Form.Item name="values" label="Values" extra="One value per line" rules={need('Values')}><Input.TextArea autoSize={{ minRows: 4, maxRows: 12 }} /></Form.Item>
             : <Form.Item name="picklist" label="Use picklist" rules={need('Picklist')}><Select showSearch={{ optionFilterProp: 'label' }} options={meta.picklists.filter((p) => !p.key.startsWith('custom.')).map((p) => ({ value: p.key, label: p.label }))} /></Form.Item>}
         </>)}
-        {type === 'lookup' && own && <Form.Item name="ref" label="Linked to" rules={need('Linked to')}><Select disabled={Boolean(field)} showSearch={{ optionFilterProp: 'label' }} options={meta.objects.map((o) => ({ value: o.key, label: o.plural }))} /></Form.Item>}
+        {type === 'lookup' && special !== 'file' && own && <Form.Item name="ref" label="Linked to" rules={need('Linked to')}><Select disabled={Boolean(field)} showSearch={{ optionFilterProp: 'label' }} options={meta.objects.map((o) => ({ value: o.key, label: o.plural }))} /></Form.Item>}
         {type === 'autonumber' && own && <><div className="fs-two"><Form.Item name="prefix" label="Starts with"><Input maxLength={12} placeholder="REF-" /></Form.Item><Form.Item name="digits" label="Digits"><InputNumber min={1} max={10} className="ss-full" /></Form.Item></div>
           {!field && <Form.Item name="number_existing" valuePropName="checked"><Checkbox>Number existing records, oldest first</Checkbox></Form.Item>}</>}
         {!field && <Form.Item name="section" label="Section"><Select allowClear placeholder="Additional information" showSearch={searchBox(data.sections.length)} options={data.sections.map((s) => ({ value: s.key, label: s.label }))} /></Form.Item>}
@@ -65,22 +65,24 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           <Form.Item name="required" valuePropName="checked"><Checkbox disabled={field?.always_required}>Required{field?.always_required ? 'by SupportSync' : ''}</Checkbox></Form.Item>
           {(data.object.key === 'member' || data.object.key === 'referral') && <Form.Item name="quickAdd" valuePropName="checked"><Checkbox>Show on quick add</Checkbox></Form.Item>}
           <Form.Item name="offFilters" valuePropName="checked"><Checkbox>Leave out of search filters</Checkbox></Form.Item>
-          {own && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
-          {own && <Limits type={type} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
-          <DefaultPart type={type} display={a.display} options={options} />
-          {!['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', ...LISTS].includes(type) && !['rating', 'duration'].includes(a.display ?? '') && <Form.Item name="placeholder" label="Example in the empty field"><Input maxLength={120} /></Form.Item>}
-          {LISTS.includes(type) && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
+          {own && !covered && ['text', 'number', 'email', 'phone', 'url', 'date'].includes(type) && <Form.Item name="unique" valuePropName="checked"><Checkbox>No two records can have the same value</Checkbox></Form.Item>}
+          {own && special !== 'address' && special !== 'file' && <Limits type={type} masked={special === 'masked'} form={a.pattern} display={a.display} dates={others.filter((f) => DATES.includes(f.type)).map((f) => ({ value: f.key, label: f.label }))} />}
+          {own && <Form.Item name="kind" label="Kind of protected information" extra="Covered until an approved person gives a reason"><Select allowClear placeholder="None" showSearch={searchBox(data.kinds.length)} options={data.kinds} /></Form.Item>}
+          {!covered && !special && type !== 'richtext' && <DefaultPart type={type} display={a.display} options={options} />}
+          {!covered && !special && type !== 'richtext' && !['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', ...LISTS].includes(type) && !['rating', 'duration'].includes(a.display ?? '') && <Form.Item name="placeholder" label="Placeholder text"><Input maxLength={120} /></Form.Item>}
+          {LISTS.includes(type) && !covered && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
         </>}
         {own && a.how !== 'typed' && NUMBERS.includes(type) && a.how === 'formula' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} /></Form.Item>}
         {own && <ShownFor others={others} when={a.when} />}
-        {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everyone whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
+        <Access own={own} covered={covered} open={field?.must_show ?? (field?.in_name ? 'It names the record.' : field?.always_required ? 'The product needs it on every record.' : null)} roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} />
       </Form>
     </Drawer>
   );
 }
 
-function Limits({ type, display, dates }: { type: string; display?: string; dates: Array<{ value: string; label: string }> }) {
-  if (type === 'text') return <div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>;
+function Limits({ type, display, dates, masked, form }: { masked?: boolean; /** The form of the value, when one is asked for. */ form?: string; type: string; display?: string; dates: Array<{ value: string; label: string }> }) {
+  if (masked) return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} /></Form.Item>;
+  if (type === 'text') return <><div className="fs-two"><Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={255} className="ss-full" /></Form.Item><Form.Item name="pattern" label="Format" extra="9 is a digit, A a letter, * either"><Input maxLength={40} placeholder="AA-999" /></Form.Item></div>{form && <Form.Item name="patternMessage" label="Message when it does not fit"><Input maxLength={200} placeholder="Enter two letters, a dash and three digits." /></Form.Item>}</>;
   if (type === 'textarea') return <Form.Item name="maxLength" label="Most characters"><InputNumber min={1} max={100000} /></Form.Item>;
   if (NUMBERS.includes(type)) return <>
     {type === 'number' && <Form.Item name="display" label="Shown as"><Select allowClear placeholder="Number" options={[{ value: 'rating', label: 'Stars' }, { value: 'duration', label: 'Hours and minutes' }]} /></Form.Item>}
@@ -112,14 +114,14 @@ function ShownFor({ others, when }: { others: SetupField[]; when?: string }) {
 }
 const ACCESS = [{ value: 'edit', label: 'Can edit' }, { value: 'read', label: 'Can view' }, { value: 'hidden', label: 'Hidden' }];
 /** `worked`: nobody types into the field, so viewing is the most anybody can do. */
-function Access({ roles, access, sensitive, worked, plural }: { roles: FieldsData['roles']; access?: Record<string, string>; sensitive?: boolean; worked: boolean; plural: string }) {
+function Access({ own, covered, open, roles, access, sensitive, worked, plural }: { own: boolean; covered: boolean; /** Why nobody can lose it. */ open: string | null; roles: FieldsData['roles']; access?: Record<string, string>; sensitive?: boolean; worked: boolean; plural: string }) {
   const most = (r: FieldsData['roles'][number]) => (r.most === 'edit' && worked ? 'read' : r.most);
-  const n = (k: string) => Object.values(access ?? {}).filter((v) => v === k).length; const words = [sensitive && 'Sensitive', n('hidden') && `Hidden from ${n('hidden')} ${n('hidden') === 1 ? 'role' : 'roles'}`, n('read') && `View only for ${n('read')}`].filter(Boolean).join(', ') || 'Every role';
+  const n = (k: string) => Object.values(access ?? {}).filter((v) => v === k).length; const words = [(sensitive || covered) && 'Sensitive', n('hidden') && `Hidden from ${n('hidden')} ${n('hidden') === 1 ? 'role' : 'roles'}`, n('read') && `View only for ${n('read')}`].filter(Boolean).join(', ') || 'Every role';
   return <Folds><Fold title="Access by role" summary={words}>
-    <Form.Item name="sensitive" valuePropName="checked"><Checkbox>Sensitive: only roles with sensitive access see the value</Checkbox></Form.Item>
+    {own && !covered && <Form.Item name="sensitive" valuePropName="checked"><Checkbox>Sensitive: only roles with sensitive access see the value</Checkbox></Form.Item>}
     <div className="fs-roles">{roles.map((r) => (most(r) === 'none' ? <Form.Item key={r.key} label={r.name}><span className="fs-none">Cannot open {plural}</span></Form.Item>
-      : <Form.Item key={r.key} name={['access', r.key]} label={r.name} normalize={(v: string) => (v === most(r) ? undefined : v)} getValueProps={(v: unknown) => ({ value: v && !(v === 'read' && most(r) === 'read') ? v : most(r) })}><Select options={ACCESS.filter((x) => x.value !== 'edit' || most(r) === 'edit')} /></Form.Item>))}</div>
-    <Typography.Text type="secondary">Administrators can always edit. A hidden field is also left out of reports, exports, search, and the assistant.</Typography.Text>
+      : <Form.Item key={r.key} name={['access', r.key]} label={r.name} normalize={(v: string) => (v === most(r) ? undefined : v)} getValueProps={(v: unknown) => ({ value: v && !(v === 'read' && most(r) === 'read') ? v : most(r) })}><Select options={ACCESS.filter((x) => (x.value !== 'edit' || most(r) === 'edit') && (x.value !== 'hidden' || !open))} /></Form.Item>))}</div>
+    <Typography.Text type="secondary">{open ? `Every role that opens ${plural} sees this field. ${open}` : 'Administrators can always edit. A hidden field is also left out of lists, search, reports, exports, and the assistant. A person with several roles keeps the widest access.'}</Typography.Text>
   </Fold></Folds>;
 }
 

@@ -38,8 +38,8 @@ export function LetterPage() {
   const { id } = useParams(); const { can } = useMeta(); const allowed = can('work_item.view') && can('claim.view'); const query = useRecord('work_item', allowed ? id : undefined); const item = query.data as WorkItem | undefined; const claim = useClaim(item?.claim_id ?? undefined); const work = useFollowUpWork(allowed ? id : null);
   const back = { to: id ? paths.followUpItem(id) : paths.followUp, label: item ? String(item.number) : 'Follow-up' }; const error = query.error ?? claim.error ?? work.error;
   if (!allowed) return <Page><NoAccess what="write letters to payers" /></Page>;
-  if (error) return <Page><Head title="Letter and packet" back={back} /><LoadError error={error} onRetry={() => { void query.refetch(); void claim.refetch(); void work.refetch(); }} title="Could not load the letter" /></Page>;
-  if (!item || !work.data || claim.isLoading) return <Page><Head title="Letter and packet" back={back} /><Skeleton active paragraph={{ rows: 12 }} /></Page>;
+  if (error) return <Page><Head title="Appeal letter and packet" back={back} /><LoadError error={error} onRetry={() => { void query.refetch(); void claim.refetch(); void work.refetch(); }} title="Could not load the letter" /></Page>;
+  if (!item || !work.data || claim.isLoading) return <Page><Head title="Appeal letter and packet" back={back} /><Skeleton active paragraph={{ rows: 12 }} /></Page>;
   return <Letter key={item.id} item={item} detail={claim.data} work={work.data} back={back} />;
 }
 
@@ -62,7 +62,7 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
   const print = async () => { if (state === 'changed' && canEdit && !(await save())) return; window.print(); };
   return (
     <Page className="bl-letter">
-      <Head tab="Letter and packet" title="Letter and packet" back={back} status={state === 'same' ? undefined : <span className="ss-quiet">{state === 'saved' ? 'Saved' : state === 'failed' ? 'Not saved' : 'Saving'}</span>} about={`${KIND[kind]} to ${facts.payerName || 'the payer'}, claim ${facts.claimNumber}, ${facts.amount}`}
+      <Head tab="Appeal letter and packet" title="Appeal letter and packet" back={back} status={state === 'same' ? undefined : <span className="ss-quiet">{state === 'saved' ? 'Saved' : state === 'failed' ? 'Not saved' : 'Saving'}</span>} about={`${KIND[kind]} to ${facts.payerName || 'the payer'}, claim ${facts.claimNumber}, ${facts.amount}`}
         actions={<><MoreActions items={[{ key: 'copy', label: 'Copy the letter', onClick: () => void copyText(letter).then((ok) => (ok ? message.success('Letter copied') : message.error('Could not copy'))) }, ...(canEdit ? [{ key: 'reset', label: 'Start again', onClick: () => modal.confirm({ title: 'Start the letter again?', content: 'Your text will be replaced with the default text.', okText: 'Start again', okButtonProps: { danger: true }, onOk: () => fresh(kind) }) }] : [])]}>{canEdit && !work.open && <Button onClick={() => setSent(true)}>Record as sent</Button>}</MoreActions><Button type="primary" onClick={() => void print()}>Print or save as PDF</Button></>} />
       <Notice of={[
         gaps.open > 0 && { tone: 'warn', title: `${count(gaps.open, 'passage')} placeholders left to fill in`, why: 'Replace each one in your own words.' },

@@ -16,7 +16,7 @@ import type { DisclosureCategory } from '../clinical/rules.js';
 import { getDocument } from '../documents/files.js';
 import { sendOutside } from '../documents/sharing.js';
 import type { Subject } from './facts.js';
-import { load, view, type Entries } from './forms.js';
+import { answerSuggestion, assignBlanks, load, view, type Entries } from './forms.js';
 import { boxName, inWords } from './names.js';
 import { internal } from './internal.js';
 import { formDef } from './maps.js';
@@ -31,7 +31,8 @@ export function whoSigns(ctx: Ctx, electronic: { name: string | null; at: Date |
   // An assessment is signed by a credentialed staff member (PROG-075).
   if (staff && !given.credential?.trim()) throw fieldError('signerCredential', 'Credential is required.');
   if (electronic?.name && electronic.at) return { name: electronic.name, credential: given.credential?.trim() || null, at: new Date(electronic.at).toISOString() }; const name = given.name?.trim(); if (!name) throw fieldError('signerName', 'Signed by is required.'); if (!given.on) throw fieldError('signedOn', 'Date signed is required.'); if (given.on > agencyToday(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
-  return { name, credential: given.credential?.trim() || null, at: given.on === agencyToday(ctx) ? now().toISOString() : `${given.on}T20:00:00.000Z` };
+  if (!given.credential?.trim()) throw fieldError('signerCredential', 'Credential or relationship is required.');
+  return { name, credential: given.credential.trim(), at: given.on === agencyToday(ctx) ? now().toISOString() : `${given.on}T20:00:00.000Z` };
 }
 /** Reads every value back out of a copy that was made. A difference is put on record, by box and never by value, and the copy is not given out. */
 export async function readBackProblem(ctx: Ctx, r: RecordRow, values: Values, bytes: Uint8Array): Promise<string | null> {
@@ -72,14 +73,14 @@ export async function afterAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' |
 
 const formId = z.uuid('Form is required.').describe('The plan form.');
 /** The plan's answer to a form that was sent. The closing of a case records it here too, so that staff enter it once. */
-export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; note?: string | null }): Promise<void> {
+export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; rejection_reason?: string | null; note?: string | null }): Promise<void> {
   const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged' && r.status !== 'sent') throw conflict('Record that the form was sent first.'); if (i.on < (agencyDay(ctx, r.sent_at) ?? i.on)) throw fieldError('on', 'The answer cannot be before the form was sent.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
   const received = r.acknowledged_at ? {} : { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id, ack_reference: i.reference || 'Came with the plan’s answer' };
-  await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
+  await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, rejection_reason: i.answer === 'rejected' ? i.rejection_reason || null : null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
 }
 defineAction({
-  name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.finalize'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
-  input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
+  name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.send'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
+  input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), rejection_reason: z.string().max(60).nullish().describe('For a rejection: the kind of reason, a value of the list plan_form_rejection.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
   run: async (ctx, i) => {
     await answerForm(ctx, i); return view(ctx, i.form_id);
   },
@@ -93,7 +94,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'approve_plan_form_other_way', title: 'Approve another way to send a form', effect: 'change', permission: ['notes.cosign'], description: 'A supervisor lets one form go to the plan another way than the approved one, such as fax while the portal is down, with the reason.',
+  name: 'approve_plan_form_other_way', title: 'Approve another way to send a form', effect: 'change', permission: ['plan_form.reroute'], description: 'A supervisor lets one form go to the plan another way than the approved one, such as fax while the portal is down, with the reason.',
   input: z.object({ form_id: formId, via: z.enum(['portal', 'secure_email', 'fax', 'mail', 'phone', 'in_person'], 'Way is required.').describe('The way it may go.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why.') }),
   run: async (ctx, i) => { const { record: r } = await load(ctx, i.form_id); if (r.status !== 'finalized') throw conflict('Only a final form that was not sent yet needs this.'); await save(ctx, i.form_id, { route_exception: { via: i.via, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() } }, `Another way approved: ${i.reason}`); return view(ctx, i.form_id); },
 });
@@ -111,6 +112,15 @@ defineAction({
     await updateRecord(ctx, record, String(record === 'referral' ? s.referral.id : s.member.id), { [field]: from instanceof Date ? from.toISOString().slice(0, 10) : from }, { reason: `${f.label}: decided on ${String(r.number)}. ${i.basis}` });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'plan_form.conflict', object: 'plan_form', recordId: i.form_id, recordLabel: String(r.number), summary: `${f.label}: ${i.keep === 'member' ? 'member’s record' : 'referral'} is correct. ${i.basis}`, changes: { replaced: { from: createHash('sha256').update(String(to)).digest('hex').slice(0, 12), to: record } }, ip: ctx.ip, userAgent: ctx.userAgent }); return view(ctx, i.form_id);
   },
+});
+
+defineAction({
+  name: 'answer_plan_form_suggestion', title: 'Use or dismiss a suggestion on a form', effect: 'change', permission: ['plan_form.edit'], description: 'Takes over what another record says, or what the assistant offers for a box, or sets it aside. A phone number goes into the member’s record under the person’s name and the form follows it.',
+  input: z.object({ form_id: formId, suggestion: z.string().min(1, 'Suggestion is required.').max(300).describe('The suggestion’s id from the form.'), use: z.boolean().describe('Whether it is taken over.') }), run: (ctx, i) => answerSuggestion(ctx, i.form_id, i.suggestion, i.use),
+});
+defineAction({
+  name: 'assign_plan_form_blanks', title: 'Assign what is missing on a form', effect: 'change', permission: ['plan_form.edit'], description: 'Makes one task for each group of people who can complete the missing boxes of a plan form: the care team, eligibility, intake or an administrator. Each task names its boxes and closes when they are complete.',
+  input: z.object({ form_id: formId, assignee_id: z.string().max(80).nullish().describe('Who gets the tasks. Without it, the care manager of the case, and an administrator for the agency’s own details.') }), run: (ctx, i) => assignBlanks(ctx, i.form_id, i.assignee_id ? Object.fromEntries(['care_team', 'eligibility', 'intake', 'administrator'].map((k) => [k, i.assignee_id])) : {}),
 });
 
 // ---------- A newer edition ----------

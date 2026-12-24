@@ -15,7 +15,7 @@ import { isFilled, sectionsOf } from './RecordDetails';
 
 export function RecordPrintPage() {
   const askAdmin = useAskAdmin();
-  const { object = '', id = '' } = useParams(); const { object: defOf, can } = useMeta(); const def = defOf(object); const may = can('data.export');
+  const { object = '', id = '' } = useParams(); const { object: defOf, can } = useMeta(); const def = defOf(object); const may = can(`${object}.print`);
   const { data, error, refetch } = useQuery({ queryKey: ['record', object, id, 'print'], enabled: may, queryFn: () => api<RecordRow>(`/api/o/${object}/${id}`) });
   useEffect(() => {
     if (!may) return undefined;

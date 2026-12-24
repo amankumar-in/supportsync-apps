@@ -39,7 +39,7 @@ function AccountView({ a }: { a: Account }) {
   const items = [
     ...(online && has(owes) ? [{ key: 'l', label: 'Payment link', onClick: () => setAsk('link') }, ...(cards.length ? [{ key: 'c', label: 'Charge card', onClick: () => setAsk('charge') }] : [])] : []),
     ...(a.can_take && has(credit) ? [{ key: 't', label: 'Transfer credit', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Refund credit', onClick: () => setAsk('refund') }] : []),
-    { key: 'p', label: 'Preview statement', onClick: () => setAsk('preview') }, { key: 's', label: 'Superbill', onClick: () => setAsk('superbill') }, ...(a.can_take && !a.member.statement_hold ? [{ key: 'h', label: 'Hold statements', onClick: () => setAsk('hold') }] : []),
+    { key: 'p', label: 'Preview statement', onClick: () => setAsk('preview') }, { key: 's', label: 'Superbill', onClick: () => setAsk('superbill') }, { key: 'e', label: 'Cost estimate', onClick: () => openPaper(`/member-accounts/${id}/estimate/pdf`) }, ...(a.can_take && !a.member.statement_hold ? [{ key: 'h', label: 'Hold statements', onClick: () => setAsk('hold') }] : []),
   ];
   return (
     <Page>

@@ -7,7 +7,8 @@ import { DatePicker as AntDate, TimePicker as AntTime, type DatePickerProps, typ
 import type { RangePickerProps } from 'antd/es/date-picker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
-import { DATE_FORMATS, DATETIME_FORMATS, TIME_FORMATS, typedDate } from '../lib/dates-input';
+import { DATE_FORMATS, DATETIME_FORMATS, dayShortcut, TIME_FORMATS, typedDate } from '../lib/dates-input';
+import { zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 
@@ -38,6 +39,8 @@ function usePhoneCalendar(first = false) {
   const button = <button type="button" className="ss-date-open" aria-label="Open calendar" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setShown(true); }}><Icon name="calendar" size={20} /></button>;
   return { phone, close: () => setShown(false), props: phone ? { open: shown, suffixIcon: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
 }
+/** The agency's clock, as the pickers hold a time: what the wall shows, without a zone. */
+const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format('YYYY-MM-DDTHH:mm')); return showTime ? at : at.startOf('day'); };
 const Told = ({ children }: { children: ReactNode }) => <span className="ss-date-told" role="alert"><Icon name="warning" />{children}</span>;
 
 type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void };
@@ -50,9 +53,10 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
     <AntDate
       {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
       onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
-      onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
+      onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats, wallNow(showTime)) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
         if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
         if (typed && allowed(typed) && !same(typed, value, unit)) { once.tell(typed); onChange?.(typed, typed.format(formats[0])); } onBlur?.(e, i); }}
+      onKeyDown={(e, stop) => { const typed = plain && e.key === 'Enter' && e.target instanceof HTMLInputElement ? dayShortcut(e.target.value, wallNow(showTime)) : null; if (typed && allowed(typed)) { stop(); e.preventDefault(); setWrong(null); onChange?.(typed, typed.format(formats[0])); } rest.onKeyDown?.(e, stop); }}
       onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next) setWrong(null); calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
     />
     {wrong && <Told>{wrong}</Told>}
@@ -64,7 +68,7 @@ function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, all
   const formats = ways(format, DATE_FORMATS); const box = useRef<HTMLElement | null>(null); const now = (value ?? [null, null]) as Pair; const once = useOnce<Pair>((a, b) => same(a[0], b[0], 'day') && same(a[1], b[1], 'day'));
   const left = (e: FocusEvent<HTMLElement>) => {
     const root = e.target.closest<HTMLElement>('.ant-picker'); box.current = root; if (!root || root.contains(e.relatedTarget as Node | null)) return; // Still between the two ends.
-    const texts = [...root.querySelectorAll('input')]; let pair = [0, 1].map((n) => typedDate(texts[n] ?? null, formats)) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
+    const texts = [...root.querySelectorAll('input')]; let pair = [0, 1].map((n) => typedDate(texts[n] ?? null, formats, wallNow())) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
     if (pair.some((d, n) => (!d && (!empty[n] || Boolean(texts[n]?.value.trim()))) || (d && disabledDate?.(d, { type: 'date' }))) || !pair.some(Boolean)) return;
     if (pair[0] && pair[1] && pair[0].isAfter(pair[1], 'day')) pair = [pair[1], pair[0]];
     if (same(pair[0], now[0], 'day') && same(pair[1], now[1], 'day')) return;

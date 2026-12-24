@@ -1,7 +1,9 @@
 // Referrals out: what was sent, by which confirmed route and on what basis; where the referral stands; its outcome and follow-ups.
 // Two paths. A referral that a health plan tracks takes the state's five statuses, after the plan's decision where one is needed. Any other takes the agency's own list, from draft to closed
 // (EXCH-158). `closed_on` says for both that nothing is open any more. Precedents: findhelp and Unite Us (status history, one next step), Salesforce Health Cloud (referral with its route and owner).
+import { assertMaySend, sendKey } from '../workforce/trainee-grants.js';
 import { z } from 'zod';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { defineAction } from '../../platform/actions.js';
 import { keepRefusal, needPart2Notice } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
@@ -83,6 +85,7 @@ async function readyToSend(ctx: Ctx, r: Row, how: Sending): Promise<{ patch: Row
 }
 /** What follows from sending: the disclosure in the log, the first status, the follow-up task. */
 async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending, link: 'agreement' | 'consent' | null): Promise<RecordRow> {
+  await closeTask(ctx, sendKey('referral_out', String(referral.id)));
   const categories = how.shared_categories ?? []; const patch: Row = { shared_kinds: categories, ...(await caseManagementTeam(ctx, referral)) }; const on = toDay(referral.sent_on) ?? todayOf(ctx);
   if (categories.length && ctx.can('disclosure.create')) {
     const logged = await logDisclosure(ctx, { memberId: String(referral.member_id), episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id, part2Notice: how.part2_notice === true, place: 'Outgoing referral' });
@@ -120,6 +123,7 @@ export async function createReferralOut(ctx: Ctx, input: Row & Sending) {
   const { shared_categories, part2_notice, screening_response_id, ...fields } = input; const how = { shared_categories, part2_notice };
   const screened = async (r: RecordRow) => (typeof screening_response_id === 'string' ? (await import('./forms.js')).attachToReferral(ctx, screening_response_id, r.id) : r);
   if (fields.sent_on === null) return { referral: await screened(await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] })), sharingCheck: [] };
+  if (isTrainee(ctx)) throw badRequest('Save this referral as a draft. Your supervisor sends it.');
   await handoverReady(ctx, fields); await caseManagementTeam(ctx, fields); const { patch, decisions, link } = await readyToSend(ctx, fields, how);
   return { referral: await screened(await afterSending(ctx, await createRecord(ctx, 'referral_out', sys({ ...fields, sent_on: fields.sent_on ?? todayOf(ctx), sent_by: ctx.user.id, ...patch })), how, link)), sharingCheck: decisions };
 }
@@ -134,7 +138,7 @@ defineAction({
 });
 /** Sends a draft: the same checks, the same traces. */
 export async function sendDraft(ctx: Ctx, id: string, input: Row & Sending) {
-  assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.');
+  assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.'); await assertMaySend(ctx, 'referral_out', id);
   const { shared_categories, part2_notice, ...fields } = input; const how = { shared_categories, part2_notice }; const next = { ...draft, ...fields, sent_on: fields.sent_on ?? todayOf(ctx) } as Row;
   await handoverReady(ctx, next, id); const { patch, decisions, link } = await readyToSend(ctx, next, how); Object.assign(patch, await caseManagementTeam(ctx, next)); const follow = next.follow_up_date ?? addDays(String(next.sent_on), settingsOf(ctx).referralFollowUpDays);
   return { referral: await afterSending(ctx, await updateRecord(ctx, 'referral_out', id, sys({ ...fields, ...patch, sent_on: next.sent_on, sent_by: ctx.user.id, follow_up_date: follow })), how, link), sharingCheck: decisions };
@@ -324,7 +328,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
       if (contact) suggestion = { status: 'outreach_initiated', why: 'A contact with the member after the referral is in the contact log.' };
     }
     if (!history.some((h) => ['accepted', 'declined'].includes(h.status))) unknown.push('Whether the receiving organization accepted the referral');
-    if (!r.first_service_on) unknown.push('Whether the member received the service');
+    if (!r.first_service_on) unknown.push('Service received');
     if (!r.follow_up_date) unknown.push('The date of the next follow-up');
   }
   return { planDuties: duties, planLines: lines, planCalendar: { confirmed: cal.confirmed, source: cal.source }, closureNotice: tracked ? { how: payer?.how ?? null, confirmed: Boolean(payer?.source?.trim()) } : null, suggestion, unknown };

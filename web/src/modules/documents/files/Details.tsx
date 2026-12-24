@@ -1,5 +1,6 @@
 // A file's details panel, as in Drive: what it is, where it belongs, every version, who opened or changed it, the
 // records it is attached to, and its signature requests and sends.
+import { ProofLink } from '../../planforms/ProofFields';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Tabs, Timeline, TreeSelect, Typography, Upload } from 'antd';
@@ -225,7 +226,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
           <h3 className="dx-sub">Signature requests and sends</h3>
           <ul className="dx-links">
             {q.data.requests.map((r) => <li key={r.id}><span><small>Signature request</small> <Link to={`/documents/signing/${r.id}`}>{r.number} {r.title}</Link></span><Status tone="info">{option('signature_status', r.status)?.label ?? r.status}</Status></li>)}
-            {q.data.sends.map((s) => <li key={s.id}><span><small>Sent</small> {s.destination} · {formatDateTime(s.sent_at)} · version {s.document_version}</span><Status tone="info">{option('send_status', s.status)?.label ?? s.status}</Status></li>)}
+            {q.data.sends.map((s) => <li key={s.id}><span><small>Sent</small> {s.destination} · {formatDateTime(s.sent_at)} · version {s.document_version}{s.ack_reference ? ` · ${s.ack_reference}` : ''}{s.proof_document_id && <ProofLink id={s.proof_document_id} label="Receipt" />}</span><Status tone="info">{option('send_status', s.status)?.label ?? s.status}</Status></li>)}
           </ul>
         </>
       )}

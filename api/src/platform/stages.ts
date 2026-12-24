@@ -33,11 +33,13 @@ export async function refreshResults(agencyId: string, key: string, options: Pic
 /** A stage without processes of its own belongs to all of them: pipelines for opportunities, types for leads. */
 export const inProcess = (o: PicklistOption, process: unknown) => !o.pipelines?.length || !process || o.pipelines.includes(String(process));
 
+const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0] ?? '');
+
 export interface StageMove {
   stages: PicklistOption[]; from: string | null; to: string;
   /** The pipeline or type, and whether it only moves forward. */
   process?: string | null; forwardOnly?: boolean;
-  role: string; roleNames?: Record<string, string>;
+  roles: string[]; roleNames?: Record<string, string>;
   value: (field: string) => unknown; label: (field: string) => string | undefined;
 }
 
@@ -50,7 +52,8 @@ export function stageProblem(m: StageMove): { message: string; fields: Array<{ p
     const order = m.stages.filter((s) => inProcess(s, m.process)); const at = (v: string) => order.findIndex((s) => s.value === v);
     if (from.closed || at(to.value) < at(from.value)) return { message: `This pipeline only moves forward, from ${from.label} to a later stage.`, fields: [] };
   }
-  if (to.roles?.length && !to.roles.includes(m.role)) return { message: `Only ${to.roles.map((r) => m.roleNames?.[r] ?? r).join(' or ')} can move a record to ${to.label}.`, fields: [] };
+  if (from?.moves_to?.length && !from.moves_to.includes(to.value)) return { message: `From ${from.label}, a record moves only to ${listOf(from.moves_to.map((v) => m.stages.find((s) => s.value === v)?.label ?? v))}.`, fields: [] };
+  if (to.roles?.length && !to.roles.some((r) => m.roles.includes(r))) return { message: `Only ${to.roles.map((r) => m.roleNames?.[r] ?? r).join(' or ')} can move a record to ${to.label}.`, fields: [] };
   const missing = (to.required ?? []).filter((k) => m.label(k) && blank(m.value(k)));
   if (!missing.length) return null;
   const names = missing.map((k) => m.label(k)!);
@@ -70,7 +73,7 @@ export async function checkStageMove(ctx: Ctx, object: { base: { key: string; st
   const forwardOnly = Boolean(existing && samePipeline && processList && (await options(processList)).find((o) => o.value === process)?.forward_only);
   const needsRoles = stages.find((s) => s.value === to)?.roles?.length;
   const roleNames = needsRoles ? Object.fromEntries((await (await import('../db/client.js')).query<{ key: string; name: string }>(`select key, name from role where agency_id = $1`, [ctx.agency.id])).map((r) => [r.key, r.name])) : undefined;
-  const problem = stageProblem({ stages, from: (existing?.[stageField] as string | null) ?? null, to: String(to), process, forwardOnly, role: ctx.role.key, roleNames, value, label: (k) => object.fields.find((f) => f.key === k)?.label });
+  const problem = stageProblem({ stages, from: (existing?.[stageField] as string | null) ?? null, to: String(to), process, forwardOnly, roles: ctx.role.held?.length ? ctx.role.held.map((r) => r.key) : [ctx.role.key], roleNames, value, label: (k) => object.fields.find((f) => f.key === k)?.label });
   if (!problem) return;
   if (!problem.fields.length) throw badRequest(problem.message);
   const error = new HttpError(400, 'invalid_input', problem.message); (error as HttpError & { fields?: unknown }).fields = problem.fields; throw error;

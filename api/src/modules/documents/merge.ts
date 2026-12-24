@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { htmlWords } from '../../lib/safe-html.js';
 import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
@@ -12,18 +13,22 @@ import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { resolveCoverage } from '../billing/lines.js';
 import { todayIn } from './files.js';
 import { addressLine, contactOf } from '../setup/brand.js';
+import { labelsIn, languageKey } from '../setup/translations.js';
 
 type Lists = Map<string, Map<string, string>>;
+/** The words of a letter's language, beside the English ones that its conditions compare with. */
+type Said = Map<string, { text: string; source: string }>; const saidIn = new WeakMap<Lists, Said>();
 
-async function picklistLabels(ctx: Ctx): Promise<Lists> {
+async function picklistLabels(ctx: Ctx, language?: string | null): Promise<Lists> {
   const lists = await agencyPicklists(ctx.agency.id);
-  return new Map(lists.map((list) => [list.key, new Map(list.options.map((o) => [o.value, o.label]))]));
+  const made: Lists = new Map(lists.map((list) => [list.key, new Map(list.options.map((o) => [o.value, o.label]))])); if (language) saidIn.set(made, await labelsIn(ctx.agency.id, await languageKey(ctx.agency.id, language))); return made;
 }
 
 /** A record as a template sees it: names instead of IDs, labels instead of codes (the code stays available as <field>_code). */
 function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Record<string, unknown> {
   const out: Record<string, unknown> = { id: record.id };
   const labels = (record._labels ?? {}) as Record<string, string>;
+  const said = saidIn.get(lists); const say = (list: string | undefined, value: string, label: string) => { const t = said?.get(`${list ?? ''}:${value}`); return t && t.source === label ? t.text : label; };
   for (const field of object.fields) {
     const value = record[field.key] ?? (record.custom as Record<string, unknown> | undefined)?.[field.key] ?? null;
     if (field.type === 'json') continue;
@@ -33,12 +38,13 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
       out[field.key] = value;
     } else if (field.type === 'picklist') {
       out[field.key] = value === null ? '' : lists.get(field.picklist ?? '')?.get(String(value)) ?? String(value);
-      out[`${field.key}_code`] = value ?? '';
+      out[`${field.key}_code`] = value ?? ''; if (said?.size && value !== null) out[`${field.key}__said`] = say(field.picklist, String(value), String(out[field.key]));
     } else if (field.type === 'multipicklist') {
       const values = Array.isArray(value) ? value.map(String) : [];
       out[field.key] = values.map((v) => lists.get(field.picklist ?? '')?.get(v) ?? v);
-      out[`${field.key}_codes`] = values;
-    } else out[field.key] = value instanceof Date ? value.toISOString() : value;
+      out[`${field.key}_codes`] = values; if (said?.size) out[`${field.key}__said`] = values.map((v) => say(field.picklist, v, lists.get(field.picklist ?? '')?.get(v) ?? v));
+    } else if (field.type === 'richtext' && field.custom && typeof value === 'string') out[field.key] = htmlWords(value);
+    else out[field.key] = value instanceof Date ? value.toISOString() : value;
   }
   out.name = out.name ?? record._name ?? '';
   out.display_name = record._name ?? '';
@@ -90,7 +96,7 @@ async function chartFor(ctx: Ctx, memberId: string, lists: Lists): Promise<{ par
 const LIST_KEY: Record<string, string> = { problems: 'problem_list', medications: 'medication_list', allergies: 'allergy_list', goals: 'goal_list', results: 'result_list' };
 
 /** `date` is the day the document is dated, when that is not today (a form finished after it was drafted). */
-export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string }
+export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string; /** The language the text is written in, as its template names it. */ language?: string | null }
 
 const ADDRESS_KEYS = ['street', 'unit', 'city', 'state', 'zip', 'location_notes'];
 /** A referral keeps its own copy of the person's contact details, and a visit's location may be their home. */
@@ -144,7 +150,7 @@ async function withholdProgram(ctx: Ctx, data: Record<string, unknown>, object: 
 const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
 
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
-  const lists = await picklistLabels(ctx);
+  const lists = await picklistLabels(ctx, subject.language);
   const today = subject.date ?? todayIn(ctx.agency.timezone);
   const address = ctx.agency.address ?? {};
   // The system has no membership: a document it starts for a member carries no staff phone number.

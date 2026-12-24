@@ -5,12 +5,31 @@
 // THIS FILE HAS NO SERVER IMPORTS ON PURPOSE. The web app evaluates forms live with the same
 // code: copy this file to web/ unchanged. Keep it free of Node, database and platform imports.
 
-/** Counted words, kept here so that this file has no imports. */
-const count = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
-
-export type Lang = 'en' | 'es';
+/** The languages a form can be written in: English and the languages in which Medi-Cal materials are asked for in California. `own` is the name its readers know. */
+export const languages = [
+  { code: 'en', name: 'English', own: 'English' }, { code: 'es', name: 'Spanish', own: 'Español' }, { code: 'ar', name: 'Arabic', own: 'العربية', rtl: true }, { code: 'hy', name: 'Armenian', own: 'Հայերեն' },
+  { code: 'km', name: 'Cambodian', own: 'ខ្មែរ' }, { code: 'zhhans', name: 'Chinese (simplified)', own: '简体中文', tag: 'zh-Hans' }, { code: 'zhhant', name: 'Chinese (traditional)', own: '繁體中文', tag: 'zh-Hant' }, { code: 'fa', name: 'Farsi', own: 'فارسی', rtl: true },
+  { code: 'hi', name: 'Hindi', own: 'हिन्दी' }, { code: 'hmn', name: 'Hmong', own: 'Hmoob' }, { code: 'ja', name: 'Japanese', own: '日本語' }, { code: 'ko', name: 'Korean', own: '한국어' }, { code: 'lo', name: 'Lao', own: 'ລາວ' }, { code: 'ium', name: 'Mien', own: 'Mienh' },
+  { code: 'pa', name: 'Punjabi', own: 'ਪੰਜਾਬੀ' }, { code: 'ru', name: 'Russian', own: 'Русский' }, { code: 'tl', name: 'Tagalog', own: 'Tagalog' }, { code: 'th', name: 'Thai', own: 'ไทย' }, { code: 'uk', name: 'Ukrainian', own: 'Українська' }, { code: 'vi', name: 'Vietnamese', own: 'Tiếng Việt' },
+] as const satisfies ReadonlyArray<{ code: string; name: string; own: string; tag?: string; rtl?: boolean }>;
+export type Lang = (typeof languages)[number]['code'];
+interface Language { code: Lang; name: string; own: string; tag?: string; rtl?: boolean }
+const byCode = new Map<string, Language>(languages.map((l) => [l.code, l]));
+/** What is stored as a language, as one a form can be in. Anything else is read as English. */
+export const asLang = (value: unknown): Lang => (byCode.has(String(value)) ? (String(value) as Lang) : 'en');
+export const languageName = (lang: string) => byCode.get(lang)?.name ?? 'English';
+export const languageOwnName = (lang: string) => byCode.get(lang)?.own ?? 'English';
+/** The code a browser and a screen reader know. */
+export const languageTag = (lang: string) => byCode.get(lang)?.tag ?? asLang(lang);
+export const directionOf = (lang: string): 'rtl' | 'ltr' => (byCode.get(lang)?.rtl ? 'rtl' : 'ltr');
+/** The language of a form for a member who reads this one: a code, or a name such as "Chinese (Traditional)" or "Persian". */
+export function langFor(value: unknown): Lang {
+  const v = String(value ?? '').trim().toLowerCase(); if (!v) return 'en'; if (byCode.has(v)) return v as Lang;
+  const other: Array<[RegExp, Lang]> = [[/spanish|español/, 'es'], [/simplified|mandarin|zh-?hans|zh-?cn/, 'zhhans'], [/chinese|cantonese|zh/, 'zhhant'], [/farsi|persian|dari/, 'fa'], [/cambodian|khmer/, 'km'], [/tagalog|filipino/, 'tl'], [/panjabi|punjabi/, 'pa']];
+  return other.find(([re]) => re.test(v))?.[1] ?? languages.find((l) => v.startsWith(l.name.toLowerCase()))?.code ?? 'en';
+}
 /** Text shown to people. A plain string is English; an object carries language variants. */
-export type LText = string | { en: string; es?: string };
+export type LText = string | ({ en: string } & { [K in Exclude<Lang, 'en'>]?: string });
 
 export const tr = (text: LText | undefined | null, lang: Lang = 'en'): string =>
   text == null ? '' : typeof text === 'string' ? text : (text[lang] ?? text.en);
@@ -19,7 +38,7 @@ export const fieldTypes = [
   'short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no',
   'scale', 'matrix', 'table', 'signature', 'file', 'calculated', 'score', 'heading', 'instructions', 'lookup',
   'address', 'phone', 'email',
-  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'pdf', 'barcode',
+  'rich_text', 'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'pdf', 'video', 'barcode',
 ] as const;
 export type FormFieldType = (typeof fieldTypes)[number];
 
@@ -85,6 +104,8 @@ export interface FormField {
   showAge?: boolean;
   /** pdf: a PDF kept in Documents, shown inside the form. */
   document?: { id: string; name: string };
+  /** video: a video kept in Documents, with its captions, or one that plays on an outside page the agency chose. */
+  video?: { id: string; name: string; captions?: { id: string; name: string } };
   lookup?: { object: string; filters?: Array<{ field: string; op: string; value: unknown }> };
   validation?: FieldValidation;
   /** Display hint for the page: number of columns this field spans, or "matrix" to render a run of same-option questions as a grid. */
@@ -177,6 +198,8 @@ export interface FormDefinition {
   description?: LText;
   instructions?: LText;
   languages: Lang[];
+  /** The words of buttons and messages in a language the product does not speak itself, written by the translator of the form. */
+  words?: { [K in Lang]?: Record<string, string> };
   pages: FormPage[];
   scoring?: ScoreDef[];
   alerts?: AlertRule[];
@@ -225,7 +248,7 @@ export function allFields(def: FormDefinition): FormField[] {
 export function fieldMap(def: FormDefinition): Map<string, FormField> {
   return new Map(allFields(def).map((f) => [f.key, f]));
 }
-const inputTypes = new Set<FormFieldType>(['short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'table', 'signature', 'file', 'lookup', 'address', 'phone', 'email', 'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'terms', 'body_map', 'barcode']);
+const inputTypes = new Set<FormFieldType>(['short_text', 'long_text', 'rich_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'table', 'signature', 'file', 'lookup', 'address', 'phone', 'email', 'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'terms', 'body_map', 'barcode']);
 /** Signed after the form is sent in, never typed into it. */
 export const isSignature = (field: FormField) => field.type === 'signature' || field.type === 'initials';
 export const otherKey = (key: string) => `${key}__other`;
@@ -671,127 +694,223 @@ export function applyMask(mask: string, typed: string): string {
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, label: string): string | null {
+function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, label: string, w: Say): string | null {
   const v = field.validation ?? {};
   const optionValues = (field.options ?? []).map((o) => String(o.value));
   switch (field.type) {
     case 'short_text': case 'long_text': {
-      if (typeof value !== 'string') return `${label}: enter text.`;
-      if (v.minLength && value.trim().length < v.minLength) return `${label}: enter at least ${count(v.minLength, 'character')}.`;
+      if (typeof value !== 'string') return `${label}: ${w('v_text')}`;
+      if (v.minLength && value.trim().length < v.minLength) return `${label}: ${w('v_min_chars', v.minLength)}`;
       const maxLength = v.maxLength ?? (field.type === 'short_text' ? 500 : 50_000);
-      if (value.length > maxLength) return `${label}: use ${count(maxLength, 'character')} or fewer.`;
-      if (v.mask && !maskFits(v.mask, value)) return `${label}: enter it as ${maskWords(v.mask)}.`;
+      if (value.length > maxLength) return `${label}: ${w('v_max_chars', maxLength)}`;
+      if (v.mask && !maskFits(v.mask, value)) return `${label}: ${w('v_mask', maskWords(v.mask))}`;
       if (v.pattern) {
         let re: RegExp | null = null;
         try { re = new RegExp(v.pattern); } catch { re = null; }
-        if (re && !re.test(value)) return `${label}: ${tr(v.patternMessage, lang) || 'the format is not right.'}`;
+        if (re && !re.test(value)) return `${label}: ${tr(v.patternMessage, lang) || w('v_format')}`;
       }
       return null;
     }
+    case 'rich_text': return richWords(value).trim() ? (richWords(value).length > (v.maxLength ?? 50_000) ? `${label}: ${w('v_max_chars', v.maxLength ?? 50_000)}` : null) : `${label}: ${w('v_text')}`;
     case 'number': case 'scale': case 'currency': case 'rating': case 'slider': {
       const n = toNum(value);
-      if (n === null) return `${label}: enter a number.`;
+      if (n === null) return `${label}: ${w('v_number')}`;
       const min = v.min ?? field.scale?.min; const max = v.max ?? field.scale?.max;
-      if ((v.integer || field.type === 'scale' || field.type === 'rating') && !Number.isInteger(n) && !field.scale?.step) return `${label}: enter a whole number.`;
-      if (field.type === 'currency' && Math.round(n * 100) / 100 !== n) return `${label}: use dollars and cents.`;
-      if (min !== undefined && n < min) return `${label}: enter ${min} or more.`;
-      if (max !== undefined && n > max) return `${label}: enter ${max} or less.`;
-      if (v.decimals !== undefined && Math.round(n * 10 ** v.decimals) / 10 ** v.decimals !== n) return `${label}: use up to ${v.decimals} decimal places.`;
+      if ((v.integer || field.type === 'scale' || field.type === 'rating') && !Number.isInteger(n) && !field.scale?.step) return `${label}: ${w('v_whole')}`;
+      if (field.type === 'currency' && Math.round(n * 100) / 100 !== n) return `${label}: ${w('v_cents')}`;
+      if (min !== undefined && n < min) return `${label}: ${w('v_min', min)}`;
+      if (max !== undefined && n > max) return `${label}: ${w('v_max', max)}`;
+      if (v.decimals !== undefined && Math.round(n * 10 ** v.decimals) / 10 ** v.decimals !== n) return `${label}: ${w('v_decimals', v.decimals)}`;
       return null;
     }
     case 'date': {
-      if (parseDay(value) === null) return `${label}: enter a date.`;
+      if (parseDay(value) === null) return `${label}: ${w('v_date')}`;
       const day = (value as string).slice(0, 10);
-      if (v.notFuture && scope.today && day > scope.today) return `${label}: the date cannot be in the future.`;
-      if (v.notPast && scope.today && day < scope.today) return `${label}: the date cannot be in the past.`;
-      if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${dayWords(v.minDate)}.`;
-      if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${dayWords(v.maxDate)}.`;
-      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${dayWords(shiftDay(scope.today, v.minDaysFromToday))}.`;
-      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${dayWords(shiftDay(scope.today, v.maxDaysFromToday))}.`;
+      if (v.notFuture && scope.today && day > scope.today) return `${label}: ${w('v_future')}`;
+      if (v.notPast && scope.today && day < scope.today) return `${label}: ${w('v_past')}`;
+      if (v.minDate && day < v.minDate) return `${label}: ${w('v_after', dayWords(v.minDate, lang))}`;
+      if (v.maxDate && day > v.maxDate) return `${label}: ${w('v_before', dayWords(v.maxDate, lang))}`;
+      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: ${w('v_after', dayWords(shiftDay(scope.today, v.minDaysFromToday), lang))}`;
+      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: ${w('v_before', dayWords(shiftDay(scope.today, v.maxDaysFromToday), lang))}`;
       if (v.notBeforeField) {
         const other = lookupValue(v.notBeforeField, scope);
-        if (typeof other === 'string' && parseDay(other) !== null && day < other.slice(0, 10)) return `${label}: the date is earlier than allowed.`;
+        if (typeof other === 'string' && parseDay(other) !== null && day < other.slice(0, 10)) return `${label}: ${w('v_early')}`;
       }
       return null;
     }
-    case 'time': return typeof value === 'string' && timePattern.test(value.slice(0, 5)) ? null : `${label}: enter a time.`;
-    case 'yes_no': return ['yes', 'no'].includes(String(normalizeYesNo(value))) ? null : `${label}: choose Yes or No.`;
-    case 'single_choice': case 'dropdown': return optionValues.includes(String(value)) ? null : `${label}: choose one of the listed answers.`;
+    case 'time': return typeof value === 'string' && timePattern.test(value.slice(0, 5)) ? null : `${label}: ${w('v_time')}`;
+    case 'yes_no': return ['yes', 'no'].includes(String(normalizeYesNo(value))) ? null : `${label}: ${w('v_yes_no')}`;
+    case 'single_choice': case 'dropdown': return optionValues.includes(String(value)) ? null : `${label}: ${w('v_listed')}`;
     case 'multi_choice': {
-      if (!Array.isArray(value)) return `${label}: choose from the listed answers.`;
-      if (value.some((x) => !optionValues.includes(String(x)))) return `${label}: choose from the listed answers.`;
+      if (!Array.isArray(value)) return `${label}: ${w('v_from_list')}`;
+      if (value.some((x) => !optionValues.includes(String(x)))) return `${label}: ${w('v_from_list')}`;
       const exclusive = (field.options ?? []).filter((o) => o.exclusive).map((o) => String(o.value));
-      if (value.length > 1 && value.some((x) => exclusive.includes(String(x)))) return `${label}: "${tr(field.options!.find((o) => o.exclusive)!.label, lang)}" cannot be combined with other answers.`;
-      if (v.minSelected && value.length < v.minSelected) return `${label}: choose at least ${v.minSelected}.`;
-      if (v.maxSelected && value.length > v.maxSelected) return `${label}: choose up to ${v.maxSelected}.`;
+      if (value.length > 1 && value.some((x) => exclusive.includes(String(x)))) return `${label}: ${w('v_alone', tr(field.options!.find((o) => o.exclusive)!.label, lang))}`;
+      if (v.minSelected && value.length < v.minSelected) return `${label}: ${w('v_min_choices', v.minSelected)}`;
+      if (v.maxSelected && value.length > v.maxSelected) return `${label}: ${w('v_max_choices', v.maxSelected)}`;
       return null;
     }
     case 'matrix': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${label}: answer each line.`;
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${label}: ${w('v_each_line')}`;
       for (const [row, answer] of Object.entries(value as Record<string, unknown>)) {
-        if (!(field.rows ?? []).some((r) => r.key === row)) return `${label}: unknown line "${row}".`;
-        if (!isEmpty(answer) && !optionValues.includes(String(answer))) return `${label}: choose one of the listed answers on each line.`;
+        if (!(field.rows ?? []).some((r) => r.key === row)) return `${label}: ${w('v_line', row)}`;
+        if (!isEmpty(answer) && !optionValues.includes(String(answer))) return `${label}: ${w('v_line_listed')}`;
       }
       return null;
     }
-    case 'email': return typeof value === 'string' && emailPattern.test(value.trim()) ? null : `${label}: enter a valid email address.`;
+    case 'email': return typeof value === 'string' && emailPattern.test(value.trim()) ? null : `${label}: ${w('v_email')}`;
     case 'phone': {
       const digits = String(value).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-      return /^[2-9]\d{9}$/.test(digits) ? null : `${label}: enter a 10-digit US phone number.`;
+      return /^[2-9]\d{9}$/.test(digits) ? null : `${label}: ${w('v_phone')}`;
     }
     case 'address': {
-      if (typeof value !== 'object' || value === null) return `${label}: enter an address.`;
+      if (typeof value !== 'object' || value === null) return `${label}: ${w('v_address')}`;
       const a = value as Record<string, unknown>;
-      if (!isEmpty(a.zip) && !/^\d{5}(-\d{4})?$/.test(String(a.zip))) return `${label}: enter a 5-digit or 9-digit ZIP code.`;
-      if (!isEmpty(a.state) && !/^[A-Za-z]{2}$/.test(String(a.state))) return `${label}: enter a 2-letter state.`;
+      if (!isEmpty(a.zip) && !/^\d{5}(-\d{4})?$/.test(String(a.zip))) return `${label}: ${w('v_zip')}`;
+      if (!isEmpty(a.state) && !/^[A-Za-z]{2}$/.test(String(a.state))) return `${label}: ${w('v_state')}`;
       return null;
     }
     case 'signature': {
       const s = value as Record<string, unknown> | null;
-      if (typeof s !== 'object' || s === null || isEmpty(s.name)) return `${label}: type the signer’s full name.`;
+      if (typeof s !== 'object' || s === null || isEmpty(s.name)) return `${label}: ${w('v_signer')}`;
       return null;
     }
-    case 'url': return typeof value === 'string' && /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(value.trim()) ? null : `${label}: enter a web address.`;
-    case 'barcode': return typeof value === 'string' && value.length <= 500 ? null : `${label}: enter the code.`;
+    case 'url': return typeof value === 'string' && /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(value.trim()) ? null : `${label}: ${w('v_url')}`;
+    case 'barcode': return typeof value === 'string' && value.length <= 500 ? null : `${label}: ${w('v_code')}`;
     case 'person_name': {
       const p = value as Record<string, unknown>;
-      return typeof p === 'object' && !isEmpty(p.first) && !isEmpty(p.last) ? null : `${label}: enter a first and last name.`;
+      return typeof p === 'object' && !isEmpty(p.first) && !isEmpty(p.last) ? null : `${label}: ${w('v_name')}`;
     }
-    case 'datetime': return typeof value === 'string' && parseDay(value) !== null && timePattern.test(value.slice(11, 16)) ? null : `${label}: enter a date and time.`;
+    case 'datetime': return typeof value === 'string' && parseDay(value) !== null && timePattern.test(value.slice(11, 16)) ? null : `${label}: ${w('v_datetime')}`;
     case 'date_range': {
       const r = value as { from?: unknown; to?: unknown };
-      if (parseDay(r?.from) === null || parseDay(r?.to) === null) return `${label}: enter both dates.`;
-      return String(r.to) < String(r.from) ? `${label}: the end date is before the start date.` : null;
+      if (parseDay(r?.from) === null || parseDay(r?.to) === null) return `${label}: ${w('v_both_dates')}`;
+      return String(r.to) < String(r.from) ? `${label}: ${w('v_end_before')}` : null;
     }
     case 'ranking': {
-      if (!Array.isArray(value)) return `${label}: put the answers in order.`;
-      return value.some((x) => !optionValues.includes(String(x))) || new Set(value.map(String)).size !== value.length ? `${label}: rank each answer once.` : null;
+      if (!Array.isArray(value)) return `${label}: ${w('v_order')}`;
+      return value.some((x) => !optionValues.includes(String(x))) || new Set(value.map(String)).size !== value.length ? `${label}: ${w('v_rank_once')}` : null;
     }
     case 'grid': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${label}: answer each line.`;
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${label}: ${w('v_each_line')}`;
       const cell = field.grid?.cell ?? 'single'; const known = (x: unknown) => isEmpty(x) || optionValues.includes(String(x));
       for (const [row, answer] of Object.entries(value as Record<string, unknown>)) {
-        if (!(field.rows ?? []).some((r) => r.key === row)) return `${label}: unknown line "${row}".`;
-        if (cell === 'single' && !known(answer)) return `${label}: choose one of the listed answers on each line.`;
-        if (cell === 'checkbox' && !(Array.isArray(answer) && answer.every(known))) return `${label}: choose from the listed answers.`;
-        if (cell === 'dropdown' && !Object.values(answer as object).every(known)) return `${label}: choose from the listed answers.`;
+        if (!(field.rows ?? []).some((r) => r.key === row)) return `${label}: ${w('v_line', row)}`;
+        if (cell === 'single' && !known(answer)) return `${label}: ${w('v_line_listed')}`;
+        if (cell === 'checkbox' && !(Array.isArray(answer) && answer.every(known))) return `${label}: ${w('v_from_list')}`;
+        if (cell === 'dropdown' && !Object.values(answer as object).every(known)) return `${label}: ${w('v_from_list')}`;
       }
       return null;
     }
-    case 'terms': return value === 'accepted' ? null : `${label}: accept the terms.`;
-    case 'body_map': return Array.isArray(value) && value.length <= 40 && value.every((m) => typeof (m as BodyMark).x === 'number' && typeof (m as BodyMark).y === 'number') ? null : `${label}: mark a place on the picture.`;
+    case 'terms': return value === 'accepted' ? null : `${label}: ${w('v_terms')}`;
+    case 'body_map': return Array.isArray(value) && value.length <= 40 && value.every((m) => typeof (m as BodyMark).x === 'number' && typeof (m as BodyMark).y === 'number') ? null : `${label}: ${w('v_mark')}`;
     case 'file': {
-      if (!Array.isArray(value)) return `${label}: attach a file.`;
-      if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${count(v.maxFiles, 'file')}.`;
+      if (!Array.isArray(value)) return `${label}: ${w('v_file')}`;
+      if (v.maxFiles && value.length > v.maxFiles) return `${label}: ${w('v_max_files', v.maxFiles)}`;
       return null;
     }
     case 'lookup': {
       const id = typeof value === 'object' && value !== null ? (value as Record<string, unknown>).id : value;
-      return typeof id === 'string' && id.length > 0 ? null : `${label}: choose a record.`;
+      return typeof id === 'string' && id.length > 0 ? null : `${label}: ${w('v_record')}`;
     }
     default: return null;
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The words of buttons and messages
+// ---------------------------------------------------------------------------------------------
+
+/** Every word a form says by itself, in English and Spanish. `{n}` is a number, a day or a quoted answer. A word used by some questions only names their types:
+ *  a translator into another language is asked for the ones the form uses. A key that ends in 1 is said when the number is one. */
+export const FORM_WORDS: Record<string, { en: string; es: string; for?: readonly FormFieldType[] }> = {
+  next: { en: 'Next', es: 'Siguiente' }, back: { en: 'Back', es: 'Atrás' }, edit: { en: 'Change', es: 'Cambiar' }, review: { en: 'Check my answers', es: 'Revisar mis respuestas' }, checkTitle: { en: 'Check your answers', es: 'Revise sus respuestas' }, send: { en: 'Send my answers', es: 'Enviar mis respuestas' },
+  saved: { en: 'Saved', es: 'Guardado' }, saving: { en: 'Saving…', es: 'Guardando…' }, offline: { en: 'No connection. Your answers are kept on this device and sent when it’s back.', es: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.' },
+  fix: { en: 'Fix these before sending', es: 'Corrija esto antes de enviar' }, expires: { en: 'You can come back to this link until', es: 'Puede volver a este enlace hasta el' }, step: { en: 'of', es: 'de' },
+  carried: { en: 'Is this still right?', es: '¿Sigue siendo correcto?' }, confirmed: { en: 'Confirmed', es: 'Confirmado' },
+  done: { en: 'Thank you', es: 'Gracias' }, doneSub: { en: 'Your answers were sent. Your care team will go over them with you.', es: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.' }, print: { en: 'Print or save a copy', es: 'Imprimir o guardar una copia' },
+  sign: { en: 'Sign now', es: 'Firmar ahora', for: ['signature', 'initials'] }, signLater: { en: 'You sign after you send the form', es: 'Usted firma después de enviar el formulario', for: ['signature', 'initials'] }, signStaff: { en: 'Signed when staff sign the form', es: 'Se firma cuando el personal firma el formulario', for: ['signature', 'initials'] }, signRecord: { en: 'Collected by e-signature', es: 'Se firma con firma electrónica', for: ['signature', 'initials'] },
+  yes: { en: 'Yes', es: 'Sí' }, no: { en: 'No', es: 'No' }, required: { en: 'required', es: 'obligatorio' }, notAnswered: { en: 'Not answered', es: 'Sin respuesta' },
+  choose: { en: 'Choose', es: 'Elija', for: ['dropdown', 'multi_choice', 'grid'] }, other: { en: 'Please specify', es: 'Especifique', for: ['single_choice', 'multi_choice', 'dropdown'] }, search: { en: 'Type to search', es: 'Escriba para buscar', for: ['lookup'] },
+  addRow: { en: 'Add another', es: 'Agregar otro', for: ['table'] }, remove: { en: 'Remove', es: 'Quitar', for: ['table', 'body_map'] }, row: { en: 'Entry', es: 'Entrada', for: ['table'] },
+  typedName: { en: 'Type your full name', es: 'Escriba su nombre completo', for: ['signature'] },
+  street: { en: 'Street address', es: 'Dirección', for: ['address'] }, unit: { en: 'Apt or unit', es: 'Apto. o unidad', for: ['address'] }, city: { en: 'City', es: 'Ciudad', for: ['address'] }, state: { en: 'State', es: 'Estado', for: ['address'] }, zip: { en: 'ZIP code', es: 'Código postal', for: ['address'] },
+  attach: { en: 'Attach a file', es: 'Adjuntar un archivo', for: ['file'] }, photo: { en: 'Take a photo', es: 'Tomar una foto', for: ['file'] }, audio: { en: 'Record audio', es: 'Grabar audio', for: ['file'] }, video: { en: 'Record video', es: 'Grabar video', for: ['file'] },
+  filesStaff: { en: 'Give files to staff. They can’t be attached here.', es: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', for: ['file'] }, filesNone: { en: 'No file can be attached here.', es: 'No se puede adjuntar un archivo aquí.', for: ['file'] }, saveFail: { en: 'The file could not be saved.', es: 'No se pudo guardar el archivo.', for: ['file'] },
+  score: { en: 'Score', es: 'Puntuación', for: ['score'] }, outOf: { en: 'out of', es: 'de', for: ['score'] }, noScore: { en: 'Not scored yet', es: 'Aún sin puntuación', for: ['score'] }, missing: { en: 'not answered', es: 'preguntas por responder', for: ['score'] },
+  accept: { en: 'I accept', es: 'Acepto', for: ['terms'] }, accepted: { en: 'Accepted', es: 'Aceptado', for: ['terms'] }, v_terms: { en: 'accept the terms.', es: 'acepte las condiciones.', for: ['terms'] },
+  up: { en: 'Move up', es: 'Subir', for: ['ranking'] }, down: { en: 'Move down', es: 'Bajar', for: ['ranking'] },
+  front: { en: 'Front', es: 'Frente', for: ['body_map'] }, side_back: { en: 'Back', es: 'Espalda', for: ['body_map'] }, mark: { en: 'Tap the picture to mark a place', es: 'Toque el dibujo para marcar un lugar', for: ['body_map'] }, note: { en: 'What is there?', es: '¿Qué hay allí?', for: ['body_map'] }, v_mark: { en: 'mark a place on the picture.', es: 'marque un lugar en el dibujo.', for: ['body_map'] },
+  scan: { en: 'Scan a photo', es: 'Escanear una foto', for: ['barcode'] }, noCode: { en: 'No code was found in that photo.', es: 'No se encontró un código en esa foto.', for: ['barcode'] }, v_code: { en: 'enter the code.', es: 'escriba el código.', for: ['barcode'] },
+  from: { en: 'From', es: 'Desde', for: ['date_range'] }, to: { en: 'To', es: 'Hasta', for: ['date_range'] }, v_both_dates: { en: 'enter both dates.', es: 'escriba las dos fechas.', for: ['date_range'] }, v_end_before: { en: 'the end date is before the start date.', es: 'la fecha final es anterior a la inicial.', for: ['date_range'] },
+  first: { en: 'First name', es: 'Nombre', for: ['person_name'] }, middle: { en: 'Middle name', es: 'Segundo nombre', for: ['person_name'] }, last: { en: 'Last name', es: 'Apellido', for: ['person_name'] }, prefix: { en: 'Prefix', es: 'Tratamiento', for: ['person_name'] }, suffix: { en: 'Suffix', es: 'Sufijo', for: ['person_name'] }, v_name: { en: 'enter a first and last name.', es: 'escriba el nombre y el apellido.', for: ['person_name'] },
+  lines: { en: 'Question', es: 'Pregunta', for: ['matrix', 'grid'] }, openPdf: { en: 'Open the PDF', es: 'Abrir el PDF', for: ['pdf'] }, pageOf: { en: 'Page {n}', es: 'Página {n}', for: ['pdf'] },
+  bold: { en: 'Bold', es: 'Negrita', for: ['rich_text'] }, italic: { en: 'Italic', es: 'Cursiva', for: ['rich_text'] }, bullets: { en: 'Bulleted list', es: 'Lista con viñetas', for: ['rich_text'] }, numbers: { en: 'Numbered list', es: 'Lista numerada', for: ['rich_text'] },
+  years: { en: 'Age {n}', es: '{n} años', for: ['date'] }, prefilled: { en: 'Filled in from', es: 'Completado desde' }, check: { en: 'Check that it is still right.', es: 'Revise que siga siendo correcto.' },
+  v_needed: { en: 'an answer is needed.', es: 'falta una respuesta.' },
+  v_text: { en: 'enter text.', es: 'escriba un texto.', for: ['short_text', 'long_text', 'rich_text'] }, v_min_chars: { en: 'enter at least {n} characters.', es: 'escriba al menos {n} caracteres.', for: ['short_text', 'long_text'] }, v_min_chars1: { en: 'enter at least {n} character.', es: 'escriba al menos {n} carácter.', for: [] }, v_max_chars: { en: 'use {n} characters or fewer.', es: 'use {n} caracteres o menos.', for: ['short_text', 'long_text', 'rich_text'] }, v_max_chars1: { en: 'use {n} character or fewer.', es: 'use {n} carácter o menos.', for: [] },
+  v_mask: { en: 'enter it as {n}.', es: 'escríbalo así: {n}.', for: ['short_text'] }, v_format: { en: 'the format is not right.', es: 'el formato no es correcto.', for: ['short_text', 'long_text'] },
+  v_number: { en: 'enter a number.', es: 'escriba un número.', for: ['number', 'scale', 'currency', 'rating', 'slider'] }, v_whole: { en: 'enter a whole number.', es: 'escriba un número entero.', for: ['number', 'scale'] }, v_cents: { en: 'use dollars and cents.', es: 'use dólares y centavos.', for: ['currency'] }, v_min: { en: 'enter {n} or more.', es: 'escriba {n} o más.', for: ['number', 'currency'] }, v_max: { en: 'enter {n} or less.', es: 'escriba {n} o menos.', for: ['number', 'currency'] }, v_decimals: { en: 'use up to {n} decimal places.', es: 'use hasta {n} decimales.', for: ['number'] },
+  v_date: { en: 'enter a date.', es: 'escriba una fecha.', for: ['date'] }, v_future: { en: 'the date cannot be in the future.', es: 'la fecha no puede ser futura.', for: ['date'] }, v_past: { en: 'the date cannot be in the past.', es: 'la fecha no puede ser pasada.', for: ['date'] }, v_after: { en: 'enter a date on or after {n}.', es: 'escriba una fecha a partir del {n}.', for: ['date'] }, v_before: { en: 'enter a date on or before {n}.', es: 'escriba una fecha hasta el {n}.', for: ['date'] }, v_early: { en: 'the date is earlier than allowed.', es: 'la fecha es anterior a la permitida.', for: ['date'] },
+  v_time: { en: 'enter a time.', es: 'escriba una hora.', for: ['time'] }, v_datetime: { en: 'enter a date and time.', es: 'escriba la fecha y la hora.', for: ['datetime'] },
+  v_yes_no: { en: 'choose Yes or No.', es: 'elija Sí o No.', for: ['yes_no'] }, v_listed: { en: 'choose one of the listed answers.', es: 'elija una de las respuestas de la lista.', for: ['single_choice', 'dropdown'] }, v_from_list: { en: 'choose from the listed answers.', es: 'elija entre las respuestas de la lista.', for: ['multi_choice', 'grid', 'ranking'] }, v_alone: { en: '"{n}" cannot be combined with other answers.', es: '"{n}" no se puede combinar con otras respuestas.', for: ['multi_choice'] }, v_min_choices: { en: 'choose at least {n}.', es: 'elija al menos {n}.', for: ['multi_choice'] }, v_max_choices: { en: 'choose up to {n}.', es: 'elija hasta {n}.', for: ['multi_choice'] }, v_other: { en: 'say what the other answer is.', es: 'diga cuál es la otra respuesta.', for: ['single_choice', 'multi_choice', 'dropdown'] },
+  v_each_line: { en: 'answer each line.', es: 'responda cada línea.', for: ['matrix', 'grid'] }, v_line_listed: { en: 'choose one of the listed answers on each line.', es: 'elija una de las respuestas de la lista en cada línea.', for: ['matrix', 'grid'] }, v_line: { en: 'unknown line "{n}".', es: 'línea desconocida "{n}".', for: [] }, v_answer: { en: 'answer "{n}".', es: 'responda "{n}".', for: ['matrix', 'grid'] },
+  v_email: { en: 'enter a valid email address.', es: 'escriba un correo electrónico válido.', for: ['email'] }, v_phone: { en: 'enter a 10-digit US phone number.', es: 'escriba un teléfono de EE. UU. de 10 dígitos.', for: ['phone'] }, v_url: { en: 'enter a web address.', es: 'escriba una dirección web.', for: ['url'] },
+  v_address: { en: 'enter an address.', es: 'escriba una dirección.', for: ['address'] }, v_zip: { en: 'enter a 5-digit or 9-digit ZIP code.', es: 'escriba un código postal de 5 o 9 dígitos.', for: ['address'] }, v_state: { en: 'enter a 2-letter state.', es: 'escriba el estado con 2 letras.', for: ['address'] },
+  v_signer: { en: 'type the signer’s full name.', es: 'escriba el nombre completo de quien firma.', for: ['signature'] }, v_order: { en: 'put the answers in order.', es: 'ponga las respuestas en orden.', for: ['ranking'] }, v_rank_once: { en: 'rank each answer once.', es: 'ordene cada respuesta una sola vez.', for: ['ranking'] },
+  v_file: { en: 'attach a file.', es: 'adjunte un archivo.', for: ['file'] }, v_max_files: { en: 'attach up to {n} files.', es: 'adjunte hasta {n} archivos.', for: ['file'] }, v_max_files1: { en: 'attach up to {n} file.', es: 'adjunte hasta {n} archivo.', for: [] }, v_record: { en: 'choose a record.', es: 'elija un registro.', for: ['lookup'] },
+  v_rows: { en: 'add rows.', es: 'agregue filas.', for: ['table'] }, v_row: { en: 'row {n}', es: 'fila {n}', for: ['table'] }, v_min_rows: { en: 'add at least {n}.', es: 'agregue al menos {n}.', for: ['table'] }, v_max_rows: { en: 'keep to {n} or fewer.', es: 'deje {n} o menos.', for: ['table'] },
+};
+/** The words in one language. What a translator has not given yet is read in English. */
+export function formWords(def: Pick<FormDefinition, 'words'> | null | undefined, lang: Lang): Record<string, string> {
+  const given = def?.words?.[lang];
+  return Object.fromEntries(Object.entries(FORM_WORDS).map(([key, w]) => [key, lang === 'es' ? w.es : given?.[key]?.trim() || w.en]));
+}
+type Say = (key: string, n?: string | number) => string;
+function say(def: FormDefinition, lang: Lang): Say {
+  const given = lang === 'en' || lang === 'es' ? undefined : def.words?.[lang];
+  return (key, n) => {
+    const at = n === 1 && FORM_WORDS[`${key}1`] ? `${key}1` : key;
+    return (lang === 'es' ? FORM_WORDS[at]!.es : given?.[key]?.trim() || FORM_WORDS[at]!.en).replace('{n}', () => String(n ?? ''));
+  };
+}
+/** The words this form can say, for its translator. */
+export function wordsNeeded(def: FormDefinition): string[] {
+  const types = new Set<FormFieldType>(allFields(def).flatMap((f) => [f.type, ...(f.columns ?? []).map((c) => c.type)]));
+  // What only staff read is not asked for.
+  return Object.entries(FORM_WORDS).filter(([key, w]) => !['prefilled', 'check', 'signStaff', 'signRecord'].includes(key) && (!w.for || w.for.some((t) => types.has(t)))).map(([key]) => key);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Formatted text
+// ---------------------------------------------------------------------------------------------
+
+/** A formatted answer is kept as a small tree (the editor's own shape), never as HTML. Only these parts are known: anything else is dropped. */
+export interface RichPart { type: string; text?: string; marks?: Array<{ type: string }>; content?: RichPart[]; attrs?: { start?: number } }
+const RICH_BLOCKS = new Set(['doc', 'paragraph', 'bulletList', 'orderedList', 'listItem', 'hardBreak']); const RICH_MARKS = new Set(['bold', 'italic', 'underline']);
+export function cleanRich(value: unknown): RichPart | null {
+  const walk = (raw: unknown, depth: number): RichPart | null => {
+    const n = raw as RichPart | null; if (!n || typeof n !== 'object' || depth > 12) return null;
+    if (n.type === 'text') { if (typeof n.text !== 'string' || !n.text) return null; const marks = (Array.isArray(n.marks) ? n.marks : []).filter((m) => RICH_MARKS.has(m?.type)).map((m) => ({ type: m.type })); return { type: 'text', text: n.text, ...(marks.length ? { marks } : {}) }; }
+    if (!RICH_BLOCKS.has(n.type)) return null;
+    const content = (Array.isArray(n.content) ? n.content : []).map((c) => walk(c, depth + 1)).filter((c): c is RichPart => c !== null);
+    return { type: n.type, ...(content.length ? { content } : {}) };
+  };
+  if (typeof value === 'string') return value.trim() ? { type: 'doc', content: value.split(/\n+/).map((line) => ({ type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}) })) } : null;
+  const doc = walk(value, 0);
+  return doc?.type === 'doc' && richWords(doc).trim() ? doc : null;
+}
+/** The same answer as plain text: what is searched, scored, printed in a list and sent on. */
+export function richWords(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const inline = (n: RichPart): string => (n.content ?? []).map((c) => (c.type === 'hardBreak' ? '\n' : c.type === 'text' ? c.text ?? '' : inline(c))).join('');
+  const block = (n: RichPart, indent: string): string => (n.type === 'bulletList' || n.type === 'orderedList'
+    ? (n.content ?? []).map((item, i) => `${indent}${n.type === 'bulletList' ? '•' : `${i + 1}.`} ${(item.content ?? []).map((c) => block(c, `${indent}  `).trimStart()).join(`\n${indent}  `)}`).join('\n')
+    : indent + inline(n));
+  const doc = value as RichPart | null;
+  return doc && typeof doc === 'object' && doc.type === 'doc' ? (doc.content ?? []).map((n) => block(n, '')).join('\n') : '';
+}
+
 
 // ---------------------------------------------------------------------------------------------
 // Evaluating a whole form
@@ -834,7 +953,7 @@ export interface Unanswered { field: string; state: 'declined' | 'not_asked'; re
 export const unansweredWords = (u: Unanswered | undefined): string => (!u ? 'Not answered' : `${u.state === 'declined' ? 'Declined' : 'Not asked'}${u.reason ? `: ${u.reason}` : ''}`);
 
 export function evaluateForm(def: FormDefinition, input: Answers, context: EvalContext = {}): FormEvaluation {
-  const lang = context.lang ?? 'en';
+  const lang = context.lang ?? 'en'; const w = say(def, lang);
   const fields = allFields(def);
   const map = new Map(fields.map((f) => [f.key, f]));
   const ctx = context.ctx ?? {};
@@ -965,19 +1084,19 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     total++;
     const empty = isEmpty(value);
     if (!empty) answered++;
-    if (empty) { if (must) errors.push({ field: field.key, message: `${label}: an answer is needed.`, level: 'error' }); continue; }
+    if (empty) { if (must) errors.push({ field: field.key, message: `${label}: ${w('v_needed')}`, level: 'error' }); continue; }
     if (field.type === 'table') {
       const rows = Array.isArray(value) ? (value as Array<Record<string, unknown>>) : null;
-      if (!rows) { errors.push({ field: field.key, message: `${label}: add rows.`, level: 'error' }); continue; }
+      if (!rows) { errors.push({ field: field.key, message: `${label}: ${w('v_rows')}`, level: 'error' }); continue; }
       const v = field.validation ?? {};
-      if (v.minRows && rows.length < v.minRows) errors.push({ field: field.key, message: `${label}: add at least ${v.minRows}.`, level: 'error' });
-      if (v.maxRows && rows.length > v.maxRows) errors.push({ field: field.key, message: `${label}: keep to ${v.maxRows} or fewer.`, level: 'error' });
+      if (v.minRows && rows.length < v.minRows) errors.push({ field: field.key, message: `${label}: ${w('v_min_rows', v.minRows)}`, level: 'error' });
+      if (v.maxRows && rows.length > v.maxRows) errors.push({ field: field.key, message: `${label}: ${w('v_max_rows', v.maxRows)}`, level: 'error' });
       rows.forEach((row, index) => {
         for (const column of field.columns ?? []) {
           const cell = row?.[column.key];
-          const columnLabel = `${label}, row ${index + 1}, ${tr(column.label, lang)}`;
-          if (isEmpty(cell)) { if (column.required) errors.push({ field: field.key, row: index, message: `${columnLabel}: an answer is needed.`, level: 'error' }); continue; }
-          const problem = checkValue(column, column.type === 'yes_no' ? normalizeYesNo(cell) : cell, scope, lang, columnLabel);
+          const columnLabel = `${label}, ${w('v_row', index + 1)}, ${tr(column.label, lang)}`;
+          if (isEmpty(cell)) { if (column.required) errors.push({ field: field.key, row: index, message: `${columnLabel}: ${w('v_needed')}`, level: 'error' }); continue; }
+          const problem = checkValue(column, column.type === 'yes_no' ? normalizeYesNo(cell) : cell, scope, lang, columnLabel, w);
           if (problem) errors.push({ field: field.key, row: index, message: problem, level: 'error' });
         }
       });
@@ -985,15 +1104,15 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     }
     if (field.type === 'matrix' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: answer "${tr(missingRow.label, lang).slice(0, 60)}".`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
     }
     if (field.type === 'grid' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: answer "${tr(missingRow.label, lang).slice(0, 60)}".`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
     }
     const chosen = Array.isArray(value) ? value.map(String) : [String(value)];
-    if (field.options?.some((o) => o.other && chosen.includes(String(o.value))) && isEmpty(effective[otherKey(field.key)])) errors.push({ field: field.key, message: `${label}: say what the other answer is.`, level: 'error' });
-    const problem = checkValue(field, value, scope, lang, label);
+    if (field.options?.some((o) => o.other && chosen.includes(String(o.value))) && isEmpty(effective[otherKey(field.key)])) errors.push({ field: field.key, message: `${label}: ${w('v_other')}`, level: 'error' });
+    const problem = checkValue(field, value, scope, lang, label, w);
     if (problem) (field.validation?.soft ? warnings : errors).push({ field: field.key, message: problem, level: field.validation?.soft ? 'warning' : 'error' });
   }
   for (const rule of def.validations ?? []) {
@@ -1065,7 +1184,7 @@ export function planWriteback(def: FormDefinition, values: Answers, current: Rec
 // ---------------------------------------------------------------------------------------------
 
 // How a value reads: dates, times and numbers as the rest of the product writes them, in the form's language. What is stored stays as it was.
-const localeOf = (lang: Lang) => (lang === 'es' ? 'es-US' : 'en-US');
+const localeOf = (lang: Lang) => (lang === 'es' ? 'es-US' : lang === 'en' || lang === 'ium' || lang === 'hmn' ? 'en-US' : `${languageTag(lang)}-u-nu-latn-ca-gregory`);
 /** A plain date is read as written, never shifted by a time zone. Anything that is not a date is left as it is. */
 export function dayWords(value: unknown, lang: Lang = 'en'): string {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(value ?? ''));
@@ -1091,12 +1210,13 @@ export function ageOn(birth: unknown, today: string): number | null {
 /** A whole date written as it is stored reads as a date wherever it turns up: a typed cell, a hidden value, a short answer filled from the record. */
 const written = (value: unknown, lang: Lang) => (typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? dayWords(value, lang) : String(value));
 
-export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'): string {
+export function displayValue(field: FormField, value: unknown, lang: Lang = 'en', words?: Record<string, string>): string {
   if (isEmpty(value)) return '';
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
   switch (field.type) {
-    case 'yes_no': return normalizeYesNo(value) === 'yes' ? (lang === 'es' ? 'Sí' : 'Yes') : 'No';
+    case 'yes_no': return normalizeYesNo(value) === 'yes' ? words?.yes ?? (lang === 'es' ? 'Sí' : 'Yes') : words?.no ?? 'No';
     case 'ranking': return (value as unknown[]).map((v, i) => `${i + 1}. ${optionLabel(v)}`).join('; ');
+    case 'rich_text': return richWords(value);
     case 'person_name': { const p = value as Record<string, unknown>; return [p.prefix, p.first, p.middle, p.last, p.suffix].filter((x) => !isEmpty(x)).join(' '); }
     case 'date': return dayWords(value, lang);
     case 'time': return clockWords(value);
@@ -1107,7 +1227,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'number': return numberWords(value, lang);
     case 'calculated': return typeof value === 'number' ? numberWords(value, lang) : /^\d{4}-\d\d-\d\d$/.test(String(value)) ? dayWords(value, lang) : String(value);
     case 'currency': { const n = toNum(value); return n === null ? String(value) : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
-    case 'terms': return value === 'accepted' ? (lang === 'es' ? 'Aceptado' : 'Accepted') : '';
+    case 'terms': return value === 'accepted' ? words?.accepted ?? (lang === 'es' ? 'Aceptado' : 'Accepted') : '';
     case 'body_map': return (value as BodyMark[]).map((m, i) => `${i + 1}. ${m.side}${m.note ? `: ${m.note}` : ''}`).join('; ');
     case 'grid': return (field.rows ?? []).map((r) => {
       const a = (value as Record<string, unknown>)[r.key]; const cell = field.grid?.cell ?? 'single';
@@ -1118,7 +1238,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'single_choice': case 'dropdown': return optionLabel(value);
     case 'multi_choice': return (value as unknown[]).map(optionLabel).join('; ');
     case 'matrix': return (field.rows ?? []).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
-    case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang) || '—'}`).join(', ')}`).join('\n');
+    case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang, words) || '—'}`).join(', ')}`).join('\n');
     case 'address': { const a = value as Record<string, unknown>; return [a.street, a.unit, a.city, a.state, a.zip].filter((x) => !isEmpty(x)).join(', '); }
     case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');
@@ -1152,7 +1272,7 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
         title: tr(section.title, lang), description: tr(section.description, lang),
         rows: section.fields.filter((f) => evaluation.visible[f.key]).map((f) => ({
           key: f.key, number: f.number ?? null, label: tr(f.label, lang), kind: f.type, note: tr(f.note, lang),
-          value: f.sensitive && meta.hideSensitive ? (isEmpty(evaluation.values[f.key]) ? '' : 'Restricted') : [displayValue(f, evaluation.values[f.key], lang), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': '),
+          value: f.sensitive && meta.hideSensitive ? (isEmpty(evaluation.values[f.key]) ? '' : 'Restricted') : [displayValue(f, evaluation.values[f.key], lang, def.words?.[lang]), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': '),
         })),
       })).filter((s) => s.rows.length),
     })),
@@ -1194,6 +1314,7 @@ export function checkDefinition(def: FormDefinition): string[] {
         if (field.type === 'table' && !(field.columns?.length)) problems.push(`Field "${field.key}" needs at least one column.`);
         if (['scale', 'slider', 'rating'].includes(field.type) && !field.scale) problems.push(`Field "${field.key}" needs a lowest and highest value.`);
         if (field.type === 'grid' && (!field.rows?.length || (['text', 'dropdown'].includes(field.grid?.cell ?? '') && !field.grid?.cols?.length))) problems.push(`Field "${field.key}" needs lines and columns.`);
+        if (field.type === 'video' && !field.video) problems.push(`Field "${field.key}" needs a video.`);
         if (field.type === 'image' && !field.image) problems.push(`Field "${field.key}" needs a picture.`);
         if (field.image && (field.image.length > 600_000 || !/^data:image\/(png|jpe?g);base64,/.test(field.image))) problems.push(`Field "${field.key}": use a PNG or JPG picture under 400 KB.`);
         if (field.key.includes('__')) problems.push(`Field key "${field.key}" cannot have two underscores in a row.`);
@@ -1255,12 +1376,12 @@ export function diffDefinitions(before: FormDefinition, after: FormDefinition): 
   for (const [key, field] of b) {
     const old = a.get(key); if (!old) continue;
     const what: string[] = [];
-    for (const prop of ['type', 'label', 'help', 'note', 'required', 'requiredIf', 'showIf', 'readOnlyIf', 'valueIf', 'options', 'validation', 'formula', 'rows', 'columns', 'grid', 'scale', 'scoreMap', 'sensitive', 'hidden', 'signer'] as const) {
+    for (const prop of ['type', 'label', 'help', 'note', 'required', 'requiredIf', 'showIf', 'readOnlyIf', 'valueIf', 'options', 'validation', 'formula', 'rows', 'columns', 'grid', 'scale', 'scoreMap', 'sensitive', 'hidden', 'signer', 'video', 'document', 'image', 'capture'] as const) {
       if (JSON.stringify(old[prop] ?? null) !== JSON.stringify(field[prop] ?? null)) what.push(prop);
     }
     if (what.length) diff.changed.push({ key, what });
   }
-  for (const prop of ['title', 'scoring', 'alerts', 'stops', 'skips', 'validations', 'closings', 'prefill', 'writeback', 'settings', 'languages'] as const) {
+  for (const prop of ['title', 'scoring', 'alerts', 'stops', 'skips', 'validations', 'closings', 'prefill', 'writeback', 'settings', 'languages', 'words'] as const) {
     if (JSON.stringify(before[prop] ?? null) !== JSON.stringify(after[prop] ?? null)) diff.other.push(prop);
   }
   const order = (d: FormDefinition) => allFields(d).map((f) => f.key).filter((k) => a.has(k) && b.has(k)).join(',');
@@ -1268,23 +1389,48 @@ export function diffDefinitions(before: FormDefinition, after: FormDefinition): 
   return diff;
 }
 
-/** Text that has no translation yet, for a language the form says it supports. */
-export function missingTranslations(def: FormDefinition, lang: Lang): string[] {
-  if (lang === 'en') return [];
-  const missing: string[] = [];
-  const check = (where: string, text?: LText) => { if (text !== undefined && (typeof text === 'string' ? text !== '' : !text[lang])) missing.push(where); };
-  check('title', def.title);
+/** One text of a form that a person reads, where it stands, and a way to change it. */
+export interface FormText { id: string; where: string; value: LText; set: (value: LText) => void }
+/** Every text of a form in reading order, for its translator. */
+export function textsOf(def: FormDefinition): FormText[] {
+  const out: FormText[] = [];
+  const add = <T extends object>(id: string, where: string, holder: T, key: keyof T) => { const value = holder[key] as LText | undefined; if (value !== undefined && tr(value).trim()) out.push({ id, where, value, set: (v) => { (holder as Record<keyof T, unknown>)[key] = v; } }); };
+  add('title', 'Form title', def, 'title'); add('description', 'Description', def, 'description'); add('instructions', 'Instructions', def, 'instructions');
+  const fieldTexts = (f: FormField, at: string, where: string) => {
+    if (f.type === 'divider' || f.type === 'hidden' || f.hidden) return;
+    add(at, where, f, 'label'); add(`${at}/help`, 'Help text', f, 'help'); add(`${at}/placeholder`, 'Placeholder', f, 'placeholder');
+    if (f.validation) add(`${at}/pattern`, 'Message', f.validation, 'patternMessage');
+    for (const o of f.options ?? []) add(`${at}/choice/${o.value}`, 'Choice', o, 'label');
+    for (const r of f.rows ?? []) add(`${at}/line/${r.key}`, 'Line', r, 'label');
+    for (const c of f.grid?.cols ?? []) add(`${at}/column/${c.key}`, 'Column', c, 'label');
+    if (f.scale) { add(`${at}/low`, 'Low label', f.scale, 'minLabel'); add(`${at}/high`, 'High label', f.scale, 'maxLabel'); }
+    for (const c of f.columns ?? []) fieldTexts(c, `${at}/column/${c.key}`, 'Entry field');
+  };
   for (const page of def.pages) {
-    check(`page ${page.key}`, page.title);
+    add(`page/${page.key}`, 'Page title', page, 'title');
     for (const section of page.sections) {
-      check(`section ${section.key}`, section.title);
-      for (const field of section.fields) {
-        check(`field ${field.key}`, field.label); check(`field ${field.key} help`, field.help);
-        for (const option of field.options ?? []) check(`field ${field.key} choice ${option.value}`, option.label);
-        for (const row of field.rows ?? []) check(`field ${field.key} line ${row.key}`, row.label);
-      }
+      add(`section/${page.key}/${section.key}`, 'Section title', section, 'title'); add(`section/${page.key}/${section.key}/text`, 'Section text', section, 'description');
+      for (const f of section.fields) fieldTexts(f, `field/${f.key}`, f.type === 'heading' ? 'Heading' : f.type === 'instructions' ? 'Instructions' : f.type === 'terms' ? 'Terms' : 'Question');
     }
   }
+  for (const r of def.stops ?? []) add(`stop/${r.key}`, 'Message that ends the form', r, 'message');
+  for (const r of def.validations ?? []) add(`check/${r.key}`, 'Message', r, 'message');
+  for (const r of def.closings ?? []) add(`closing/${r.key}`, 'Closing message', r, 'message');
+  return out;
+}
+/** A text with its wording in one language set. An empty wording is taken out. */
+export function withText(value: LText | undefined, lang: Lang, words: string): LText {
+  const all: { en: string } & Partial<Record<Lang, string>> = typeof value === 'object' && value ? { ...value } : { en: value ?? '' };
+  if (lang === 'en') all.en = words; else if (words) all[lang] = words; else delete all[lang];
+  return Object.keys(all).length > 1 ? all : all.en;
+}
+
+/** Where a text has no translation yet, for a language the form says it supports. */
+export function missingTranslations(def: FormDefinition, lang: Lang): string[] {
+  if (lang === 'en') return [];
+  const missing = textsOf(def).filter((t) => typeof t.value === 'string' || !t.value[lang]?.trim()).map((t) => { const words = tr(t.value); return `${t.where}: “${words.length > 40 ? `${words.slice(0, 38).trimEnd()}…` : words}”`; });
+  // Spanish buttons and messages come with the product.
+  if (lang !== 'es') for (const key of wordsNeeded(def)) if (!def.words?.[lang]?.[key]?.trim()) missing.push(`Button or message: “${FORM_WORDS[key]!.en}”`);
   return missing;
 }
 
@@ -1304,7 +1450,7 @@ export function pipe(text: string, def: FormDefinition, answers: Answers, ctx: R
       return isEmpty(v) ? '___' : String(v);
     }
     const field = fields.get(path);
-    return field && !isEmpty(answers[path]) ? displayValue(field, answers[path], lang) : '___';
+    return field && !isEmpty(answers[path]) ? displayValue(field, answers[path], lang, def.words?.[lang]) : '___';
   });
 }
 

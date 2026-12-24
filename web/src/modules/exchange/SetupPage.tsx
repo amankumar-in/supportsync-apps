@@ -77,10 +77,10 @@ function RulesForm({ options, settings, canEdit }: { options: Options; settings:
   return (
     <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} initialValues={settings} onFinish={(v) => void save(v as Partial<Settings>)}>
       <Section title="Approval and tasks">
-        <Form.Item name="requireSecondApprover" label="A second person approves each file" valuePropName="checked"><Switch /></Form.Item>
-        <div className="bl-form-row"><Form.Item name="taskAssigneeId" label="Tasks go to"><UserInput /></Form.Item><Form.Item name="backupId" label="Backup"><UserInput /></Form.Item></div>
-        <div className="bl-form-row">{days('reminderDays', 'Reminder before a file is due (days)', 1, 30)}{days('inboundGraceDays', 'Task when a plan’s file is late (business days)', 0, 30)}</div>
-        <div className="bl-form-row">{days('reviewScore', 'Lowest match score to review', 40, 100)}{days('maxFileMb', 'Largest file (MB)', 1, 50)}</div>
+        <Form.Item name="requireSecondApprover" label="Require second approval" valuePropName="checked"><Switch /></Form.Item>
+        <div className="bl-form-row"><Form.Item name="taskAssigneeId" label="Assign tasks to"><UserInput /></Form.Item><Form.Item name="backupId" label="Backup"><UserInput /></Form.Item></div>
+        <div className="bl-form-row">{days('reminderDays', 'Reminder before a file is due (days)', 1, 30)}{days('inboundGraceDays', 'Late file task after (business days)', 0, 30)}</div>
+        <div className="bl-form-row">{days('reviewScore', 'Minimum match score', 40, 100)}{days('maxFileMb', 'Maximum file size (MB)', 1, 50)}</div>
       </Section>
       {plans.length > 0 && <Section title="Plans">{plans.map((p) => <div className="bl-form-row" key={p.id}>
         <Form.Item name={['ackDays', p.id]} label={`${p.name}: days to confirm a file`}><InputNumber min={1} max={60} precision={0} placeholder="Not confirmed" className="ss-full" /></Form.Item>

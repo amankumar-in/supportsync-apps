@@ -4,10 +4,13 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { act } from '../../../lib/act';
 import { api, ApiError } from '../../../lib/api';
+import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { LookupInput } from '../../../platform/FieldInput';
+import { DateInput, LookupInput } from '../../../platform/FieldInput';
+import { ListInput } from '../../../platform/ListInput';
 import { Columns, Head, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
@@ -20,7 +23,8 @@ import { SendManyDrawer } from '../sign/SigningDialogs';
 import { KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
+interface Template { id: string; name: string; kind: string; status: string; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
+interface State { next: { values: Partial<Template>; starts_on: string | null; written_by_name: string | null; written_at: string } | null; versions: Array<{ version: number; created_at: string; created_by_name: string | null }>; uses: Array<{ kind: string; name: string; to: string | null }> }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'Entered manually' }, { value: 'attested', label: 'Checked by reviewer' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
@@ -32,7 +36,8 @@ export function TemplatePage() {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['document-template', id], queryFn: () => api<Template>(`/api/o/document_template/${id}`) });
   const fields = useQuery({ queryKey: ['merge-fields'], queryFn: () => api<{ groups: Group[] }>('/api/documents/merge-fields').then((r) => r.groups) });
-  const [draft, setDraft] = useState<Partial<Template>>({});
+  const state = useQuery({ queryKey: ['document-template-state', id], queryFn: () => act<State>('get_document_template_state', { template_id: id }) }); const next = q.data?.status === 'active' ? state.data?.next ?? null : null;
+  const [draft, setDraft] = useState<Partial<Template>>({}); const [publishing, setPublishing] = useState(false); const [when] = Form.useForm<{ starts_on?: string | null }>();
   const [member, setMember] = useState<string | null>(null);
   const [many, setMany] = useState(false);
   const [made, setMade] = useState<string | null>(null);
@@ -42,7 +47,8 @@ export function TemplatePage() {
   // The fields the server named when it refused: marked in red until they are changed.
   const [refused, setRefused] = useState<Record<string, string>>({});
   const editable = can('document_template.edit');
-  const t = q.data ? { ...q.data, ...draft } : null;
+  // A template in use shows its draft, when there is one: that is what is being written. What is in use stays until the draft is published.
+  const t = q.data ? { ...q.data, ...(next?.values ?? {}), ...draft } : null; const beside = t?.status === 'active' && t.kind !== 'pdf_form';
   const dirty = Object.keys(draft).length > 0;
 
   useEffect(() => {
@@ -56,30 +62,40 @@ export function TemplatePage() {
   useEffect(() => { const timer = setTimeout(() => setShown(t?.body ?? ''), 500); return () => clearTimeout(timer); }, [t?.body]);
   const preview = useQuery({
     queryKey: ['template-preview', id, shown, member], retry: false, enabled: Boolean(shown) && t?.kind !== 'pdf_form',
-    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member } }),
+    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
   });
 
   const link = useQuery({ queryKey: ['template-open-link', id], enabled: t?.status === 'active' && editable && t.kind !== 'pdf_form', queryFn: () => api<{ active: boolean; used: number }>(`/api/esign/templates/${id}/link`) });
   // The same page that is printed, sent or signed.
   const paper = useQuery({
     queryKey: ['template-paper', id, shown, member, t?.font_size], retry: false, gcTime: 0, placeholderData: keepPreviousData, enabled: Boolean(shown.trim()) && t?.kind !== 'pdf_form' && preview.isSuccess,
-    queryFn: async () => (await fetchBytes('/api/documents/templates/preview-pdf', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: shown, member_id: member, name: t?.name, font_size: t?.font_size ?? undefined }) })).data,
+    queryFn: async () => (await fetchBytes('/api/documents/templates/preview-pdf', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: shown, member_id: member, sample: !member, name: t?.name, font_size: t?.font_size ?? undefined }) })).data,
   });
 
   const save = async (patch: Partial<Template>, done: string) => {
     setBusy(true); setProblem(null); setRefused({});
     try {
       const { mapping, ...rest } = patch;
-      if (Object.keys(rest).length) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: rest });
+      if (beside && !('status' in rest)) await act('save_document_template_draft', { template_id: id, values: rest });
+      else if (Object.keys(rest).length) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: rest });
       if (mapping) await api(`/api/documents/templates/${id}/mapping`, { method: 'PUT', json: { mapping } });
       await client.invalidateQueries({ queryKey: ['document-template', id] });
-      void client.invalidateQueries({ queryKey: ['document-templates'] });
+      void client.invalidateQueries({ queryKey: ['document-templates'] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] });
       setDraft({}); void message.success(done);
     } catch (error) { setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
     finally { setBusy(false); }
   };
 
-  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  const publish = async (v: { starts_on?: string | null }) => {
+    try {
+      const { starts_on } = await act<{ starts_on: string | null }>('publish_document_template', { template_id: id, starts_on: v.starts_on ?? null }); setPublishing(false);
+      await client.invalidateQueries({ queryKey: ['document-template', id] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void client.invalidateQueries({ queryKey: ['document-templates'] });
+      void message.success(starts_on ? `New version starts on ${formatDate(starts_on)}` : 'New version in use');
+    } catch (error) { setPublishing(false); setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
+  };
+  const discard = async () => { try { await act('discard_document_template_draft', { template_id: id }); setDraft({}); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void message.success('Draft discarded'); } catch (error) { setProblem(errorText(error)); } };
+
+  if (q.isLoading || state.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (q.error || !t) return <Page><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const set = (patch: Partial<Template>) => { setDraft((d) => ({ ...d, ...patch })); setRefused((r) => Object.fromEntries(Object.entries(r).filter(([path]) => !(path in patch)))); };
   const red = (path: keyof Template) => (refused[path] ? { validateStatus: 'error' as const, help: refused[path] } : {});
@@ -87,6 +103,10 @@ export function TemplatePage() {
   const signable = t.kind === 'signable'; const sends = t.status === 'active' && !dirty && ['signable', 'letter'].includes(t.kind);
   // An open link is for people we do not know yet, so its text can name no member.
   const forAnyone = !/\{\{[^}]*\b(member|episode|record|staff)\./.test(t.body ?? '');
+  /** An earlier wording comes back as changes that are not saved yet. */
+  const bringBack = async (version: number) => {
+    try { const { versions } = await api<{ versions: Array<{ version: number; snapshot: Partial<Template> }> }>(`/api/documents/templates/${id}/versions`); const old = versions.find((v) => v.version === version)?.snapshot; if (old) set({ body: old.body, font_size: old.font_size, summary: old.summary, what_it_means: old.what_it_means, verbal_allowed: old.verbal_allowed, verbal_script: old.verbal_script, signing_message: old.signing_message }); void message.info(`Version ${version} is in the editor. Save it to keep it.`); } catch (error) { setProblem(errorText(error)); }
+  };
   const openLink = async (method: 'POST' | 'DELETE') => {
     setProblem(null);
     try { const r = await api<{ path?: string }>(`/api/esign/templates/${id}/link`, { method }); if (r.path) setMade(`${window.location.origin}${r.path}`); else void message.success('Open link turned off'); await link.refetch(); } catch (error) { setProblem(errorText(error)); }
@@ -101,17 +121,19 @@ export function TemplatePage() {
             <Dropdown trigger={['click']} menu={{ items: [
               ...(sends && can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setMany(true) }] : []),
               ...(sends ? [link.data?.active ? { key: 'unlink', label: 'Turn off open link', onClick: () => modal.confirm({ title: 'Turn off open link?', content: `Signed ${link.data!.used} times. The link stops working at once.`, okText: 'Turn off', onOk: () => openLink('DELETE') }) } : { key: 'link', label: 'Make open link', disabled: !forAnyone, title: forAnyone ? undefined : 'The text uses member information', onClick: () => void openLink('POST') }, { type: 'divider' as const }] : []),
-              ...(t.status === 'active' ? [{ key: 'draft', label: 'Return to draft', onClick: () => setStatus('draft', 'Template returned to draft') }] : []),
-              ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: 'You can’t create new documents from it. Existing documents aren’t affected.', okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
+              ...(next ? [{ key: 'discard', label: 'Discard draft', onClick: () => modal.confirm({ title: 'Discard this draft?', content: `Version ${q.data!.version} stays in use.`, okText: 'Discard', okButtonProps: { danger: true }, onOk: discard }) }] : []),
+              ...(t.status === 'active' && !next ? [{ key: 'draft', label: 'Return to draft', onClick: () => setStatus('draft', 'Template returned to draft') }] : []),
+              ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: `${state.data?.uses.length ? `${state.data.uses.length === 1 ? 'One place uses' : `${state.data.uses.length} places use`} it: ${state.data.uses.slice(0, 5).map((u) => u.name).join(', ')}. ` : ''}You can’t create new documents from it. Existing documents aren’t affected.`, okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
             ] }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-            {t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save(draft, 'Template saved')}>Save template</Button>}
+            {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
         ) : undefined} />
-      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }]} />
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
+          <>
           <Side title="Preview" extra={paper.data && <Button type="link" size="small" onClick={() => setLarge(true)}>Enlarge</Button>}>
-            {can('member.view') && <LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Preview with a member" />}
+            {can('member.view') && <LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Sample person" />}
             {preview.error ? <p className="dx-problem" role="alert">{errorText(preview.error)}</p> : preview.data ? (
               <>
                 {preview.data.held.length > 0 && <p className="dx-problem">Not printed: {preview.data.held.map((h) => h.field).join(', ')}. {preview.data.held[0]!.reason}</p>}
@@ -120,12 +142,17 @@ export function TemplatePage() {
               </>
             ) : <p className="dx-quiet">{shown ? 'Loading' : 'No text yet'}</p>}
           </Side>
+          {state.data && <Side title="Where it is used">{state.data.uses.length ? <ul className="dx-uses">{state.data.uses.map((u, i) => <li key={i}><span className="dx-quiet">{u.kind}</span> {u.to ? <Link to={u.to}>{u.name}</Link> : u.name}</li>)}</ul> : <p className="dx-quiet">No rule, workflow or packet uses it.</p>}</Side>}
+          {state.data && state.data.versions.length > 0 && <Side title="Versions"><ul className="dx-uses">{state.data.versions.map((v) => <li key={v.version}><b>Version {v.version}</b>{v.version === q.data!.version && q.data!.status === 'active' ? ' · In use' : ''}<div className="dx-quiet">From {formatDate(v.created_at)}{v.created_by_name && ` · ${v.created_by_name}`}{editable && v.version !== q.data!.version && <> · <Button type="link" size="small" className="dx-inline" onClick={() => void bringBack(v.version)}>Use this wording</Button></>}</div></li>)}</ul></Side>}
+          </>
         )}>
           <Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             {t.kind === 'letter' && <Form.Item label="Used for"><Select allowClear value={t.letter_use ?? undefined} onChange={(v) => set({ letter_use: v ?? null })} options={(picklist('letter_use')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
             {t.kind === 'letter' && <Form.Item label="Language"><Select showSearch={{ optionFilterProp: 'label' }} value={t.language ?? 'English'} onChange={(v) => set({ language: v })} options={(picklist('language')?.options ?? []).map((o) => ({ value: o.label, label: o.label }))} /></Form.Item>}
+            <Form.Item label="Programs" htmlFor="dt-programs"><ListInput id="dt-programs" listOf="program" placeholder="Every program" disabled={!editable} value={t.program_ids} onChange={(program_ids) => set({ program_ids })} /></Form.Item>
+            <Form.Item label="Roles" htmlFor="dt-roles"><ListInput id="dt-roles" listOf="role" placeholder="Every role" disabled={!editable} value={t.role_ids} onChange={(role_ids) => set({ role_ids })} /></Form.Item>
             <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
             <Form.Item label="Font size" required={signable} {...red('font_size')}><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
             {signable && (
@@ -142,6 +169,11 @@ export function TemplatePage() {
           </Form>
         </Columns>
       )}
+      <Modal open={publishing} title={`Publish version ${q.data!.version + 1}`} okText="Publish" onOk={() => when.submit()} onCancel={() => setPublishing(false)} destroyOnHidden>
+        <Form form={when} layout="vertical" onFinish={(v: { starts_on?: string | null }) => void publish(v)}>
+          <Form.Item name="starts_on" label="In use from (optional)" extra="Leave it empty to start now. Documents already made keep their version."><DateInput /></Form.Item>
+        </Form>
+      </Modal>
       {many && <SendManyDrawer templateId={t.id} onClose={() => setMany(false)} />}
       <Modal open={Boolean(made)} title="Open link" footer={<Button onClick={() => setMade(null)}>Close</Button>} onCancel={() => setMade(null)}><p>Shown once. Copy it now.</p><Typography.Text copyable>{made}</Typography.Text></Modal>
       <Modal open={large} title="Preview" width={900} footer={null} onCancel={() => setLarge(false)} destroyOnHidden><PdfPages data={paper.data ?? null} /></Modal>

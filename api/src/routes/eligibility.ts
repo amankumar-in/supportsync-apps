@@ -61,10 +61,12 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const settings = eligibilitySettings(ctx);
     const payers = await query<Record<string, unknown>>(`select id, name, short_name, type, eligibility_transport, eligibility_transport_next, eligibility_transport_from, provider_portal_url from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
+    const programs = await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
       settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
+      programs: ctx.can('setup.agency') ? programs : [], rules: ctx.can('setup.agency') ? settings.rules : [],
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
       benefitCodes: Object.entries(benefitCodes).map(([value, label]) => ({ value, label })),

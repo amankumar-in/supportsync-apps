@@ -1,6 +1,7 @@
 // The drug on a charge (NDC), a hold a person puts on, credit moved between members, and expected charges for booked visits.
 // Precedent: charge entry and the visit forecast in athenahealth; the NDC follows 837P loop 2410 and the shaded part of CMS-1500 box 24.
 import { z } from 'zod';
+import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -49,11 +50,14 @@ defineAction({
 });
 defineAction({
   name: 'get_expected_charges', title: 'Get expected charges', effect: 'read', permission: ['reports.view'], description: 'What booked, billable appointments should bring in: the code, charge and expected payment of each visit from the member’s coverage and the contract rate, by week. A visit without a code or rate says what is missing.',
-  input: z.object({ days: z.number().int().min(7).max(90).default(28).describe('How many days ahead, starting today.') }),
+  input: z.object({ days: z.coerce.number().int().min(1).max(92).default(28).describe('How many days ahead. Not used with a last day.'), from: z.iso.date().nullish().describe('First day, today or later. Empty for today.'), to: z.iso.date().nullish().describe('Last day, at most 92 days from the first.') }),
   run: async (ctx, i) => {
     if (!ctx.can('service_line.view')) throw forbidden('Your role does not include charges.');
-    const today = agencyToday(ctx); const last = addDays(today, i.days - 1); const tz = ctx.agency.timezone; const from = startOfDay(today, tz); const to = startOfDay(addDays(today, i.days), tz);
-    const rows = (await loadRows(ctx.agency.id, from, to, { tagged: true })).filter((r) => r.kind === 'appointment'); const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz); const cache = new Map<string, unknown>(); const visits = [];
+    const current = agencyToday(ctx); const today = i.from && i.from > current ? i.from : current; const last = i.to ?? addDays(today, i.days - 1);
+    if (last < today) throw fieldError('to', 'The last day must be today or later, and not before the first day.'); if (last > addDays(today, 91)) throw fieldError('to', 'Choose at most 92 days.');
+    const tz = ctx.agency.timezone; const from = startOfDay(today, tz); const to = startOfDay(addDays(last, 1), tz);
+    const sites = new Map((await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1`, [ctx.agency.id])).map((x) => [x.id, x.name]));
+    const rows = (await loadRows(ctx.agency.id, from, to, { tagged: true })).filter((r) => r.kind === 'appointment'); const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz); const cache = new Map<string, unknown>(); const visits: Array<{ event_id: string; start: string; date: string; member_id: string; member: string; member_number: string; code: string | null; modifiers: string[]; units: number | null; payer: string | null; site: string | null; charge: number | null; expected: number | null; missing: string | null }> = [];
     const booked = instances.filter((v) => !INACTIVE_STATUSES.includes(v.row.status) && v.row.status !== 'no_show' && v.row.billable !== false && !v.row.note_id).sort((a, b) => a.start.getTime() - b.start.getTime());
     const names = new Map<string, { name: string; number: string } | null>(); const caseMonths = new Set<string>(); let hidden = 0;
     for (const v of booked) for (const memberId of new Set([v.row.member_id, ...(v.row.is_group ? (v.row.member_ids ?? []) : [])].filter(Boolean) as string[])) {
@@ -62,10 +66,12 @@ defineAction({
       const date = dayIn(tz, v.start); const p = await projectVisit(ctx, { member_id: memberId, staff_id: v.row.staff_id, program_id: v.row.program_id, episode_id: v.row.episode_id, payer_id: (v.row.payer_id as string) ?? null, date, minutes: Math.round((v.end.getTime() - v.start.getTime()) / 60000), telehealth: ['video', 'phone'].includes(String(v.row.location_type)), service_code: (v.row.service_code as string) ?? null, self_pay: Boolean(v.row.self_pay) }, cache);
       // A monthly case rate is paid once a month, however many visits are booked.
       const key = p.monthly ? `${memberId}|${p.contract_id}|${date.slice(0, 7)}` : null; const again = Boolean(key && caseMonths.has(key)); if (key) caseMonths.add(key);
-      visits.push({ event_id: v.row.id, start: v.start.toISOString(), date, member_id: memberId, member: m.name, member_number: m.number, code: p.code, modifiers: p.modifiers, units: p.units, payer: p.payer, charge: p.charge, expected: again ? 0 : p.expected, missing: p.missing });
+      visits.push({ event_id: v.row.id, start: v.start.toISOString(), date, member_id: memberId, member: m.name, member_number: m.number, code: p.code, modifiers: p.modifiers, units: p.units, payer: p.payer, site: sites.get(String(v.row.site_id)) ?? null, charge: p.charge, expected: again ? 0 : p.expected, missing: p.missing });
     }
-    const weeks: Array<{ from: string; to: string; visits: number; priced: number; charge: number; expected: number }> = [];
-    for (let d = today; d <= last; d = addDays(d, 7)) { const end = addDays(d, 6) > last ? last : addDays(d, 6); const w = visits.filter((x) => x.date >= d && x.date <= end); weeks.push({ from: d, to: end, visits: w.length, priced: w.filter((x) => !x.missing).length, charge: round2(w.reduce((s, x) => s + n(x.charge), 0)), expected: round2(w.reduce((s, x) => s + n(x.expected), 0)) }); }
-    return { from: today, to: last, weeks, visits, hidden };
+    const sum = (w: typeof visits) => ({ visits: w.length, priced: w.filter((x) => !x.missing).length, charge: round2(w.reduce((t, x) => t + n(x.charge), 0)), expected: round2(w.reduce((t, x) => t + n(x.expected), 0)) });
+    const weeks: Array<{ from: string; to: string } & ReturnType<typeof sum>> = [];
+    for (let d = today; d <= last; d = addDays(d, 7)) { const end = addDays(d, 6) > last ? last : addDays(d, 6); weeks.push({ from: d, to: end, ...sum(visits.filter((x) => x.date >= d && x.date <= end)) }); }
+    const by = (of: (x: (typeof visits)[number]) => string | null) => [...new Set(visits.map(of))].sort((a, b) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b, 'en'))).map((name) => ({ name, ...sum(visits.filter((x) => of(x) === name)) }));
+    return { from: today, to: last, weeks, by_site: by((x) => x.site), by_payer: by((x) => x.payer), visits, hidden };
   },
 });

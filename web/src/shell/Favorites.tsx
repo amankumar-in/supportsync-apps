@@ -1,0 +1,57 @@
+// Favorites: a star beside the title of a record, a list, a report or a page, and the starred ones in the menu. Precedent: Salesforce Favorites, Asana's starred projects.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Tooltip } from 'antd';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router';
+import { act } from '../lib/act';
+import { useMeta } from '../lib/meta';
+import type { Meta } from '../lib/types';
+import { recordPath } from '../platform/FieldValue';
+import { Icon } from '../ui/Icon';
+
+interface Favorite { id: string; object?: string; record_id?: string; path?: string; name: string; kind: string }
+type Target = { object: string; id: string } | { path: string };
+export const useFavorites = () => { const support = Boolean(useMeta().meta.support); return useQuery({ queryKey: ['favorites'], queryFn: async () => (await act<{ favorites: Favorite[] }>('list_favorites', {})).favorites, staleTime: 60_000, enabled: !support }); };
+export const pathOf = (f: Favorite) => (f.object && f.record_id ? recordPath(f.object, f.record_id) : f.path!);
+const same = (f: Favorite, t: Target) => ('path' in t ? f.path === t.path : f.object === t.object && f.record_id === t.id);
+
+const ID = '[0-9a-f]{8}-[0-9a-f-]{27}';
+/** What the page at this address is, as a favorite. A page that is neither a record nor a place of its own has none. */
+function targetOf(pathname: string, search: string, meta: Meta, pages: Set<string>): Target | null {
+  const one = new RegExp(`^(.*)/(${ID})$`).exec(pathname);
+  if (one) {
+    const [, before, id] = one; const own = /^\/o\/([a-z_]+)$/.exec(before!)?.[1] ?? meta.objects.find((o) => o.route === before && recordPath(o.key, id!) === pathname)?.key;
+    if (own) return { object: own, id: id! }; return before === '/reports' || before === '/dashboards' ? { path: pathname } : null;
+  }
+  const view = new URLSearchParams(search).get('view'); const list = /^\/o\/[a-z_]+$/.test(pathname);
+  if (list || pages.has(pathname) || /^\/reports\/[\w-]+$/.test(pathname)) return { path: list && view ? `${pathname}?view=${view}` : pathname };
+  return null;
+}
+
+/** The star of the page on screen. `pages` are the addresses of the menu. */
+export function Star({ title, pages }: { title: string; pages: Set<string> }) {
+  const { pathname, search } = useLocation(); const { meta } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const { data } = useFavorites(); const [busy, setBusy] = useState(false);
+  const target = useMemo(() => targetOf(pathname, search, meta, pages), [pathname, search, meta, pages]); if (!target || !data || pathname === '/') return null;
+  const on = data.some((f) => same(f, target));
+  const flip = async () => {
+    setBusy(true);
+    try { await act(on ? 'remove_favorite' : 'add_favorite', 'path' in target ? { ...target, ...(on ? {} : { label: title }) } : target); await client.invalidateQueries({ queryKey: ['favorites'] }); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not change your favorites.'); } finally { setBusy(false); }
+  };
+  const label = on ? 'Remove from favorites' : 'Add to favorites';
+  return <Tooltip title={label}><Button type="text" size="small" className={`pg-star${on ? ' is-on' : ''}`} icon={<Icon name="star" on={on} />} aria-label={label} aria-pressed={on} disabled={busy} onClick={() => void flip()} /></Tooltip>;
+}
+
+const FEW = 6;
+export function FavoriteLinks({ onGo }: { onGo?: () => void }): ReactNode {
+  const { data = [] } = useFavorites(); const { pathname, search } = useLocation(); const [all, setAll] = useState(false); if (!data.length) return null;
+  return (
+    <section className="fr-stars" aria-label="Favorites">
+      <h2>Favorites</h2>
+      <ul>
+        {(all ? data : data.slice(0, FEW)).map((f) => { const to = pathOf(f); return <li key={f.id}><Link to={to} title={`${f.name}, ${f.kind.toLowerCase()}`} aria-current={to === pathname + search || to === pathname ? 'page' : undefined} onClick={onGo}><span>{f.name}</span></Link></li>; })}
+        {data.length > FEW && <li><button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Less' : `${data.length - FEW} more`}<Icon name={all ? 'up' : 'down'} size={12} /></button></li>}
+      </ul>
+    </section>
+  );
+}

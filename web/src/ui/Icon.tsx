@@ -22,5 +22,5 @@ export type IconName = keyof typeof DRAWINGS;
 /** `on` fills the icon: the page or area you are on. A label makes it a picture with a name; without one it is decoration. */
 export function Icon({ name, size = 16, on, label, className }: { name: IconName; size?: 12 | 16 | 20 | 24; on?: boolean; label?: string; className?: string }) {
   const Drawing = DRAWINGS[name];
-  return <Drawing size={size} weight={on ? 'fill' : size < 20 ? 'bold' : 'regular'} className={['ss-icon', className].filter(Boolean).join(' ')} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
+  return <Drawing data-icon={name} size={size} weight={on ? 'fill' : size < 20 ? 'bold' : 'regular'} className={['ss-icon', className].filter(Boolean).join(' ')} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
 }

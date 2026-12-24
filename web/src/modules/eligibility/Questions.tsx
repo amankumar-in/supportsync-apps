@@ -9,7 +9,8 @@ import { searchBox } from '../../ui/Choose';
 import { Nothing, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useMemberHistory } from './data';
-import { errorText, methodLabel, saveCsv, statusShort } from './shared';
+import { useSaveRows } from '../../platform/save-rows';
+import { errorText, methodLabel, statusShort } from './shared';
 import type { Check } from './types';
 
 interface Answer { payer: string; check_id: string; number: string; covered: boolean; checked_on: string; from: string | null; to: string | null }
@@ -40,9 +41,9 @@ export function CompareChecks({ check }: { check: Check }) {
 }
 
 export function MessagesSent({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const q = useQuery({ queryKey: ['eligibility', 'messages'], enabled: open, queryFn: () => act<{ rows: Array<{ month: string; payer: string; method: string; checks: number; messages: number }> }>('count_eligibility_messages', { months: 12 }) }); const rows = q.data?.rows ?? []; const month = (m: string) => formatDate(`${m}-01`).replace(/ 1,/, '');
+  const save = useSaveRows(); const q = useQuery({ queryKey: ['eligibility', 'messages'], enabled: open, queryFn: () => act<{ rows: Array<{ month: string; payer: string; method: string; checks: number; messages: number }> }>('count_eligibility_messages', { months: 12 }) }); const rows = q.data?.rows ?? []; const month = (m: string) => formatDate(`${m}-01`).replace(/ 1,/, '');
   return (
-    <Drawer title="Messages sent to payers" open={open} onClose={onClose} size={640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Close</Button><Button type="primary" disabled={!rows.length} onClick={() => saveCsv('eligibility-messages.csv', ['Month', 'Payer', 'Connection', 'Checks', 'Messages'], rows.map((r) => [r.month, r.payer, methodLabel(r.method), r.checks, r.messages]))}>Export</Button></div>}>
+    <Drawer title="Messages sent to payers" open={open} onClose={onClose} size={640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Close</Button>{save && <Button type="primary" disabled={!rows.length} onClick={() => save('eligibility-messages.csv', ['Month', 'Payer', 'Connection', 'Checks', 'Messages'], rows.map((r) => [r.month, r.payer, methodLabel(r.method), r.checks, r.messages]))}>Export</Button>}</div>}>
       {q.error ? <Nothing title="Messages could not be counted">{errorText(q.error, '')}</Nothing> : <DataTable opens={null} size="middle" pagination={false} loading={q.isLoading} rowKey={(r) => `${r.month}${r.payer}${r.method}`} dataSource={rows} locale={{ emptyText: <Nothing title="No messages in the last 12 months" /> }} columns={[{ title: 'Month', render: (_, r) => <strong>{month(r.month)}</strong> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Connection', render: (_, r) => methodLabel(r.method) }, { title: 'Checks', align: 'right', render: (_, r) => formatNumber(r.checks) }, { title: 'Messages', align: 'right', render: (_, r) => formatNumber(r.messages) }]} />}
     </Drawer>
   );

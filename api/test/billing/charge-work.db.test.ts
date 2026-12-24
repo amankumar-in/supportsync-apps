@@ -119,17 +119,26 @@ describe.skipIf(!url)('working through charges', () => {
   const act = <T = any>(who: Ctx, name: string, input: Record<string, unknown>): Promise<T> => actions.runAction(who, name, input) as Promise<T>;
   const codesOf = (l: RecordRow) => ((l.check_results as any)?.findings ?? []).map((f: any) => `${f.code}:${f.level}`) as string[];
 
-  it('holds what an agency rule names, warns when it only warns, and lets go when the rule is removed', async () => {
+  it('holds what a published rule names, keeps versions apart by date, and lets go when it ends', async () => {
     const m = await member(); const { line } = await signedNote(m.member.id); expect(line!.status).toBe('ready');
     const conditions = [{ field: 'member', op: 'is', values: ['x'] }]; await expect(act(ctx, 'save_charge_rule', { name: 'x', conditions, level: 'hold', message: 'Check it now.', owner: 'billing' })).rejects.toThrow();
     const rule = { name: 'ZZTEST long visits', conditions: [{ field: 'code', op: 'is', values: ['G9008'] }, { field: 'minutes', op: 'more_than', values: ['37'] }], level: 'hold', message: 'Attach the visit log.', owner: 'supervisor' };
-    expect((await act(ctx, 'check_charge_rule', { conditions: rule.conditions })).charges).toBeGreaterThan(0);
-    const saved = await act(ctx, 'save_charge_rule', rule); const held = await read('service_line', line!.id);
+    expect((await act(ctx, 'check_charge_rule', { conditions: rule.conditions, level: 'hold' })).counts.held).toBeGreaterThan(0);
+    const saved = await act(ctx, 'save_charge_rule', { ...rule, hold_reason: 'agency_rule' }); expect((await read('service_line', line!.id)).status).toBe('ready');
+    await expect(act(ctx, 'publish_charge_rule', { id: saved.id, effective_from: '2026-11-01' })).rejects.toThrow('Test this wording first.');
+    const tried = await act(ctx, 'test_charge_rule', { id: saved.id }); expect(tried.counts.held).toBeGreaterThan(0); expect(tried.examples.length).toBeGreaterThan(0);
+    await act(ctx, 'publish_charge_rule', { id: saved.id, effective_from: '2026-11-01' }); const held = await read('service_line', line!.id);
     expect(held).toMatchObject({ status: 'held', hold_reason: 'agency_rule' }); expect(held.held_at).toBeTruthy(); expect(codesOf(held)).toContain(`agency_rule:${saved.id}:hold`);
     await expect(act(ctx, 'save_charge_rule', rule)).rejects.toThrow('Another rule has this name.');
     await expect(lines.overrideCheck(approver, line!.id, `agency_rule:${saved.id}`, 'ZZTEST')).rejects.toThrow();
-    await act(ctx, 'save_charge_rule', { ...rule, id: saved.id, level: 'warning' }); expect(codesOf(await read('service_line', line!.id))).toContain(`agency_rule:${saved.id}:warning`); expect((await read('service_line', line!.id)).status).toBe('ready');
-    await act(ctx, 'remove_charge_rule', { id: saved.id }); expect(codesOf(await read('service_line', line!.id)).join()).not.toContain('agency_rule');
+    expect(JSON.stringify(held.check_results)).toContain('ZZTEST long visits, version 1: Attach the visit log.');
+    await expect(act(ctx, 'save_charge_rule', { ...rule, id: saved.id, level: 'warning' })).rejects.toThrow('published'); await expect(act(ctx, 'remove_charge_rule', { id: saved.id })).rejects.toThrow('ended');
+    // The next version takes over on its own first day; the first one keeps the days before it.
+    const next = await act(ctx, 'new_charge_rule_version', { id: saved.id }); await act(ctx, 'save_charge_rule', { ...rule, id: next.id, level: 'warning' }); await act(ctx, 'test_charge_rule', { id: next.id });
+    await expect(act(ctx, 'publish_charge_rule', { id: next.id, effective_from: '2026-11-01' })).rejects.toThrow('Choose a later day'); await act(ctx, 'publish_charge_rule', { id: next.id, effective_from: '2026-11-02' });
+    expect(codesOf(await read('service_line', line!.id))).toContain(`agency_rule:${next.id}:warning`); expect((await read('service_line', line!.id)).status).toBe('ready');
+    expect((await act(ctx, 'get_charge_rules', {})).rules.find((r: any) => r.id === saved.id)).toMatchObject({ version: 1, effective_to: '2026-11-01', state: 'ended' });
+    await act(ctx, 'end_charge_rule', { id: next.id, reason: 'ZZTEST entered by mistake' }); expect(codesOf(await read('service_line', line!.id)).join()).not.toContain('agency_rule');
   });
 
   it('holds every charge of a member until the hold is released, and new ones too', async () => {

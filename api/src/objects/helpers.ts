@@ -33,4 +33,6 @@ export const address = (prefix = ''): FieldDef[] => {
     text(`${p}zip`, 'ZIP code', { format: 'zip' }),
   ];
 };
+/** Parts of an address that leave the record while it is confidential. The state and the county stay: programs and plans need them, and they find nobody. */
+export const apart = (by: string, fields: FieldDef[]): FieldDef[] => fields.map((f) => (f.key === 'state' ? f : { ...f, apart: by }));
 export const addressKeys = (prefix = '') => ['street', 'unit', 'city', 'state', 'zip'].map((k) => (prefix ? `${prefix}_${k}` : k));
