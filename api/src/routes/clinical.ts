@@ -2,6 +2,7 @@
 // go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
+import { settingWords } from '../lib/words.js';
 import '../modules/clinical/plan-start.js';
 import '../modules/clinical/review-work.js';
 import { refusePaper, traineesOn } from '../modules/clinical/trainees.js';
@@ -104,7 +105,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     if (body.traineesOn === false && (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'trainee' and m.status <> 'deactivated' limit 1`, [ctx.agency.id])).length) throw badRequest('Somebody still has the Trainee role. Change their role or deactivate them first.');
     const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body }; await forgetConfirmed(ctx, settingsOf(ctx), body);
     await query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed clinical settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed clinical settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { settings: { ...defaultClinicalSettings, ...next } };
   });
   app.get('/api/clinical/reference', async (request) => {

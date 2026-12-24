@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { settingWords } from '../lib/words.js';
 import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
@@ -374,7 +375,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).join(', ') || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${settingWords(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before]))) || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
     return { policy: next };
   });
   app.get<{ Querystring: { outcome?: string; userId?: string; before?: string } }>('/api/admin/sign-ins', async (request) => {

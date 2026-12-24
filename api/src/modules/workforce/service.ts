@@ -3,7 +3,7 @@
 // hours, time off, checklists and productivity.
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, settingWords } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -1089,6 +1089,6 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
   if (patch.requiredByType) invalidateAgencySetup(ctx.agency.id);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${settingWords(Object.keys(patch))}` });
   return { ok: true };
 }

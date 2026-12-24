@@ -119,7 +119,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {
       await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons, checks: built.decision.checks, userId: row.created_by });
-      if (!built.connectionReason) await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, reasons, row.related_id ? { object: 'calendar_event', id: row.related_id } : null).catch(logFailure('Task to call the member'));
+      if (!built.connectionReason) await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, reasons, row.related_id ? { object: 'calendar_event', id: row.related_id } : null, channel).catch(logFailure('Task to call the member'));
       return finish(row, 'blocked', { error: reasons.join(' ') });
     }
     if (built.decision.outcome === 'hold' && built.decision.sendAt) {
@@ -146,7 +146,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   // Everything else (an online booking, a code, the answer to STOP) is not written for a person on file. The number or address may still be a member's, who asked not to be texted or to get notices that say nothing.
   else if (row.meta.staff !== true) {
     const asked = await askedFor(row.agency_id, row.member_id, channel, address); const answer = row.kind === 'optout_confirmation' || row.kind === 'help_reply'; const agency = asked.discreet || asked.unsafeToText ? await loadAgency(row.agency_id) : null;
-    if (channel === 'sms' && asked.unsafeToText && !answer) return finish(row, 'blocked', { error: 'The number belongs to a member who is marked “Unsafe to text”. No text is sent, whatever it says.' });
+    if (channel === 'sms' && asked.unsafeToText && !answer) return finish(row, 'blocked', { error: 'This number belongs to a member it isn’t safe to text, so no text is sent to it.' });
     if (asked.discreet && agency) {
       const settings = messagingSettings(agency); const name = settings.discreetName?.trim(); discreet = true; html = null;
       if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');

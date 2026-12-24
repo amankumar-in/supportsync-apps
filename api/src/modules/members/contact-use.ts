@@ -60,7 +60,7 @@ export async function consentGap(agencyId: string, member: Fields, method: unkno
   if (method === 'text' || method === 'email') {
     // The same answers that decide whether a message may be sent, so that logging a contact and sending one never disagree.
     const sms = method === 'text';
-    if (sms && member.unsafe_to_text === true) return { why: 'The member is marked “Unsafe to text”.', counts: false };
+    if (sms && member.unsafe_to_text === true) return { why: 'It isn’t safe to text this member.', counts: false };
     if ((sms ? member.ok_text : member.ok_email) !== true) return { why: `The member has not agreed to ${sms ? 'texting' : 'email'}.`, counts: false };
     const channel = sms ? 'sms' as const : 'email' as const; const address = normalizeAddress(channel, text(sms ? member.phone : member.email));
     if (address && (await agreementFacts(agencyId, { object: 'member', id: String(member.id), memberId: String(member.id) }, channel, address)).basis === null) return { why: `The member’s agreement is for another ${sms ? 'number' : 'address'}.`, counts: false };
