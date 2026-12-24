@@ -29,7 +29,7 @@ export function SignInVerifyPage() {
     } finally { setBusy(false); }
   };
   return (
-    <AuthLayout>
+    <AuthLayout greet>
       <h1 className="ss-auth-title">Two-step verification</h1>
       <p className="ss-auth-lede">{backup ? 'Each backup code works once.' : '6-digit code from your authenticator app.'}</p>
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}

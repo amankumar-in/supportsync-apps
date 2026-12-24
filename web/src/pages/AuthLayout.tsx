@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import mapUrl from '../assets/brand/central-coast.svg';
+import coastTall from '../assets/brand/coast-tall.webp';
+import coastWide from '../assets/brand/coast-wide.webp';
 import { api } from '../lib/api';
 import { useBrand } from '../lib/brand';
 import { BrandLogo, OwnFace } from '../shell/Brand';
+import { GREETING, signInLang } from './auth-words';
 
 const YEAR = new Date().getFullYear();
 
@@ -15,8 +17,10 @@ export function useSignInAgency() {
   return useQuery({ queryKey: ['sign-in-face', slug], enabled: Boolean(slug), staleTime: Infinity, retry: false, queryFn: async () => { const { agency } = await api<{ agency: { name: string; logo: string | null; logo_named: boolean; color: string | null } | null }>(`/api/public/sign-in-face?agency=${encodeURIComponent(slug!)}`); if (agency) localStorage.setItem(KEY, slug!); return agency; } }).data ?? null;
 }
 
-/** The shared frame for sign-in, forgot password and reset password: form on the left, Central Coast map on the right. */
-export function AuthLayout({ children }: { children: ReactNode }) {
+/** The shared frame for sign-in and its steps: the form, and beside it the coast picture of the website. `greet` adds the words for somebody who
+ *  comes back; a first-time page (an invitation, a new password) has the picture alone. Precedent: SimplePractice's sign-in page. */
+export function AuthLayout({ children, greet = false }: { children: ReactNode; greet?: boolean }) {
+  const lang = signInLang();
   const agency = useSignInAgency(); useBrand(agency ? agency.color : null);
   return (
     <div className="ss-auth">
@@ -31,15 +35,13 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         </footer>
       </main>
 
-      <aside className="ss-auth-panel" aria-label="About SupportSync">
-        <img src={mapUrl} alt="" className="ss-auth-map" />
-        <div className="ss-auth-statement">
-          <p className="ss-auth-eyebrow">Care management for Medi&#8209;Cal</p>
-          <p className="ss-auth-headline">One record for every member you&nbsp;serve.</p>
-          <p className="ss-auth-sub">Referral intake, member records, care planning, scheduling and case notes for community-based organizations contracted with Medi&#8209;Cal managed care plans.</p>
-        </div>
-        <p className="ss-auth-caption">Central Coast, California. Land elevation from USGS 3DEP and SRTM, ocean depth from NOAA ETOPO1, via Mapzen Terrain Tiles.</p>
-      </aside>
+      <div className="ss-auth-panel">
+        <picture>
+          <source media="(max-width: 900px)" srcSet={coastWide} />
+          <img src={coastTall} alt="" className="ss-auth-art" />
+        </picture>
+        {greet && <p className="ss-auth-greeting" lang={lang}>{GREETING[lang]}</p>}
+      </div>
     </div>
   );
 }

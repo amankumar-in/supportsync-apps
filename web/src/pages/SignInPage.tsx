@@ -34,7 +34,7 @@ export function SignInPage() {
   };
 
   return (
-    <AuthLayout>
+    <AuthLayout greet>
       <h1 className="ss-auth-title">Sign in</h1>
       {notice && !error && <Alert type="info" showIcon title={notice} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
