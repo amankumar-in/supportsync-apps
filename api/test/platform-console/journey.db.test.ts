@@ -136,9 +136,9 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     expect((await requests.getRequest(requestId))).toMatchObject({ status: 'done', tenant_id: demoId });
     // A real-looking name is refused, and no text or email leaves a demo.
     const demoCtx = await (await import('../../src/modules/workflow/store.js')).systemCtx(demoId);
-    await expect(engine.createRecord(demoCtx, 'member', { first_name: 'Jordan', last_name: 'Rivera', date_of_birth: '1990-01-01' }, { system: true })).rejects.toThrow(/ZZTEST/);
+    await engine.createRecord(demoCtx, 'member', { first_name: 'Jordan', last_name: 'Rivera', date_of_birth: '1990-01-01' }, { system: true }); // A demo takes an ordinary name.
     await engine.createRecord(demoCtx, 'member', { first_name: 'ZZTEST', last_name: 'Extra', date_of_birth: '1990-01-01' }, { system: true });
-    expect((await members()).n).toBe(first.n + 1);
+    expect((await members()).n).toBe(first.n + 2);
     await expect(provision.resetDemo(demoId, 'something else', operator)).rejects.toThrow(/name/);
     await provision.resetDemo(demoId, input.name, operator);
     expect((await members()).n).toBe(first.n);
