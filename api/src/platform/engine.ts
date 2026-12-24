@@ -452,18 +452,20 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
-export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const reach = reachSql(ctx, sql, def, alias, asIf); if (!ctx.ownMembers?.length || !def) return reach;
   // Nobody opens their own record, or that of a person they act for, with their staff sign-in, whatever their role.
   const f = def.key === 'member' ? 'id' : def.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; if (!f) return reach;
   const others = `(${alias}.${f} is null or ${alias}.${f} <> all(${sql.p(ctx.ownMembers)}::uuid[]))`; return reach ? `(${reach} and ${others})` : others;
 }
-function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
+  // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
+  const holdsApply = def ? traineeHoldClause(def, alias, '$0', '$0', '$0') !== null : false;
   // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
-  if (sees === 'all') return isTrainee(ctx) && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id), sql.p(agencyToday(ctx))) : null;
+  if (sees === 'all') return isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id), sql.p(agencyToday(ctx))) : null;
   if (!asIf && ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `${alias}.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
   const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
@@ -482,7 +484,7 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
   // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
   if (asIf) return reach;
-  const held = isTrainee(ctx) && def && linked ? traineeHoldClause(def, alias, agency, me, sql.p(agencyToday(ctx))) : null;
+  const held = isTrainee(ctx) && def && holdsApply ? traineeHoldClause(def, alias, agency || sql.p(ctx.agency.id), me, sql.p(agencyToday(ctx))) : null;
   const limits = [held, def?.key === 'referral' ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 

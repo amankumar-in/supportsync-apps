@@ -12,7 +12,7 @@ interface Waiting { member_id: string; service_date: string }
 /** Charges this person may see that wait for a check of the member's coverage. */
 async function waiting(ctx: Ctx): Promise<Waiting[]> {
   const held = await query<{ id: string }>(
-    `select id from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and hold_reasons @> '["coverage_not_verified"]'::jsonb order by service_date desc limit 2000`, [ctx.agency.id]);
+    `select id from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and 'coverage_not_verified' = any(hold_reasons) order by service_date desc limit 2000`, [ctx.agency.id]);
   if (!held.length) return [];
   const mine = new Set(held.map((h) => h.id)); const rows: Waiting[] = [];
   for (let page = 1; page <= 100; page++) {
