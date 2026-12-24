@@ -59,4 +59,18 @@ describe.skipIf(!url)('Integrations', () => {
     await db.query(`update o_exchange_connection set last_pull_at = last_pull_at - interval '2 hours' where id = $1`, [partnerId]); expect(await job.collectDue()).toEqual({ collected: 0, failed: 1 }); expect(await job.collectDue()).toEqual({ collected: 0, failed: 0 });
     await expect(service.check(ctx, 'sms')).rejects.toThrow('has no check');
   });
+
+  it('lists the routes, what was sent and what failed, each failure with an owner until somebody handles it', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/integrations/routes-register.js'); await import('../../src/modules/integrations/sent.js'); await import('../../src/modules/integrations/failures.js');
+    const run = async <T>(name: string, input: Record<string, unknown> = {}) => (await runAction(ctx, name, input)) as T;
+    const routes = (await run<{ routes: Array<{ receiver: string; status: string }> }>('list_outside_routes')).routes;
+    expect(routes.find((r) => r.receiver === 'ZZTEST Health Plan')).toBeTruthy(); expect(routes.every((r) => ['not_offered', 'planned', 'pending', 'test', 'production'].includes(r.status))).toBe(true);
+    expect((await run<{ items: unknown[] }>('list_sent_items')).items).toBeInstanceOf(Array);
+    await db.query(`insert into outbox_message (agency_id, channel, "to", body, status, error, created_at) values ($1,'sms','+18055550111','ZZTEST','failed','The number +1 805 555 0111 is not valid', $2)`, [ctx.agency.id, new Date()]);
+    const failed = async () => (await run<{ items: Array<{ source: string; ref: string; why: string; owner: string }> }>('list_failed_sends')).items.filter((x) => x.source === 'message');
+    const mine = (await failed())[0]!; expect(mine.owner).toBe('Avery Admin'); expect(mine.why).not.toContain('555');
+    await run('assign_failed_send', { source: mine.source, ref: mine.ref, user_id: ctx.user.id }); await run('set_failure_owner', { user_id: ctx.user.id });
+    const before = (await failed()).length; await run('settle_failed_send', { source: mine.source, ref: mine.ref, note: 'ZZTEST called instead' }); expect(await failed()).toHaveLength(before - 1);
+  });
+
 });

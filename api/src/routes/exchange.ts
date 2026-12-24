@@ -30,7 +30,7 @@ import { closeTask, createTask, notify } from '../modules/clinical/common.js';
 import { collectDuePlanFiles, collectPlanFiles } from '../modules/exchange/pickup.js';
 import { planFilePeople, reportingOwner } from '../modules/exchange/people.js';
 import { checkTask, OPEN_ROW } from '../modules/exchange/queue.js';
-import { saveSecret, withSecret } from '../modules/exchange/connections.js';
+import { removeSecret, saveSecret, withSecret } from '../modules/exchange/connections.js';
 import { comparePeriods, gapOwners, labelsOf, proofPack, reportFile, validationReport, warningGroups } from '../modules/exchange/report.js';
 import { deliverOutbound, recordEnteredByHand, retryDueSends } from '../modules/exchange/send.js';
 import { connectionFor, testConnection } from '../modules/exchange/sftp.js';

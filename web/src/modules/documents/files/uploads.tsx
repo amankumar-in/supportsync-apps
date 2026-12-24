@@ -4,38 +4,14 @@
 // keep both or skip.
 import { App, Button, Progress, Radio } from 'antd';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { API_URL } from '../../../config';
-import { activeAgency, api, ApiError } from '../../../lib/api';
+import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
-import { errorText, type UploadFields, type UploadResult } from '../api';
+import { errorText, sendInParts, type UploadFields, type UploadResult } from '../api';
 import { count, useRefreshDocuments } from './data';
 
 export interface UploadTarget { folderId?: string | null; record?: { object: string; id: string }; category?: string | null; /** Lands in the unfiled queue. */ unfiled?: boolean; label: string }
 type Status = 'waiting' | 'uploading' | 'paused' | 'done' | 'failed' | 'duplicate' | 'skipped' | 'cancelled';
 interface Item { key: string; file: File; target: UploadTarget; status: Status; percent: number; message?: string; result?: UploadResult; /** The server's id of the upload, so it goes on from where it stopped. */ upload?: string; stop?: AbortController }
-
-const headers = (): Record<string, string> => { const id = activeAgency.get(); return id ? { 'x-agency-id': id } : {}; };
-
-/** Sends a file in parts. A dropped network or a pause loses at most one part: the server says how far it got. */
-async function sendInParts(item: { file: File; upload?: string; target: UploadTarget }, fields: Record<string, string>, signal: AbortSignal, started: (id: string) => void, progress: (percent: number) => void): Promise<void> {
-  let state: { id: string; received: number; part: number };
-  if (item.upload) state = await api(`/api/documents/uploads/${item.upload}`, { signal });
-  else state = await api('/api/documents/uploads', { json: { name: item.file.name, size: item.file.size, fields }, signal });
-  started(state.id);
-  let at = state.received; let tries = 0;
-  while (at < item.file.size) {
-    try {
-      const response = await fetch(`${API_URL}/api/documents/uploads/${state.id}?offset=${at}`, { method: 'PUT', credentials: 'include', signal, headers: { ...headers(), 'Content-Type': 'application/octet-stream' }, body: item.file.slice(at, at + state.part) });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The upload failed. Please try again.');
-      at = body.received; tries = 0;
-      progress(Math.round((at / item.file.size) * 100));
-    } catch (error) {
-      if (signal.aborted || error instanceof ApiError || ++tries > 5) throw error;
-      await new Promise((r) => setTimeout(r, tries * 2000));
-    }
-  }
-}
 
 interface UploadApi { add: (files: File[] | FileList, target: UploadTarget) => void; addEntries: (items: DataTransferItemList, target: UploadTarget) => Promise<void> }
 const UploadContext = createContext<UploadApi | null>(null);

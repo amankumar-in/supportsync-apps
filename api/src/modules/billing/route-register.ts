@@ -13,6 +13,7 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { create, get, rows, twoPeopleRequired, update } from './store.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { providerFor } from './payer-rules.js';
 import { rememberRoute } from './claim-hand.js';
 
@@ -46,7 +47,7 @@ export const onboardingFor = (route: RecordRow, payerType: string) => (route.tra
 type Onboarding = Record<string, { done: boolean; on?: string | null; reference?: string | null; by?: string | null }>;
 
 /** Why a route cannot be approved yet, in plain words. Empty when it can. */
-export function approvalGaps(route: RecordRow, medicare = false, payerType = ''): string[] {
+export function approvalGaps(route: RecordRow, medicare = false, payerType = '', real = false): string[] {
   const gaps: string[] = [];
   // Medicare eligibility over a connection: the agency's NPIs are registered, the enrollment is approved and the data-use rule accepted (ELIG-139, 140, 147).
   if (medicare && route.transaction === 'eligibility' && ELECTRONIC.includes(route.route_type as RouteType)) {
@@ -64,6 +65,8 @@ export function approvalGaps(route: RecordRow, medicare = false, payerType = '')
     if (!String(route.confirmation_reference ?? '').trim() || !route.confirmed_on) gaps.push('Record how the plan confirmed this way of sending, and when. A number printed on a form is not a confirmation.');
     if (['fax', 'secure_email', 'paper'].includes(type) && !String(route.destination ?? '').trim()) gaps.push(type === 'fax' ? 'The fax number is missing.' : 'The address is missing.');
   }
+  // An agency with real records needs the written approval of each route by name (PLAT-219). One with made-up records reaches nobody, so nothing is asked of it.
+  if (real && route.transaction !== 'plan_forms' && (!String(route.confirmation_reference ?? '').trim() || !route.confirmed_on)) gaps.push('Record the written approval for this route, and its date.');
   if (ELECTRONIC.includes(type)) {
     if (!String(route.enrollment_evidence ?? '').trim()) gaps.push('Enrollment evidence is missing.');
     if (!String(route.agreement_reference ?? '').trim()) gaps.push('The trading partner agreement reference is missing.');
@@ -105,8 +108,8 @@ async function renewalTask(ctx: Ctx, route: RecordRow): Promise<void> {
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: 'Renew the Medicare trading partner agreement', assignee_id: String(route.owner_user_id), due_date: on, source: 'Billing setup', source_key: `billing_route:${route.id}:renew:${on}`, description: `Route ${route.number}.` });
 }
-const view = (route: RecordRow, payerType = '') => ({ ...route, stage: stageOf(route, payerType), stages: stagesOf(route.route_type), medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
-const seen = async (ctx: Ctx, route: RecordRow) => view(route, await typeOfPayer(ctx, route.payer_id));
+const view = (route: RecordRow, payerType = '', real = false) => ({ ...route, stage: stageOf(route, payerType), stages: stagesOf(route.route_type), medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType, real), electronic: ELECTRONIC.includes(route.route_type as RouteType) });
+const seen = async (ctx: Ctx, route: RecordRow) => view(route, await typeOfPayer(ctx, route.payer_id), !isFictionalOnly(ctx.agency));
 
 /** Every payer gets an entry for each kind of transaction, not approved, from what the payer record already says. Nothing is approved for anyone. */
 export async function ensureRoutes(ctx: Ctx): Promise<number> {
@@ -131,10 +134,10 @@ export async function listRoutes(ctx: Ctx) {
   await ensureRoutes(ctx);
   const list = (await rows(ctx, 'billing_route', `t.status <> 'retired'`, [], 'order by t.created_at asc')) as unknown as RecordRow[];
   const payers = await query<{ id: string; name: string; type: string | null }>(`select id, coalesce(short_name, name) as name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
-  return { payers, routes: list.map((r) => view(r, payers.find((p) => p.id === r.payer_id)?.type ?? '')), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
+  return { payers, routes: list.map((r) => view(r, payers.find((p) => p.id === r.payer_id)?.type ?? '', !isFictionalOnly(ctx.agency))), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
 }
 
-const EDITABLE = ['enrollment_state', 'registered_npis', 'agreement_renews_on', 'data_use_accepted', 'acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
+const EDITABLE = ['starts_on', 'ends_on', 'confirmation_reference', 'confirmed_on', 'enrollment_state', 'registered_npis', 'agreement_renews_on', 'data_use_accepted', 'acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
 const SECRET = /pass(word|code|phrase)?\s*[:=]|pwd\s*[:=]|secret\s*[:=]/i;
 
 /** Saves a route's details. A change to how it travels or to its evidence takes an approval off: it has to be approved again. */
@@ -178,7 +181,7 @@ export async function approveRoute(ctx: Ctx, id: string) {
   const route = await get(ctx, 'billing_route', id);
   if (route.status === 'approved') throw conflict('This route is already approved.');
   if (route.status === 'retired') throw conflict('This route is retired.');
-  const payerType = await typeOfPayer(ctx, route.payer_id); const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType);
+  const payerType = await typeOfPayer(ctx, route.payer_id); const gaps = approvalGaps(route, payerType.startsWith('medicare'), payerType, !isFictionalOnly(ctx.agency));
   if (gaps.length) throw badRequest(`This route cannot be approved yet. ${gaps.join(' ')}`);
   if (ELECTRONIC.includes(route.route_type as RouteType) && twoPeopleRequired(ctx) && route.prepared_by === ctx.user.id) throw forbidden('You added this route’s evidence, so someone else must approve it.');
   const [clash] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved' and t.id <> $4`, [route.payer_id, route.transaction, id], 'limit 1');
@@ -206,7 +209,9 @@ export async function addRoute(ctx: Ctx, input: { payer_id: string; transaction:
 /** The approved route for a payer and transaction, or null. */
 export async function approvedRoute(ctx: Ctx, payerId: string, transaction: Transaction): Promise<RecordRow | null> {
   const [route] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'approved'`, [payerId, transaction], 'limit 1');
-  return (route as unknown as RecordRow | undefined) ?? null;
+  const found = route as unknown as RecordRow | undefined; if (!found) return null;
+  const day = (v: unknown) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : ''); const today = agencyToday(ctx);
+  return (day(found.starts_on) && day(found.starts_on) > today) || (day(found.ends_on) && day(found.ends_on) < today) ? null : found;
 }
 
 /**

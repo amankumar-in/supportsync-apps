@@ -10,6 +10,9 @@ import { collect, partnerFor, readiness, type EdiTransaction } from '../modules/
 import { startCollecting } from '../modules/edi/collect-job.js';
 import { import834 } from '../modules/edi/enrollment834.js';
 import '../modules/integrations/service.js';
+import '../modules/integrations/routes-register.js';
+import '../modules/integrations/sent.js';
+import { startFailureSorting } from '../modules/integrations/failures.js';
 import '../modules/integrations/fax-numbers.js';
 import { startHeldSends } from '../modules/integrations/held.js';
 
@@ -17,7 +20,7 @@ const TRANSACTIONS: EdiTransaction[] = ['270', '276', '278', '837p', '837i', 'ac
 const id = z.object({ id: z.string().uuid() });
 
 export async function ediRoutes(app: FastifyInstance) {
-  if (process.env.DISABLE_JOBS !== 'true' && process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startCollecting(app.log); startHeldSends(app.log); });
+  if (process.env.DISABLE_JOBS !== 'true' && process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startCollecting(app.log); startHeldSends(app.log); startFailureSorting(app.log); });
   /** Each payer's routes and what is still missing for each transaction. */
   app.get('/api/edi/partners', async (request) => {
     const ctx = await requireMember(request);
