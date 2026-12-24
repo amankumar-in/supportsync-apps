@@ -1,5 +1,5 @@
 // Consent forms: the state's own forms and the agency's, their wording in each language, and who approved that wording.
-// Nobody signs wording the agency's lawyer has not approved, except in a fictional workspace or with a ZZTEST member. Software
+// Nobody signs wording the agency's lawyer has not approved, except in an agency that holds fictional records only (a demo, or one that was never given a kind) or with a ZZTEST member. Software
 // never translates a form: a translation is typed in with the translator's name, or copied from the state's own edition, and a
 // change to the English text withdraws the approval of every translation. Precedent: DocuSign templates and Epic consent forms.
 import { createHash } from 'node:crypto';
@@ -14,7 +14,9 @@ import { todayOf } from '../clinical/common.js';
 import { ascmiForms, type AscmiType } from '../clinical/rules.js';
 import { signableMissing } from '../documents/signable.js';
 import { fieldsUsed, parseTemplate } from '../documents/template.js';
-import { mustBeFictional } from '../platform-console/tenant-info.js';
+import { count } from '../../lib/words.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { blankQuestions, blanksIn, fillIn, inSpanish, knownAnswers, knownBlanks, printed } from './blanks.js';
 import { checkQuestions, CONTACT_KEY, FIRST_EDITIONS, isStateForm, OURS, STARTER_FORMS, stateEntries, stateFormNumber, STATE_FORMS, type Entry, type SignerQuestion, type Texts } from './standard.js';
 
 /** Languages a form can be written in. A new one needs its own frame text (standard.ts) and letters the PDF can draw. */
@@ -35,7 +37,7 @@ const textsOf = (entries: Entry[]): Texts => Object.fromEntries(entries.map((e) 
 /** A form from before the check question was taken out still holds its words. Nobody is asked for them any more. */
 const needed = <T extends { key: string }>(entries: T[]) => entries.filter((e) => !e.key.startsWith('check_'));
 /** A blank the agency still has to fill, written in capitals between square brackets. */
-export const blanksIn = (texts: Texts): string[] => [...new Set(Object.values(texts).flatMap((t) => t.match(/\[[\p{Lu}][^\]\p{Ll}]{2,}\]/gu) ?? []))];
+export { blanksIn };
 
 function templateEntries(t: TemplateFacts): Entry[] {
   const out: Entry[] = [{ key: 'title', label: 'Title', text: t.name }, { key: 'body', label: 'Text', text: t.body ?? '', long: true }];
@@ -97,7 +99,7 @@ export async function getForm(agencyId: string, key: string): Promise<ConsentFor
 }
 
 /** Draft wording is for made-up people only. */
-export const draftAllowed = (agency: Pick<AgencyRow, 'settings'>, member: { first_name?: unknown; last_name?: unknown }) => mustBeFictional(agency as AgencyRow) || /\bZZTEST\b/.test(`${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`);
+export const draftAllowed = (agency: Pick<AgencyRow, 'settings'>, member: { first_name?: unknown; last_name?: unknown }) => isFictionalOnly(agency) || /\bZZTEST\b/.test(`${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`);
 /** Why a form cannot be given to someone in this language, or null when it can. */
 export function wordingProblem(form: ConsentForm, language: FormLanguage, draftOk: boolean): string | null {
   const w = form.wording[language];
@@ -125,9 +127,11 @@ export function formTexts(form: ConsentForm, language: FormLanguage): { texts: T
 export const listForms = async (ctx: Ctx) => {
   assertCan(ctx, 'consent.view');
   const forms = await allForms(ctx.agency.id);
-  return { forms: forms.map(({ entries: _entries, wording, ...form }) => ({ ...form, wording: Object.fromEntries(Object.entries(wording).map(([l, { texts, ...w }]) => [l, { ...w, blanks: blanksIn(texts) }])) })), starters: STARTER_FORMS.filter((s) => !forms.some((f) => f.name === s.name)).map((s) => s.name) };
+  return { forms: forms.map(({ entries, wording, ...form }) => ({ ...form, /** Whether it can be given to a member today; in an agency with fictional records a draft can. */ ready: !wordingProblem({ ...form, entries, wording }, 'english', draftAllowed(ctx.agency, {})), wording: Object.fromEntries(Object.entries(wording).map(([l, { texts, ...w }]) => [l, { ...w, blanks: blanksIn(texts) }])) })), starters: STARTER_FORMS.filter((s) => !forms.some((f) => f.name === s.name)).map((s) => s.name) };
 };
-export const viewForm = async (ctx: Ctx, key: string) => { assertCan(ctx, 'consent.view'); const form = await getForm(ctx.agency.id, key); return { form, blanks: Object.fromEntries(FORM_LANGUAGES.map((l) => [l, blanksIn(form.wording[l].texts)])) }; };
+export const viewForm = async (ctx: Ctx, key: string) => { assertCan(ctx, 'consent.view'); const form = await getForm(ctx.agency.id, key); const open = FORM_LANGUAGES.some((l) => blanksIn(form.wording[l].texts).length); const known = open ? await knownBlanks(ctx.agency) : {};
+  return { form, blanks: Object.fromEntries(FORM_LANGUAGES.map((l) => [l, blankQuestions(form.wording[l].texts, l, known)])) };
+};
 
 export async function addStarterForms(ctx: Ctx): Promise<{ added: string[] }> {
   const have = new Set((await allForms(ctx.agency.id)).map((f) => f.name)); const added: string[] = [];
@@ -140,7 +144,46 @@ export async function addStarterForms(ctx: Ctx): Promise<{ added: string[] }> {
     if (s.spanish) await writeText(ctx, saved.id, 'spanish', s.spanish, { source: 'starter', publication: OURS });
     added.push(s.name);
   }
+  await fillKnownBlanks(ctx);
   return { added };
+}
+
+/** Puts answers into the blanks of one language. The words change, so they need an approval like any others. */
+async function putAnswers(ctx: Ctx, form: ConsentForm, language: FormLanguage, answers: Record<string, string>): Promise<void> {
+  const open = blanksIn(form.wording[language].texts).filter((b) => answers[b]); if (!open.length) return;
+  if (language === 'english') {
+    const [row] = await query<Record<string, unknown>>(`select body, summary, what_it_means, check_question, check_options, check_answer, verbal_script, questions from o_document_template where agency_id = $1 and id = $2`, [ctx.agency.id, form.template_id]);
+    const filled = fillIn(row!, answers); await updateRecord(ctx, 'document_template', form.template_id!, Object.fromEntries(Object.entries(filled).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(row![k]))), { system: true });
+  } else {
+    const w = form.wording[language]; await writeText(ctx, form.key, language, fillIn(w.texts, answers), { ...w, source: w.source ?? 'starter' }); await log(ctx, form, 'update', `${count(open.length, 'blank')} filled in the Spanish translation`);
+  }
+}
+/** What the agency's own records answer needs nobody to type it. Runs when forms are added and at start-up, and touches only wording that still has the blank. */
+async function fillKnownBlanks(ctx: Ctx): Promise<number> {
+  const known = await knownBlanks(ctx.agency); let filled = 0; if (!Object.keys(known).length) return 0;
+  for (const form of await allForms(ctx.agency.id)) for (const language of form.state ? [] : FORM_LANGUAGES) {
+    const answers = knownAnswers(known, language); if (!blanksIn(form.wording[language].texts).some((b) => answers[b])) continue;
+    await putAnswers(ctx, form, language, answers); filled += 1;
+  }
+  return filled;
+}
+export async function fillKnownEverywhere(): Promise<number> {
+  const { systemCtx } = await import('../workflow/store.js'); let filled = 0;
+  for (const a of await query<{ id: string }>(`select distinct a.id from agency a where a.status = 'active' and (exists (select 1 from o_document_template t where t.agency_id = a.id and t.deleted_at is null and t.consent_type is not null and t.status <> 'retired' and t.body ~ '\\[[A-Z]') or exists (select 1 from consent_text c where c.agency_id = a.id and c.texts::text ~ '\\[[A-Z]'))`)) filled += await fillKnownBlanks(await systemCtx(a.id));
+  return filled;
+}
+export interface BlanksInput { form_key: string; language: FormLanguage; answers: Array<{ blank: string; text: string }> }
+/** The administrator's answers. An English answer that we also have in Spanish is filled in there too. */
+export async function fillBlanks(ctx: Ctx, input: BlanksInput) {
+  const form = await getForm(ctx.agency.id, input.form_key); if (form.state) throw badRequest('The state writes this form. Its text cannot be changed.');
+  const given = Object.fromEntries(input.answers.map((a) => [a.blank, a.text.trim()]));
+  blanksIn(form.wording[input.language].texts).forEach((blank, i) => {
+    if (!given[blank]) throw fieldError(`answers.${i}`, `${blank.slice(1, -1).charAt(0)}${blank.slice(2, -1).toLowerCase()} is required.`);
+    if (/[[\]{}]/.test(given[blank])) throw fieldError(`answers.${i}`, 'Leave out square and curly brackets.');
+  });
+  await putAnswers(ctx, form, input.language, Object.fromEntries(Object.entries(given).map(([b, t]) => [b, printed(b, input.language, t)])));
+  if (input.language === 'english') await putAnswers(ctx, await getForm(ctx.agency.id, input.form_key), 'spanish', inSpanish(given, await knownBlanks(ctx.agency)));
+  return viewForm(ctx, form.key);
 }
 
 /** An agency without a consent form of its own starts with the drafts, so that no request waits for a form nobody has. They go to real members only once approved. */

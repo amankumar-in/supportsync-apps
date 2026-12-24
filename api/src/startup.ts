@@ -12,7 +12,7 @@ import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clini
 import { moveGroupsToCalendar } from './modules/clinical/group-notes.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
-import { ensureStarterConsentForms, renameMemberWebsite } from './modules/consents/forms.js';
+import { ensureStarterConsentForms, fillKnownEverywhere, renameMemberWebsite } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { ensureRetention } from './modules/compliance/keeping.js';
 import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/referrals.js';
@@ -69,6 +69,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
+  { key: 'consent_blanks', failed: 'The blanks of consent forms could not be filled in from the agency’s records', run: fillKnownEverywhere },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
