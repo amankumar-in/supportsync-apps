@@ -175,7 +175,7 @@ export async function syncLevels(rows: CellRow[], actor: Actor = null, reason?: 
     await consoleAudit(actor, { action: 'cell.level', area: 'readiness', agencyId: row.agency_id, target: row.id, summary: `${row.agency_name}: ${summary}`, before: { level: row.level }, after: { level: result.level }, reason: why, agencySummary: `${summary} ${why}` });
     await query(
       `insert into notification (agency_id, user_id, kind, title, body, link, created_at)
-       select m.agency_id, m.user_id, $2, $3, $4, '/readiness', $5 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.agency' = any(r.permissions)`,
+       select m.agency_id, m.user_id, $2, $3, $4, '/readiness', $5 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.agency' = any(held_permissions(m.agency_id, m.user_id))`,
       [row.agency_id, result.level > row.level ? 'info' : 'warning', summary, why, now()]).catch(() => undefined);
     row.level = result.level;
   }

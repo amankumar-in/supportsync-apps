@@ -12,7 +12,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { audit } from '../../platform/audit.js';
-import { consentInForce } from '../clinical/consents.js';
+import { consentInForce, withClosedConsents } from '../clinical/consents.js';
 import { ageOn, consentStatus, toDay } from '../clinical/rules.js';
 import { allForms, draftAllowed, wordingProblem } from '../consents/forms.js';
 import { agencyKey, seal, unseal } from '../migration/agency-key.js';
@@ -98,7 +98,7 @@ async function basisStop(agency: AgencyRow, m: Person, today: string): Promise<S
 
 /** The member's own answer about AI note-taking: agreed, said no (or took it back), or never asked. */
 export async function aiChoice(agency: Pick<AgencyRow, 'id' | 'timezone'>, memberId: string): Promise<{ state: 'agreed' | 'declined' | 'not_asked'; on: string | null }> {
-  const rows = await query<Record<string, unknown>>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = 'ai_assistance' and deleted_at is null order by coalesce(signed_on, declined_on) desc nulls last, created_at desc`, [agency.id, memberId]);
+  const rows = await withClosedConsents('ai_assistance', () => query<Record<string, unknown>>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = 'ai_assistance' and deleted_at is null order by coalesce(signed_on, declined_on) desc nulls last, created_at desc`, [agency.id, memberId]));
   const last = rows[0]; if (!last) return { state: 'not_asked', on: null };
   const status = consentStatus(last as never, dayIn(agency.timezone, now()));
   if (['active', 'expiring'].includes(status)) return { state: 'agreed', on: toDay(last.signed_on) };
@@ -125,7 +125,7 @@ export async function sessionOf(visit: VisitRow): Promise<Session> {
 /** Who asks: their role decides about exceptions, and only staff who may see sensitive records read why a session is refused. */
 export interface Asker { roleId: string | null; roleKey: string | null; seesTags: boolean }
 export async function askerOf(agencyId: string, userId: string | null): Promise<Asker> {
-  const [r] = userId ? await query<{ id: string; key: string; permissions: string[] }>(`select r.id, r.key, r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]) : [];
+  const [r] = userId ? await query<{ id: string; key: string; permissions: string[] }>(`select r.id, r.key, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]) : [];
   return { roleId: r?.id ?? null, roleKey: r?.key ?? null, seesTags: r?.permissions.includes('phi.sensitive') ?? false };
 }
 /** A reason with what to do instead, said once: some reasons already say it. */

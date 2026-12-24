@@ -266,7 +266,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     if (!ctx.can('setup.customize')) assertCan(ctx, 'automation.build');
     const [objects, picklists, people, teams, roles, messageTemplates, queues, documentTemplates, workflows, forms, approvals, signTemplates, rules, destinations] = await Promise.all([
       agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), agencyPeople(ctx.agency.id),
-      query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+      query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
       query(`select id, name from o_task_queue where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]),
       query(`select id, name from o_document_template where agency_id = $1 and deleted_at is null and coalesce(kind, '') <> 'pdf_form' and coalesce(status, '') <> 'retired' order by name`, [ctx.agency.id]),

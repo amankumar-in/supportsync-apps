@@ -26,7 +26,10 @@ const KINDS: Kind[] = [
   { key: 'notes', label: 'Unsigned notes', path: '/notes', advice: 'Only the author can sign them. Ask for the signature first. Afterwards a supervisor can only close them as never signed.', sql: `select id from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status = 'draft'` },
   { key: 'cosign', label: 'Reviews and co-signatures waiting for them', path: '/supervision', by: 'review', sql: `select r.id from o_review_item r where r.agency_id = $1 and r.reviewer_id = $2 and r.deleted_at is null and r.status = 'pending'` },
   { key: 'supervision', label: 'Staff they supervise', path: '/supervision?tab=supervisees', advice: 'Name a new supervisor for each person.', sql: `select id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)` },
+  { key: 'inboxes', label: 'Team inboxes and task queues', path: '/inbox', advice: 'They leave these by themselves when their access ends.', sql: `select id from o_message_queue where agency_id = $1 and deleted_at is null and member_ids ? $2 union all select id from o_task_queue where agency_id = $1 and deleted_at is null and member_ids ? $2` },
 ];
+/** Being in a shared list is no work that somebody must take over. */
+export const toHandOver = (w: OpenWork | undefined) => w?.items.filter((x) => x.key !== 'inboxes') ?? [];
 export interface OpenWork { user_id: string; name: string; items: Array<{ key: string; label: string; path: string; n: number; can_move: boolean; advice: string | null }> }
 // Restricted work is counted and handed over like the rest: nobody may be left waiting because it is hidden from whoever hands over. It is never named.
 const idsOf = async (agencyId: string, userId: string, k: Kind, today: string) => (await openTags('follow-up', () => query<{ id: string }>(k.sql, [agencyId, userId, ...(k.sql.includes('$3') ? [k.sql.includes('$3::date') ? today : now()] : [])]))).map((r) => r.id);
@@ -71,10 +74,14 @@ defineAction({
     return { moved, not_moved: left, still_open: (await openWorkOf(ctx, [i.from_user_id]))[0]?.items ?? [] };
   },
 });
+/** Who takes care of what somebody leaves behind: their supervisor, the person who ended the access, or an administrator. */
+export async function heirOf(agencyId: string, userId: string, by: string | null): Promise<string | null> {
+  const [who] = await query<{ id: string }>(`select x.id from (select s.supervisor_user_id as id, 1 as n from staff_account s where s.agency_id = $1 and s.user_id = $2 union all select $3, 2 union all (select m.user_id, 3 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.user_id <> $2 order by m.created_at limit 1)) x join membership a on a.agency_id = $1 and a.user_id = x.id and a.status = 'active' order by x.n limit 1`, [agencyId, userId, by]); return who?.id ?? null;
+}
 /** What is still open when somebody loses access goes to their supervisor, or to the person who ended the access, as one task. Nothing is left on nobody's list. */
 export async function afterLeaving(agencyId: string, userId: string, by: string | null): Promise<void> {
   await (await import('../offline/devices.js')).removeDevices(agencyId, userId, { id: by, name: 'SupportSync' }, 'Their access ended.');
-  const { systemCtx } = await import('../workflow/store.js'); const ctx = await systemCtx(agencyId); const [w] = await openWorkOf(ctx, [userId]); if (!w?.items.length) return;
-  const [who] = await query<{ id: string }>(`select x.id from (select s.supervisor_user_id as id, 1 as n from staff_account s where s.agency_id = $1 and s.user_id = $2 union all select $3, 2 union all (select m.user_id, 3 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.user_id <> $2 order by m.created_at limit 1)) x join membership a on a.agency_id = $1 and a.user_id = x.id and a.status = 'active' order by x.n limit 1`, [agencyId, userId, by]); if (!who) return;
-  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Take care of the open work of ${w.name}: ${w.items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: who.id, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
+  const { systemCtx } = await import('../workflow/store.js'); const ctx = await systemCtx(agencyId); const [w] = await openWorkOf(ctx, [userId]); const items = toHandOver(w); if (!w || !items.length) return;
+  const heir = await heirOf(agencyId, userId, by); if (!heir) return;
+  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Take care of the open work of ${w.name}: ${items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: heir, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
 }

@@ -1,5 +1,5 @@
 // Assistant catalog: calendar and scheduling routes (/api/calendar).
-import { route, skip } from '../catalog.js';
+import { FILE, actionCard, card, route, skip } from '../catalog.js';
 
 route('GET /api/calendar/settings', 'get_my_calendar_settings', 'Get my calendar settings', 'read', 'Returns the current user\'s calendar preferences and working hours.');
 route('PUT /api/calendar/settings', 'update_my_calendar_settings', 'Change my calendar settings', 'change', 'Changes the current user\'s own calendar preferences; send only what changes.');
@@ -72,9 +72,14 @@ route('POST /api/calendar/waitlist/:id/book', 'book_waitlist_entry', 'Book a mem
 
 route('GET /api/calendar/booking-pages', 'list_booking_pages', 'List online booking pages', 'read', 'Lists the agency\'s online booking pages and their public addresses.');
 route('GET /api/calendar/booking-pages/:id/analytics', 'get_booking_page_results', 'Get booking page results', 'read', 'Returns how a booking page has been used. id: the booking page.', { fields: { days: 'how many days back' } });
-
-skip('shows the secret calendar link', 'GET /api/calendar/bootstrap', 'GET /api/calendar/calendars', 'POST /api/calendar/calendars/:id/feed');
-skip('file upload', 'POST /api/calendar/calendars/:id/import');
-skip('file download', 'GET /api/calendar/calendars/:id/export.ics', 'GET /api/calendar/events/:id/ics');
-skip('outside account sign-in', 'POST /api/calendar/connections/start', 'POST /api/calendar/connections/finish');
-skip('makes a private booking link', 'POST /api/calendar/booking-pages/:id/link');
+route('GET /api/calendar/bootstrap', 'get_calendar_setup', 'Look up calendar setup', 'read', 'Appointment types, rooms, staff, sites and the person’s calendars and settings, for booking and for choosing a calendar.');
+route('GET /api/calendar/calendars', 'list_calendars', 'List calendars', 'read', 'The calendars the person can see, with their level on each.');
+card('POST /api/calendar/calendars/:id/feed', 'manage_calendar_link', 'Change a calendar’s private link', 'The private address of a calendar for another calendar app. action: create (or show it), reset (a new address, the old one stops), remove. id: the calendar.', { does: 'link', button: 'Confirm', note: 'Anyone with the link can see this calendar. After a new link or a removal, the old one stops working.', show: [{ key: 'feed_url', label: 'Calendar link', kind: 'link' }] });
+card('POST /api/calendar/calendars/:id/import', 'import_calendar_file', 'Import a calendar file', 'Brings the entries of an .ics file into a calendar. id: the calendar; kind: what the entries become.', { does: 'upload', button: 'Import', send: 'text', asks: [FILE('Calendar file', '.ics,text/calendar', 'ics')] });
+card('GET /api/calendar/calendars/:id/export.ics', 'download_calendar', 'Download a calendar', 'A calendar as an .ics file. id: the calendar.', { does: 'file', button: 'Download' });
+card('GET /api/calendar/events/:id/ics', 'download_calendar_entry', 'Download a calendar entry', 'One appointment or event as an .ics file. id: the entry.', { does: 'file', button: 'Download' });
+card('POST /api/calendar/connections/start', 'connect_outside_calendar', 'Connect Google or Microsoft calendar', 'Opens the sign-in of Google or Microsoft, where the person allows the connection. provider: google or microsoft.', { does: 'go', button: 'Go to sign-in', browser: 'calendar_account', asks: [] });
+skip('by_itself', 'POST /api/calendar/connections/finish');
+card('POST /api/calendar/booking-pages/:id/link', 'make_booking_link', 'Make a personal booking link', 'A private link with which one member, lead or contact books on a booking page. id: the booking page.', { does: 'link', button: 'Make link', show: [{ key: ['url', 'path'], label: 'Booking link', kind: 'link' }] });
+actionCard('connect_caldav_calendar', { does: 'secret', button: 'Connect', asks: [{ key: 'app_password', label: 'App password from the provider’s site', kind: 'secret' }], tell: ['connection.id'] });
+actionCard('export_calendar', { does: 'file', button: 'Download', save: { name: 'file_name', text: 'ics' } });

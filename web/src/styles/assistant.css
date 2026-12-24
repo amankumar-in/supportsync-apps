@@ -44,6 +44,18 @@
 .as-card .as-why { margin: 0; padding: 0 16px 14px; color: var(--ant-color-error-text); }
 .as-card footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 16px; }
 .as-card footer .ant-btn { white-space: normal; height: auto; min-height: 32px; }
+.as-fields, .as-given { display: grid; gap: 12px; padding: 4px 16px 10px; }
+.as-label { display: block; margin-bottom: 4px; font-weight: 600; }
+.as-label small { font-weight: 400; color: var(--ant-color-text-secondary); }
+.as-fields .pg-choose { display: flex; flex-wrap: wrap; }
+.as-secret { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-secret > .ant-input { flex: 1 1 180px; min-width: 0; }
+.as-card .as-note { margin: 0; padding: 0 16px 12px; }
+.as-fact { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; }
+.as-fact > :first-child, .as-card .as-once { color: var(--ant-color-text-secondary); }
+.as-card .as-once { margin: 0; padding: 0 16px 14px; }
+.as-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border: 1px dashed var(--ant-color-border); border-radius: 8px; background: var(--ant-color-bg-container); }
+.as-drop .as-label { flex: 1 0 100%; margin: 0; }
 .as-ask { display: grid; gap: 14px; justify-items: start; }
 .as-question { margin: 0 0 8px; font-weight: 600; }
 .as-ask > div { width: 100%; }

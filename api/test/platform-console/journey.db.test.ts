@@ -1,5 +1,6 @@
 // A visitor books a demo, the sale is won, the agency is created and set up, and the demo tenant is reset and ends.
 // Every person and organization here is fictional.
+import { pastTheRules } from '../past-the-rules.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { Operator } from '../../src/modules/platform-console/access.js';
@@ -214,9 +215,9 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const good = await verifyConsoleAudit();
     expect(good.brokenAt === null || Number(good.brokenAt) < Number(first!.id)).toBe(true);
     expect(good.intact).toBe(true);
-    await query(`update pc_audit set summary = 'ZZ changed' where id = $1`, [first!.id]);
+    await pastTheRules(`update pc_audit set summary = 'ZZ changed' where id = $1`, [first!.id]);
     expect(Number((await verifyConsoleAudit()).brokenAt)).toBe(Number(first!.id));
-    await query(`update pc_audit set summary = (select 'ZZ entry ' || (after->>'zebra')) where id = $1`, [first!.id]);
+    await pastTheRules(`update pc_audit set summary = (select 'ZZ entry ' || (after->>'zebra')) where id = $1`, [first!.id]);
     expect((await verifyConsoleAudit()).intact).toBe(true);
   });
 });

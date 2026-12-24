@@ -25,7 +25,7 @@ const STEP = z.enum(Object.keys(STEPS) as [SecondStep, ...SecondStep[]]).describ
 const needed = (ctx: Ctx, step: SecondStep) => (step === 'exception' ? true : step === 'claim' ? billingSettings(ctx).separationOfDuty : twoPeopleRequired(ctx));
 const labelOf = (key: string) => (key === 'service_line.edit' ? 'Edit charges' : specialPermissions.find((p) => p.key === key)?.label ?? key);
 const holders = (ctx: Ctx, step: SecondStep, not: string | null) => query<{ user_id: string; name: string }>(
-  `select m.user_id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and not (${SEAT_OUT}) and r.permissions && $2::text[] and ($3::text is null or m.user_id <> $3)
+  `select m.user_id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and not (${SEAT_OUT}) and held_permissions(m.agency_id, m.user_id) && $2::text[] and ($3::text is null or m.user_id <> $3)
     order by (r.key = 'agency_admin') desc, m.created_at`, [ctx.agency.id, [...STEPS[step], '*'], not]);
 
 /** Who gets the task to decide: somebody who may, and not the person who asks unless one person is enough. */
@@ -52,7 +52,7 @@ defineAction({
   input: z.object({ step: STEP, user_id: z.string({ error: 'Person is required.' }).min(1, 'Person is required.').max(100).describe('The person.') }),
   run: async (ctx, i) => {
     if (i.user_id === ctx.user.id) throw fieldError('user_id', 'Choose someone other than yourself.');
-    const [who] = await query<{ id: string; key: string; role: string; name: string; permissions: string[] }>(`select r.id, r.key, r.name as role, u.name, r.permissions from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
+    const [who] = await query<{ id: string; key: string; role: string; name: string; permissions: string[] }>(`select r.id, r.key, r.name as role, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
     if (!who) throw fieldError('user_id', 'This person does not work here any more.'); if (who.key === 'trainee') throw fieldError('user_id', 'A trainee cannot approve this.');
     const right = STEPS[i.step][0]; const permissions = [...new Set([...who.permissions, right])]; checkRole(ctx, who, permissions); const before = await roleNow(ctx, who.id);
     await query(`update role set permissions = $3, updated_at = $4 where id = $1 and agency_id = $2`, [who.id, ctx.agency.id, permissions, now()]); await roleChanged(ctx, who.id, before);

@@ -21,5 +21,5 @@ export const notConnectedFax: FaxAdapter = {
 
 let adapter: FaxAdapter = notConnectedFax;
 /** Whatever service is connected, the last check before a page leaves is here. */
-export const setFaxAdapter = (next: FaxAdapter) => { adapter = { ...next, status: () => next.status(), send: async (request) => { await beforeLeaving(request.agencyId, 'fax'); return next.send(request); } }; };
+export const setFaxAdapter = (next: FaxAdapter) => { adapter = { ...next, status: () => next.status(), send: async (request) => { await beforeLeaving(request.agencyId, 'fax', { service: 'fax', provider: next.name }); return next.send(request); } }; };
 export const faxAdapter = () => adapter;

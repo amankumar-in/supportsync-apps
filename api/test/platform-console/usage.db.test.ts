@@ -39,7 +39,7 @@ describe.skipIf(!url)('seats and usage', () => {
 
   it('ends a trainee’s access after the last day of the placement', async () => {
     await db.query(`delete from o_staff_profile where agency_id = $1 and user_id = $2`, [agencyId, ids.trainee]); const p = await put('o_staff_profile', { user_id: ids.trainee, end_date: today }); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(200); expect((await act('agency_admin', 'list_seats')).body.seats.find((s: any) => s.role_key === 'trainee').ends_on).toBe(today);
-    await db.query(`update o_staff_profile set end_date = $2 where id = $1`, [p, addDays(today, -1)]); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(403); expect((await act('agency_admin', 'list_seats')).body.types.find((t: any) => t.key === 'trainee').used).toBe(0);
+    await db.query(`update o_staff_profile set end_date = $2 where id = $1`, [p, addDays(today, -1)]); await use.syncSeats(agencyId); expect((await call('trainee', 'GET', '/api/meta')).status).toBe(401); expect((await act('agency_admin', 'list_seats')).body.types.find((t: any) => t.key === 'trainee').used).toBe(0);
   });
 
   it('counts from the records, by month and without a name', async () => {

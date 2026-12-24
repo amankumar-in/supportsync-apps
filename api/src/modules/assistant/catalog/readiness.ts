@@ -1,5 +1,5 @@
 // Assistant catalog: Go-live readiness per health plan and program (/api/readiness).
-import { route, skip } from '../catalog.js';
+import { card, route } from '../catalog.js';
 
 route('GET /api/readiness', 'list_readiness_cells', 'Get go-live readiness', 'read', 'Lists the agency\'s health plans and programs with their level, what the plan has not confirmed yet, what stays locked by it and the next step, with requests and legal approvals. Administrators only.');
 route('POST /api/readiness/requests', 'request_readiness_program', 'Add a plan and program', 'final', 'Adds a health plan and program. Staff can work by hand at once, and SupportSync is asked to confirm the order.', { fields: { planId: 'health plan id', program: 'program key' } });
@@ -8,4 +8,4 @@ route('PUT /api/readiness/cells/:cell/facts/:fact', 'set_readiness_fact', 'Set a
 route('POST /api/readiness/cells/:cell/checks/:item', 'check_readiness_item', 'Check off a readiness item', 'final', 'Marks a checklist item done with its evidence. cell: the checklist; item: the item key.', { fields: { evidenceRef: 'where the evidence is' } });
 route('POST /api/readiness/legal/:key', 'record_readiness_legal_approval', 'Record a lawyer\'s approval', 'final', 'Records that a lawyer approved a legal document version. key: the document key.');
 skip('file download', 'GET /api/readiness/export');
-skip('the person signs on the screen', 'POST /api/readiness/cells/:cell/approve');
+card('POST /api/readiness/cells/:cell/approve', 'approve_go_live', 'Approve going live', 'An administrator approves going live for one health plan and program, with their name. Read what is open first. cell: the plan and program.', { does: 'sign', button: 'Approve', asks: [{ key: 'name', label: 'Your full name', kind: 'text', max: 120 }] });

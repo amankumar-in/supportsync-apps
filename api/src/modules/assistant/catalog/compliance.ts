@@ -1,5 +1,5 @@
 // Assistant catalog: Compliance registers and program (/api/compliance).
-import { route, skip } from '../catalog.js';
+import { YES, card, route } from '../catalog.js';
 
 route('GET /api/compliance/items', 'list_compliance_items', 'List open compliance items', 'read', 'Lists open grievances, incidents, privacy incidents, records requests and corrective actions.', { fields: { mine: 'true for mine only' } });
 route('GET /api/compliance/case/:object/:id', 'get_compliance_item', 'Get a compliance item', 'read', 'Returns an item with its history, open steps and what each asks. object: grievance, incident_report, privacy_incident, records_request or corrective_action; id: the record.');
@@ -21,7 +21,7 @@ route('POST /api/compliance/policies/:id/retire', 'retire_policy', 'Retire a pol
 route('POST /api/compliance/holds', 'place_legal_hold', 'Place a legal hold', 'final', 'Places a legal hold on a member, an Episode or the whole agency, if needed for records of certain dates only, so that the records cannot be deleted.', { fields: { member_id: 'member id', episode_id: 'episode id' } });
 route('GET /api/compliance/holds/of/:id', 'member_legal_holds', 'Legal holds of a member', 'read', 'The legal holds in effect over a member. id: the member.');
 route('POST /api/compliance/access-reviews', 'start_access_review', 'Start a staff access review', 'change', 'Starts a review of who has what access.');
-route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', 'Decide one person\'s access', 'final', 'Marks a staff person\'s access keep or change in an open review. id: the access review.', { fields: { user_id: 'staff user id' } });
+route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', 'Decide one person\'s access', 'final', 'Marks a staff person\'s access keep, change or remove in an open review. id: the access review.', { fields: { user_id: 'staff user id' } });
 route('GET /api/compliance/safety', 'list_safety_holds', 'List members with safety holds', 'read', 'Lists the safety register.');
 route('POST /api/compliance/safety/:id/reviewed', 'record_safety_hold_review', 'Record safety hold review', 'final', 'Records that a member\'s safety hold was reviewed, with a note. id: the member.');
 route('GET /api/compliance/reports', 'get_compliance_report', 'Get compliance report', 'read', 'Returns compliance figures for a date range.');
@@ -29,5 +29,8 @@ route('GET /api/compliance/reports/grievances', 'get_grievance_report', 'Get gri
 route('GET /api/compliance/breach-log', 'get_breach_log', 'Get the breach log', 'read', 'Returns the breach log for a year.');
 route('GET /api/compliance/settings', 'get_compliance_settings', 'Get compliance settings', 'read', 'Returns compliance officers, deadlines and what is not confirmed.');
 route('PUT /api/compliance/settings', 'update_compliance_settings', 'Change compliance settings', 'final', 'Changes compliance officers, deadlines and fees.', { fields: { privacy_officer_id: 'staff user id', backup_officer_id: 'staff user id', confirmed: 'settings confirmed against a source' } });
-skip('the person signs on the screen', 'POST /api/compliance/policies/:id/acknowledge', 'POST /api/compliance/access-reviews/:id/sign');
-skip('a file that names members, after the person entered their password', 'POST /api/compliance/reports/grievance-log', 'POST /api/compliance/privacy/:id/affected/report', 'POST /api/compliance/privacy/:id/evidence/:row');
+card('POST /api/compliance/policies/:id/acknowledge', 'acknowledge_policy', 'Acknowledge a policy', 'The person confirms that they read a policy in effect. Open it first. id: the policy.', { does: 'sign', button: 'Acknowledge', asks: [{ ...YES('attest', 'I read this policy.'), local: true }] });
+card('POST /api/compliance/access-reviews/:id/sign', 'sign_access_review', 'Sign an access review', 'Signs a finished review of who has access. It cannot be changed afterwards. id: the access review.', { does: 'sign', button: 'Sign' });
+card('POST /api/compliance/reports/grievance-log', 'download_grievance_log', 'Download the grievance log', 'The grievances of a period as a file that names people. The app asks for the password.', { does: 'file', button: 'Download' });
+card('POST /api/compliance/privacy/:id/affected/report', 'download_affected_people', 'Download the people affected by a privacy incident', 'The list of affected people. The app asks for the password. id: the privacy incident.', { does: 'file', button: 'Download' });
+card('POST /api/compliance/privacy/:id/evidence/:row', 'download_privacy_evidence', 'Download evidence of a privacy incident', 'One file kept as evidence. The app asks for the password. id: the privacy incident; row: the evidence.', { does: 'file', button: 'Download' });

@@ -1,5 +1,5 @@
 // Assistant catalog: Foster care: homes, placement requests, placements, plans and statements (/api/foster).
-import { route, skip } from '../catalog.js';
+import { card, route, takes } from '../catalog.js';
 
 route('GET /api/foster/settings', 'get_foster_settings', 'Get foster care settings', 'read', 'Returns foster care settings, license details and legal limits.');
 route('PUT /api/foster/settings', 'update_foster_settings', 'Change foster care settings', 'change', 'Changes license details, supervisor and timing settings.', { fields: { supervisor_id: 'staff user id' } });
@@ -18,4 +18,4 @@ route('GET /api/foster/reports', 'get_foster_reports', 'Get foster care reports'
 route('GET /api/foster/member/:id', 'get_member_foster_history', 'Get a child\'s foster history', 'read', 'Returns a member\'s placements and placement requests. id: the member.');
 route('POST /api/foster/statements/prepare', 'prepare_foster_statements', 'Prepare monthly foster statements', 'draft', 'Prepares the payment and county statements for a month.', { input: { type: 'object', required: ['month'], properties: { month: { type: 'string', description: 'YYYY-MM' } } } });
 route('POST /api/foster/rates/:id/confirm', 'confirm_foster_rate', 'Confirm a foster care rate', 'final', 'Confirms a foster care rate so it is used for payments. id: the rate.');
-skip('file download', 'POST /api/foster/homes/:id/licensing-file');
+card('POST /api/foster/homes/:id/licensing-file', 'download_licensing_file', 'Download the licensing file of a home', 'What a licensing visit asks for about a home, as a file. id: the home; from, to: the period; reason: why it is made.', { does: 'file', button: 'Download' }, { input: takes({ from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', reason: 'Why it is made.' }, ['from', 'to', 'reason']) });

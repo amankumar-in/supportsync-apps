@@ -1,5 +1,6 @@
 // Assistant catalog: the health plan's own forms (/api/plan-forms).
-import { route, skip } from '../catalog.js';
+import { finalStatement } from '../../planforms/forms.js';
+import { FILE, YES, card, route, skip, takes } from '../catalog.js';
 
 route('GET /api/plan-forms/options', 'list_plan_form_options', 'List plan forms for a case', 'read', 'Lists the health plan\'s forms that apply to a member, referral or case and versions already started.', { fields: { memberId: 'id of the member', referralId: 'id of the referral', episodeId: 'id of the episode', kind: 'comma-separated form kinds' } });
 route('POST /api/plan-forms', 'start_plan_form', 'Start a plan form', 'draft', 'Starts a health plan form filled from the records, or returns the open one.', { fields: { formId: 'form id from list_plan_form_options', memberId: 'id of the member', referralId: 'id of the referral', episodeId: 'id of the episode' } });
@@ -14,8 +15,12 @@ route('POST /api/plan-forms/:id/send', 'record_plan_form_sent', 'Record a plan f
 route('POST /api/plan-forms/:id/acknowledge', 'record_plan_form_confirmation', 'Record the plan\'s confirmation', 'final', 'Records the plan\'s confirmation reference for a sent form. id: the plan form.', { fields: { at: 'ISO date and time' } });
 route('POST /api/plan-forms/:id/cancel', 'cancel_plan_form', 'Cancel a plan form', 'final', 'Cancels a plan form, with a reason. id: the plan form.');
 route('POST /api/plan-forms/holds/:id/clear', 'clear_plan_form_hold', 'Clear a hold on a form', 'final', 'Records how the cause of a hold was resolved; it must no longer be there. id: the hold.', { fields: { how: 'how it was resolved' } });
-
-skip('the person signs on the screen', 'POST /api/plan-forms/:id/finalize', 'POST /api/plan-forms/:id/signing');
-skip('get_plan_form_boxes gives the same boxes without their place on the page', 'GET /api/plan-forms/:id');
-skip('file upload', 'POST /api/plan-forms/blanks', 'POST /api/plan-forms/own-blanks');
-skip('file download', 'GET /api/plan-forms/:id/blank', 'GET /api/plan-forms/:id/pdf', 'GET /api/plan-forms/:id/copy-sheet', 'GET /api/plan-forms/own-blanks/:id/file');
+card('POST /api/plan-forms/:id/finalize', 'finalize_plan_form', 'Finalize a plan form', 'The person confirms a filled plan form as correct, and it gets its final copy. Open it first and say what is missing. signedDocumentId and who signed, when the signed copy is a scan. id: the form.', { does: 'sign', button: 'Finalize', asks: [YES('statement', finalStatement())] });
+card('POST /api/plan-forms/:id/signing', 'start_plan_form_signing', 'Send a plan form for signature', 'Starts the signatures a plan form needs. id: the form.', { does: 'sign', button: 'Start signing', tell: ['requestId'] });
+skip('own_way', 'GET /api/plan-forms/:id');
+card('POST /api/plan-forms/blanks', 'add_plan_form_blank', 'Add the blank of a plan form', 'The person chooses the empty PDF of a known plan form. set and form: as the list of missing blanks gives them.', { does: 'upload', button: 'Add blank form', asks: [FILE('Blank PDF', '.pdf')] }, { input: takes({ set: 'The set.', form: 'The form.' }, ['set', 'form']) });
+card('POST /api/plan-forms/own-blanks', 'add_own_plan_form', 'Add a plan’s own form', 'The person chooses a blank PDF of a plan whose forms are worked by hand. replaces: the earlier edition.', { does: 'upload', button: 'Add form', asks: [FILE('Blank PDF', '.pdf')], tell: ['id'] }, { input: takes({ payer_id: 'The plan.', title: 'Title.', kind: 'Type of form.', number: 'Form number.', edition: 'Edition printed on it.', language: 'Language.', source: 'Where it comes from.', replaces: 'The earlier edition.' }, ['payer_id', 'title', 'kind']) });
+card('GET /api/plan-forms/:id/blank', 'download_plan_form_blank', 'Download the blank of a plan form', 'The empty PDF behind a form. id: the form.', { does: 'file', button: 'Download' });
+card('GET /api/plan-forms/:id/pdf', 'download_plan_form', 'Download a plan form', 'The filled form as a PDF. id: the form.', { does: 'file', button: 'Download' });
+card('GET /api/plan-forms/:id/copy-sheet', 'download_plan_form_copy_sheet', 'Download the copy sheet of a plan form', 'The answers in the order of the plan’s own form, to copy by hand. id: the form.', { does: 'file', button: 'Download' });
+card('GET /api/plan-forms/own-blanks/:id/file', 'download_own_plan_form', 'Download a plan’s own blank form', 'id: the blank.', { does: 'file', button: 'Download' });

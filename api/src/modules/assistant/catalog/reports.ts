@@ -1,5 +1,5 @@
 // Assistant catalog: report routes (/api/reports).
-import { route, skip } from '../catalog.js';
+import { card, route } from '../catalog.js';
 
 route('GET /api/reports/home', 'list_reports', 'List reports and dashboards', 'read', 'Lists the reports, dashboards and folders the user can see, with report settings.');
 route('GET /api/reports/settings', 'get_report_settings', 'Get report settings', 'read', 'Returns the fiscal year start and the small-number hiding threshold.');
@@ -35,6 +35,9 @@ route('POST /api/reports/schedules/recipients', 'check_schedule_recipients', 'Ch
 route('GET /api/reports/runs', 'list_report_runs', 'List report deliveries', 'read', 'Lists past scheduled report runs.', { fields: { scheduleId: 'id of the schedule' } });
 route('GET /api/reports/runs/:id', 'get_report_run', 'Get a report delivery', 'read', 'Returns one run\'s status and counts. id: the run.');
 route('POST /api/reports/ecm-summary', 'get_ecm_summary', 'Get the ECM summary', 'read', 'Returns Enhanced Care Management figures for a period.', { fields: { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', programId: 'program id', payerId: 'health plan id' } });
-
-skip('file download', 'POST /api/reports/export', 'POST /api/reports/:id/export', 'GET /api/reports/runs/:id/file', 'GET /api/reports/releases/:id/file', 'POST /api/reports/ecm-summary/export');
-skip('screen preferences', 'POST /api/reports/:id/favorite');
+card('POST /api/reports/export', 'export_unsaved_report', 'Export a report that is not saved', 'A report built here as a file. definition: as describe_report_sources and the preview take it; format: csv, xlsx or pdf.', { does: 'file', button: 'Download' });
+card('POST /api/reports/:id/export', 'export_report', 'Export a report', 'A saved or ready-made report as a file, with its filters. id: the report; format: csv, xlsx or pdf.', { does: 'file', button: 'Download' });
+card('GET /api/reports/runs/:id/file', 'download_report_run', 'Download a scheduled report', 'The file of one run of a schedule. id: the run.', { does: 'file', button: 'Download' });
+card('GET /api/reports/releases/:id/file', 'download_released_report', 'Download an approved report', 'id: the approved report.', { does: 'file', button: 'Download' });
+card('POST /api/reports/ecm-summary/export', 'export_ecm_summary', 'Export the ECM summary', 'format: xlsx or pdf; from, to: the period.', { does: 'file', button: 'Download' });
+route('POST /api/reports/:id/favorite', 'favorite_report', 'Mark a report as favorite', 'change', 'Adds a report to the person’s favorites or takes it off. id: the report.');

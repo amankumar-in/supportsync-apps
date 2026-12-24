@@ -68,7 +68,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
-  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => ({ url: await resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
+  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
   app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----
@@ -153,7 +153,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
     await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
+    return { keys: OPERATOR_KEYS, operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
   const saveOperator = async (userId: string, b: z.infer<typeof operatorBody>) => {

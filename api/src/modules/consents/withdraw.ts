@@ -1,5 +1,6 @@
 // Electronic consent taken back through staff. Apart from agreement.ts, which the signing engine itself reads.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
@@ -22,7 +23,8 @@ export async function recordWithdrawal(ctx: Ctx, input: Withdrawal) {
   if (!input.givenBy.trim()) throw fieldError('given_by', 'Given by is required.');
   if (input.on > dayIn(ctx.agency.timezone, now())) throw fieldError('on', 'Date cannot be in the future.');
   const notes = `Taken back by ${input.givenBy.trim()} ${HOW[input.how]}, recorded by ${ctx.user.name}.${input.note?.trim() ? ` ${input.note.trim()}` : ''}`;
-  await revokeConsent(ctx, have.id!, { signedOn: input.on, receivedOn: input.on, method: input.how === 'writing' ? 'written' : 'verbal', notes });
+  // Also one that its words closed with a case: what the member took back must end.
+  await openTags('consent check', () => revokeConsent(ctx, have.id!, { signedOn: input.on, receivedOn: input.on, method: input.how === 'writing' ? 'written' : 'verbal', notes }));
   // Requests already out stop taking a screen signature from now (documents/esign.ts asks the agreement at every door); their senders are told.
   const waiting = await query<{ id: string; number: string; owner_id: string | null }>(`select distinct r.id, r.number, r.owner_id from o_signature_request r join sig_signer s on s.request_id = r.id where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and s.kind = 'member' and s.status <> 'signed'`, [ctx.agency.id, member.id]);
   for (const r of waiting) await notifyUsers(ctx.agency.id, [r.owner_id], { kind: 'action', title: 'A signer now takes documents on paper', body: `Request ${r.number}`, link: `/documents/signing/${r.id}` });

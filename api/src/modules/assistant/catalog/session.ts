@@ -1,4 +1,6 @@
 // Assistant catalog: /api/session routes.
-import { route, skip } from '../catalog.js';
-
-skip('the assistant has its own way to do this', 'GET /api/session');
+import { skip } from '../catalog.js';
+skip('own_way', 'GET /api/session');
+skip('by_itself', 'POST /api/session/lock');
+skip('by_itself', 'GET /api/session/unlock');
+skip('by_itself', 'POST /api/session/unlock');

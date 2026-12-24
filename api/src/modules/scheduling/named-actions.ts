@@ -100,7 +100,7 @@ defineAction({
 defineAction({
   name: 'list_agency_outside_calendars', title: 'List staff outside calendars', effect: 'read', permission: ['setup.customize'],
   description: 'Lists which staff have connected which outside calendars, and the agency’s rules for them.',
-  input: z.object({}), run: async (ctx) => ({ rules: outsideRules(ctx.agency), roles: await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]), connections: await agencyConnections(ctx) }),
+  input: z.object({}), run: async (ctx) => ({ rules: outsideRules(ctx.agency), roles: await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]), connections: await agencyConnections(ctx) }),
 });
 defineAction({
   name: 'set_outside_calendar_rule', title: 'Set outside calendar rule', effect: 'change', permission: ['setup.customize'],

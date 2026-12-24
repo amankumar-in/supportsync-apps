@@ -1,6 +1,7 @@
 // Special permissions added with the compliance, workforce and funding modules. Agencies that
 // existed before these modules get them on their standard roles once, at start-up. An agency that later
 // removes one from a role keeps its choice: each permission is only ever handed out one time per agency.
+import { withoutCases } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { roleTemplates } from '../../platform/default-roles.js';
@@ -27,9 +28,9 @@ export async function grantModulePermissions(): Promise<void> {
     const known = agency.settings?.knownSpecialPermissions ?? [];
     const fresh = MODULE_SPECIAL_PERMISSIONS.filter((p) => !known.includes(p));
     if (!fresh.length) return;
-    const roles = await query<{ id: string; key: string; permissions: string[] }>(`select id, key, permissions from role where agency_id = $1 and system`, [agency.id]);
+    const roles = await query<{ id: string; key: string; permissions: string[]; no_cases: boolean }>(`select id, key, permissions, no_cases from role where agency_id = $1 and system`, [agency.id]);
     for (const role of roles) {
-      const add = permissionsToGrant(role.key, role.permissions, fresh);
+      const add = withoutCases(role, permissionsToGrant(role.key, role.permissions, fresh));
       if (add.length) await query(`update role set permissions = $2 where id = $1`, [role.id, [...role.permissions, ...add]]);
     }
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
@@ -70,4 +71,9 @@ export async function keepAutomationRoles(): Promise<void> {
 export async function keepMemberMessageRoles(): Promise<void> {
   await query(`update role r set permissions = r.permissions || array['messaging.members'] from agency a where a.id = r.agency_id and not r.system and 'conversation.view' = any(r.permissions) and not 'messaging.members' = any(r.permissions) and not coalesce((a.settings->>'memberMessagesKept')::boolean, false)`);
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{memberMessagesKept}', 'true'::jsonb) where not coalesce((settings->>'memberMessagesKept')::boolean, false)`);
+}
+
+/** The audit log was once open to supervisors. It is for the privacy officer, and for the administrator and an auditor with a reason. A role an agency made itself keeps what the agency gave it. */
+export async function closeAuditToSupervisors(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'audit_supervisor', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'audit.view') from todo where r.agency_id = todo.agency_id and r.system and r.key = 'supervisor'`);
 }

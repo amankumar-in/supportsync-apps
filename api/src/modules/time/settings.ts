@@ -72,7 +72,7 @@ export async function mayApprove(ctx: Ctx, userId: string): Promise<boolean> {
 export async function approverFor(agencyId: string, userId: string): Promise<string | null> {
   const [row] = await query<{ id: string }>(
     `select m.user_id as id from membership m join role r on r.id = m.role_id left join staff_account s on s.agency_id = m.agency_id and s.user_id = $2
-      where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and (m.user_id = s.supervisor_user_id or 'time.manage' = any(r.permissions)) order by (m.user_id = s.supervisor_user_id) desc nulls last, m.created_at limit 1`, [agencyId, userId]);
+      where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and (m.user_id = s.supervisor_user_id or 'time.manage' = any(held_permissions(m.agency_id, m.user_id))) order by (m.user_id = s.supervisor_user_id) desc nulls last, m.created_at limit 1`, [agencyId, userId]);
   return row?.id ?? null;
 }
 /** The people whose time this person may open besides their own. */
