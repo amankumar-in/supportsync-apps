@@ -29,7 +29,7 @@ export const taskCoverField: FieldDef = worked(user('covered_by', 'Covered by'),
   then coalesce(${t}.backup_assignee_id, (select ce.backup_care_manager_id from o_episode ce where ce.agency_id = ${t}.agency_id and ce.id = ${t}.episode_id)) end)`);
 
 export const caseloadFields: FieldDef[] = [
-  worked(date('last_signed_contact', 'Last contact'), lastContactSql),
+  worked(date('last_contact', 'Last contact'), lastContactSql),
   worked(num('contact_overdue_days', 'Contact overdue (days)'), overdueDaysSql),
   worked(text('next_task', 'Next task'), (e) => openTask(e, 'nt.subject')),
   worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 'nt.due_date')),

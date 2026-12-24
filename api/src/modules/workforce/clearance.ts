@@ -20,16 +20,16 @@ interface ItemDef {
 }
 
 export const CLEARANCE_ITEMS: ItemDef[] = [
-  { key: 'background', label: 'Background check, cleared to start', from: { credential: 'background_check' } },
+  { key: 'background', label: 'Background check', from: { credential: 'background_check' } },
   { key: 'fingerprint', label: 'Fingerprint clearance', from: { credential: 'fingerprint_clearance' } },
   { key: 'tb', label: 'TB test', from: { credential: 'tb_test' }, health: true },
   { key: 'license', label: 'Professional license', from: { credential: 'professional_license' }, roles: ['clinician'] },
-  { key: 'oig', label: 'OIG exclusion list checked', from: { list: 'oig_leie' } },
-  { key: 'sam', label: 'SAM exclusion list checked', from: { list: 'sam' } },
-  { key: 'medi_cal', label: 'Medi-Cal suspended list checked', from: { list: 'medi_cal_suspended' } },
+  { key: 'oig', label: 'OIG exclusion check', from: { list: 'oig_leie' } },
+  { key: 'sam', label: 'SAM exclusion check', from: { list: 'sam' } },
+  { key: 'medi_cal', label: 'Medi-Cal suspended provider check', from: { list: 'medi_cal_suspended' } },
   { key: 'hipaa', label: 'HIPAA privacy and security training', from: { training: 'hipaa_privacy_and_security' } },
-  { key: 'confidentiality', label: 'Signed confidentiality agreement', from: { credential: 'confidentiality_agreement' } },
-  { key: 'encryption', label: 'Own computer confirmed encrypted', from: { credential: 'device_encryption' }, ownComputer: true },
+  { key: 'confidentiality', label: 'Confidentiality agreement', from: { credential: 'confidentiality_agreement' } },
+  { key: 'encryption', label: 'Personal computer encrypted', from: { credential: 'device_encryption' }, ownComputer: true },
 ];
 /** The roles that need clearance unless the agency chooses others: those who work with members. */
 export const CLEARANCE_ROLES = ['supervisor', 'care_manager', 'clinician', 'intake_coordinator', 'trainee'];
@@ -59,7 +59,7 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
   for (const person of people) {
     const needed = rules.roles.includes(person.role_key);
     const items = CLEARANCE_ITEMS.filter((def) => needed && rules.modes[def.key] !== 'off' && (!def.roles || def.roles.includes(person.role_key)) && (!def.ownComputer || person.own_computer === true)).map((def): ClearanceItem => {
-      let why: string | null = 'Not on file'; let until: string | null = null;
+      let why: string | null = 'list' in def.from ? 'Not checked' : def.key === 'hipaa' ? 'Not completed' : def.key === 'confidentiality' ? 'Not signed' : 'Not on file'; let until: string | null = null;
       if ('credential' in def.from) {
         const type = def.from.credential;
         const mine = creds.filter((c) => c.user_id === person.user_id && c.type === type).map((c) => ({ ...c, expiry: dayOf(c.expiry_date) }));

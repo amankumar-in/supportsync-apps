@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
+import { authInEffectSql, caseOfAuthSql, contactsSql, lastSignedContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
 import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
@@ -42,7 +42,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
   const fact = (key: string, label: string, type: FieldDef['type'], sql: (a: string) => string) => field(key, label, type, { sql: (a: string) => `(${sql(a)})` });
   return {
     episode: [
-      fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
+      fact('last_signed_contact', 'Last signed contact', 'date', lastSignedContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
     note: [fact('member_contact', 'Signed contact with the member', 'boolean', memberContactSql)],

@@ -11,15 +11,14 @@ import { fieldError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord } from '../../platform/engine.js';
 import { queueOutbox } from '../scheduling/tables.js';
-import { isRequired } from '../../lib/words.js';
 
 export type Lang = 'en' | 'es';
 type Both = [string, string];
 
 /** Who sends the form, and what the referral then says about where it came from. */
 const SENDERS: Array<[string, Both, string]> = [
-  ['self', ['I am asking for myself', 'Pido ayuda para mí'], 'self_or_family'],
-  ['family', ['Family member or friend', 'Familiar o amistad'], 'self_or_family'],
+  ['self', ['I am asking for myself', 'Es para mí'], 'self_or_family'],
+  ['family', ['Family member or friend', 'Familiar o amigo(a)'], 'self_or_family'],
   ['provider', ['Doctor or clinic', 'Médico o clínica'], 'provider'],
   ['hospital', ['Hospital', 'Hospital'], 'hospital'],
   ['community', ['Community organization or school', 'Organización comunitaria o escuela'], 'community_partner'],
@@ -28,12 +27,12 @@ const SENDERS: Array<[string, Both, string]> = [
 ];
 const OTHERS = SENDERS.map(([value]) => value).filter((v) => v !== 'self');
 
-interface Ask { key: string; label: Both; type: string; required?: boolean; for?: 'self' | 'other'; options?: Array<[string, Both]> }
+interface Ask { key: string; label: Both; /** The same question put to a person asking for themself, and to somebody asking for another. */ self?: Both; other?: Both; help?: Both; type: string; required?: boolean; for?: 'self' | 'other'; options?: Array<[string, Both]> }
 const QUESTIONS: Ask[] = [
-  { key: 'person_last_name', label: ['Last name', 'Apellido'], type: 'text', required: true },
-  { key: 'person_dob', label: ['Date of birth', 'Fecha de nacimiento'], type: 'date', required: true },
-  { key: 'person_cin', label: ['Medi-Cal ID (CIN), if known', 'Número de Medi-Cal (CIN), si lo sabe'], type: 'text' },
-  { key: 'person_language', label: ['Preferred language', 'Idioma preferido'], type: 'picklist', options: [['english', ['English', 'Inglés']], ['spanish', ['Spanish', 'Español']], ['other', ['Another language', 'Otro idioma']]] },
+  { key: 'person_last_name', label: ['Last name', 'Apellido'], self: ['Your last name', 'Su apellido'], other: ['Their last name', 'Apellido de la persona'], type: 'text', required: true },
+  { key: 'person_dob', label: ['Date of birth', 'Fecha de nacimiento'], self: ['Your date of birth', 'Su fecha de nacimiento'], other: ['Their date of birth', 'Fecha de nacimiento de la persona'], type: 'date', required: true },
+  { key: 'person_cin', label: ['Medi-Cal ID number', 'Número de Medi-Cal'], help: ['It is on the Medi-Cal card (CIN).', 'Está en la tarjeta de Medi-Cal (CIN).'], type: 'text' },
+  { key: 'person_language', label: ['Preferred language', 'Idioma preferido'], self: ['What language should we use?', '¿En qué idioma le hablamos?'], other: ['What language does the person speak best?', '¿Qué idioma habla mejor la persona?'], type: 'picklist', options: [['english', ['English', 'Inglés']], ['spanish', ['Spanish', 'Español']], ['other', ['Another language', 'Otro idioma']]] },
   { key: 'phone', label: ['Phone', 'Teléfono'], type: 'phone', required: true, for: 'self' },
   { key: 'email', label: ['Email', 'Correo electrónico'], type: 'email', for: 'self' },
   { key: 'person_phone', label: ['Their phone, if known', 'Teléfono de la persona, si lo sabe'], type: 'phone', for: 'other' },
@@ -41,26 +40,33 @@ const QUESTIONS: Ask[] = [
   { key: 'referrer_relationship', label: ['Your organization or relationship to the person', 'Su organización o relación con la persona'], type: 'text', for: 'other' },
   { key: 'referrer_phone', label: ['Your phone', 'Su teléfono'], type: 'phone', required: true, for: 'other' },
   { key: 'referrer_email', label: ['Your email', 'Su correo electrónico'], type: 'email', for: 'other' },
-  { key: 'member_aware', label: ['Does the person know about this referral?', '¿La persona sabe de esta referencia?'], type: 'picklist', required: true, for: 'other', options: [['yes', ['Yes', 'Sí']], ['no', ['No', 'No']], ['unsure', ['Not sure', 'No sé']]] },
+  { key: 'member_aware', label: ['Does the person know you are asking for help for them?', '¿La persona sabe que usted está pidiendo ayuda para ella?'], type: 'picklist', required: true, for: 'other', options: [['yes', ['Yes', 'Sí']], ['no', ['No', 'No']], ['unsure', ['Not sure', 'No sé']]] },
 ];
-const REASON: Ask = { key: 'reason', label: ['What kind of help is needed?', '¿Qué tipo de ayuda se necesita?'], type: 'textarea', required: true };
+const REASON: Ask = { key: 'reason', label: ['What kind of help is needed?', '¿Qué tipo de ayuda se necesita?'], self: ['What do you need help with?', '¿Con qué necesita ayuda?'], other: ['What does the person need help with?', '¿Con qué necesita ayuda la persona?'],
+  help: ['For example: a place to live, food, rides to the doctor.', 'Por ejemplo: vivienda, comida, transporte al médico.'], type: 'textarea', required: true };
 const SENDER: Both = ['Who is filling out this form?', '¿Quién llena este formulario?'];
-const PROGRAM: Both = ['Program', 'Programa'];
+const PROGRAM: Both = ['Which program?', '¿Qué programa?'];
+/** The number and the language come last: neither is needed to ask for help. */
+const LAST = ['person_cin', 'person_language'];
+/** What is said under a question left unanswered. The question stands right above it. */
+const unanswered = (choice: boolean, lang: Lang) => (choice ? (lang === 'es' ? 'Elija una respuesta.' : 'Choose an answer.') : lang === 'es' ? 'Escriba una respuesta.' : 'Answer this question.');
 
-export const REFERRAL_CONSENT: Both = ['I agree to be contacted about this referral.', 'Acepto que se comuniquen conmigo sobre esta referencia.'];
+export const REFERRAL_CONSENT: Both = ['You may contact me about this request.', 'Pueden comunicarse conmigo sobre esta solicitud.'];
 
 /** The programs the agency chose to offer on this form, in its order, that are still open. */
 const offered = async (agencyId: string, ids: string[]) => (ids.length ? query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') <> 'closed' order by array_position($2::uuid[], id)`, [agencyId, ids]) : []);
 
 export async function referralQuestions(agencyId: string, programIds: string[], lang: Lang) {
   const i = lang === 'es' ? 1 : 0; const programs = await offered(agencyId, programIds);
-  const one = (q: Ask) => ({ key: q.key, label: q.label[i], type: q.type, required: q.required === true, hidden: false, options: q.options?.map(([value, label]) => ({ value, label: label[i] })) });
+  const one = (q: Ask) => ({ key: q.key, label: q.label[i], selfLabel: q.self?.[i], otherLabel: q.other?.[i], help: q.help?.[i], type: q.type, required: q.required === true, hidden: false, options: q.options?.map(([value, label]) => ({ value, label: label[i] })) });
+  // A question for one kind of sender is asked once for each value it shows after.
+  const ask = (q: Ask) => (q.for === 'other' ? { ...one(q), showIf: { key: 'sender', value: OTHERS } } : q.for === 'self' ? { ...one(q), showIf: { key: 'sender', value: ['self'] } } : one(q));
   return [
     { key: 'sender', label: SENDER[i], type: 'picklist', required: true, hidden: false, options: SENDERS.map(([value, label]) => ({ value, label: label[i] })) },
-    // A question for one kind of sender is asked once for each value it shows after.
-    ...QUESTIONS.flatMap((q) => (q.for === 'other' ? [{ ...one(q), showIf: { key: 'sender', value: OTHERS } }] : q.for === 'self' ? [{ ...one(q), showIf: { key: 'sender', value: ['self'] } }] : [one(q)])),
+    ...QUESTIONS.filter((q) => !LAST.includes(q.key)).map(ask),
+    ask(REASON),
     ...(programs.length > 1 ? [{ key: 'program_id', label: PROGRAM[i], type: 'picklist', required: true, hidden: false, options: programs.map((p) => ({ value: p.id, label: p.name })) }] : []),
-    one(REASON),
+    ...QUESTIONS.filter((q) => LAST.includes(q.key)).map(ask),
   ];
 }
 
@@ -106,20 +112,20 @@ export async function takeInboundReferral(ctx: Ctx, input: InboundReferral): Pro
 /** The web page's part: read the answers by its own questions, then hand them to the intake. */
 export async function takeWebReferral(ctx: Ctx, form: { config: { programs?: string[]; ownerId?: string | null }; created_by: string | null }, raw: Record<string, unknown>, lang: Lang, consent: string): Promise<{ reference: string | null }> {
   const i = lang === 'es' ? 1 : 0; const word = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-  const missing = (key: string, label: string) => fieldError(key, lang === 'es' ? (label.endsWith('?') ? 'Falta esta respuesta.' : `${label}: falta esta respuesta.`) : isRequired(label));
-  const sender = SENDERS.find(([value]) => value === raw.sender); if (!sender) throw missing('sender', SENDER[i]);
+  const missing = (key: string, choice = false) => fieldError(key, unanswered(choice, lang));
+  const sender = SENDERS.find(([value]) => value === raw.sender); if (!sender) throw missing('sender', true);
   const self = sender[0] === 'self';
-  const first = word(raw.first_name, 100); if (!first) throw missing('first_name', lang === 'es' ? 'Nombre' : 'First name');
+  const first = word(raw.first_name, 100); if (!first) throw missing('first_name');
   const said: Record<string, string> = {};
   for (const q of [...QUESTIONS, REASON]) {
     if (q.for && (q.for === 'self') !== self) continue;
     const value = word(raw[q.key], q.type === 'textarea' ? 4000 : 200);
-    if (!value) { if (q.required) throw missing(q.key, q.label[i]); continue; }
-    if (q.options && !q.options.some(([v]) => v === value)) throw missing(q.key, q.label[i]);
+    if (!value) { if (q.required) throw missing(q.key, Boolean(q.options)); continue; }
+    if (q.options && !q.options.some(([v]) => v === value)) throw missing(q.key, true);
     said[q.key] = value;
   }
   const programs = await offered(ctx.agency.id, form.config.programs ?? []);
-  const program = programs.length === 1 ? programs[0] : programs.find((p) => p.id === raw.program_id); if (!program) throw missing('program_id', PROGRAM[i]);
+  const program = programs.length === 1 ? programs[0] : programs.find((p) => p.id === raw.program_id); if (!program) throw missing('program_id', true);
   const to = self ? said.email : said.referrer_email;
   const { phone, email, person_cin, person_language, person_phone, referrer_name, referrer_relationship, referrer_phone, referrer_email, member_aware } = said;
   const taken = await takeInboundReferral(ctx, {
@@ -131,6 +137,6 @@ export async function takeWebReferral(ctx: Ctx, form: { config: { programs?: str
   // Nothing about health, the program or the person referred: only that it arrived, and the number to quote.
   if (to && taken.reference && !taken.repeat) await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to, kind: 'referral_received', at: now(), language: lang,
     subject: lang === 'es' ? `Recibimos su formulario: ${ctx.agency.name}` : `We received your form: ${ctx.agency.name}`,
-    body: lang === 'es' ? `Recibimos su formulario. Su número es ${taken.reference}. Nos comunicaremos con usted. En una emergencia, llame al 911.` : `We received your form. Your number is ${taken.reference}. We will contact you. In an emergency, call 911.` });
+    body: lang === 'es' ? `Recibimos su solicitud. Su número de referencia es ${taken.reference}. Guárdelo. Nos comunicaremos con usted.${ctx.agency.phone ? ` ¿Preguntas? Llame al ${ctx.agency.phone}.` : ''} En una emergencia, llame al 911.` : `We got your request. Your reference number is ${taken.reference}. Keep it. We will contact you.${ctx.agency.phone ? ` Questions? Call ${ctx.agency.phone}.` : ''} In an emergency, call 911.` });
   return { reference: taken.reference };
 }

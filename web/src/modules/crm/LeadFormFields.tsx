@@ -5,7 +5,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { isRequired } from '../../lib/required';
 
-export interface AskedQuestion { key: string; label: string; type: string; required: boolean; hidden: boolean; param?: string; showIf?: { key: string; value: string | string[] }; once?: boolean; options?: Array<{ value: string; label: string }> }
+export interface AskedQuestion { key: string; label: string; selfLabel?: string; otherLabel?: string; help?: string; type: string; required: boolean; hidden: boolean; param?: string; showIf?: { key: string; value: string | string[] }; once?: boolean; options?: Array<{ value: string; label: string }> }
 const COMPLETE: Record<string, string> = { last_name: 'family-name', company: 'organization', job_title: 'organization-title', phone: 'tel', email: 'email', zip: 'postal-code' };
 
 function control(q: AskedQuestion, lang: 'en' | 'es') {
@@ -22,7 +22,7 @@ function control(q: AskedQuestion, lang: 'en' | 'es') {
 }
 
 /** Hooks into the form around it: a question that depends on an answer appears when that answer is chosen. */
-export interface FormWords { lang: 'en' | 'es'; first: string; required: (label: string) => string }
+export interface FormWords { lang: 'en' | 'es'; first: string; selfFirst?: string; otherFirst?: string; required: (label: string, choice?: boolean) => string }
 const ENGLISH: FormWords = { lang: 'en', first: 'First name', required: isRequired };
 
 export function LeadFormFields({ questions, words = ENGLISH }: { questions: AskedQuestion[]; words?: FormWords }) {
@@ -33,16 +33,19 @@ export function LeadFormFields({ questions, words = ENGLISH }: { questions: Aske
   const missing = () => ({ validator: async () => { if (either && !reach.some((q) => String(form.getFieldValue(q.key) ?? '').trim())) throw new Error('Enter a phone number or an email.'); } });
   // Who is filling out the form is asked before the first name, so that a person's two names stay together.
   const before = questions[0]?.key === 'sender' ? 1 : 0;
+  // Once the sender says who they are, the questions speak to them, or about the other person.
+  const sender = before ? (answers?.sender as string | undefined) : undefined; const to = <T,>(plain: T, self: T | undefined, other: T | undefined) => (!sender ? plain : ((sender === 'self' ? self : other) ?? plain));
+  const firstLabel = to(words.first, words.selfFirst, words.otherFirst);
   const ask = (list: AskedQuestion[]) => list.filter(visible).map((q) => (
-        <Form.Item key={q.key} name={q.key} required={either && reach.includes(q) ? true : undefined} dependencies={either && q === reach.at(-1) ? [reach[0]!.key] : undefined} label={q.type === 'boolean' ? undefined : either && q === reach[0] ? `${q.label} or ${reach[1]!.label.toLowerCase()}` : q.label} valuePropName={q.type === 'boolean' ? 'checked' : 'value'}
-          rules={[...(either && q === reach.at(-1) ? [missing] : []), ...(q.required || (reach.length === 1 && q === reach[0]) ? [{ required: true, message: words.required(q.label) }] : []), ...(q.type === 'email' ? [{ type: 'email' as const, message: 'Enter a valid email address.' }] : [])]}>
+        <Form.Item key={q.key} name={q.key} required={either && reach.includes(q) ? true : undefined} dependencies={either && q === reach.at(-1) ? [reach[0]!.key] : undefined} label={q.type === 'boolean' ? undefined : either && q === reach[0] ? `${q.label} or ${reach[1]!.label.toLowerCase()}` : to(q.label, q.selfLabel, q.otherLabel)} valuePropName={q.type === 'boolean' ? 'checked' : 'value'} extra={q.help}
+          rules={[...(either && q === reach.at(-1) ? [missing] : []), ...(q.required || (reach.length === 1 && q === reach[0]) ? [{ required: true, message: words.required(to(q.label, q.selfLabel, q.otherLabel), Boolean(q.options)) }] : []), ...(q.type === 'email' ? [{ type: 'email' as const, message: 'Enter a valid email address.' }] : [])]}>
           {q.type === 'boolean' ? <Checkbox>{q.label}</Checkbox> : control(q, words.lang)}
         </Form.Item>
       ));
   return (
     <>
       {ask(questions.slice(0, before))}
-      <Form.Item name="first_name" label={words.first} rules={[{ required: true, whitespace: true, message: words.required(words.first) }]}><Input maxLength={100} autoComplete="given-name" /></Form.Item>
+      <Form.Item name="first_name" label={firstLabel} rules={[{ required: true, whitespace: true, message: words.required(firstLabel) }]}><Input maxLength={100} autoComplete="given-name" /></Form.Item>
       {ask(questions.slice(before))}
     </>
   );

@@ -156,13 +156,13 @@ defineAction({
 
 // ---------- The visitor ----------
 const publicForm = async (token: string) => {
-  const [form] = await query<FormRow & { agency: string; branding: Record<string, unknown> }>(`select f.*, a.name as agency, a.branding from lead_form f join agency a on a.id = f.agency_id and a.status = 'active' where f.token = $1 and f.active`, [token]);
+  const [form] = await query<FormRow & { agency: string; branding: Record<string, unknown>; agency_phone: string | null }>(`select f.*, a.name as agency, a.branding, a.phone as agency_phone from lead_form f join agency a on a.id = f.agency_id and a.status = 'active' where f.token = $1 and f.active`, [token]);
   if (!form) throw notFound('Form');
   enterAgency(form.agency_id); return form;
 };
 export async function showForm(token: string, lang: Lang = 'en') {
   const form = await publicForm(token); const c = form.config;
-  const said = { agency: form.agency, primaryColor: form.branding?.primaryColor ?? null, kind: kindOf(c), heading: c.heading ?? null, intro: c.intro ?? null, thanks: c.thanks ?? null, redirectUrl: c.redirectUrl || null, privacyNoticeUrl: c.privacyNoticeUrl || null };
+  const said = { agency: form.agency, phone: form.agency_phone, primaryColor: form.branding?.primaryColor ?? null, kind: kindOf(c), heading: c.heading ?? null, intro: c.intro ?? null, thanks: c.thanks ?? null, redirectUrl: c.redirectUrl || null, privacyNoticeUrl: c.privacyNoticeUrl || null };
   // The agency's own heading and words are shown as written; the form's own words come in the chosen language.
   if (c.kind === 'referral') return { ...said, lang, consentText: c.consentText || REFERRAL_CONSENT[lang === 'es' ? 1 : 0], questions: await referralQuestions(form.agency_id, c.programs ?? [], lang) };
   const fields = await fieldsFor(form.agency_id, kindOf(c));

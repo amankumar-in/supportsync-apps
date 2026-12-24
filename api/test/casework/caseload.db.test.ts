@@ -60,6 +60,12 @@ describe.skipIf(!url)('caseload', () => {
     const [row] = (await engine.listRecords(admin, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: member.id }] })).records;
     expect(row).toMatchObject({ next_task: 'Call ZZTEST' });
     expect(String(row!.next_task_due)).toContain('2027');
+    // “Last contact” is one day wherever it is read: here an attempt that reached the member, with no signed note.
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, episode_id: episode.id, attempted_at: '2027-03-02T18:00:00Z', method: 'phone', outcome: 'reached' });
+    const { lastContact } = await import('../../src/modules/casework/next-step.js');
+    const listed = String((await engine.getRecord(admin, 'episode', episode.id)).last_contact).slice(0, 10);
+    expect(listed).toBe('2027-03-02');
+    expect(await lastContact(admin, await engine.getRecord(admin, 'episode', episode.id))).toBe(listed);
     // Every worked-out field of every record type runs against its own table, under the name the engine gives the record.
     const { allObjects, takesRecordName } = await import('../../src/platform/registry.js'); const { tableOf } = await import('../../src/platform/ddl.js');
     for (const object of allObjects()) for (const field of object.fields.filter((f) => f.sql)) {

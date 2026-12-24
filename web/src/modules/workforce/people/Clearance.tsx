@@ -15,6 +15,10 @@ type Mode = 'block' | 'warn' | 'off';
 interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
 interface Answer { needed: boolean; cleared: boolean; enforced: boolean; mayOverride: boolean; items: Item[] }
 
+const LISTS = ['oig', 'sam', 'medi_cal'];
+/** What a met item says, and what the way to record a missing one is called. */
+const met = (key: string, until: string | null) => (until ? `${LISTS.includes(key) ? 'Current through' : 'Expires'} ${formatDate(until)}` : key === 'hipaa' ? 'Completed' : 'On file');
+const record = (key: string) => (LISTS.includes(key) ? 'Record check' : key === 'hipaa' ? 'Record completion' : 'Add');
 /** Where each item is recorded, so that "Not on file" leads to the place that fixes it. */
 const WHERE: Record<string, string> = { hipaa: '?tab=training', oig: '/workforce/credentials?tab=screening', sam: '/workforce/credentials?tab=screening', medi_cal: '/workforce/credentials?tab=screening' };
 
@@ -23,24 +27,25 @@ export function ClearanceCard({ userId }: { userId: string }) {
   const [allow, setAllow] = useState<Item | null>(null);
   const d = q.data; if (!d?.needed) return null;
   return (
-    <Card size="small" title="Cleared to work with members" extra={<Status tone={d.cleared ? 'good' : d.enforced ? 'bad' : 'warn'}>{d.cleared ? 'Yes' : 'No'}</Status>}>
+    <Card size="small" title="Cleared to work with members" extra={<Status tone={d.cleared ? 'good' : d.enforced ? 'bad' : 'warn'}>{d.cleared ? 'Cleared' : 'Not cleared'}</Status>}>
       {!d.enforced && !d.cleared && <Typography.Paragraph type="secondary">Your agency shows this but does not yet enforce it.</Typography.Paragraph>}
+      {d.enforced && !d.cleared && <Typography.Paragraph>Cannot be assigned members or open member records until cleared.</Typography.Paragraph>}
       <ul className="wf-clear">
         {d.items.map((i) => (
           <li key={i.key}>
             <span>{i.label}</span>
             <span className="wf-clear-state">
-              {i.ok ? <Status tone="good">{i.until ? `Until ${formatDate(i.until)}` : 'On file'}</Status> : i.override ? <Status tone="warn">{`Allowed until ${formatDate(i.override.until)}`}</Status>
+              {i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
-              {!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`Record: ${i.label}`}>Record</Link>}
-              {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Allow for a time</Button>}
+              {!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
+              {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Temporary override</Button>}
             </span>
           </li>
         ))}
       </ul>
       {allow && (
-        <Ask title={`Allow without: ${allow.label}`} ok="Allow" done="Override recorded" onClose={() => setAllow(null)}
+        <Ask title={`Temporary override: ${allow.label}`} ok="Save override" done="Override recorded" onClose={() => setAllow(null)}
           run={(v) => api('/api/o/clearance_override', { json: { user_id: userId, item: allow.key, reason: v.reason, ends_on: v.ends_on } })}>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
           <Form.Item name="ends_on" label="Ends on" rules={[{ required: true, message: 'End date is required.' }]}><DateInput /></Form.Item>
@@ -81,17 +86,18 @@ export function ClearanceRules() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   return (
-    <Card size="small" title="Clearance to work with members">
-      <label className="wf-clear-on"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce: a person who is not cleared cannot be assigned members or open their records</span></label>
-      <Typography.Paragraph type="secondary">These requirements are a starting list. No health plan has confirmed them.</Typography.Paragraph>
+    <Card size="small" title="Clearance to work with members" extra={<Status tone="warn">Not confirmed</Status>}>
+      <label className="wf-clear-on"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
+      <Typography.Paragraph type="secondary">Staff who are not cleared cannot be assigned members or open member records.</Typography.Paragraph>
       <Typography.Text strong>Roles that need clearance</Typography.Text>
       <Checkbox.Group className="wf-clear-roles" value={v.roles} onChange={(roles) => setDraft({ ...draft, roles: roles as string[] })} options={v.roleChoices.map((r) => ({ value: r.key, label: r.name }))} />
       <ul className="wf-clear">
+        <li><Typography.Text type="secondary">Requirement</Typography.Text><Typography.Text type="secondary">If missing</Typography.Text></li>
         {v.items.map((i) => (
           <li key={i.key}>
-            <span>{i.label}</span>
+            <span>{i.label}{i.roles && <Typography.Text type="secondary"> (clinicians only)</Typography.Text>}{i.key === 'encryption' && <Typography.Text type="secondary"> (only staff who use their own)</Typography.Text>}</span>
             <Select aria-label={`If ${i.label} is missing`} value={v.modes[i.key]} onChange={(m) => setDraft({ ...draft, modes: { ...v.modes, [i.key]: m } })} popupMatchSelectWidth={false}
-              options={[{ value: 'block', label: 'Blocks' }, { value: 'warn', label: 'Warns' }, { value: 'off', label: 'Not asked' }]} />
+              options={[{ value: 'block', label: 'Blocks' }, { value: 'warn', label: 'Warns' }, { value: 'off', label: 'Not required' }]} />
           </li>
         ))}
       </ul>

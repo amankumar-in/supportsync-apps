@@ -10,14 +10,17 @@ import { buildTheme } from '../theme';
 import { Nothing, Notice } from '../ui/Page';
 import '../styles/crm.css';
 import { isRequired } from '../lib/required';
+import spanish from 'antd/locale/es_ES';
 
 /** The words of the page around the questions. The referral form also comes in Spanish, which no one has reviewed. */
 const WORDS = {
-  en: { referralHeading: 'Ask for help or refer someone', first: 'First name', required: isRequired, personFirst: 'First name of the person who needs help', emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', notice: 'Privacy notice', send: 'Send', thanks: 'Thank you. We will contact you soon.', number: 'Your number is', failed: 'Could not send. Try again.', other: 'Español' },
-  es: { referralHeading: 'Pida ayuda o refiera a alguien', first: 'Nombre', required: (l: string) => (l.endsWith('?') ? 'Falta esta respuesta.' : `${l}: falta esta respuesta.`), personFirst: 'Nombre de la persona que necesita ayuda', emergency: 'Este formulario no es para emergencias. En una emergencia, llame al 911. En una crisis de salud mental, llame o envíe un texto al 988.', consent: 'Falta su consentimiento.', notice: 'Aviso de privacidad', send: 'Enviar', thanks: 'Gracias. Nos comunicaremos con usted pronto.', number: 'Su número es', failed: 'No se pudo enviar. Inténtelo otra vez.', other: 'English' },
+  en: { referralHeading: 'Ask for help for you or someone else', first: 'First name', required: isRequired, emergency: 'This form is not for emergencies. In an emergency, call 911. For a mental health crisis, call or text 988.', consent: 'Consent is required.', contact: 'Check the box so we can contact you.',
+    next: 'Sending this form does not sign anyone up for a program. We will contact you about it.', help: (phone: string) => `Need help with this form? Call ${phone}.`, unreviewed: '', notice: 'How we use your information', send: 'Send', thanks: 'We got your request. We will contact you.', number: (r: string) => `Your reference number is ${r}. Keep it.`, failed: 'Could not send. Try again.', other: 'Español' },
+  es: { referralHeading: 'Pida ayuda para usted o para otra persona', first: 'Nombre', required: (l: string) => (l.endsWith('?') ? 'Falta esta respuesta.' : `${l}: falta esta respuesta.`), emergency: 'Este formulario no es para emergencias. Si es una emergencia, llame al 911. Si tiene una crisis de salud mental, llame o mande un mensaje de texto al 988.', consent: 'Falta su consentimiento.', contact: 'Marque la casilla para que podamos comunicarnos con usted.',
+    next: 'Enviar este formulario no inscribe a nadie en un programa. Nos comunicaremos con usted.', help: (phone: string) => `¿Necesita ayuda con este formulario? Llame al ${phone}.`, unreviewed: 'Un traductor todavía no ha revisado este formulario.', notice: 'Cómo usamos su información', send: 'Enviar', thanks: 'Recibimos su solicitud. Nos comunicaremos con usted.', number: (r: string) => `Su número de referencia es ${r}. Guárdelo.`, failed: 'No se pudo enviar. Inténtelo otra vez.', other: 'English' },
 };
 
-interface PublicForm { lang: 'en' | 'es'; agency: string; primaryColor: string | null; kind: 'member' | 'partner' | 'referral'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[] }
+interface PublicForm { lang: 'en' | 'es'; agency: string; phone: string | null; primaryColor: string | null; kind: 'member' | 'partner' | 'referral'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[] }
 
 /** Which questions this device answered on this form before. Only their names are kept, never an answer. */
 const remembered = (token: string): string[] => { try { const v = JSON.parse(localStorage.getItem(`supportsync.form.${token}`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } };
@@ -45,20 +48,23 @@ export function PublicLeadFormPage() {
     } finally { setBusy(false); }
   };
   return (
-    <ConfigProvider theme={buildTheme(data.primaryColor ?? undefined, false, false)}>
+    <ConfigProvider theme={buildTheme(data.primaryColor ?? undefined, false, false)} locale={data.kind === 'referral' && lang === 'es' ? spanish : undefined}>
       <main className="crm-public">
         <p>{data.agency}</p>
         {data.kind === 'referral' && !done && <Button type="link" lang={lang === 'es' ? 'en' : 'es'} onClick={() => { form.setFields(Object.keys(form.getFieldsValue(true) as object).map((name) => ({ name, errors: [] }))); setParams((p) => { if (lang === 'es') p.delete('lang'); else p.set('lang', 'es'); return p; }, { replace: true }); }}>{t.other}</Button>}
-        {done ? <><h1 role="status">{data.thanks || t.thanks}</h1>{reference && <p>{t.number} {reference}.</p>}</> : (
+        {done ? <><h1 role="status">{data.thanks || t.thanks}</h1>{reference && <p>{t.number(reference)}</p>}</> : (
           <>
             <h1>{data.heading && !(data.kind === 'referral' && lang === 'es') ? data.heading : data.kind === 'referral' ? t.referralHeading : 'Contact us'}</h1>
             {data.intro && <p className="crm-public-intro">{data.intro}</p>}
+            {data.kind === 'referral' && <p>{t.next}{data.phone ? ` ${t.help(data.phone)}` : ''}</p>}
             <p>{data.kind === 'referral' ? t.emergency : data.kind === 'partner' ? 'Do not include details about a client or patient.' : 'Do not include medical details. In an emergency, call 911.'}</p>
-            {data.kind === 'referral' && lang === 'es' && <p>Traducción no revisada (not reviewed).</p>}
+            {data.kind === 'referral' && lang === 'es' && <p>{t.unreviewed}</p>}
             <Form form={form} layout="vertical" onFinish={(v: Record<string, unknown>) => void submit(v)} requiredMark="optional" scrollToFirstError>
-              <LeadFormFields questions={questions} words={{ lang: data.kind === 'referral' ? lang : 'en', first: data.kind === 'referral' ? t.personFirst : t.first, required: t.required }} />
+              <LeadFormFields questions={questions} words={data.kind !== 'referral' ? { lang: 'en', first: t.first, required: t.required } : lang === 'es'
+                ? { lang, first: 'Nombre', selfFirst: 'Su nombre', otherFirst: 'Nombre de la persona', required: (_, choice) => (choice ? 'Elija una respuesta.' : 'Escriba una respuesta.') }
+                : { lang, first: 'First name', selfFirst: 'Your first name', otherFirst: 'Their first name', required: (_, choice) => (choice ? 'Choose an answer.' : 'Answer this question.') }} />
               <Form.Item name="website" className="ss-honeypot" aria-hidden><Input tabIndex={-1} autoComplete="off" /></Form.Item>
-              <Form.Item name="consent" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error(t.consent))) }]}><Checkbox>{data.consentText}</Checkbox></Form.Item>
+              <Form.Item name="consent" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error(data.kind === 'referral' ? t.contact : t.consent))) }]}><Checkbox>{data.consentText}</Checkbox></Form.Item>
               {data.privacyNoticeUrl && <p><a href={data.privacyNoticeUrl} target="_blank" rel="noreferrer">{t.notice}</a></p>}
               <Notice of={[problem && { tone: 'bad', title: problem }]} />
               <Button type="primary" htmlType="submit" block size="large" loading={busy}>{t.send}</Button>

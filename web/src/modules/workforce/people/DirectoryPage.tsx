@@ -44,7 +44,7 @@ export function DirectoryPage() {
     { title: 'Email', key: 'email', responsive: ['xl'], render: (_, p) => <a href={`mailto:${p.work_email ?? p.email}`}>{p.work_email ?? p.email}</a> },
     { title: 'Start date', key: 'start', responsive: ['xl'], sorter: (a, b) => String(a.start_date ?? '').localeCompare(String(b.start_date ?? '')), render: (_, p) => formatDate(p.start_date) },
     { title: 'Status', key: 'status', render: (_, p) => <StatusTag status={statusOf(p)} /> },
-    ...(clearance.data?.people.length ? [{ title: 'Cleared', key: 'cleared', render: (_: unknown, p: Person) => { const c = clearance.data!.people.find((x) => x.user_id === p.user_id); return !c ? '' : c.cleared ? <Status tone="good">Yes</Status> : <Status tone={clearance.data!.enforced ? 'bad' : 'warn'}>{`No, ${c.missing} missing`}</Status>; } }] : []),
+    ...(clearance.data?.people.length ? [{ title: 'Clearance', key: 'cleared', render: (_: unknown, p: Person) => { const c = clearance.data!.people.find((x) => x.user_id === p.user_id); return !c ? '' : c.cleared ? <Status tone="good">Cleared</Status> : <Status tone={clearance.data!.enforced ? 'bad' : 'warn'}>{`Not cleared (${c.missing})`}</Status>; } }] : []),
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (
