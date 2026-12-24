@@ -1,4 +1,5 @@
 // The import service through the real database: matching, checking, duplicates, saving, undo, and who may do it. Every person is fictional.
+import { cinKey } from '../cin.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -88,7 +89,7 @@ describe.skipIf(!url)('imports', () => {
 
   it('adds staff, appointments and charges the way their screens do', async () => {
     const id = await ready(admin, 'staff', 'Name,Email,Role,Start date\nZZTEST Nia Nurse,nia@example.test,Nurse,2026-01-05\nZZTEST Bad Role,bad@example.test,Wizard,2026-01-05'); expect((await rows(admin, id)).map((x) => x.state)).toEqual(['create', 'error']); expect((await run(admin, id)).counts).toEqual({ created: 1, error: 1 }); await expect(act(admin, 'undo_import', { import_id: id })).rejects.toThrow('Deactivate them');
-    const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin = '91234567A'`, [agencyId]);
+    const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin__match = '${await cinKey(agencyId, '91234567A')}'`, [agencyId]);
     const visits = await ready(admin, 'calendar_event', `Member,Start date and time,Duration (minutes),Staff\n${m!.number},01/15/2024 2:30 PM,45,ZZTEST Ana\n"Avila, ZZTEST John",01/16/2024 2:30 PM,45,ZZTEST Ana`); const r = await rows(admin, visits); expect(r.map((x) => x.state)).toEqual(['create', 'error']); expect(r[1].issues[0].message).toContain('A name does not identify a member');
     const sent = async () => (await db.query<{ n: number }>(`select count(*)::int as n from outbox_message where agency_id = $1 and coalesce(meta->>'staff', '') <> 'true'`, [agencyId]))[0]!.n; const before = await sent(); expect((await run(admin, visits)).counts).toEqual({ created: 1, error: 1 }); expect(await sent()).toBe(before);
     const [v] = await db.query<{ start_at: Date; end_at: Date; use_default_reminders: boolean }>(`select start_at, end_at, use_default_reminders from o_calendar_event where agency_id = $1 and kind = 'appointment'`, [agencyId]); expect([v!.start_at.toISOString(), v!.end_at.toISOString(), v!.use_default_reminders]).toEqual(['2024-01-15T22:30:00.000Z', '2024-01-15T23:15:00.000Z', false]);
@@ -105,7 +106,7 @@ describe.skipIf(!url)('imports', () => {
   });
 
   it('checks an imported charge like one that is typed, and makes no claim', async () => {
-    const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin = '91234567A'`, [agencyId]); const claims = await n('claim');
+    const [m] = await db.query<{ number: string }>(`select number from o_member where agency_id = $1 and cin__match = '${await cinKey(agencyId, '91234567A')}'`, [agencyId]); const claims = await n('claim');
     const id = await ready(admin, 'service_line', `Member,Date of service,Procedure code,Modifier 1,Units\n${m!.number},01/15/2026,G9012,U2,1\n${m!.number},01/15/2026,ZZ999,,1\n${m!.number},01/15/2094,G9012,U2,1\n${m!.number},01/15/2024,G9012,U2,1`); const r = await rows(admin, id);
     expect(r.map((x) => x.state)).toEqual(['create', 'error', 'error', 'error']); expect(r[1].issues[0].message).toContain('not in the code library'); expect(r[2].issues[0].message).toContain('future'); expect(r[3].issues[0].message).toContain('after the date of service');
     expect((await run(admin, id)).counts).toEqual({ created: 1, error: 3 }); const [line] = await db.query<{ status: string; claim_id: string | null; check_results: unknown }>(`select status, claim_id, check_results from o_service_line where agency_id = $1 and deleted_at is null`, [agencyId]);

@@ -23,17 +23,19 @@ type PairObject = (typeof PAIR_OBJECTS)[number];
 const name = (alias: string, object: PairObject) => (object === 'organization' ? `${alias}.name` : `concat_ws(', ', ${alias}.last_name, ${alias}.first_name)`);
 /** What tells two records with the same name apart. */
 const detail = (alias: string, object: PairObject) => (object === 'member' ? `concat_ws(' · ', ${alias}.number, to_char(${alias}.date_of_birth, 'Mon FMDD, YYYY'))` : object === 'organization' ? `${alias}.city` : `${alias}.email`);
+/** An encrypted number is compared by its key. */
+const sameKey = (column: string) => `(a.${column}__match is not null and a.${column}__match = b.${column}__match)`;
 const same = (column: string) => `(a.${column} is not null and a.${column} <> '' and upper(a.${column}) = upper(b.${column}))`;
 
 /** What makes two records a pair: each rule joins on equal values, so the list stays quick with many records. */
 const PAIR_RULES: Record<PairObject, Array<{ on: string; reason: string; score: number }>> = {
   member: [
-    { on: same('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: same('mbi'), reason: 'Same Medicare ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 },
+    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: sameKey('mbi'), reason: 'Same Medicare ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 },
     { on: `a.date_of_birth = b.date_of_birth and lower(a.last_name) = lower(b.last_name) and similarity(lower(a.first_name), lower(b.first_name)) > 0.4`, reason: 'Same or similar name and same date of birth', score: 85 },
     { on: `a.date_of_birth = b.date_of_birth and ${same('phone')}`, reason: 'Same phone number and date of birth', score: 70 },
   ],
   lead: [
-    { on: same('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 }, { on: same('email'), reason: 'Same email', score: 60 },
+    { on: sameKey('cin'), reason: 'Same Medi-Cal ID', score: 95 }, { on: same('plan_member_id'), reason: 'Same health plan member ID', score: 90 }, { on: same('email'), reason: 'Same email', score: 60 },
     { on: `a.date_of_birth = b.date_of_birth and lower(a.last_name) = lower(b.last_name)`, reason: 'Same last name and date of birth', score: 75 },
   ],
   contact: [

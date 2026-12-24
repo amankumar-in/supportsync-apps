@@ -3,6 +3,7 @@
 // Runs only when TEST_DATABASE_URL points at a throwaway Postgres database:
 //   createdb supportsync_test_exchange && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_exchange npx vitest run test/exchange
 // Every person, organization and ID here is fictional.
+import { cinKey } from '../cin.js';
 import { pastTheRules } from '../past-the-rules.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,7 +119,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(outcome.appliedNow).toBe(2);
     expect(outcome.summary).toMatchObject({ membersCreated: 2, coveragesProposed: 2, referralsCreated: 2, authorizationsCreated: 2, tasksCreated: 2, notUsable: 1, waitingForReview: 0 });
     expect(outcome.file.status).toBe('applied');
-    const [member] = await db.query<Record<string, any>>(`select * from o_member where agency_id = $1 and cin = '90000001A'`, [ctx.agency.id]);
+    const [member] = await db.query<Record<string, any>>(`select * from o_member where agency_id = $1 and cin__match = '${await cinKey(ctx.agency.id, '90000001A')}'`, [ctx.agency.id]);
     expect(member).toMatchObject({ first_name: 'ZztestB', status: 'prospect', phone: '+18055551001', street: '1 ZZTEST Way', city: 'Santa Maria', zip: '93454' });
     const [referral] = await db.query<Record<string, any>>(`select r.*, to_char(r.acknowledge_by, 'YYYY-MM-DD') as ack from o_referral r where r.agency_id = $1 and r.member_id = $2`, [ctx.agency.id, member!.id]);
     expect(referral).toMatchObject({ direction: 'in', status: 'new', origin: 'plan_assignment_file', program_id: ecm.id, payer_id: payer.id, plan_reference: 'W1000001', populations: ['avoidable_utilization'] });
@@ -138,7 +139,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const list = await act('list_plan_file_coverage', { file_id: firstFileId }); expect(list).toMatchObject({ hidden: 0, may_add: true }); expect(list.rows.map((r: any) => [r.plan_name, r.member_number, r.medicare]).sort()).toEqual([['ZZTEST Plan', '90000001A', false], ['ZZTEST Plan', '90000002A', false]]);
     expect(list.rows[0]).toMatchObject({ file_id: firstFileId, from_why: expect.stringContaining('does not say when coverage began') });
     const ids = list.rows.map((r: any) => r.id); expect(await act('add_plan_file_coverage', { change_ids: ids })).toEqual({ added: 2, failed: [] });
-    const [coverage] = await db.query<Record<string, any>>(`select plan_name, member_number_text, medicare_dual, last_verified_on, notes from o_coverage where agency_id = $1 and member_number_text = '90000001A'`, [ctx.agency.id]);
+    const [coverage] = await db.query<Record<string, any>>(`select plan_name, member_number_text, medicare_dual, last_verified_on, notes from o_coverage where agency_id = $1 and member_id = $2`, [ctx.agency.id, await memberId('90000001A')]);
     expect(coverage).toMatchObject({ plan_name: 'ZZTEST Plan', medicare_dual: false, last_verified_on: null, notes: expect.stringContaining('confirmed by Avery Admin') });
     expect(await count('o_task', `and source_key = 'exchange_file:${firstFileId}:coverage' and status = 'done'`)).toBe(1);
     expect(await act('add_plan_file_coverage', { change_ids: ids })).toMatchObject({ added: 0, failed: [{ why: expect.stringContaining('already settled') }, {}] }); expect(await count('o_coverage')).toBe(2);
@@ -190,7 +191,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const outcome = await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });
     expect(outcome.summary).toMatchObject({ membersCreated: 1, waitingForReview: 1, referralsCreated: 1 });
     // Nothing on the record is overwritten, also not a value that an earlier file gave: both stand beside each other until a person decides.
-    const phone = async () => (await db.query<{ id: string; phone: string }>(`select id, phone from o_member where agency_id = $1 and cin = '90000001A'`, [ctx.agency.id]))[0]!; const one = await phone(); expect(one.phone).toBe('+18055551001');
+    const phone = async () => (await db.query<{ id: string; phone: string }>(`select id, phone from o_member where agency_id = $1 and cin__match = '${await cinKey(ctx.agency.id, '90000001A')}'`, [ctx.agency.id]))[0]!; const one = await phone(); expect(one.phone).toBe('+18055551001');
     expect((await fileRows(file.id))[0]!.result.differences).toMatchObject([{ field: 'phone', ours: '+18055551001', plan: '+18055559999' }]);
     const { runAction } = await import('../../src/platform/actions.js'); const act = (name: string, input: Record<string, unknown>) => runAction(ctx, name, input) as Promise<any>; const openTask = () => count('o_task', `and source_key = 'plan-values:${one.id}' and status not in ('done', 'cancelled')`); expect(await openTask()).toBe(1);
     const listed = await act('list_plan_file_values', { member_id: one.id }); expect(listed.members).toHaveLength(1); const [value] = listed.members[0].values; expect(value).toMatchObject({ part: 'phone', row: 1, file: file.number }); expect(value.ours_source).toBeTruthy();
@@ -238,7 +239,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
 
   // ---------- outgoing ----------
   let rtfId = '';
-  const memberId = async (cin: string) => (await db.query<{ id: string }>(`select id from o_member where agency_id = $1 and cin = $2`, [ctx.agency.id, cin]))[0]!.id;
+  const memberId = async (cin: string) => (await db.query<{ id: string }>(`select id from o_member where agency_id = $1 and cin__match = $2`, [ctx.agency.id, await cinKey(ctx.agency.id, cin)]))[0]!.id;
   it('builds the ECM return file from episodes, outreach and notes, and lists every row that would fail and why', async () => {
     const m1 = await memberId('90000001A');
     const m4 = await memberId('90000004A');

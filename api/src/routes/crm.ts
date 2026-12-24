@@ -1,4 +1,5 @@
 import { matchKey } from '../db/tags.js';
+import { storedValues } from '../platform/sealed-fields.js';
 import { fieldError } from '../platform/actions.js';
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
@@ -207,11 +208,12 @@ export async function crmRoutes(app: FastifyInstance) {
     if (body.values && Object.keys(body.values).length) {
       // Unique values (such as the Medi-Cal ID) must leave the duplicate before the kept record can take them.
       const uniqueKeys = def.fields.filter((f) => f.unique && body.values![f.key] !== undefined).map((f) => f.key);
-      if (uniqueKeys.length) await query(`update ${table} set ${uniqueKeys.map((k) => `"${k}" = null`).join(', ')} where id = $1`, [duplicate.id]);
+      const put = async (of: (k: string) => unknown) => { const v = storedValues(ctx.agency.id, def.fields, Object.fromEntries(uniqueKeys.map((k) => [k, of(k)]))); if (uniqueKeys.length) await query(`update ${table} set ${Object.keys(v).map((k, i) => `"${k}" = $${i + 2}`).join(', ')} where id = $1`, [duplicate.id, ...Object.values(v)]); };
+      await put(() => null);
       try {
         await updateRecord(ctx, objectKey, master.id, body.values, { reason: 'Merge' });
       } catch (error) {
-        if (uniqueKeys.length) await query(`update ${table} set ${uniqueKeys.map((k, i) => `"${k}" = $${i + 2}`).join(', ')} where id = $1`, [duplicate.id, ...uniqueKeys.map((k) => duplicateRaw![k])]);
+        await put((k) => duplicateRaw![k]);
         throw error;
       }
     }
@@ -276,11 +278,10 @@ export async function crmRoutes(app: FastifyInstance) {
     const restore = async (q: typeof query, id: string, snapshot: Record<string, unknown>, extra = '') => {
       const sets: string[] = [];
       const params: unknown[] = [id];
-      for (const field of def.fields) {
-        if (!(field.key in snapshot)) continue;
-        const value = snapshot[field.key];
-        params.push(field.type === 'json' && value !== null ? JSON.stringify(value) : value);
-        sets.push(`"${field.key}" = $${params.length}`);
+      const json = new Set(def.fields.filter((f) => f.type === 'json' && !f.sealed).map((f) => f.key));
+      for (const [key, value] of Object.entries(storedValues(ctx.agency.id, def.fields, Object.fromEntries(def.fields.filter((f) => f.key in snapshot).map((f) => [f.key, snapshot[f.key]]))))) {
+        params.push(json.has(key) && value !== null ? JSON.stringify(value) : value);
+        sets.push(`"${key}" = $${params.length}`);
       }
       params.push(JSON.stringify(snapshot.custom ?? {}));
       sets.push(`custom = $${params.length}`);

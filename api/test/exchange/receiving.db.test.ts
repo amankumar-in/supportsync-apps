@@ -1,5 +1,6 @@
 // What happens around a received plan file: collected by itself, a corrected file, a member who comes back, differences that a person keeps,
 // Medicare that differs, and who hears about work that is late. Fictional data only.
+import { cinKey } from '../cin.js';
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,7 @@ describe.skipIf(!url)('receiving plan files', () => {
   const receive = async (rows: ReturnType<typeof mifRow>[], name: string) => (await inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: name, data: await data(rows), source: 'upload', scope: 'full' })).file;
   const apply = (id: string) => inbound.applyInbound(ctx, id, { acknowledgeNotConfirmed: true });
   const rowsOf = (id: string) => db.query<Record<string, any>>(`select * from exchange_file_row where file_id = $1 order by row_index`, [id]);
-  const member = async (n: number) => (await db.query<Record<string, any>>(`select * from o_member where agency_id = $1 and cin = $2 and deleted_at is null`, [ctx.agency.id, `9000000${n}A`]))[0]!;
+  const member = async (n: number) => (await db.query<Record<string, any>>(`select * from o_member where agency_id = $1 and cin__match = $2 and deleted_at is null`, [ctx.agency.id, await cinKey(ctx.agency.id, `9000000${n}A`)]))[0]!;
   const tasks = (like: string) => db.query<Record<string, any>>(`select subject, status, assignee_id, description from o_task where agency_id = $1 and source_key like $2 and deleted_at is null`, [ctx.agency.id, like]);
 
   beforeAll(async () => {

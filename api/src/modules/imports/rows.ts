@@ -1,5 +1,6 @@
 // One row of a file, turned into the values of a record: columns to fields, dates in the order the person confirmed,
 // words to list values, names to linked records. A word nobody has matched stops the row; nothing is guessed.
+import { matchKey } from '../../db/tags.js';
 import { query } from '../../db/client.js';
 import { zoneOf } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -120,7 +121,9 @@ export async function findLinked(ctx: Ctx, objectKey: string, text: string, syst
   if (system) { const [x] = await query<{ record_key: string }>(`select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and lower(external_id) = lower($4)`, [ctx.agency.id, objectKey, system, text]); const [r] = x ? await query<{ id: string }>(`${base} t.id::text = $2`, [ctx.agency.id, await keptRecord(ctx.agency.id, objectKey, x.record_key)]) : []; if (r) return { id: r.id, problem: null }; }
   if (isUuid(text)) { const [r] = await query<{ id: string }>(`${base} t.id = $2`, [ctx.agency.id, text]); return r ? { id: r.id, problem: null } : { id: null, problem: `No ${label} has the ID “${text}”.` }; }
   const exact = [...(def.numberPrefix ? ['number'] : []), ...def.fields.filter((x) => x.unique && !x.sensitive).map((x) => x.key), ...(objectKey === 'payer' ? ['short_name', 'payer_id'] : [])];
-  if (exact.length) { const rows = await query<{ id: string }>(`${base} (${exact.map((k) => `lower(t."${k}"::text) = lower($2)`).join(' or ')}) limit 2`, [ctx.agency.id, text]); if (rows.length === 1) return { id: rows[0]!.id, problem: null }; }
+  // An encrypted number is found by its key.
+  const byKey = exact.filter((k) => def.fields.some((x) => x.key === k && x.sealed === true)); const ways = [...exact.filter((k) => !byKey.includes(k)).map((k) => `lower(t."${k}"::text) = lower($2)`), ...byKey.map((k, i) => `t."${k}__match" = $${i + 3}`)];
+  if (ways.length) { const rows = await query<{ id: string }>(`${base} ($2::text is not null and (${ways.join(' or ')})) limit 2`, [ctx.agency.id, text, ...byKey.map((k) => matchKey(ctx.agency.id, k, text))]); if (rows.length === 1) return { id: rows[0]!.id, problem: null }; }
   // Two people can share a name, so a name alone never says which member a row is about.
   if (objectKey === 'member') return { id: null, problem: `A name does not identify a member. Use the member number, the Medi-Cal ID, or the record ID (“${text}”).` };
   const name = nameExpr(def); const flip = /^([^,]+),\s*(.+)$/.exec(text); const other = flip ? `${flip[2]} ${flip[1]}` : text;
