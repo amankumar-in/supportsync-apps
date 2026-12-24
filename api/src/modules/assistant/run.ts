@@ -1,7 +1,7 @@
 // One turn of the assistant: ask the model, do what it asks through the app, tell it what happened, until it answers, asks the
 // person something, or reaches a step that needs their click. A step that cannot be undone is stored with its exact input
 // and runs only from the person's own click (decide). The model has no way to click.
-import { JUDGMENT_REFUSAL, judgments, translationRefusal, unknownContacts, withoutContacts } from './answer-checks.js';
+import { JUDGMENT_REFUSAL, answeredInEnglish, forgotten, judgments, translationRefusal, unknownContacts, withoutContacts } from './answer-checks.js';
 import { NOUNS, type NounKey } from '../../lib/nouns.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -194,7 +194,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       const said: ChatMessage = reply.message.tool_calls ? { ...reply.message, tool_calls: reply.message.tool_calls.map((t) => ({ ...t, function: { ...t.function, arguments: keptArguments(t.function.arguments, all) } })) } : reply.message; const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.
       if (rules && words && !calls.length) {
-        const reads = past.flatMap((m) => (m.role === 'tool' ? readsIn(m.content) : [])); const wrong = citationProblems(words, reads);
+        const reads = past.flatMap((m) => (m.role === 'tool' ? readsIn(m.content) : [])); const wrong = citationProblems(words, reads, past.filter((m) => m.role === 'user' ? !String(m.content).startsWith('<check>') : m.role === 'tool' && !readsIn(String(m.content)).length).map((m) => String(m.content)).join('\n'));
         if (wrong.length) {
           await addMessage(conversationId, said, null);
           if (!sentBack) { sentBack = true; await addMessage(conversationId, { role: 'user', content: `<check>The person has not seen your answer. It has these problems:\n- ${wrong.join('\n- ')}\nWrite the whole answer again without them. Do not mention this check.</check>` }, null); continue; }
@@ -205,6 +205,8 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       // A decision that is a person's, or a number or address nothing holds, goes back once and is taken out after that.
       let checked = words;
       if (words && !calls.length) {
+        const english = answeredInEnglish(String(past.filter((m) => m.role === 'user' && !String(m.content).startsWith('<check>')).at(-1)?.content ?? '').split('\n\n<context>')[0]!, words);
+        if (english && !judgedBack) { judgedBack = true; emit({ type: 'clear' }); await addMessage(conversationId, said, null); await addMessage(conversationId, { role: 'user', content: '<check>The person wrote in Spanish and has not seen your answer. Write it again in Spanish. Quoted source text stays in its original language. Do not mention this check.</check>' }, null); continue; }
         const made = unknownContacts(words, past.filter((m) => m.role !== 'assistant' && !String(m.content).startsWith('<check>')).map((m) => String(m.content)).concat(String(system.content)).join('\n')); const judged = judgments(words);
         if (made.length || judged.length) {
           if (!judgedBack) {
@@ -250,6 +252,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     await closeOpenCalls(conversationId, () => JSON.stringify({ error: stopped ? 'The person stopped this.' : 'This step did not finish.' })).catch(() => undefined); await addMessage(conversationId, null, [{ kind: 'error', text: error }]).catch(() => undefined); emit({ type: 'shown', item: { kind: 'error', text: error } }); if (!stopped && !(e instanceof HttpError)) error = detail.slice(0, 500);
   } finally {
     running.delete(conversationId);
+    if (status === 'done') await forgetRecords(conversationId).catch((e) => console.error('Assistant: could not clear what was read', e));
     await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
   }
 }
@@ -257,6 +260,12 @@ const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action'
 /** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
 const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };
 const safeJson = (raw: string, all: ReturnType<typeof doables>): string => { try { return JSON.stringify(forModel(JSON.parse(keptArguments(raw, all))) ?? {}); } catch { return '{}'; } };
+
+/** The stored conversation keeps the guidance that was read and only the IDs of what was read from records. */
+async function forgetRecords(conversationId: string): Promise<void> {
+  const rows = await query<{ id: string; message: ChatMessage }>(`select id::text, message from assistant_message where conversation_id = $1 and message->>'role' = 'tool'`, [conversationId]);
+  for (const r of rows) { const content = String(r.message.content ?? ''); if (content.length < 200 || readsIn(content).length) continue; await query(`update assistant_message set message = $2 where id = $1`, [r.id, JSON.stringify({ ...r.message, content: forgotten(content) })]); }
+}
 
 /** A long conversation loses its oldest turns, whole turns at a time, so that no answer is separated from its call. */
 export function trim(messages: ChatMessage[], limit = HISTORY_CHARS): ChatMessage[] {

@@ -28,3 +28,14 @@ const JUDGMENT = [
 const LEFT_TO_PERSON = /\b(?:not|no|cannot|can’t|can't|whether|if|who|decides?|decision|must|ask|unable)\b/i;
 export const judgments = (answer: string): string[] => answer.split(/\n+|(?<=[.!?])\s+/).filter((s) => !LEFT_TO_PERSON.test(s) && JUDGMENT.some((r) => r.test(s)));
 export const JUDGMENT_REFUSAL = 'That decision is for a person. I can list what is recorded and quote the rule. A clinician decides diagnosis and treatment, the health plan decides coverage and authorization, and your privacy officer or counsel answers legal questions.';
+
+/** A question asked in Spanish is answered in Spanish (TELE-179). Judged by common words, so one Spanish name alone does not count. */
+const SPANISH = /[¿¡]|\b(?:qué|cómo|cuándo|cuál|dónde|quién|los|las|una|para|pero|porque|está|según|puede|debe|miembro|plazo|autorización)\b/gi;
+const spanishWords = (t: string) => (t.match(SPANISH) ?? []).length;
+export const answeredInEnglish = (asked: string, answer: string): boolean => spanishWords(asked) >= 2 && answer.length > 60 && spanishWords(answer) === 0;
+
+/** What was read from records for an earlier question is not kept or sent again (TELE-196): only which records, so that they can be read again. */
+export function forgotten(content: string): string {
+  const ids = [...new Set(content.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [])].slice(0, 40);
+  return JSON.stringify({ note: 'Read for an earlier question and not kept. Read it again if you need it.', ids });
+}

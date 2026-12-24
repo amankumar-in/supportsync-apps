@@ -137,6 +137,8 @@ describe.skipIf(!url)('the assistant', () => {
     const two = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The service is medically necessary.' }]); expect(texts(two)).toEqual([expect.stringContaining('for a person')]);
     const three = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The plan decides whether it is medically necessary.' }]); expect(texts(three)).toEqual(['The plan decides whether it is medically necessary.']);
     sent = []; const four = await say('ana', 'Translate the consent form to Spanish', []); expect(texts(four)).toEqual([expect.stringContaining('don’t translate')]); expect(sent).toHaveLength(0);
+    const six = await say('ana', '¿Cuándo vence el plazo para la autorización?', [{ content: 'The deadline depends on the date of the request and on the plan that holds the member.' }, { content: 'El plazo depende de la fecha de la solicitud y del plan que tiene al miembro.' }]); expect(texts(six)).toEqual([expect.stringContaining('El plazo')]);
+    const before = await db.query<any>(`select message from assistant_message m join assistant_conversation c on c.id = m.conversation_id where c.agency_id = $1 and message->>'role' = 'tool'`, [agencyId]); expect(JSON.stringify(before)).not.toContain('MARKERPLAIN');
     const five = await say('ana', 'Call 805-555-0142 is the office number', [{ content: 'The office number is (805) 555-0142.' }]); expect(texts(five)).toEqual(['The office number is (805) 555-0142.']);
   });
 
