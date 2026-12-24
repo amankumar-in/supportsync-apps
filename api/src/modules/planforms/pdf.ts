@@ -61,7 +61,7 @@ function setChoice(field: PDFCheckBox | PDFRadioGroup, on: string | null): boole
 /** The filled form. Values for controls the map marks as never filled are refused. */
 export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values): Promise<{ bytes: Uint8Array; problems: FillProblem[] }> {
   const protection = protectionOf(blankBytes);
-  if (protection && !protection.fillingForms) throw new Error(`The plan’s protection on ${form.id} does not allow filling it in.`);
+  if (protection && !protection.fillingForms) throw new Error(`${form.id} is protected by the plan and can’t be filled in.`);
   const doc = await open(blankBytes, Boolean(protection));
   if (protection) dropStale(doc);
   const fields = fieldsByName(doc);
@@ -73,10 +73,10 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
 
   for (const [name, value] of Object.entries(values.text)) {
     if (!value) continue;
-    if (never.has(name)) { problems.push({ control: name, message: 'Signature controls are never filled by software.' }); continue; }
+    if (never.has(name)) { problems.push({ control: name, message: 'Software never fills signature fields.' }); continue; }
     const field = fields.get(name);
-    if (known.has(name) && field instanceof PDFDropdown) { if (!field.getOptions().includes(value)) problems.push({ control: name, message: `The form has no choice “${value}” here.` }); else { field.select(value); field.updateAppearances(font); } continue; }
-    if (!known.has(name) || !(field instanceof PDFTextField)) { problems.push({ control: name, message: 'This control is not on the form.' }); continue; }
+    if (known.has(name) && field instanceof PDFDropdown) { if (!field.getOptions().includes(value)) problems.push({ control: name, message: `“${value}” isn’t an option on this form.` }); else { field.select(value); field.updateAppearances(font); } continue; }
+    if (!known.has(name) || !(field instanceof PDFTextField)) { problems.push({ control: name, message: 'This field isn’t on the form.' }); continue; }
     const bad = [...value].filter((ch) => ch !== '\n' && !drawable.has(ch.codePointAt(0)!));
     if (bad.length) { problems.push({ control: name, message: `The form cannot print ${[...new Set(bad)].map((ch) => `“${ch}”`).join(', ')}. Write it by hand on the printed copy.` }); continue; }
     const max = field.getMaxLength();
@@ -87,10 +87,10 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
   }
   for (const [name, on] of Object.entries(values.checks)) {
     if (!on) continue;
-    if (never.has(name)) { problems.push({ control: name, message: 'Signature controls are never filled by software.' }); continue; }
+    if (never.has(name)) { problems.push({ control: name, message: 'Software never fills signature fields.' }); continue; }
     const field = fields.get(name);
-    if (!known.has(name) || !(field instanceof PDFCheckBox || field instanceof PDFRadioGroup)) { problems.push({ control: name, message: 'This control is not on the form.' }); continue; }
-    if (!setChoice(field, on)) problems.push({ control: name, message: `The form has no choice “${on}” here.` });
+    if (!known.has(name) || !(field instanceof PDFCheckBox || field instanceof PDFRadioGroup)) { problems.push({ control: name, message: 'This field isn’t on the form.' }); continue; }
+    if (!setChoice(field, on)) problems.push({ control: name, message: `“${on}” isn’t an option on this form.` });
   }
 
   // Some blanks come with a box already filled. Nothing here says that it is true, so it is cleared where nobody gave a value.

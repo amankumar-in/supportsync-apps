@@ -52,7 +52,7 @@ export interface BroughtIn { text: Record<string, string>; checks: Record<string
 export async function fromCarePlan(agencyId: string, memberId: string, form: FormDef, current: { text: Record<string, string>; checks: Record<string, string> }, limits: Record<string, { maxLength?: number }>): Promise<BroughtIn> {
   const rows = goalRows(form);
   const areas = areasOf(form);
-  if (rows.length !== areas.reduce((n, a) => n + a.rows, 0)) throw new Error('This form’s goal table is not laid out as expected, so nothing was brought in.');
+  if (rows.length !== areas.reduce((n, a) => n + a.rows, 0)) throw new Error('This form’s goal table has an unexpected layout, so nothing was imported.');
   const [plan] = await query<{ id: string; number: string; status: string }>(
     `select id, number, status from o_care_plan where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active', 'in_review', 'draft', 'returned') order by (status = 'active') desc, created_at desc limit 1`, [agencyId, memberId]);
   const out: BroughtIn = { text: {}, checks: {}, placed: 0, kept: 0, left: [], plan: plan ?? null };

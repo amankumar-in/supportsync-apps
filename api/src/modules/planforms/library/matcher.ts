@@ -69,7 +69,7 @@ export function proposeReferral(labels: string[], memory: Remembered[], planId: 
     // A label that names nobody ("First name", "Phone") is a guess unless something else on the form says whose it is.
     const nobody = people.length > 0 && who === null && /^T[12]\./.test(top.id) && !/\b(referral|plan|managed care)\b/i.test(label); const band: Band = top.score >= HIGH && margin >= MARGIN && !GROUPS.has(top.id) && !nobody ? 'high' : 'medium';
     if (band === 'high') { lastTable = top.table; if ('34'.includes(top.table[0]!)) lastFamily = top.table[0]!; }
-    return { element: top.id, field: elementById.get(top.id)?.field ?? null, score: top.score, band, others: ranked.filter((r) => r.id !== top.id).slice(0, 3).map((r) => ({ element: r.id, score: round(r.score, 2) })), reason: `Like the ${top.from} label` };
+    return { element: top.id, field: elementById.get(top.id)?.field ?? null, score: top.score, band, others: ranked.filter((r) => r.id !== top.id).slice(0, 3).map((r) => ({ element: r.id, score: round(r.score, 2) })), reason: `Similar to the ${top.from} label` };
   });
 }
 
@@ -86,7 +86,7 @@ export const nearest = (label: string) => { const s = label.trim(); if (!s.endsW
 export function proposePlain(label: string, who: Whose = null): Proposal {
   const own = nearest(label); const none = (reason: string, band: Band = 'none'): Proposal => ({ element: null, field: null, score: 0, band, others: [], reason }); if (!own) return none('No label printed'); if (NEVER.test(own)) return none('Signature, attestation or instruction', 'never');
   const low = own.toLowerCase(); if (OTHER_PERSON.test(low) && !/\bnpi\b/.test(low)) return none('Names another person'); const hit = PLAIN.find(([, rx]) => rx.test(low)); if (!hit) return none('No label close enough');
-  if (who === 'other' || (who === 'referrer' && hit[0].startsWith('member.'))) { const same = who === 'referrer' ? { 'member.full_name': 'referrer.name', 'member.phone': 'referrer.phone' }[hit[0]] : undefined; return same ? { element: null, field: same, score: 0.5, band: 'medium', others: [], reason: 'The heading says that it is the referrer’s' } : none('Names another person'); }
+  if (who === 'other' || (who === 'referrer' && hit[0].startsWith('member.'))) { const same = who === 'referrer' ? { 'member.full_name': 'referrer.name', 'member.phone': 'referrer.phone' }[hit[0]] : undefined; return same ? { element: null, field: same, score: 0.5, band: 'medium', others: [], reason: 'The heading indicates it belongs to the referrer' } : none('Names another person'); }
   const bare = who === null && GENERIC.test(low.replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()); return { element: null, field: hit[0], score: bare ? 0.3 : 0.6, band: 'medium', others: [], reason: bare ? 'The label does not say whose it is. Read the heading.' : 'Common wording' };
 }
 /** How many of the 30 core elements a form asks for. */
