@@ -15,7 +15,7 @@ const todaySql = (e: string) => `agency_day(${e}.agency_id, '${now().toISOString
 const OPEN_CASE = (e: string) => `${e}.deleted_at is null and coalesce(${e}.stage, 'referral') <> 'closed'`;
 /** Days past the next contact date of an open case; empty when nothing is overdue. */
 export const overdueDaysSql = (e: string): string => `(case when ${OPEN_CASE(e)} and ${e}.next_contact_due < ${todaySql(e)} then ${todaySql(e)} - ${e}.next_contact_due end)`;
-const openTask = (e: string, column: string) => `(select ${column} from o_task t where t.agency_id = ${e}.agency_id and t.episode_id = ${e}.id and t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting') order by t.due_date nulls last, t.created_at limit 1)`;
+const openTask = (e: string, column: string) => `(select ${column} from o_task nt where nt.agency_id = ${e}.agency_id and nt.episode_id = ${e}.id and nt.deleted_at is null and nt.status in ('open', 'in_progress', 'waiting') order by nt.due_date nulls last, nt.created_at limit 1)`;
 const memberOf = (e: string, column: string) => `(select ${column} from o_member cm where cm.agency_id = ${e}.agency_id and cm.id = ${e}.member_id)`;
 
 const worked = (field: FieldDef, sql: (alias: string) => string): FieldDef => ({ ...field, readOnly: true, sql });
@@ -31,8 +31,8 @@ export const taskCoverField: FieldDef = worked(user('covered_by', 'Covered by'),
 export const caseloadFields: FieldDef[] = [
   worked(date('last_signed_contact', 'Last contact'), lastContactSql),
   worked(num('contact_overdue_days', 'Contact overdue (days)'), overdueDaysSql),
-  worked(text('next_task', 'Next task'), (e) => openTask(e, 't.subject')),
-  worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 't.due_date')),
+  worked(text('next_task', 'Next task'), (e) => openTask(e, 'nt.subject')),
+  worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 'nt.due_date')),
   worked(date('authorization_ends', 'Approval ends'), (e) => `(select max(a.end_date) from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and a.status in ('approved', 'partial'))`),
   worked(pick('member_language', 'Language', 'language'), (e) => memberOf(e, 'cm.spoken_language')),
   worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select case o.method when 'phone' then 'Phone call' when 'text' then 'Text message' when 'street' then 'Street' when 'collateral' then 'Provider or family' when 'in_person' then 'In person' else initcap(o.method) end as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),

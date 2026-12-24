@@ -4,7 +4,7 @@ import type { FieldDef } from '../../src/platform/types.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string | ((object: string) => string)): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
-  const all: Record<string, string[]> = {}; const failed: string[] = []; const today = new Date().toISOString(); const FORMATS: Record<string, string> = { npi: '1234567893' };
+  const all: Record<string, string[]> = {}; const failed: string[] = []; const today = new Date(Date.now() - 86_400_000).toISOString(); /* Yesterday in UTC is never ahead of any agency's own day. */ const FORMATS: Record<string, string> = { npi: '1234567893' };
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
   const value = async (object: string, f: FieldDef, depth: number): Promise<unknown> => {
     if (f.type === 'lookup') return f.ref === 'member' ? known.member : f.ref ? await one(f.ref, depth + 1) : undefined;
