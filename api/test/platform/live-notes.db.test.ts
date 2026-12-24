@@ -33,7 +33,7 @@ describe.skipIf(!url)('what others do is told only to those who may see it', () 
     const path = `/api/o/member/${member}/activity`; const note = await call('ada', 'POST', path, { type: 'note', body: 'ZZTEST first words' }); expect(note.status).toBe(201);
     expect((await call('ana', 'POST', path, { type: 'note', body: 'ZZTEST reply', parent_id: note.body.id })).status).toBe(201);
     const told = async (who: string) => (await db.query<{ n: number }>(`select count(*)::int as n from notification where user_id = $1`, [ids[who]]))[0]!.n; await expect.poll(() => told('ada')).toBeGreaterThan(0);
-    expect((await call('cam', 'POST', path, { type: 'note', body: 'x', parent_id: note.body.id })).status).toBeGreaterThanOrEqual(403); expect((await act('cam', 'react_to_note', { id: note.body.id, emoji: '👍' })).status).toBeGreaterThanOrEqual(403);
+    expect((await call('cam', 'POST', path, { type: 'note', body: 'x', parent_id: note.body.id })).status).toBeGreaterThanOrEqual(403); expect((await act('cam', 'react_to_note', { id: note.body.id, emoji: 'agree' })).status).toBeGreaterThanOrEqual(403);
     expect((await call('ada', 'PATCH', `/api/activity/${note.body.id}`, { body: 'ZZTEST second words' })).status).toBe(200);
     expect(JSON.stringify((await act('ana', 'list_note_versions', { id: note.body.id })).body)).toContain('ZZTEST first words'); expect((await act('cam', 'list_note_versions', { id: note.body.id })).status).toBeGreaterThanOrEqual(403); expect(await told('cam')).toBe(0);
   });
