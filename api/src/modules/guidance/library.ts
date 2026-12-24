@@ -41,7 +41,7 @@ export interface NewSource { key: string; title: string; issuer: string; label: 
 /** A new source or edition waits until an Operator puts it in use. */
 export async function stageSource(input: NewSource, file: { sha256: string; pages: string[] }, by: string): Promise<{ id: string; passages: number }> {
   const passages = file.pages.flatMap((p, i) => passagesOf(p).map((content, seq) => ({ page: i + 1, seq, content }))); if (passages.reduce((n, p) => n + p.content.length, 0) < 200) throw badRequest('This file has no text that can be read. A scan cannot be searched.');
-  for (const p of passages) { const what = looksPersonal(p.content); if (what) throw badRequest(`Page ${p.page} seems to hold ${what}. Remove it first.`); }
+  for (const p of passages) { const what = looksPersonal(p.content); if (what) throw badRequest(`Page ${p.page} appears to contain ${what}. Remove it first.`); }
   return transaction(async (q) => {
     const [same] = await q<{ id: string }>(`select id from guidance_source where key = $1 and sha256 = $2 and status <> 'retired'`, [input.key, file.sha256]); if (same) throw conflict('This edition is already in the library.');
     const [s] = await q<{ id: string }>(`insert into guidance_source (key, title, issuer, label, number, edition, language, plan, programs, url, checked_on, check_due, restricted, sha256, pages, notes, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) returning id`,
@@ -98,7 +98,7 @@ export async function sourcePages(id: string, page: number, count: number, today
 const plan = z.string().max(80).nullable().optional().describe('Only this health plan’s documents, with the statewide ones. The plan’s name as listed, for example CenCal Health.'); const program = z.enum(['ecm', 'cs', 'foster', 'billing', 'behavioral_health', 'privacy']).nullable().optional().describe('Only documents about this program, with the general ones.');
 defineAction({
   name: 'search_guidance', title: 'Search rules and guidance', effect: 'read', permission: [], description: 'Finds what law, state policy, a health plan’s documents or the agency’s own policies say. Every rule, deadline, eligibility condition or billing requirement in an answer must come from here. Gives the passage, the document, its edition, the page and the link to cite.',
-  input: z.object({ question: z.string().trim().min(3, 'Write what to look for.').max(400).describe('What to look for, in the words of the rule: “ECM comprehensive assessment deadline after authorization”.'), plan, program, limit: z.number().int().min(1).max(20).default(8).describe('How many passages.') }),
+  input: z.object({ question: z.string().trim().min(3, 'Enter a search term.').max(400).describe('What to look for, in the words of the rule: “ECM comprehensive assessment deadline after authorization”.'), plan, program, limit: z.number().int().min(1).max(20).default(8).describe('How many passages.') }),
   run: async (ctx, i) => { const r = await searchGuidance(ctx, i); return r.hits.length ? r : { ...r, note: 'Nothing in the library matches. Say that the library holds nothing on it. Do not answer from memory.' }; },
 });
 defineAction({
